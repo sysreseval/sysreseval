@@ -123,7 +123,7 @@ sre connect alice router      # disambiguate by username
 | `.private/auto_eval.log` | One line per student-triggered self-eval; drives the `self.auto_eval_count` counter exposed to `Grade.grade()`. |
 | `.private/origin.json` | Written once when the project is created: `local` (the GUI, or `sre start` run by root) or `web` (the web agent), and the user who created it. Read by `sre status`. |
 
-Evaluation archives are **not** stored under the project directory — they go to `/var/lib/sre/archives/` (plus any extra `archive_dirs` declared at module level), named `{YYYYmmddHHMMSS}_{running_lab_name}.zst`.
+Evaluation archives are **not** stored under the project directory — they go to `/var/lib/sre/archives/` (plus any extra `archive_dirs` declared at module level), named `{YYYYmmddHHMMSS}_{running_lab_name}.zst` (in the subdirectory of the day, `2026-12-30/`, for a directory the site or the lab declares with the suffix `@@@day`; in a subdirectory of the project with `@@@start`).
 
 ## The four classes at a glance
 
@@ -279,6 +279,26 @@ class Data(Data0):
 
 `NetScheme.build()` and `Grade.grade()` can then read `self.data.routers` / `self.data.non_routers` directly, even on reload, without those fields needing to live in `data.json`.
 
+### A data version
+
+A lab may let a privileged caller choose which data it draws: `generate()` then declares a parameter `data_version`, and `sre start <lab> <data_version>` gives it the last argument of the command line, **as a string** (`None` for every other start, so the parameter needs a default).
+
+```python
+import random
+import string
+
+@dataclass(slots=True)
+class Data(Data0):
+    secret: str = ''
+
+    @classmethod
+    def generate(cls, flavor=None, data_version=None):
+        rng = random.Random(data_version) if data_version is not None else random
+        return cls(secret=''.join(rng.choices(string.ascii_lowercase, k=12)))
+```
+
+What the version means is the lab's business: a seed as above (two projects started with the same version then have the same data), the name of one of several fixed sets of values, … The command is refused for a lab whose `generate()` does not declare the parameter. A start with a version takes no flavor: `flavor` is `None` in both `compute_pre_generate()` and `generate()`, the project records the default `Flavor()`, and the flavor options of the command are refused with it. To start a project with the exact data of another one, whatever the lab, see `sre start -d` in the [CLI Reference](cli.md).
+
 ## `Flavor` class
 
 A `Flavor` is an optional dataclass that parameterizes a lab at start time. If defined, the GUI presents a form 
@@ -333,6 +353,8 @@ flavor_form_at_startup = True   # show the flavor form when the student opens th
 | `allowed_by_user()` | Returns `(bool, message)`. Override to restrict what students can choose. |
 
 In `Data.generate(flavor)`, check `if flavor is not None` before using flavor fields.
+
+The flavor of a lab may also be chosen once for all the students of a course, without the form: the `titles.json` of the directory the lab is listed in names a preset or gives the field values under its option `"@flavors"` (see [The flavor and the attributes of a lab in its directory](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)).
 
 ## `NetScheme` class
 
@@ -436,7 +458,7 @@ Each `_network_specs` entry gives the keyword arguments of one network; a networ
 |-----------|---------|-------------|
 | `color` | `None` | Node color in the schema: a light colour, the name being written in black on it (see *Colours and the dark theme* below) |
 | `shape` | `None` | Node shape in the schema |
-| `mode` | `'hub'` | Type of switch the machines are plugged into: `'hub'` (every frame reaches every machine), `'switch'` (the switch learns the MAC addresses: a machine only receives its own traffic and the broadcasts), `'managed'` (a switch with VLANs and a management console) or `'cable-hub'` (a hub between exactly two visible machines, drawn as a line between them instead of a network). See [Switches and VLANs](#switches-and-vlans) |
+| `mode` | `'hub'` | Type of switch the machines are plugged into: `'hub'` (every frame reaches every machine), `'switch'` (the switch learns the MAC addresses: a machine only receives its own traffic and the broadcasts), `'managed'` (a switch with VLANs and a management console), `'cable'` (a cable between exactly two machines, which carries the link state) or `'cable-hub'` (a hub between exactly two visible machines, drawn as a cable). See [Switches and VLANs](#switches-and-vlans) |
 | `allow_connection` | `True` | Managed switch only: students may open its console (*Connect* button of the **Networks** tab, `sre connect`) |
 | `vlans` | `{}` | Managed switch only: VLANs of the ports, by machine |
 
@@ -464,24 +486,28 @@ _topology = {'lan': ['pc1', 'pc2', 'r1', 'r2'], 'dmz': ['r1', 'srv'], 'old': ['s
 - A state runs console commands with `self.switch_cmd(network, command, ...)`, where `@machine` stands for the port of a machine (see [Switch operations](#switch-operations)); `grade()` reads the switch with `self.test_switch(network, command)` and `get_switch_ports()` (see *Switch helpers* in the Grading Library Reference).
 - A save file and `sre export` keep the type of each switch and the declared VLANs, not what was changed on a console afterwards. The modes `switch` and `managed` need the VDE network plugin of the Kathara fork, installed by `make network-plugin` (see [Installation](installation.md#network-plugin-for-the-switch-types)).
 
-**A cable between two machines** (`'mode': 'cable-hub'`). A point-to-point link — two routers, a host and its gateway — is a network with two machines, and the schema draws it as a network node between them. With `'cable-hub'` the schema draws one line between the two machines, with the name of the interface at each end, and the network has no row in the **Networks** tab: the students see a cable.
+**A cable between two machines** (`'mode': 'cable'` or `'cable-hub'`). A point-to-point link — two routers, a host and its gateway — is a network with two machines, and the schema draws a hub or a switch between them as a network node. With these two modes the schema draws one line between the two machines, with the name of the interface at each end and the name of the network near the middle, and the **Networks** tab lists the network with the type *Cable*: the students see a cable, whichever of the two modes it is.
 
 ```python
 _machine_specs = {'r1': {}, 'r2': {}, 'pc1': {}, 'probe': {'hidden': True}}
-_network_specs = {'wan': {'mode': 'cable-hub'}}          # 'color' gives the colour of the cable
-_topology = {'lan': ['pc1', 'r1'], 'wan': ['r1', 'r2', 'probe']}
+_network_specs = {'back': {'mode': 'cable'},              # 'color' gives the colour of the cable
+                  'wan': {'mode': 'cable-hub'}}           # a hub, for the hidden probe
+_topology = {'lan': ['pc1', 'r1'], 'back': ['r1', 'r2'], 'wan': ['r1', 'r2', 'probe']}
 ```
 
-- It is a hub in every other respect: the engines deploy it as one (nothing to install), and a hidden machine plugged into it hears and injects what it wants, so the probes and mirrors of a grading work as on any hub.
-- Exactly two machines that are not hidden, and any number of hidden ones: another count raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable-hub joins two visible machines, 3 are plugged into it`), so `sre check` reports it. No `vlans`, no console.
-- In a debug project the Networks tab lists it with the type *Cable*, and the **Full Schema** draws the hub, its name in red, when a hidden machine is plugged into it (the line otherwise).
-- It is not a real cable: the link state does not cross it. When a machine sets its interface down, the interface of the other end stays up with its carrier. See [A cable between two machines](switches.md#a-cable-between-two-machines).
+- `'cable'` is the one to choose for a link between two machines. When one of them sets its interface down, or stops, the interface of the other one loses its carrier at once (`NO-CARRIER`), as with a real cable. A state cuts the link with `ip link set ethN down` in one of the two machines. No hidden machine can be plugged into it.
+- `'cable-hub'` is a hub in every other respect: a hidden machine plugged into it hears and injects what it wants, so the probes and mirrors of a grading work as on any hub, and the link state does not cross it. Choose it for a link a hidden machine listens to, and for a link an exercise cuts to show a silent failure (a BGP hold time, a RIP timeout, BFD).
+- Exactly two machines that are not hidden: another count raises `ValueError` when the `NetScheme` is built (`network 'wan': a cable joins two visible machines, 3 are plugged into it`), so `sre check` reports it. No `vlans`, no console.
+- A host whose engine makes no cable yet starts the lab with a hub in place of each `'cable'`, and `sre start` says so to a privileged caller. `cables_required = True` in the lab refuses the start there instead (see [Module-level Attributes](#module-level-attributes)).
+- In a debug project the Networks tab gives its real type (*Cable* or *Cable-hub*), and the **Full Schema** draws the hub, its name in red, when a hidden machine is plugged into it (the line otherwise).
+
+The whole of it is in [A cable between two machines](switches.md#a-cable-between-two-machines).
 
 See `lab/sre/_DRAFT_dummy/switch_example.py` for a complete lab: the three types of network, access and trunk ports with a router on a stick, an open and a closed console, two states built on `switch_cmd()` and a grade reading the switch.
 
 ### Instructor-only texts — `instructor()`
 
-`instructor(text, color=None, background=None)` marks a text as meant for the instructor: notes, hints, the solution. It takes a plain string or a `tr()` text and combines with `+` like any other text:
+`instructor(text, color=None, background=None)` marks a text as meant for the instructor: notes, remarks, the solution. It takes a plain string or a `tr()` text and combines with `+` like any other text:
 
 ```python
 from SRE.lib_sre import NetScheme0, Grade0, instructor, make_tr
@@ -510,7 +536,7 @@ class Grade(Grade0):
 
 - In a normal project the function ignores its argument: it returns an empty text, and nothing of it is written to `info.json` (which students can read).
 - In a project in **instructor mode** (`sre start --instructor-mode <lab>`, `sre restore --instructor-mode <file>`, or `sre set-instructor-mode <running_lab>` on a running project — privileged only) the text is kept, and the GUI displays it in red on a light red background while its *Instructor mode* button is on. `color` / `background` (`'#rrggbb'` or a colour name) change the colours of one text; `params.instructor_text_color` / `params.instructor_background_color` are the defaults.
-- A **debug project** (`sre start --debug-project`) keeps the text as well: the same button displays or hides it, so the hints can be checked while the lab is being written.
+- A **debug project** (`sre start --debug-project`) keeps the text as well: the same button displays or hides it, so the texts can be checked while the lab is being written.
 - In the **dark theme** of the GUI and of the web site the texts that name no colour take the pair of that theme (a light red on a dark red). A `color` / `background` pair given to a call is drawn as written in both themes: choose a pair that reads on its own, the text colour on its background.
 - A question hash does not depend on the instructor texts (nor on the translations, see [Questions](#questions)): the answers stay attached when the mode is switched on a running project.
 
@@ -521,6 +547,8 @@ Rules:
 - a fragment is either inline text or one or several whole markdown blocks (paragraphs, lists, code blocks, tables). It is dedented on its own, so an indented triple-quoted block works whatever the indentation of the public text; it cannot be nested inside a list item of the public text;
 - no `@@{field:regex}@@` form field inside a fragment (a student would not get the field);
 - use `+` or `TranslatedText.format()` to combine texts, as with `tr()`: `%` and f-strings do not work on translated texts.
+
+A text the **student** may ask for, one level at a time, is a hint: see [Hints](#hints--hint).
 
 #### A lab file without the instructor texts — `sbin/strip-instructor`
 
@@ -617,6 +645,19 @@ Rules:
 - a question hash is computed from the marked title, so renumbering the course never detaches the stored answers.
 
 `sre check` resolves the course as `sre start` does, prints its outline (number, title, tag of every section) and reports a bad marker, a level jump, a tag defined twice or unknown — in the course or in a question — and languages whose sections differ, as a `FAIL`. The `sre export` PDF keeps the numbers and the table of contents without the links.
+
+### What a text may hold on the web site
+
+The texts of a lab (the course, the description of a question, the texts of a form, a hint, an instructor fragment, what the lab says of its hints) and the `README.md` of a directory are markdown, and markdown lets HTML through. The Qt GUI shows what its text widget supports. The pages of the web site do not insert the HTML a pool host rendered: they build the text again from a list of what a text may hold and leave the rest out (*Security* in [Web front-end](web.md)). Everything markdown itself writes is on the list; this matters for HTML written by hand in a text:
+
+- **kept**: paragraphs, headings, lists, tables (`colspan`, `rowspan`, the alignment of a column), `pre` / `code` (with the `language-…` class of a fenced block), `blockquote`, `hr`, `br`, the inline marks (`em`, `strong`, `b`, `i`, `u`, `s`, `del`, `ins`, `mark`, `small`, `sub`, `sup`, `kbd`, `samp`, `var`, `abbr`, `cite`, `q`), `span`, `div`, `details` / `summary`, `dl` / `dt` / `dd`, `a`, `img`, with the attribute `title` on any of them;
+- a **link** is kept when it goes to an anchor of the text (`#tag`) or to an absolute `http://` / `https://` address; with any other address (a relative one, `mailto:`…) the text of the link stays, without the link;
+- an **anchor** (`<a id="…">`, the ids of `info_subtitle()`) is kept when it is made of letters, digits, `_`, `.` and `-`, 64 at most; the page renames it and the links to it, so that it cannot be one of the ids of the page;
+- a **style** keeps `color`, `background-color` (a colour name or `#rgb`, `#rrggbb`…) and `text-align`: what the instructor fragments, the hints and the tables use. No other property, and no class but those of these fragments;
+- an **image** is shown only from a `data:` URI of a PNG, JPEG, GIF or WebP picture: no file of the lab tree is served and no picture is fetched from another address;
+- **left out with what they hold**: `script`, `style`, `iframe`, `object`, `embed`, `textarea`, `select`, `audio`, `video`, `svg`, `math`; any other element (a `<form>`, a placeholder such as `<interface>` written outside a code span) is left out and the text inside it stays.
+
+A placeholder between angle brackets belongs in a code span (`` `<interface>` ``): outside one, markdown takes it for an HTML element and its name is shown nowhere, in the GUI either.
 
 ## State methods
 
@@ -1086,6 +1127,7 @@ A question without translation has one hash, the same in the first two modes. Wi
 - The regex is a Python one, matched with `re.fullmatch()`. The GUI installs it as the validator of the input (a keystroke that can lead to no match is refused), the web front-end marks the input invalid (the `pattern` attribute, so the regex must be a valid JavaScript one too); in both cases the answer is saved as typed, a field left halfway or empty included, so the lab checks the value itself, as it does for a `question_text` answer.
 - The options of a dropdown may hold spaces and accents; `|` separates them and `>>>` a label from its value, so neither can appear inside an option. The labelled form lets the student read a sentence while the lab compares a code.
 - **The placeholder of a dropdown.** A question form saves all its fields as soon as one changes, so a dropdown the student never touched would be stored with its first option, which is often the right answer. In a question form (Qt GUI and web; not in a Flavor form) every dropdown therefore starts with an option of value `''` labelled *Please choose the correct answer* / *Veuillez choisir la bonne réponse* / *Bitte wählen Sie die richtige Antwort* (`params.form_choice_placeholder`, in the language the form is shown in). A lab writes nothing for it and never gives an option the value `''` (a dropdown that has one gets no placeholder); it grades a dropdown by equality with the right value (`answer == "right"`), never by ruling a wrong one out (`answer != "wrong"`, which scores for a blank answer too): `''` then reads like an absent answer. Neither the question hash nor the `choices` of `info.json` include it.
+- **The order of the options.** They are shown as the lab writes them; a right answer always written first is soon known. `shuffled_choices(text, seed)` (from `SRE.lib_sre`) returns the text with the options of each dropdown in an order drawn from `seed` and the name of the field, the same in every language and at every evaluation. Draw the seed once per project in `Data.generate()` (`choice_seed: int = 0`, then `data.choice_seed = random.randint(1, 2**31)`): `0`, what a project started before the field existed loads, keeps the written order. Call it on the finished description, after `.format()`, and give the question a `hash=`, since its text then depends on the project. The answers are stored by value, so the grading does not change.
 - The markers must be the same in every language of a `tr()` description: the field list is read from one of its values.
 
 **Inline fields.** A single-line text or a dropdown takes a row of its own, as wide as the form, below the text before it. With `~N` after its name it is drawn on the row of its label instead, N characters wide (`~` alone: `params.default_inline_field_width` = 10 characters; a dropdown keeps the width of its options whatever N):
@@ -1126,6 +1168,180 @@ self.add_grade_element(tr("Default gateway"), max_grade=2,
 self.add_grade_element(tr("Protocol"), max_grade=1,
                        grade=1 if q.get('proto') == 'static' and q.get('installed') else 0)
 ```
+
+### Hints — `hint()`
+
+A question may come with **hints**, which its student asks for one level at a time. `hint(text, level=1, color=None, background=None)` (imported from `SRE.lib_sre`) marks a text of the **description** of a question as a hint. It takes a plain string or a `tr()` text and combines with `+`, as `instructor()` does:
+
+```python
+from SRE.lib_sre import Grade0, hint, make_tr
+
+class Grade(Grade0):
+    def grade(self):
+        super().grade()
+        answer = self.question_text(
+            title=tr("Gateway"),
+            description=tr("Which gateway does the client use?")
+                        + hint(tr("\n\nLook at the routing table of the client."))           # level 1
+                        + hint(tr("\n\nRun `ip route` and read the line `default`."), level=2),
+            hash="gateway")
+        found = answer.strip() == str(self.data.ips.router.ip)
+        self.add_grade_element('gateway', max_grade=2,
+                               grade=max(0, 2 - 0.5 * self.hints_used("gateway")) if found else 0)
+        self.set_hints_text(tr("Hints taken: {n}. Each hint of a question costs half a point of that question.")
+                            .format(n=self.hints_used()))
+```
+
+**What the student sees.** Above the text of a question that has hints, the Questions tab of the GUI and of the web site has a button *Show hint 1 of 2*. Each press shows one more level, at the place of the description where the lab wrote it, in green on a light green background (a light green on a dark green in the dark theme); once every level is shown the button reads *All hints shown*. A hint that was taken stays shown: in every page and window of the project, after a reload, and in a project restored from a save made afterwards.
+
+**Levels.** `level=1` (the default) is what the first press shows, `level=2` what the second one adds, up to 99. Several texts may have the same level: they are shown together, each at its place. The levels of a question are 1, 2, … without a gap; `sre check` fails on a question with a level nobody could take. The levels are taken in order, and a level that was taken cannot be given back.
+
+**The grading.** The lab decides what a hint costs, if anything:
+
+| | |
+|---|---|
+| `self.hints_used(hash)` | the number of levels the student took of the question registered with `hash=hash`; never more than its description has |
+| `self.hints_used()` | the same over the whole lab |
+| `self.last_question_hash` | the hash of the question registered last: `self.hints_used(self.last_question_hash)` right after a question written without `hash=` |
+| `self.hints` | the hints taken, oldest first: `[{"question": <hash>, "level": <n>, "at": <local time, ISO 8601>}]` |
+| `self.set_hints_text(text)` | what the lab says of its hints and of their effect on the grade (markdown, a string or a `tr()` text; it may hold the numbers above) |
+
+The numbers are those of the start of the evaluation and are the same at every pass of `grade()`. A re-evaluation (`sre re-eval`, `sre check-eval`) takes them from the archive.
+
+A lab that computes the cost itself, as above, is the only one that knows it. A lab may instead **declare** the cost ([The cost of the hints](#the-cost-of-the-hints--hint_penalties), after this section): the student then reads it before taking a hint, and the reports show what the hints removed.
+
+**The text of the lab.** With `set_hints_text()`, the text is shown above the table of the Evaluation tab, and before each hint: the student is asked *Show hint 2 of 3?* with that text and must confirm. Without it, a press shows the hint at once and the Evaluation tab says only *Hints taken: 1 of 3*. For a lab without hints nothing is displayed, with or without the call.
+
+**What is recorded.** Each archive of a lab that has hints lists the hints taken when the evaluation ran, with the title of each question: the question, the level and the time (see the [archive format](internals.md)). `sre cat --hints` prints them; `sre sheet` and `sre outline` add a `hints` column and the PDF reports a table of them, the Watch and Archives pages of the web site show them. The reports of a lab without hints are unchanged.
+
+**A hint that is not taken is not on the student's side.** `info.json`, which a student can read and which the web site serves, holds the levels taken and no other. A press of the button runs `sre hint` (see the [CLI reference](cli.md)), which writes the level in the private log of the project and then the text in `info.json`. So a hint may hold a real part of the solution.
+
+Rules:
+
+- call `hint()` from `Grade.grade()`, in the description of a `question_text`, `question_form` or `question_dummy`. A hint anywhere else (a title, `self.informations`) is shown to nobody, and `sre check` says so. Unlike `instructor()` it keeps its text in every project, so it may depend on `self.data`;
+- a hint is inline text or one or several whole markdown blocks, like an instructor text, and holds no `@@{field:spec}@@` form field;
+- `hint()` and `instructor()` do not nest: an instructor text inside a hint is left out of the hint (in every mode, so that the instructor reads the hint the student gets), and a hint given to `instructor()` becomes instructor text. Written side by side they are independent: `hint(a) + instructor(b)`;
+- the hash of a question ignores its hints, as it ignores the instructor texts: adding, rewording or removing hints detaches no stored answer;
+- write the same levels in every language of a translated description (`sre check` notes a difference);
+- `color` / `background` (`'#rrggbb'` or a colour name) replace the green pair for one text, in both themes; `params.hint_text_color` / `params.hint_background_color` are the defaults.
+
+In a **debug project** and in a project in **instructor mode**, the page of the instructor shows every level while its *Instructor mode* button is on, beside the instructor texts, and what the student took while it is off; the button of the hints still takes them one by one, for the project itself.
+
+Who takes a hint: the student of the project, in the GUI or on the web site (the students of a [shared project](web.md) take them together); an instructor who opens a student's project reads the hints the student took and takes none. During an exam the hints work as outside one: whether a lab used in an exam offers hints, and what they cost, is the choice of its file (`no_hints = True`, below, turns them off without removing them).
+
+**Turning the hints off.** `no_hints = True` at the top level of the lab file makes the lab ignore its hints, without removing any `hint()` call: for an exam built on a lab that has hints, or for a variant of such a lab.
+
+```python
+no_hints = True
+```
+
+For its students and for the grading the lab then has no hint:
+
+- no question has a button, and nothing of a hint is written in the `info.json` of a student's project, not even a level taken before;
+- `sre hint` refuses every question (*this question has no hint*);
+- in `grade()`, `self.hints_used(...)` is 0 and `self.hints` is empty, whatever was taken; the text of `set_hints_text()` is shown nowhere;
+- the archive of an evaluation has no `hints` key, as for a lab without hints: the reports get no hints column from it.
+
+An instructor still reads the hints: in a debug project and in a project in instructor mode, every level is drawn while the *Instructor mode* button is on, beside the instructor texts, and nobody can take one. `sre check` says how many questions and levels are ignored; a gap in the levels is then a remark, not a failure, and a value that is neither `True` nor `False` fails the check.
+
+The lab file is read by every command, so the attribute also applies to a project that is already running: its `info.json` is written again, without the hints, at its next evaluation or state. The log of the hints taken is left as it is: once the attribute is gone, they are shown and counted again. An archive graded again (`sre re-eval`, `sre check-eval`) by a lab that ignores its hints now is graded with none, and keeps the list of the hints its student had taken.
+
+**The hints of the other projects of the lab — `hint_transfer_period`.** The hints are taken per project, so a student who starts a lab twice could read every hint in one copy and answer in the other. On the web site, and on every host of its pool, the hints therefore follow the student: a hint taken in one project is taken in the other projects **of the same student and of the same lab file**, on whatever host they run, and in a project of that lab started later. The portal carries them from one host to the other ([Web front-end](web.md), *Hints*); the project that receives a hint writes it in its own log, and from then on it is a hint of that project like the others: shown in the question with the values of that project, counted by `self.hints_used()` and by the [cost of the hints](#the-cost-of-the-hints--hint_penalties), written in its archives. The Evaluation tab says how many levels came this way (*Taken in another project of this lab: 2*) and the reports mark them.
+
+How far back a project looks is the choice of the lab:
+
+```python
+hint_transfer_period = "4h"          # the default of the site (params.default_hint_transfer_period)
+hint_transfer_period = "30m"         # a number of seconds, or "90s", "30m", "4h", "2d"
+hint_transfer_period = "infinity"    # whenever the hint was taken
+hint_transfer_period = 0             # this lab takes no hint from another project
+```
+
+A project takes the hints its student still had before them **that long before the project started**. A hint stays on the screen of a project as long as that project runs, so what counts is the last time the hint was seen in a running project, not the time it was taken:
+
+- the hints of a project that still runs always count, however long ago they were taken;
+- the hints of a closed project count for the period after it was closed: with `"4h"`, a lab done again the next day starts without hints, a lab started again an hour after the first copy was closed starts with them;
+- a project that was given a hint shows it in its turn: as long as it runs, that hint counts for the other projects of the lab like one taken in it, and a project that gets it from there records that project and the time the hint reached it;
+- a project never loses a hint, and a hint taken in another project while this one runs always counts.
+
+Two projects are copies of one lab when they run the same lab file, links resolved (a lab reached through two directories is one lab); the flavor and the drawn values do not matter. A hint is found again by the hash of its question, so a question whose hash depends on the drawn values (a title or a text holding a value of `Data`) cannot be matched in another copy: `sre check` builds the lab twice and names such questions; give them a fixed `hash=` ([Questions](#questions)). Levels are passed on, not texts: the second copy shows its own text of that level.
+
+The attribute may be set for a directory of labs in its `titles.json` ([the attributes a directory gives its labs](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)): `"@attributes": {"*": {"hint_transfer_period": "infinity"}}` for a graded session, `0` for a directory of free exercises. `sre check` prints what the lab does (`ok  hint_transfer_period: a project of this lab takes the hints its student took in another project of the lab, since 4 h before its own start (the '4h' of the site)`) and fails on a value that is no period.
+
+Limits: the hints belong to a running project, and what follows the student is what the portal of the web site saw. A host that is not in the pool of a web site, or whose agent is stopped, passes nothing on: there, a student who closes the project and starts the lab again has taken none. A hint taken in the GUI of a pool host reaches the other projects a few seconds later (at the next status of its host), one taken on the web site at once. A project restored from a save has the hints taken before that save (`sre check` notes it for a lab with `allow_save_restore = True`) and is given those of the student's other projects of the lab like any project. Nothing follows a student from one account to another, nor from the screen of a classmate. A grade that depends on the hints should therefore not be the only reason to keep a project.
+
+### The cost of the hints — `hint_penalties`
+
+The [hints](#hints--hint) of a lab are free unless the lab says what they cost. A lab declares a **penalty per level of hints**, taken from the grade elements of the question:
+
+```python
+hint_penalties = ["20%", "35%", "50%"]          # at the top level of the lab file: level 1, level 2, level 3
+
+class Grade(Grade0):
+    def grade(self):
+        super().grade()
+        answer = self.question_text(title=tr("Gateway"), hash="gateway",
+                                    description=tr("Which gateway does the client use?")
+                                                + hint(tr("\n\nLook at the routing table of the client."))
+                                                + hint(tr("\n\nRun `ip route`."), level=2))
+        found = answer.strip() == str(self.data.ips.router.ip)
+        self.add_grade_element('gateway', max_grade=2, grade=2 if found else 0, hints="gateway")
+```
+
+With one level taken the element `gateway` counts for 80 % of its grade, with both for 65 %. The grade given to the element stays the grade obtained (2): the penalty is stored beside it, shown in its own column, and removed in every total and mark.
+
+**The values.**
+
+- A list has one value per level: the **whole** penalty once that level is taken. With the list above, levels 1 and 2 cost 35 %, not 55 %. A level beyond the end of the list costs the last value.
+- A value is a percentage of the grade obtained (`"20%"`) or a number of points (`0.5`). A list holds one kind, and its values never decrease; a percentage is 100 at most, points are 0 or more.
+- `hint_penalties = [0.5, 1]`: half a point for the first level, one point in all for two or more.
+- **Self-evaluations and the other evaluations** may cost differently: `hint_penalties = {"self": ["10%"], "exo": ["20%", "35%", "50%"]}`. `"self"` is the evaluation a student starts; `"exo"` is every other one (the periodic evaluations, the instructor's, the last one of a closing project, those of an exam), which is what the reports count. A kind left out is free; a list alone holds for both.
+
+**Which grade elements.** A penalty applies to the grade elements that **name the question**:
+
+| | |
+|---|---|
+| `add_grade_element(..., hints="gateway")` | the hints of the question registered with `hash="gateway"` cost on this element |
+| `add_grade_element(..., hints=["gateway", "mask"])` | several questions: their penalties add up |
+| `add_grade_element(..., hints=self.last_question_hash)` | the question registered just before, for one written without `hash=` |
+| `add_grade_element(..., hints="gateway", hint_penalties=[1, 2])` | this element has its own penalties (a list or a table, as the attribute), in place of those of the lab |
+| `add_grade_element(..., hints="gateway", hint_penalties=[])` | the hints cost nothing on this element |
+
+An element that names no question loses nothing, so in a lab that only sets the attribute the hints are still free. To link the elements to the questions **by their order** instead of naming them, add
+
+```python
+hint_penalties_by_order = True
+```
+
+at the top level of the lab file: an element written without `hints=` then takes the questions registered since the grade element before it. A question followed by three elements costs on the three; two questions followed by one element both cost on it. `hints=` still wins for the element that has it, and `hints=()` says *no question* for one element. A lab may also set no attribute at all and give `hint_penalties=` to some elements only.
+
+**What is removed.**
+
+- A percentage removes that share of the grade obtained; points are removed as they are, **on each element concerned** (a question that costs `[0.5]` on three elements costs up to 1.5 point).
+- The penalties of several questions named by one element add up, up to 100 % or up to the grade.
+- A penalty never takes more than the grade obtained: **no element goes below 0 because of hints**, and an element graded 0 or below loses nothing. An element whose `max_grade` is 0 (one that only takes points off) has no penalty.
+- A bonus element may have a penalty like any other. An element of one scope only (`scope=`) has the penalty of that scope.
+- Amounts are counted to the hundredth of a point.
+
+**What the student reads.** Beside the button of the hints, before each level: *Penalty with this hint: -20% of the points of this question*, then *Penalty with this hint: -35% of the points of this question (now: -20% of the points of this question)*, then *Penalty of the hints taken: …*. When the two kinds of evaluation cost differently both are told (*… in a self-evaluation, … in an evaluation by the instructor*). A cost in points reads *-0.5 on the grade of this question*, or *-0.5 on each of the 3 graded elements of this question*. A cost alone asks no confirmation: the student is asked first only when the lab also gives a text with `set_hints_text()`, and that question then shows the cost too.
+
+**The Evaluation tab and the reports.** For a lab that has such penalties, the evaluation table has two more columns after the grade: **Hints**, the penalty of the element (`-20%` or `-0.5`; empty while no hint of its questions is taken), and **Final grade**, the grade less the penalty. The subtotals and the total show the sum of the grades, the points removed and the sum of the final grades; the mark, which counts the final grades, is written in that column.
+
+| Element | Grade | Hints | Final grade | Max grade |
+|---|---|---|---|---|
+| gateway | 2 | -35% | 1.3 | 2 |
+| mask | 1.5 | -0.5 | 1 | 2 |
+| **Total** | **3.5** | **-1.2** | **2.3** | **4** |
+
+In a debug project the table has the three columns for each kind of evaluation (*self Grade*, *self Hints*, *self Final*, *exo Grade*, *exo Hints*, *exo Final*). The PDF reports of `sre outline` have the same two columns (*Hints*, *Final*), `sre sheet` and the summary of `sre outline` a `hint_penalty` column with the points removed, `sre watch` the two columns in its grades screen. Each archive of such a lab also tells what the evaluation would have given had the student taken no hint (the sum of the grades obtained and its mark: the keys `total_grade_without_hints_…` and `mark_without_hints_…` of the [archive](internals.md#archive-format)), which the instructors read in the column `W/O HINTS` of `sre watch`, in the spreadsheets of `sre sheet` and `sre outline`, and in the *Grade without hints* column of the Watch and Archives pages of the web site; the students are not shown it, and no PDF report has it. A lab without penalties has the tables and reports of before, and so has a lab whose penalties are for the self-evaluations only in everything built from the archives (reports, the Watch and Archives pages): those show the evaluation as an instructor counts it.
+
+A self-evaluation shown in letters (`no_mark_on_self_grade = True`) has no number, so no penalty column either: the letter is the one of the grade obtained. The penalties are still counted in the archive, in the marks and in the reports, and the cost is still told beside the button.
+
+**With the other tools of the hints.** `self.hints_used()` and `set_hints_text()` work as before; a lab that subtracts points itself with `hints_used()` and also declares penalties makes its students pay twice, and `sre check` says so. `no_hints = True` ([Hints](#hints--hint), *Turning the hints off*) turns the penalties off with the hints. Both attributes may be set for a directory of labs in its `titles.json` (see [the attributes a directory gives its labs](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)).
+
+`sre check` lists, for each question, what each level costs and on how many elements; it fails on penalties that cannot be read (in the attribute or in `add_grade_element()`) and on a `hints=` that names no question or a question without hints, and notes penalties shorter than the levels of a question, questions whose hints stay free while others cost, and an element that gives no points. Outside `sre check`, a `hint_penalties` attribute that cannot be read is told in the errors of the evaluation and the hints are counted as free; a faulty `hint_penalties=` or `hints=` argument raises (`ValueError`, `TypeError`).
+
+A re-evaluation (`sre re-eval`, `sre check-eval`) computes the penalties with the lab as it is now and the hints the archive lists; `sre check-eval` reports a penalty that changed (`'gateway': hint penalty 0.4 → 0.7`).
 
 ### Cheat answers
 
@@ -1187,8 +1403,9 @@ Override `mark_exo_eval()` (and/or `mark_self_eval()`) on the `Grade` subclass w
 | `self.question_text(title, section='', description='', hash=None, order=None, default_answer='', cheat_answers=None)` | Register a free-text question; returns the student's answer (or `default_answer`). See [Questions](#questions). |
 | `self.question_form(title, section='', description='', hash=None, order=None, cheat_answers=None)` | Register a form question: one input per `@@{field:spec}@@` marker of the description — single-line text with a regex, multi-line text, dropdown, checkbox, a field named `name~N` being drawn on the row of its label; the grammar is in [Questions](#questions). Returns the student's answers as `{field: value}`, `{}` before the first answer. |
 | `self.question_dummy(title, section='', description='', hash=None, order=None)` | Display-only block (no input shown to the student). See [Questions](#questions). |
+| `self.hints_used(hash=None)`, `self.hints`, `self.last_question_hash`, `self.set_hints_text(text)` | The hints the student took (`hint()` texts in the descriptions of the questions) and the text of the lab about them; none in a lab that says `no_hints = True`. See [Hints](#hints--hint). |
 | `self.add_grade_part(title, description='')` | Register a named group of grade elements and return the resulting `GradePart`. Pass it to `add_grade_element(..., grade_part=...)` to associate elements with this group; parts render in registration order with a subtotal row per part in the GUI Evaluations view and in `sre outline` PDFs. |
-| `self.add_grade_element(title, max_grade, description='', grade=0, scope=params.BOTH_EVAL_SCOPE, grade_part=None, bonus=False)` | Add a graded rubric item. `scope` is a bitmask: `SELF_EVAL_SCOPE` (1) restricts the element to student self-eval, `EXO_EVAL_SCOPE` (2) restricts it to instructor/auto eval / `sre outline` / `sre sheet`, `BOTH_EVAL_SCOPE` (3, default) shows it everywhere. `grade_part` is a `GradePart` returned by `add_grade_part()`. `bonus=True` makes a bonus element: its grade counts, its `max_grade` is shown (with "Bonus") but not counted, and the mark is capped at the maximum (see [Bonus elements](#bonus-elements)). |
+| `self.add_grade_element(title, max_grade, description='', grade=0, scope=params.BOTH_EVAL_SCOPE, grade_part=None, bonus=False, hints=None, hint_penalties=None)` | Add a graded rubric item. `hints` names the questions whose hints cost points on the element and `hint_penalties` gives it penalties of its own: see [The cost of the hints](#the-cost-of-the-hints--hint_penalties). `scope` is a bitmask: `SELF_EVAL_SCOPE` (1) restricts the element to student self-eval, `EXO_EVAL_SCOPE` (2) restricts it to instructor/auto eval / `sre outline` / `sre sheet`, `BOTH_EVAL_SCOPE` (3, default) shows it everywhere. `grade_part` is a `GradePart` returned by `add_grade_part()`. `bonus=True` makes a bonus element: its grade counts, its `max_grade` is shown (with "Bonus") but not counted, and the mark is capped at the maximum (see [Bonus elements](#bonus-elements)). |
 | `self.set_grade(title, grade)` | Set the score of a previously registered element. |
 | `self.section(level=0, fmt=None, show=None, pad=None)` | Increment the section counter at `level` and return its formatted label (e.g. `"I."`, `"I.1."`) — for grouping questions under numbered headings. |
 | `self.current_section(level=0, fmt=None, show=None, pad=None)` | Same formatting as `section()` but without incrementing — read the current label for the same level. |
@@ -1316,9 +1533,22 @@ from tls import eval_rsa_private_key, set_rsa_private_key, eval_self_signed_cert
 
 ### DNS helpers (from `/opt/sre/lib/dns.py`)
 
-Used by `lab/sre/_DRAFT_misc/dns2.py` (private root, resolver, delegation, TSIG transfers,
-dynamic updates, DNSSEC, DoT/DoH, views, RPZ). Pure functions first, then `(grade, machine, …)`
-wrappers; fixtures in `tests/mock_data/dns/`.
+Used by three labs of `lab/sre/_DRAFT_misc/`: `dns2.py` (private root, resolver, private zones and
+RPZ, delegation, reverse zone, TSIG transfers, dynamic updates, views, troubleshooting,
+sub-delegation), `dns3.py` (DNSSEC: validation, signing, NSEC3 and zone walking, DANE and SSHFP, key
+rollover) and `dns4.py` (encrypted DNS: DoT, DoH, stubby, systemd-resolved, forwarding over TLS, XoT).
+Pure functions first, then `(grade, machine, …)` wrappers; fixtures in `tests/mock_data/dns/`.
+
+- **The lab's own servers.** `render_named_options(listen_on=, extra=)` (an authoritative-only
+  `named.conf.options`), `render_zone_block(name, file=, kind=, primaries=, allow_transfer=,
+  update_policy=, allow_query=, dnssec_policy=, inline_signing=, indent=)`, `render_dnssec_policy(name,
+  nsec3=, timings=)`; `NO_HINT_ZONE` empties Debian's `named.conf.root-hints` (a server primary for
+  `.`, or with views). The hidden probes of the three labs run their own resolver,
+  `render_reference_unbound(listen=, access=, anchor_file=, nodefault=, stubs=)` started by `unbound
+  -c` (no systemd), and register `reference_unbound_cmd()` as their first test at each evaluation (it
+  starts it, or empties its cache): an end-to-end resolution of the grader never goes through a
+  student's resolver, so the parts stay independent. `listening_sockets(ss_out, process)` +
+  `listens_on()` read one `ss -tlnp` (a test that never fails, unlike `pgrep`).
 
 - **Queries.** `dig_query(grade, m, server, "www.example.tp A", step=1, dnssec=True, cd=True,
   norecurse=True, tcp=True, key=(name, secret))` returns a `DigResult`: `status`, `flags`
@@ -1335,6 +1565,29 @@ wrappers; fixtures in `tests/mock_data/dns/`.
   with `dnssec-policy`); `ds_rdata(owner, dnskey_rdata)`, `keytag_of()`, `ds_covers_keys(ds_rdatas,
   dnskey_rdatas, owner)` check a published DS against the keys a server serves;
   `trust_anchor_line()` (unbound) and `render_bind_trust_anchors()` (`delv -a`) write the anchor.
+  `nsec_next()` / `nsec_types()` read an NSEC rdata (zone walking). `new_ecdsa_key(avoid_tags)` draws
+  keys whose tags differ; `rrsig_tags(result, 'DNSKEY')` gives the keys that sign an RRset (after a
+  rollover), `ds_published_tags()` the keys whose `.state` file has `DSPublish:` (`rndc dnssec
+  -checkds published` was run), `unbound_validation_failures(journal, zone)` the `validation failure`
+  lines of unbound for a zone.
+- **DANE and SSHFP.** `sshfp_rdatas(pubkey_line)` gives the SSHFP rdata `ssh-keygen -r` prints for a
+  host key, `tlsa_rdata(cert_pem, 3, 1, 1)` the TLSA of a certificate, `tlsa_owner(host, 443)` its
+  owner name, `normalize_hex_rdata()` the form to compare with what dig prints;
+  `parse_ssh_dns_verify(out)` reads `ssh -v -o VerifyHostKeyDNS=yes` (secure / insecure
+  fingerprints: OpenSSH trusts the AD bit only with `options trust-ad` in `resolv.conf`),
+  `dane_check_cmd(address, port, host)` + `parse_openssl_dane()` check a server with `openssl
+  s_client -dane_tlsa_*` against the TLSA records found in the DNS; `ssh_dns_verify_cmd(host,
+  verify)` is the `ssh -v` to run (the DNS check forced, or the machine's own configuration).
+- **Encrypted transports.** `parse_resolvectl_status()` / `parse_resolvectl_query()`
+  (systemd-resolved: DNSOverTLS, servers `ip#name`, *encrypted transport: yes*),
+  `kdig_axfr_cmd(server, zone, key=, tls=, ca_file=, hostname=)` + `parse_kdig_axfr()` (a zone
+  transfer over TLS, XoT, and its transport), the `port` of a `transfer` event of
+  `parse_named_journal()` (853 for XoT), the `tls` blocks and every `listen-on` of
+  `parse_named_conf()`, `primaries_tls(zone, address)` (the port and `tls` block of a
+  `primaries` entry), `forward_target("IP@853#name")` (an unbound TLS upstream; `parse_unbound_conf()`
+  starts a comment only at a `#` that begins a word, as unbound does, so the `#name` stays). `tls.generate_server_cert_pem(..., ip_addresses=, not_valid_before=,
+  not_valid_after=)` and `tls.generate_intermediate_ca_pem()` build the certificates a lab gives
+  (an expired one, a chain with an intermediate).
 - **Configurations.** `get_named_conf(grade, m)` parses `named-checkconf -p` (keys, options, zones,
   views); `get_unbound_conf(grade, m)` the concatenated `unbound.conf.d/*.conf`
   (`unbound_values(conf, 'server', 'access-control')`, `unbound_clauses(conf, 'rpz')`);
@@ -1354,6 +1607,54 @@ wrappers; fixtures in `tests/mock_data/dns/`.
   queries, each from a new source port (a new flow for an ECMP hash on the ports), and returns the
   identities in order. Command builders `dns_identity_cmd` / `dns_identities_cmd`, parsers
   `parse_dns_identity` / `parse_dns_identities`.
+
+### IPv6 transition helpers (from `/opt/sre/lib/nat64.py`)
+
+```python
+from nat64 import (WELL_KNOWN_PREFIX, embed_ipv4, extract_ipv4, dotted_form, well_known_prefix_allows,
+                   ipv4only_answers, prefix_from_ipv4only, render_tayga_conf, parse_tayga_conf, nat64_commands,
+                   install_nat64, masquerade_rules, MAKE_TUN_CMD, render_clatd_conf, parse_clatd_conf,
+                   clatd_value_is, dslite_commands, dslite_mtu, parse_ip6_tunnels, find_tunnel, link_is_up,
+                   has_route, routes_through, pref64_option, parse_pref64_option, add_nat64prefix,
+                   connect_timeout, delay_matches, get_http, get_wget, ahosts_families, install_web_server,
+                   render_named_options, render_named_defaults, NAMED_DEFAULTS, render_static_stub,
+                   parse_dns64_prefixes)
+```
+
+| Function | Returns |
+|----------|---------|
+| `embed_ipv4(prefix, ipv4)` / `extract_ipv4(prefix, address)` | the IPv4-embedded IPv6 address of RFC 6052 for the six prefix lengths (32, 40, 48, 56, 64, 96; octet 8 stays zero) and its reverse (`None` outside the prefix); `dotted_form(prefix, ipv4)` writes a /96 as `64:ff9b::192.0.2.33`; `well_known_prefix_allows(ipv4)` is false for the non-global addresses, which `64:ff9b::/96` must not carry (tayga refuses them) |
+| `ipv4only_answers(prefix)` / `prefix_from_ipv4only(addresses)` | what a DNS64 answers for `AAAA ipv4only.arpa` (RFC 7050) and the prefix a client deduces from it |
+| `render_tayga_conf(prefix, ipv4_addr, dynamic_pool=, ipv6_addr=, maps=, tun_device=, data_dir=)` / `parse_tayga_conf(text)` | `/etc/tayga.conf` and its reader (`TaygaConf`: `tun_device`, `ipv4_addr`, `ipv6_addr`, `prefix`, `dynamic_pool`, `maps`, `data_dir`, `errors` = the lines that hold no valid value) |
+| `nat64_commands(prefix, pool)` / `install_nat64(net_scheme, m, prefix=, ipv4_addr=, pool=, route_pool=, maps=)` | the commands of a NAT64 by hand (the `/dev/net/tun` node, `tayga --mktun`, the device up, the route of the pool and of the prefix, the daemon), and the whole of it for a given machine; `masquerade_rules(table, source, oifname)` is the nftables table that hides a pool or a LAN behind the address of an interface |
+| `render_clatd_conf(clat_v6_addr=, plat_prefix=, ...)` / `parse_clatd_conf(text)` / `clatd_value_is(conf, key, expected)` | `/etc/clatd.conf` (the CLAT of 464XLAT), its reader, and a comparison of one value as an address or a prefix |
+| `dslite_commands(device, local, remote, address)` / `dslite_mtu(link_mtu=1500, encaplimit=False)` | one end of a DS-Lite tunnel (`ip link add ... type ip6tnl mode ipip6`, up, `B4_ADDRESS` or `AFTR_ADDRESS`), and the MTU it carries (1460, or 1452 with the encapsulation limit option) |
+| `parse_ip6_tunnels(links_json)` / `find_tunnel(tunnels, local, remote)` | the `ip6tnl` devices of `ip -j -d link show` (`Ip6Tunnel`: `name`, `proto`, `local`, `remote`, `mtu`, `up`, `encap_limit`; `joins(local, remote)` for a tunnel that carries IPv4) |
+| `link_is_up(links_json, name, kind=None)`, `has_route(routes_json, destination, device=None)`, `routes_through(routes_json, dev)` | readers of `ip -j -d link show` and `ip -j [-6] route show`: a device that is administratively up (a TUN device nobody reads has no carrier and still counts), a route that leads somewhere (an `unreachable` or `blackhole` route does not count) |
+| `pref64_option(prefix, lifetime)` / `parse_pref64_option(data)` / `add_nat64prefix(radvd_conf, prefix, lifetime=)` | the PREF64 option of a Router Advertisement (RFC 8781, type 38) and the `nat64prefix` statement of radvd; the Router Advertisements a probe received carry it as `RouterAdvertisement.pref64` (`ra.nat64_prefix(prefix)` → `Pref64(prefix, lifetime)`, `lib/ipv6.py`) |
+| `connect_timeout(syn_retries, linear=0)` / `delay_matches(typed, syn_retries, tolerance=1.5)` | the seconds a TCP `connect()` waits when nothing answers, hence what a client without Happy Eyeballs loses on a dead IPv6 path before it tries IPv4; a typed delay compared with it (the kernel's default of four linear timeouts is accepted too) |
+| `get_http(grade, m, url, step=1, family=None, discard=False, connect_timeout=4, max_time=8)` | one `curl` fetch → `HttpFetch`: `ok`, `code`, `rc`, `time`, `size`, `remote_ip`, `body`, `address()` (the page read as an address), `refused_at_once` (an immediate error, not a time-out) |
+| `get_wget(grade, m, url, step=1, timeout=10)` / `ahosts_families(text)` | one `wget` fetch with its duration (`WgetFetch`: `ok`, `rc`, `seconds`, `body`), and the order of the families `getent ahosts` lists (`[4, 6]` once `/etc/gai.conf` prefers IPv4) |
+| `install_web_server(net_scheme, m, banner)` | nginx on both families: `/ip` answers the address the server sees (the client's, or the translator's), `/big` a file of 1 MiB, anything else the banner |
+| `render_named_options(recursion=, dns64_prefix=, dns64_clients=, ...)`, `render_static_stub(zone, addresses)`, `parse_dns64_prefixes(text)` | `named.conf.options` of a resolver, with a DNS64 for some clients only, the `static-stub` zone that sends a made-up top-level domain to its server, and the `dns64` prefixes of a configuration |
+| `render_named_defaults(threads=1)` (file `NAMED_DEFAULTS`) | Debian's `/etc/default/named` with `OPTIONS="-u bind -n <threads>"`, written before named is started: named starts one worker thread per processor of the host otherwise |
+
+tayga and clatd are in the image `sysreseval/netdev13` (`images/netdev13/Dockerfile`); neither starts by itself. A machine that runs one of them is not privileged: it needs the node `/dev/net/tun`, which `MAKE_TUN_CMD` makes when the engine has not. Measured on Debian 13 (tayga 0.9.2, clatd 2.1, kernel 6.12):
+
+- with the well-known prefix and a private `ipv4-addr`, tayga wants `ipv6-addr` (it cannot derive its own IPv6 address);
+  its `dynamic.map` file is written from time to time, not at each new pair;
+- clatd looks for an IPv4 default route for about ten seconds before it builds the CLAT, then adds the default route
+  through its `clat` device, proxy NDP for its address and IPv6 forwarding;
+- `ip -6 tunnel add` fails in a machine that is not root of the host while the module `ip6_tunnel` is not loaded
+  (`add tunnel "ip6tnl0" failed: No such device`); `ip link add ... type ip6tnl` makes the kernel load it, which is
+  why `dslite_commands()` uses that form;
+- a TCP `connect()` gives up at the first retransmission timer that fires at or after 2^(retries+1) − 1 seconds:
+  7, 15 and 31 s for `tcp_syn_retries` 2, 3 and 4 with `tcp_syn_linear_timeouts=0`; 7, 19 and 35 s with the default of
+  four linear timeouts;
+- unbound refuses the module order `validator dns64 iterator` (`dns64 validator iterator` is the one that validates,
+  then synthesises), and logs a validation failure only with `val-log-level: 1`;
+- named 9.20 with Debian's configuration takes 165 MiB on a host of 12 processors (38 threads), 33 MiB with
+  `-n 2` and 18 MiB with `-n 1`: a lab whose named serves a few machines gives it one worker.
 
 ### HTTP proxy helpers (from `/opt/sre/lib/http_proxy.py`)
 
@@ -1414,6 +1715,33 @@ Helpers of the MariaDB lab (`lab/sre/_DRAFT_misc/mariadb.py`: the service and op
 
 Facts worth knowing (Debian 13, MariaDB 11.8.9, measured on s14): the defaults are `max_connections` 151, `max_allowed_packet` 16M, `utf8mb4` / `utf8mb4_uca1400_ai_ci`, `local_infile` on (the 11.8 client sends local files), `secure_file_priv` refusing `LOAD DATA INFILE` (1290); `/var/log/mysql` does not exist; `JSON_VALUE` returns `1` for a JSON `true`; `simple_password_check` refuses a weak password with 1819, and a `CREATE USER` without password too; mariabackup writes `mariadb_backup_checkpoints` (`full-backuped`, then `log-applied` after `--prepare`) and `mariadb_backup_binlog_info`; `mariadb-binlog --stop-datetime` stops at the first event at or after the time, the header events of the file included, so events stamped in the past with `SET TIMESTAMP` cannot be cut by time (the lab writes the warehouse history in real time, with gaps of 1.5 s around the accident); a dump of the database `mysql` replayed without `FLUSH PRIVILEGES` (`mariadb-dump --flush-privileges`) leaves the accounts unknown to the server, and the first replicated statement about one of them stops the replica (`Operation ALTER USER failed`); after a restart of the primary the replica reconnects after `MASTER_CONNECT_RETRY` (60 s); a data directory owned by root stops the start (`Can't create/write to file './ddl_recovery.log'`) before an unknown option does; a TLS key the user `mysql` cannot read stops it too; without the company certificate a client with `--ssl-verify-server-cert` gets `ERROR 2026 ... self-signed certificate`.
 
+### File services helpers (from `/opt/sre/lib/samba.py`, `/opt/sre/lib/ftp.py` and `/opt/sre/lib/pxe.py`)
+
+Helpers of the file services lab (`lab/sre/_DRAFT_misc/file-services.py`: a Samba server for a team with its accounts, a group share and a public share; `smbclient` and a permanent `mount.cifs` with a credentials file; vsftpd with explicit FTPS behind a stateful nftables firewall, the passive range and the FTP conntrack helper; a network boot server, tftpd-hpa + ISC DHCP + nginx, that answers BIOS, UEFI and iPXE clients differently; three services with one fault each to repair; bonus SMB 3 only, signed and encrypted; image `sysreseval/identity13` since 1.46: Samba 4.22, cifs-utils, vsftpd 3.0.5, lftp, tftpd-hpa, tftp-hpa, the iPXE boot programs). Every access is tried from a hidden client, and a refusal counts only once the matching access works: an untouched project scores 0. `container_engines = ("kathara", "kathara-kvm")`: `mount.cifs` needs a machine that is really root. Every grading command is one line (a command is cut at its newlines on its way to a machine).
+
+**SMB (`samba.py`, and the probe `smb_probe.py` copied to a machine by `install_smb_probe()`):**
+
+- sessions: `smb_session_cmd(host, share, user, password, commands=, upload=, download=, max_protocol=)` (one `smbclient -c` run; `user=None` is a guest, `-N`; `upload` = a local path and the line of text to put in it first, `download` = a local path printed after `FILE_MARK`) + `parse_smb_session()` → `SmbSession` (`answered`, `negotiated`, `session_refused`, `tree_refused`, `connected`, `wrote(name)`, `fetched(name)`, `denied(name)`, `content`, `statuses`); `smb_session()` registers and parses in one call;
+- the shares a server announces: `smb_list_cmd()` + `parse_share_list()` (`SmbShare`: name, kind, comment, from `smbclient -g -L`);
+- what the server negotiates, without any client library: `smb_negotiate_cmd(host, dialects)` + `parse_smb_negotiate()` → `SmbNegotiation` (`connected`, `ok`, `refused`, `dialect`, `signing_required`, `encryption_capable`), an SMB 2 NEGOTIATE written by hand in `smb_probe.py` (`SMB2_DIALECTS`, `SMB3_DIALECTS`); `smb_capture_cmd(host, share, user, password, name, text)` + `parse_smb_capture()` → `SmbCapture` (a file written through `smbclient` while the probe listens on its own interface: `written`, the SMB 3 transform headers counted in `transform`, the file name and its text looked for in clear, `name_seen` / `text_seen`; `encrypted`), `smb_negotiate()` / `smb_capture()` register and parse;
+- the server side: `TESTPARM_CMD`, `parse_smb_conf()` (sections and options, names folded as Samba reads them), `smb_bool()`, `render_share()` / `render_smb_conf(shares, global_options)` (`GLOBAL_OPTIONS`: a stand-alone server without printers), `samba_password_cmd(user, password)` (`smbpasswd -s -a`), `share_file_stat_cmd()` / `share_file_write_cmd()` / `share_file_remove_cmd()` + `parse_stat()` (owner, group and mode of what a session created, read on the server);
+- the client side: `findmnt_cmd()` + `parse_findmnt()`, `parse_fstab()`, `mount_at(mounts, target)` (`Mount`: source, target, type, options), `parse_mount_options()`, `unc_parts()`, `mode_value()`, `render_cifs_fstab_line()`, `render_credentials()` / `parse_credentials()`, `cifs_credentials_cmd(target)` + `parse_cifs_credentials()` (`CredentialsFile`: the file an fstab line names, its owner, group and mode, the user name it holds, `private`; the password is never printed), `mount_credentials()`, `mount_has_password()`.
+
+**FTP (`ftp.py`):**
+
+- `ftp_curl_cmd(host, path, user=, password=, tls=, cacert=, name=, active=, upload=, quote=, head=, list_only=, max_time=12, connect_timeout=8)` (one `curl -v` run whose dialogue is kept; `user=None` is anonymous, `tls=True` requires explicit FTPS, `name` is the server name the certificate is checked against, `upload` = a local path and its line of text) + `parse_ftp_curl()` → `FtpTransfer` (`exit_code`, `ok`, `replies`, `codes`, `replied(code)`, `commands`, `sent(verb)`, `answered`, `logged_in`, `login_refused`, `tls`, `certificate_ok`, `passive_ports`, `body`); `ftp_curl()` registers and parses. The timeouts are longer than vsftpd's delay before a `530`: a shorter one reads a refusal as a server that does not answer;
+- a firewall seen from outside: `tcp_from_port_cmd(dst_ip, port, source_port=20)` + `parse_tcp_verdict()` (`open`, `refused` or `dropped` for a connection made **from** a chosen source port: what tells a conntrack helper from a rule that accepts source port 20), `tcp_from_port()`;
+- `parse_vsftpd_conf()`, `vsftpd_enabled()`, `render_vsftpd_conf(options, base=VSFTPD_BASE)`.
+
+**Network boot (`pxe.py`, and the client `pxe_probe.py` copied by `install_pxe_probe(net_scheme, machine, command_iface=)`, which also installs the students' command `pxe-boot-test` when an interface is given):**
+
+- `pxe_boot_command(iface, clients=PXE_CLIENTS)` + `parse_pxe_boot()` → `{kind: PxeClient}` for `bios`, `uefi` (architecture 7), `uefi-bc` (9) and `ipxe` (user class `iPXE`): the DHCP offer (`offered`, `server`, `siaddr`, `filename`), the boot program fetched by TFTP and recognised by its SHA-256 among those of `/usr/lib/ipxe` (`program`, `program_family`), and for iPXE the script fetched by HTTP or TFTP, read (`script`, `script_shebang`, `kernel`, `kernel_args` / `argument_words`, `initrds`, `boot`, `problems`) with each file it names downloaded (`PxeDownload`: `ok`, size, SHA-256, error, HTTP status) and `loop` when iPXE is given a boot program again; `pxe_boot()` registers and parses. The client is standard library only: DHCP frames from `dhcp_probe.py` (its `build_request()` takes extra `options=` and `parameters=`, its replies carry `sname`, `file`, `tftp_server_name`, `bootfile_name`), TFTP with the `blksize` and `tsize` options, relative names of a script resolved against its URL;
+- stand-in boot files derived from a seed, never stored: `boot_file_bytes(seed, name, size)`, `boot_file_sha256()`, `boot_file_command(seed, name, size, path)` (writes the same bytes in a machine);
+- `tftp_fetch_cmd(host, name)` + `parse_tftp_fetch()` → `TftpFetch` (`exit_code`, `ok`, `sha256`, `size`, `answered`, `refused`; `TFTP_NOT_FOUND`, `TFTP_TIMEOUT`), `tftp_fetch()`;
+- `render_pxe_dhcp_options(next_server, bios_file, efi_file, ipxe_url)` (the `if exists user-class … elsif option arch …` block of `dhcpd.conf`) with `ARCH_DECLARATION`, `render_ipxe_script(kernel, initrd, arguments)`, `render_tftpd_default()` / `parse_tftpd_default()`.
+
+Facts worth knowing (Debian 13, measured on a Kathara host): a Samba share writable in `smb.conf` still refuses a write when the Unix directory does not allow it (`NT_STATUS_ACCESS_DENIED opening remote file`); `server min protocol = SMB3` means 3.1.1, and a default server answers 3.1.1 without requiring signing; vsftpd refuses a chroot whose root is writable (`500 OOPS`), answers `530` to a clear login when `force_local_logins_ssl=YES`, and waits a few seconds before a `530`; `/etc/nftables.conf` of a router must replace its own table only, never `flush ruleset` (the machine also holds the NAT table of the engine); `nf_conntrack_ftp` and `cifs` are loaded on the host at the first use; tftpd-hpa answers *File not found* for a name outside its root, *Permission denied* for a file its account cannot read (curl exits 68 and 71), and does not start when `TFTP_USERNAME` names no account; `isc-dhcp-server` needs `INTERFACESv4` in `/etc/default/isc-dhcp-server`; a machine of the Podman engine cannot mount a CIFS share.
+
 ### VRRP / keepalived helpers (from `/opt/sre/lib/vrrp.py`)
 
 ```python
@@ -1463,7 +1791,7 @@ Facts worth knowing (verified in the running lab on 2026-11-11 and 12, Asterisk 
 
 - a REGISTER for an unknown account or with a wrong password gets `401` again; an AOR left at `max_contacts = 0` (the default) refuses every REGISTER with `403`; an endpoint without `allow` refuses every call with `488`;
 - with `direct_media = yes` (the default) both parties get a re-INVITE right after the answer and the RTP flows phone to phone; with a phone behind a NAT this sends the other party to its private address (and the later BYE is lost);
-- a new TLS transport is only opened when Asterisk restarts, not by `pjsip reload`;
+- `core reload` opens a new TLS transport; one that is already open keeps its address and port until Asterisk restarts (`pjsip reload` is an alias of `res_clialiases`: without this module the command does not exist);
 - `media_encryption = sdes` refuses a plain `RTP/AVP` offer with `488`, and an endpoint without it refuses `RTP/SAVP`;
 - baresip finds `~/.baresip` through `$LOGNAME` or `$USER`, which a `docker exec` shell does not set: the image puts a wrapper in `/usr/local/bin`.
 
@@ -1490,6 +1818,84 @@ Facts worth knowing (verified in the running lab on 2026-11-18, FreeRADIUS 3.2.1
 - the `totp` module only works in `authenticate` (`&control:TOTP-Secret`, `&request:TOTP-Password`);
 - `pam_radius_auth` sends the NAS-IP-Address of the device: a `huntgroups` line on it works;
 - sshd builds its GSSAPI acceptor name from the short hostname (`host/srv`): with a keytab for `host/srv.corp.lan`, `GSSAPIStrictAcceptorCheck no` is needed; `kadmind` restarted on the KDC while another machine runs `kadmin` gives `Communication failure with server` (put those commands in a later step).
+
+### ISP access helpers (from `/opt/sre/lib/isp_access.py` and `/opt/sre/lib/pppoe_probe.py`)
+
+```python
+from isp_access import (render_pppoe_server_options, pppoe_server_cmd, render_secrets, render_peer, get_ppp_links,
+                        install_pppoe_probe, pppoe_dial, echo_check, iperf3_check, pppoe_probe_spec, pppoe_probe,
+                        render_kea_dhcp6, parse_kea_leases, kea_prefix_holder, render_dhcp6c_conf, delegated_subnet,
+                        cgn_capacity, cgn_block, cgn_index, render_cgnat, cgnat_generator_script, abuse_login,
+                        render_shaping_script, rate_within, accounting_record, render_mss_clamp, download_cmd,
+                        render_dhcpd_option82, dhcrelay_option82_cmd)
+```
+
+Helpers of the ISP access lab (`lab/sre/_DRAFT_misc/isp-access.py`: a PPPoE server and a subscriber's box, subscribers authenticated and accounted by RADIUS, a prefix delegated by Kea to a router that numbers its LAN from it, carrier-grade NAT with one block of ports per subscriber, a rate per subscriber read from a RADIUS attribute, four faults to find, and as a bonus one DHCP pool per line chosen by option 82). The image `identity13` ships ppp 2.5.2 with the files of its RADIUS client, rp-pppoe 4.0, Kea's DHCPv6 server and `wide-dhcpv6-client`. A machine that runs `pppd` must be `privileged`, and the lab declares `container_engines = ("kathara", "kathara-kvm")`: a rootless Podman machine has no `/dev/ppp`.
+
+**A subscriber the grader dials (`pppoe_probe.py`, copied to a hidden privileged machine by `install_pppoe_probe(net_scheme, machine, dial_tool=False)`):**
+
+- `pppoe_probe(grade, machine, pppoe_probe_spec(dials, interface="eth0", timeout=12), timeout=60)` runs every dial of the spec at once, each a `pppd` of its own (kernel-mode PPPoE, its own unit `ppp40`, `ppp41`…, never the default route of the machine), then the checks of each session that came up through that session alone, then hangs everything up and waits until no `pppd` is left. The spec must be built from the data of the lab only: the command is the same on every pass of `grade()`.
+- `pppoe_dial(id, user, password, auth="chap", checks=())`: `auth="chap"` refuses PAP (the password never leaves in clear), `"pap"` refuses CHAP, MS-CHAP and EAP: what a server that requires CHAP must turn away.
+- checks: `echo_check(id, host, port=80)` (the page of `server_echo.py`: the address and port the server saw, i.e. after any NAT), `download_check(id, url)`, `ping_check(id, host)`, `iperf3_check(id, host, port, kbit=, reverse=, udp=True)` (a UDP run offering `kbit`, or TCP with `udp=False`; the result is the rate the receiving end measured).
+- the result is a `ProbeRun` (`errors`, `started`, `ended`, `dial(id)`); a `Dial` has `rc`, `connected` (an access concentrator answered), `up` (IPCP came up), `auth_failed` (pppd's status 19), `refused` (`connected and not up`), `local`, `peer`, `mtu`, `log` (the last lines of pppd) and `check(id)` / `ok(id)`.
+- with `dial_tool=True` the machine also gets the command `pppoe-dial LOGIN PASSWORD [--pap] [--interface ethN]`: a session in the foreground, for students to test a line with.
+
+**PPPoE files and commands:** `render_pppoe_server_options(radius=False, radattr=False)` (the options `pppoe-server` gives the `pppd` of each session), `pppoe_server_cmd(interface, local, first_remote, count, ac_name)` / `pppoe_server_restart_cmd(...)`, `render_secrets(accounts)` (`chap-secrets`), `render_peer(interface, login, extra=())`, `redial_cmd()`, `wait_ppp_cmd()`, and `get_ppp_links(grade, machine)` → `PppLink` objects (`name`, `mtu`, `local`, `peer`, `up`) from `ip -j addr show`.
+
+**RADIUS for subscribers** (with `radius.py`): `radiusclient_server_cmd(server)` and `render_radiusclient_servers(server, secret)` configure the client of pppd's `radius.so`; `accounting_record(records, status, login, address=None, since=None)` finds a Start or Stop record of `radius.get_detail_records()`; `plan_text(down, up)`, `render_shaping_script()` (an `ip-up.d` script that reads `Filter-Id` in the file `radattr.so` writes for the session and sets a `tbf` and an ingress policer) and `rate_within(measured, plan, low=0.7, high=1.15)`.
+
+**Prefix delegation:** `render_kea_dhcp6(interface, subnet, pool, delegated_len=56, reservations=[(duid, prefix)])`, `kea_leases_cmd()` + `parse_kea_leases()` (the lease file is a journal: the last row of a lease counts) + `kea_prefix_holder(leases, prefix)` (the DUID of an active lease), `render_dhcp6c_conf(wan, lan, sla_id)`, `dhcp6c_interface_cmd(wan)`, `duid_file_cmd(duid)` (gives `dhcp6c` a chosen DUID), `delegated_subnet(prefix, sla_id)`, `render_radvd_delegated(lan)`. The grader asks for a prefix itself with the IPv6 probe: `ipv6.dhcp6_query(id, duid=..., ia_pd=True, ia_na=False)`, whose replies carry `prefixes` (`Dhcp6Prefix`).
+
+**CGNAT with deterministic port blocks:** `cgn_capacity(block_size)`, `cgn_block(index, block_size)` → `(first, last)`, `cgn_index(port, block_size)`, `cgn_subscriber(network, index)`, `render_cgnat(network, public, block_size, count, oif)` (one nftables map `subscriber : public . first-last`, then the protocols without ports) and `cgnat_generator_script(...)`, a shell script that writes the same table byte for byte. The session log of an abuse report: `draw_line_sessions(rng, logins, indexes, day_start, shared)` (some addresses change hands twice in the day), `line_sessions(rows)`, `render_line_sessions(sessions, network)`, `session_holder(sessions, index, when)`, `abuse_login(sessions, block_size, port, when)`, `stamp(epoch)` (always UTC).
+
+**The path MTU black hole of a PPPoE line:** `render_mss_clamp(oif="ppp0", mss="rt mtu")`, and for the server side `render_www_nginx()`, `render_pmtu_blackhole()` (drops the ICMP errors path MTU discovery needs), `www_start_cmd()`, `download_cmd(host, port)` + `downloaded(output)`.
+
+**Fault families of a troubleshooting part:** `CPE_FAULTS` + `cpe_fault_files(fault, line, lan, login, password, wrong_password)`, `RADIUS_FAULTS` + `radius_fault_entry(fault, login, password, address, wrong_password, plan=None)`, `BNG_FAULTS` + `bng_fault(fault, address)` / `bng_fault_clear_cmd(address)`, `MSS_FAULTS` + `render_mss_fault(fault)`: each renders the working configuration with one thing wrong (`None`: nothing wrong).
+
+**IPoE and option 82:** `dhcrelay_option82_cmd(server, lines, uplink)` (`dhcrelay -a`: the circuit-id is the name of the interface the request came in by) and `render_dhcpd_option82(listen_net, subnet, router, lines)` (a class per circuit-id, a pool per class).
+
+Facts worth knowing (Debian 13, measured on a Kathara host): a client that offers PAP only to a server that requires CHAP ends with `LCP terminated by peer (peer refused to authenticate)`, and so does a client whose `user` has no line in its `chap-secrets`; a wrong password ends with pppd's status 19; `pppoe-server` reads its options file at each session (no restart after a change); without `noipv6` pppd logs `sif6addr_rtnetlink: Permission denied` on a machine without IPv6; `/var/run/radattr.pppN` exists only while the session is up; an `ip-up.d` script with a dot in its name is skipped by `run-parts`; FreeRADIUS 3.2.7 prints a BlastRADIUS warning at each request of pppd, which is harmless here; a session id reused while the former `pppd` is still closing fails with `Failed to connect PPPoE socket: 114`; with `INTERFACESv4=""` the unit `isc-dhcp-server` also starts a DHCPv6 server and ends as `failed`; Kea delegates a prefix and installs no route for it: the operator's router needs one.
+
+### 5G core helpers (from `/opt/sre/lib/fiveg.py` and `/opt/sre/lib/fiveg_probe.py`)
+
+```python
+from fiveg import (random_plmn, random_imsi, random_sd, random_nci, gnb_id, gnb_name, opc_from_op, home_network_key,
+                   to_yaml, amf_config, smf_config, upf_config, core_files, core_units, gnb_config, ue_config,
+                   subscriber, subscribers_js, load_subscribers_cmd, dbctl, install_probe, write_files,
+                   phone, ping_check, http_check, probe_spec, get_probe, get_nodes, get_sections, get_info,
+                   gnb_amf, ue_registered, ue_sessions, session_of, in_pool, parse_suci, nrf_cmd, nrf_profiles,
+                   profile_smf_info, parse_sctp, parse_udp_listeners, interface_addresses, route_device)
+```
+
+Helpers of the 5G core lab (`lab/sre/_DRAFT_misc/5g-core.py`: the subscribers of an operator, an AMF and its first cell, a phone with two PDU sessions, a UPF between N4, N3 and N6, a second slice with its own SMF and UPF, a cell and a phone that do not work, and as a bonus a phone that conceals its identity); image `sysreseval/mobile13` (init13 + Open5GS 2.8.0, MongoDB 9.0 with `mongosh`, `open5gs-dbctl`, UERANSIM 3.4.0 with the units `ueransim-gnb` and `ueransim-ue`; amd64 only). A 5G network is one chain, so each part of that lab has a seat of its own (one or two machines the students configure, as the packages ship them) and the rest of its chain on hidden machines: the helpers write those hidden cores, cells and phones, and read what a student's machine shows.
+
+**Phones the grader attaches (`fiveg_probe.py`, copied to a hidden machine as `/usr/local/sbin/sre-5g-probe` by `install_probe(net_scheme, machine)`):**
+
+- `get_probe(grade, machine, spec_path, timeout=60)` runs `sre-5g-probe attach`: every phone of the file is attached afresh (one `nr-ue` each), and the result is `{name: phone}` with `registered`, `refusal` (the cause of a reject), `sessions` (a list of `id`, `dnn`, `sst`, `sd`, `address`, `device`, `active`, `ambr_down` and `ambr_up` in kbit/s), `errors` (the last lines the phone logged) and `checks` (what each check got through the session of its DNN). Whatever the command printed, a phone is a dict and its `sessions` and `checks` are lists of dicts.
+- the file is `probe_spec([phone(name, imsi, mcc, mnc, key, op, gnb, sessions, op_type="OPC", checks=[...])], timeout=8)`; a check is `ping_check(dnn, target)` or `http_check(dnn, url)`. A name starts the names of the phone's TUN devices: a letter then at most ten of `a-z0-9_`, never twice in one file (a `ValueError`).
+- the other actions are units of the hidden machines (`probe_unit(description, args)`): `bench SPEC ADDRESS PORT` (a page that lists the phones and attaches the one asked for: what a student who provisions subscribers tests with), `beacon SPEC` (a phone that stays attached and asks a URL every few seconds: traffic to capture), `dn ADDRESS PORT WORD` (a data network that answers a code word and the address the request came from: NAT is told from routing), `gnb CONFIG NODE` (a cell started again until its NG Setup succeeds).
+
+**The files of a core:** `core_files(mcc, mnc, tacs, ngap_addresses, slices, smfs, upf=None, amf_name=, database=, scp_addresses=, hnet=)` gives every Open5GS file of a core in one machine (each function on the loopback address of the packages, the AMF also on the N2 addresses), `core_units(smfs, upf, database)` its units in starting order. `smfs` are the keyword arguments of `smf_config(sessions, upfs, info=, name=, address=, ...)`: a second SMF has a name and an address of its own and gets a unit; `info` (`(sst, sd, dnns)`) is what the NRF tells the AMF of it. `upf_config(sessions, gtpu_address, pfcp_address)`, `amf_config(...)`, `tun_netdev()` / `tun_network(gateways)` (the device `ogstun`) and `to_yaml(obj)` are also there for the solution of a part. A session is `(subnet, gateway, dnn)` or `(subnet, gateway, dnn, range)`.
+
+**The files of UERANSIM:** `gnb_config(mcc, mnc, nci, tac, link_ip, ngap_ip, gtp_ip, amf_addresses, slices)` and `ue_config(imsi, mcc, mnc, key, op, gnb_search_list, sessions, op_type="OPC", protection_scheme=0, home_public_key="", home_key_id=1)`; `gnb_id(nci)`, `gnb_name(mcc, mnc, nci)` and `ue_name(imsi)` give the names `nr-cli` knows the nodes by.
+
+**Subscribers:** `subscriber(imsi, key, opc=None, op=None, sessions=[{"dnn", "sst", "sd", "ipv4", "ambr"}])` is the document `open5gs-dbctl` writes, `subscribers_js(documents)` the `mongosh` script that makes the database hold exactly these, `load_subscribers_cmd()` waits for `mongod` and runs it; `dbctl(command, *args)` is one `open5gs-dbctl` command. `opc_from_op(key, op)` computes OPc (Milenage), `home_network_key(private_hex)` the public key of a home network key of profile A.
+
+**What an instance draws:** `random_plmn(used)` (a test MCC, never the PLMN of the shipped files), `random_imsi(mcc, mnc, used)`, `random_sd(used)`, `random_nci(used_gnb_ids)`.
+
+**Reading a machine:** `get_nodes(grade, machine, commands=("status",), amf_info=False)` runs the `nr-cli` commands on every node of the machine as one test and returns its sections (`nodes`, then one per node and command); `nodes(sections)` lists the nodes, `node_answer(sections, node, command)` parses an answer (`parse_nr_cli()`), `gnb_amf(sections, node)` is the AMF a cell is connected to, `ue_registered(status)`, `ue_sessions(ps_list)`, `session_of(sessions, dnn)`, `in_pool(address, pool)`, `parse_suci(suci)` (the scheme, the key id, the routing indicator and the scheme output of a stored SUCI). `get_sections(grade, machine, {name: command})` runs several commands as one test (`split_sections()`); `get_info(grade, machine, "gnb-info" | "ue-info" | "pdu-info")` reads an information page of the AMF or the SMF; `nrf_cmd("SMF")` + `nrf_profiles()` + `profile_smf_info()` read what a function registered in the NRF; `parse_sctp()` (`/proc/net/sctp/eps` and `assocs`), `parse_udp_listeners()` (`ss -Hlnu`), `parse_units()`, `interface_addresses()` and `route_device()` (the JSON of `ip`).
+
+Facts worth knowing (Debian 13, kernel 6.12, measured with the three engines):
+
+- The module `sctp` is loaded on demand by the first SCTP socket, also from a rootless machine. The device `ogstun` is made by systemd-networkd and must belong to the user of the UPF (`[Tun] User=open5gs` in the `.netdev` file); the UPF never sets its address.
+- An AMF answers NG Setup alone, without any other function. A cell of another PLMN or tracking area is refused with `NG Setup procedure is failed. Cause: misc/unknown-PLMN-or-SNPN`.
+- `nr-gnb` tries its AMF once: `is-ngap-up: true` of `status` stays after the AMF is gone, only `amf-info` (`state: CONNECTED`) proves the link. `gtpIp: 127.0.0.1` ends `nr-gnb` at once.
+- An SMF without `info` registers with no `smfInfo` and is then a candidate for every session of the core; among the UPFs it is associated with, an SMF takes the one of the DNN, and any of them when none has it.
+- An SMF gives a subscriber's static address without looking whether another phone holds it: `range` keeps the dynamic addresses of a pool away from the static ones.
+- **Several `nr-ue` processes in one machine race.** Each protects the set-up of its TUN devices against its own threads only: two processes whose sessions come up in the same millisecond pick the same device name (the first free `uesimtunN`) or the same route table id (the first one `/etc/iproute2/rt_tables` lacks), and the second fails to add its default route for good. The probe gives each phone a device prefix of its own (`tunName`) and writes the ids of its route tables before it starts, under a lock.
+- `nr-ue` sets the address of a TUN device before the link is up: a route added to it too early is refused. Its devices and routes go away at each restart of the phone.
+- A YAML error leaves an Open5GS unit `activating (auto-restart)`; the message is in `/var/log/open5gs/<function>.log`.
+- The information pages are `http://127.0.0.5:9090/gnb-info` and `/ue-info` (AMF) and `http://127.0.0.4:9090/pdu-info` (SMF); the NRF speaks HTTP/2 without TLS (`curl --http2-prior-knowledge`).
 
 ### SNMP helpers (from `/opt/sre/lib/snmp.py`)
 
@@ -1518,7 +1924,7 @@ from prometheus import (get_targets, get_rules, get_flags, compare_queries, matc
                         install_webhook_sink, install_prom_probe, render_prometheus_yml, to_yaml)
 ```
 
-Helpers of the Prometheus lab (`lab/sre/_DRAFT_misc/prometheus.py`: Prometheus 2.42, Alertmanager 0.25, node / blackbox / SNMP exporters). **Typed PromQL**: `compare_queries(grade, machine, [(id, typed, reference)])` evaluates both expressions **at one instant** inside the container (`lib/prom_probe.py`), and `matches_reference(expr, ref)` wants the same series (the labels of one included in the other's) and values within 5 %, with a non-empty reference; `mentions(typed, 'metric', 'function')` refuses a typed constant. **Rules**: `promtool_tests(grade, machine, {tag: promtool_test_doc(rule_file, series, tests)})` runs the students' rule file on invented series (`for:` and thresholds checked without waiting; `ALERTS` is queryable). **Alerting end to end**: `webhook_probe(grade, 'chat', spec, am_url)` runs `lib/webhook_sink.py probe` on the receiver's machine: four alerts posted with a nonce in their names (a new group each time), their notifications awaited, their inhibition read back. Demo application: `install_metrics_app()` (`lib/metrics_app.py`, counters growing at constant rates, so the expected values are known: `expected_rates()`, `expected_quantile()`). Facts: the classic interface is under `/classic/`; **Debian's `blackbox.yml` has no final newline** (`cat >>` breaks it); a reload with a broken file exits 0 and keeps the old configuration; Alertmanager alone needs `--cluster.listen-address=`.
+Helpers of the Prometheus lab (`lab/sre/_DRAFT_misc/prometheus.py`: Prometheus 2.42, Alertmanager 0.25, node / blackbox / SNMP exporters). **Typed PromQL**: `compare_queries(grade, machine, [(id, typed, reference)])` evaluates both expressions **at one instant** inside the container (`lib/prom_probe.py`), and `matches_reference(expr, ref)` wants the same series (the labels of one included in the other's) and values within 5 %, with a non-empty reference; `mentions(typed, 'metric', 'function')` refuses a typed constant. **Rules**: `promtool_tests(grade, machine, {tag: promtool_test_doc(rule_file, series, tests)})` runs the students' rule file on invented series (`for:` and thresholds checked without waiting; `ALERTS` is queryable). **Alerting end to end**: `webhook_probe(grade, 'chat', spec, am_url)` runs `lib/webhook_sink.py probe` on the receiver's machine: four alerts posted with a nonce in their names (a new group each time), their notifications awaited, their inhibition read back. Demo application: `install_metrics_app()` (`lib/metrics_app.py`, counters growing at constant rates, so the expected values are known: `expected_rates()`, `expected_quantile()`). Facts: the classic interface is under `/classic/`; Debian 12's `blackbox.yml` has no final newline (`cat >>` breaks it), Debian 13's has one; a reload with a broken file exits 0 and keeps the old configuration; Alertmanager alone needs `--cluster.listen-address=`.
 
 ### Central logs helpers (from `/opt/sre/lib/rsyslog.py`)
 
@@ -1529,6 +1935,57 @@ from rsyslog import (logger_cmd, append_marker_cmd, http_marker_cmd, syslog_mess
 ```
 
 Helpers of the central logs lab (`lab/sre/_DRAFT_misc/rsyslog.py`: rsyslog 8.2302, logrotate). Every message the evaluation sends carries the marker `sreprobe.<token>.<id>.<epoch>` (the sender's clock): `collect_lines()` + `fresh(lines, t0)` + `where(lines, id)` tell in which files each message of this evaluation landed. Senders: `logger_cmd()`, `append_marker_cmd()` (a line in an application file read by `imfile`), `http_marker_cmd()` (a request into an access log) and raw RFC 3164 messages over UDP, TCP or TLS from a hidden machine (`lib/syslog_probe.py`: `syslog_probe(grade, machine, [syslog_message(id, host, token, proto=, hostname=, tls={'ca', 'cert', 'key', 'server_name'})])`). `run_logrotate_sandbox()` forces the rotation of the students' first logrotate block rewritten for one directory of the probe (never the real files), `get_rotated()` reads where the next message went. Facts: one `imtcp` serves plain 514 and gtls 6514 with per-input parameters; `x509/name` accepts a client certificate whose extended key usage is serverAuth only; `imfile` reads a file from its beginning at its first start; without a HUP rsyslog keeps writing into the renamed file.
+
+### Observability helpers (from `/opt/sre/lib/observability.py`)
+
+```python
+import observability as o
+# demo services and probe copied into the machines (lib/obs_app.py, lib/obs_probe.py)
+o.install_app(ns, 'web'); o.install_probe(ns, 'web')
+# grade side
+o.markers(grade, 'web', spec)             # marked requests / lines awaited in Loki → Markers
+o.compare_logql(grade, 'obs', loki, [(id, 'metric' | 'log', typed, reference)])
+o.compare_recorded(grade, 'slo', [(id, recorded series, reference)])
+o.grafana_state(grade, 'grafana', spec)   # data sources, dashboard, panel queries → GrafanaState
+o.promtool_scenarios(grade, 'alerting', o.burn_scenarios())
+o.traces(grade, 'store', spec)            # traces marked with a nonce, from Jaeger's API v3 → Traces
+o.matches(expr, ref, rel_tol=1e-6)        # same series, non-empty reference
+```
+
+Helpers of the observability lab (`lab/sre/_DRAFT_misc/observability.py`, image `observability13`: Grafana OSS 13,
+Loki 3, Alloy, the OpenTelemetry Collector `otelcol` 0.167 and Jaeger v2 on top of monitoring13).
+
+- **Demo services** (`lib/obs_app.py`, standard library): `shop` (behind nginx, virtual hosts, a logfmt log,
+  `shop_http_requests_total{vhost,path,code}` and a duration histogram on a port of their own), `orders` (one JSON
+  line per event, debug lines, metrics on `/metrics`, a degraded mode switched by a file), `store` (the services
+  frontend → cart → payment with a small OpenTelemetry SDK of their own: OTLP/HTTP with the JSON encoding, the W3C,
+  B3 and B3-multi propagators, the `OTEL_*` variables; settings that make one span slow), `load` (the load
+  generator, whose own lines go to Loki). Every request is real and its outcome drawn, so the grader never knows
+  the values in advance: it compares the student's query and its reference **at one instant**. The counters of
+  known label sets start at 0 (a ratio is 0, not missing, before the first error).
+- **The probe** (`lib/obs_probe.py`, one JSON line per action): `logql` (typed LogQL and reference at one instant,
+  a log query counted with `count_over_time`), `recorded` (a recording rule read, and its reference evaluated, at
+  the instant of its last evaluation: `max(timestamp(...))`), `markers` (a nonce drawn in the container, marked
+  requests sent and lines appended, possibly back-dated, then awaited in Loki; the label sets of the streams; a
+  metric read before and after), `grafana` (the API: data sources and their health, the dashboard of a uid with
+  its panels and variables, each panel query evaluated with the dashboard variables replaced), `jaeger` (requests
+  sent with the nonce in a header, then the traces holding it read from `/api/v3/traces`; per service, the traces
+  of the window and the longest span of each name), `alloy` (the health of each component).
+- **Reference files**: `alloy_web()`, `alloy_api()`, `grafana_datasources()`, `GRAFANA_PROVIDER_YAML`,
+  `grafana_dashboard()`, `slo_rules()` / `slo_references()`, `burn_rules()` (the multi-window, multi-burn-rate
+  table of Google's SRE workbook), `alertmanager_yml()`, `otelcol_config()`; `burn_scenarios()` gives seven
+  `promtool test rules` documents (healthy, an outage that must page then stop, a medium burn caught by the 6 h /
+  30 min pair only, a slow burn that opens a ticket, a one-minute spike that must not page) that fail the usual
+  wrong answers (one window only, no 6 h pair, no ticket).
+
+Facts measured with observability13 1.43 (2026-12-15): Loki 3 adds a label `service_name` to every stream (and a
+`detected_level` to the query results), so `{service_name=~".+"}` finds every stream; it accepts a line 5 minutes
+old; Alloy's account is in `adm` and `systemd-journal`, its metrics from `stage.metrics` take the prefix
+`loki_process_custom_`; Jaeger 2.23 serves only its API v3; otelcol 0.167 calls its exporters `otlp_grpc` /
+`otlp_http` (`otlp` still accepted), has no `resource` / `attributes` processor in its core distribution (`transform`
+does it) and warns that the `batch` processor is deprecated (batching goes into the exporter: `sending_queue:
+batch:`); Alertmanager alone needs `--cluster.listen-address=`; Grafana 13 needs its panel plugin `canvas`, and
+runs offline once `preinstall_disabled` and the update checks are off.
 
 ### NetFlow helpers (from `/opt/sre/lib/netflow.py`)
 
@@ -1771,8 +2228,9 @@ from static_routes import (route_prefix, route_type, route_metric, route_gateway
                            static_routes, null_routes, longest_match, minimal_cover, exact_cover,
                            get_route_get, get_interfaces_routes, stanza_has_route, get_sysctls,
                            get_sysctl_files, get_addresses, carrier_cut_cmd, ping_series_rtt_cmd,
-                           ping_rtts, ping_losses)
-from frr import (parse_static_route, get_frr_route_candidates, frr_config_body, transplant_frr_config_cmd)
+                           ping_rtts, ping_losses, frr_static_routes)
+from frr import (parse_static_route, get_frr_route_candidates, frr_config_body, transplant_frr_config_cmd,
+                 get_nht, parse_nht, nht_resolve_via_default)
 ```
 
 What `policy_routing`, `arp`, `traceroute`, `net_config` and `ping` did not read for static routing. The routes themselves come from `policy_routing.get_route_tables(grade, m)` (`ip -j route show table all`).
@@ -1781,16 +2239,17 @@ What `policy_routing`, `arp`, `traceroute`, `net_config` and `ping` did not read
 |----------|---------|
 | `route_prefix(route)` / `route_type` / `route_metric` / `route_gateways` / `route_flags` | the destination of a route of `ip -j route` as an `IPv4Network` (`default` is 0.0.0.0/0, a host route is printed without `/32`), its type (`unicast` without a `type` key), its metric (0 when none), its gateways, its flags (`onlink`, `linkdown`) |
 | `routes_for(routes, prefix)` / `routes_via(routes, gateway)` / `static_routes(routes)` / `null_routes(routes)` | the routes of exactly a prefix, through a gateway, written with `ip route add … via` (no `protocol` key: not the kernel's, not FRR's), and `{prefix: type}` of the `blackhole` / `unreachable` / `prohibit` routes |
+| `frr_static_routes(routes)` | the routes FRR's staticd installed through zebra (`proto static`, metric 20, a `nhid`): unicast, multipath (`nexthops`) and null routes (`blackhole` for `blackhole` / `Null0`, `unreachable` for `reject`) |
 | `longest_match(prefixes, address)` / `minimal_cover(networks)` / `exact_cover(prefixes, targets)` | the prefix a lookup chooses, the fewest prefixes holding exactly a set of networks (`collapse_addresses`), whether a set of summaries holds exactly its networks |
-| `get_route_get(grade, m, dest, source=None)` | `ip -j route get`: `{dst, gateway, dev, prefsrc, type, cache, redirected}`, `{}` when there is no usable route (an `unreachable` destination makes `ip` fail) |
+| `get_route_get(grade, m, dest, source=None, ipproto=None, sport=None, dport=None)` | `ip -j route get`: `{dst, gateway, dev, prefsrc, type, cache, redirected}`, `{}` when there is no usable route (an `unreachable` destination makes `ip` fail); with a flow (`ipproto='udp', sport=…, dport=…`) the next hop a multipath route gives it: the same for every flow with `net.ipv4.fib_multipath_hash_policy` 0, spread over the next hops with 1 |
 | `get_interfaces_routes(grade, m)` / `stanza_has_route(routes, iface, prefix, gateway, metric=None)` | the `up` / `post-up` `ip route add` lines of each `inet` stanza of `/etc/network/interfaces` (and `interfaces.d`), with their metric and type, plus the `gateway` option |
 | `get_sysctls(grade, m, names)` / `get_sysctl_files(grade, m)` | the current values of some sysctls (one `sysctl -e` command), the settings of `/etc/sysctl.conf` and `/etc/sysctl.d/*.conf` (the last one of a name wins) |
 | `get_addresses(grade, m, dev)` | `[(address, prefixlen)]` of an interface (`ip -j -4 addr show dev`) |
 | `carrier_cut_cmd(dev, delay, seconds)` / `ping_series_rtt_cmd(dest, count, interval, source=None)` / `ping_rtts(output)` / `ping_losses(output)` | a link cut that ends by itself (`setsid -f`: launch it one grading step before the pings), a ping series printing each reply, the round-trip times of its replies (a reply slower than the delay of a backup link came through it), the requests left without reply |
 
-In `frr.py`: `parse_frr_config()` also fills `static_route_details` (`parse_static_route()`: `prefix`, `nexthop`, `interface`, `distance` (1 by default), `tag`, `bfd`, `bfd_profile`, `bfd_multihop`); `get_frr_route_candidates(grade, m, prefix)` gives every route zebra keeps for a prefix with its `distance` and `selected` (`get_frr_routes()` keeps the selected one only, a floating static route waits beside it); `transplant_frr_config_cmd(running_config, wait_bfd=15)` writes a `show running-config` (`frr_config_body()` drops vtysh's header) to `/etc/frr/frr.conf` of another router, restarts FRR and waits for a BFD session: the hidden copy of a site gets the configuration a student wrote this way.
+In `frr.py`: `parse_frr_config()` also fills `static_route_details` (`parse_static_route()`: `prefix`, `nexthop`, `interface`, `distance` (1 by default), `tag`, `bfd`, `bfd_profile`, `bfd_multihop`); `get_frr_route_candidates(grade, m, prefix)` gives every route zebra keeps for a prefix with its `distance` and `selected` (`get_frr_routes()` keeps the selected one only, a floating static route waits beside it); `transplant_frr_config_cmd(running_config, wait_bfd=15)` writes a `show running-config` (`frr_config_body()` drops vtysh's header) to `/etc/frr/frr.conf` of another router, restarts FRR and waits for a BFD session: the hidden copy of a site gets the configuration a student wrote this way. For static routes managed in FRR (the third static routing lab): `get_frr_route_candidates(..., details=True)` adds to each next hop `recursive` (a next hop on no link, resolved through another route), `resolver` (the next hop of the link that resolves it) and `blackhole` / `reject`, and to each route `null` (`'blackhole'` / `'reject'` / `None`); `get_nht(grade, m)` / `parse_nht(data)` read zebra's next-hop tracking (`show ip nht json`: `{address: {resolved, protocol, prefix, nexthops, clients}}`), `nht_resolve_via_default(data)` its `resolveViaDefault`; `parse_frr_config()` also gives `ip_forwarding` (False after `no ip forwarding`) and an interface's `description` and `shutdown`.
 
-Measured on Debian 13 (kernel 6.12, iputils, FRR 10.3), with the Docker and the Podman engines alike: `sysctl -w` needs `/proc/sys` remounted first (`net_config.REMOUNT_PROC_SYS_CMD`, which `set_ip_forward()` runs); a forwarded packet hitting an `unreachable` route gets `From <router> … Destination Host Unreachable`, a `prohibit` route `… Packet filtered`, a `blackhole` route nothing; `ip link set ethN down` removes the routes through `ethN` and `up` does not bring them back, while the neighbour, whose link stays up, keeps sending into it; cutting a bridge between two routers changes neither their carrier nor their routes (the next hop turns `FAILED` in `ip neigh` after some seconds of traffic); `ifup` after `ip link set up` answers *already configured*, `ifdown; ifup` adds the `up` routes again; `send_redirects` and `proxy_arp` count when set on the interface **or** on `all`; a host with forwarding off accepts a redirect (`cache <redirected> expires 300sec`); a static route of FRR with `bfd` fails over in about 0.9 s with the default timers (7 to 9 of 90 pings lost over a 4 s cut, against 39 without BFD) and 0.3 s at 100 ms × 3; `systemctl restart frr` takes 1 s and a BFD session is up 2 s later; a route added with `ip route add` wins over FRR's in the kernel (FRR installs its routes with metric 20). Example: `lab/sre/_DRAFT_misc/static_routing2.py`.
+Measured on Debian 13 (kernel 6.12, iputils, FRR 10.3), with the Docker and the Podman engines alike: `sysctl -w` needs `/proc/sys` remounted first (`net_config.REMOUNT_PROC_SYS_CMD`, which `set_ip_forward()` runs); a forwarded packet hitting an `unreachable` route gets `From <router> … Destination Host Unreachable`, a `prohibit` route `… Packet filtered`, a `blackhole` route nothing; `ip link set ethN down` removes the routes through `ethN` and `up` does not bring them back, while the neighbour, whose link stays up, keeps sending into it; cutting a bridge between two routers changes neither their carrier nor their routes (the next hop turns `FAILED` in `ip neigh` after some seconds of traffic); `ifup` after `ip link set up` answers *already configured*, `ifdown; ifup` adds the `up` routes again; `send_redirects` and `proxy_arp` count when set on the interface **or** on `all`; a host with forwarding off accepts a redirect (`cache <redirected> expires 300sec`); a static route of FRR with `bfd` fails over in about 0.9 s with the default timers (7 to 9 of 90 pings lost over a 4 s cut, against 39 without BFD) and 0.3 s at 100 ms × 3; `systemctl restart frr` takes 1 s and a BFD session is up 2 s later; a route added with `ip route add` hides FRR's route of the same prefix (zebra sees it as a kernel route of distance 0, selects it before a static route of distance 1 whichever came first, and leaves FRR's route out of the kernel). On FRR 10.3 also: a static route whose next hop resolves nowhere is not even listed by `show ip route`; a next hop on a link but bound to another interface is `inactive`; distance 255 is never installed; the `traditional` defaults resolve next hops through the default route; an interface set down then up gets FRR's routes back by itself; `hostname` typed in vtysh changes only that vtysh's prompt; `service integrated-vtysh-config` typed in vtysh lasts until vtysh exits, and without it in `/etc/frr/vtysh.conf` `write memory` writes the files of the daemons, which FRR ignores at start when `frr.conf` exists; `systemctl reload frr` (frr-reload.py) applies an edited `frr.conf` without restarting the daemons. Examples: `lab/sre/_DRAFT_misc/static_routing2.py` (the kernel), `static_routing3.py` (FRR and vtysh).
 
 ### Bonding, LACP and LLDP helpers (from `/opt/sre/lib/bonding.py` and `/opt/sre/lib/lldp.py`)
 
@@ -2183,6 +2642,50 @@ reach, and every lookup of a missing service waits for a timeout. A Docker host 
 container (`image_weights`), 400 to 500 MiB with the containers of a lab. Examples: `lab/sre/_DRAFT_misc/docker.py`,
 `lab/sre/_DRAFT_misc/docker-compose.py`.
 
+### Podman helpers (from `/opt/sre/lib/podman_helpers.py`)
+
+Since version 1.44 a machine of the image `sysreseval/devops13` is also a Podman host (Debian 13's podman 5.4,
+skopeo, podman-compose, netavark and aardvark-dns, passt, uidmap), rootful and rootless: give it `"privileged":
+True` and `"entrypoint": "/sbin/init"`. A rootless user of such a machine needs the standard subordinate ranges
+(65536 ids above 100000), which a machine of the Podman engine (65536 ids in all) cannot give: a lab with rootless
+users declares `container_engines = ("kathara", "kathara-kvm")`.
+
+```python
+from podman_helpers import (prepare_host, load_images, as_user, add_user_cmd, linger_cmd, quadlet_reload_cmd,
+                            wait_http_cmd, snapshot_cmd, parse_snapshot, units_cmd, parse_units, unit_generated,
+                            files_cmd, parse_files, subid_entries, registry_cmd, parse_registry, scratch_pull_cmd,
+                            parse_scratch_pull, same_image)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `prepare_host(ns, m, step)` | waits for systemd, makes `/` a shared mount (a Kathara machine's is private: every rootless command would warn) and sets `net.ipv4.ip_unprivileged_port_start` back to the kernel's 1024 (Docker gives its containers 0) |
+| `load_images(ns, m, user=None, repositories=(), step)` | `sre-podman-load`: the Docker Hub tarballs of the image loaded into root's store or *user*'s, with the aliases of `sre-docker-load` (`docker.io/library/nginx:alpine`, `alpine:latest`...) |
+| `as_user(user, cmd)` | the command in a login session of *user* (`runuser -l`: pam_systemd gives it its runtime directory and user manager, as `su -l` does) |
+| `add_user_cmd(user, start, count=65536, password=None)`, `subid_range(start)`, `linger_cmd(user)` | a user with exactly one subordinate range (`useradd -K SUB_UID_COUNT=0` + `usermod --add-subuids/--add-subgids`), its linger and a wait for its manager |
+| `quadlet_reload_cmd(units, user=None)`, `wait_http_cmd(url)` | `systemctl [--user] daemon-reload` then start the units; a bounded wait for an HTTP 200 |
+| `snapshot_cmd(user=None)` / `parse_snapshot(text)` | one command per store (root's, or a user's read with `runuser -u` and the user's runtime directory and bus, only when `/run/user/<uid>` exists: nothing is started for a user who has no session): containers (inspect), pods, networks, volumes, images, secrets, the registries of `podman info`, and for every running container what `/proc` and its cgroup say → `PodmanSnapshot`: `container(name)`, `pod`, `network`, `volume`, `image(ref)`, `image_by_id`, `members(pod)`, `by_label(key, value)`, `registry(location)`, `proc(container)` → `Proc` (`uid_map` lines, `first_map`, `host_uid(inside)`, `uid`, `cap_eff`, `net_ns`, `memory_max`, `pids_max`, `cpu_max`), `session` (False without a runtime directory); accessors `running`, `health`, `env`, `labels_of`, `restart_policy`, `create_command`, `published(c, port)`, `published_ports`, `pod_published`, `mount_at`, `networks_of`, `ip_on`, `healthcheck`, `on_failure`, `id_maps`, `subnets`, `has_subnet`, `same_net_ns(snap, containers)`, `secret_leaks` |
+| `units_cmd(units, user=None)` / `parse_units(text)`, `unit_generated(unit, source_dir)` | `systemctl [--user] show` (active state, unit file state, `SourcePath`, `FragmentPath`, `Restart`, `WantedBy`, `Requires`, `After`...) per unit; whether a unit is active and generated by Quadlet from a file of a directory |
+| `files_cmd(paths, user=None)` / `parse_files(text)`, `subid_entries(text, user)`, `ini_value` / `ini_values` | configuration files (globs; `~/` is *user*'s home), one block each, without their final newline; the ranges of a user in `/etc/subuid`; the keys of a unit or Quadlet file |
+| `registry_cmd(port, repositories, refs)` / `parse_registry(text)` | run on the registry's machine with skopeo: the tags of repositories, and per reference the manifest digest, the configuration digest (the image id) and the **raw** configuration (`skopeo inspect --config` alone converts to OCI and drops a `HEALTHCHECK`) → `RegistryView`: `image(ref)`, `config`, `labels`, `signed(ref)` (a sigstore attachment `sha256-<hex>.sig`) |
+| `scratch_pull_cmd(ref, open_policy=False, insecure=False)` / `parse_scratch_pull(text)`, `same_image(id, digest)` | a pull into an empty temporary store (vfs, removed afterwards) that proves what the machine's `registries.conf` (aliases, mirrors, insecure registries) and `policy.json` make of a reference without touching its stores; `open_policy` ignores the policy, `insecure` adds `--tls-verify=false` → `PullResult` (`ok`, `refused_unsigned`, `image_id`, `message`) |
+
+The image: the Podman layer is a RUN of its own of `images/devops13/Dockerfile`, after those of the earlier labs
+(`VERSION_devops13 := 1.44`; since 1.45 the layer of OpenTofu and OpenBao follows it); no Podman
+unit is enabled, netavark's DHCP proxy and firewalld reload links and `machines.target` are removed,
+`/etc/containers/containers.conf.d/sre-lab.conf` sets `apparmor_profile = "unconfined"` (the inner Podman never
+loads its profile into the host's kernel), `/var/lib/containers` is a `VOLUME` (rootful overlay on the host's
+filesystem); a rootless store on the overlay root of the machine works as it is. Measured with Podman 5.4.2 (Debian 13,
+kernel 6.12, Kathara, 2026-12-17): rootful and rootless containers, pasta ports, cgroup limits delegated to the user
+manager (`cpu memory pids`), the death of rootless containers at logout without linger, Quadlet (rootful and
+rootless, `.network` / `.volume` / `.kube`, `Notify=healthy`, `HealthOnFailure=kill`), `podman auto-update` from an
+insecure registry, sigstore signatures with `registry:3`, `--userns=auto`, `podman image scp`, the API socket with
+Docker's CLI and `docker compose`, `podman --connection` over SSH. Give the Podman hosts of a lab with rootless users
+a **default route**: pasta gives a rootless container the addresses of the interface of the default route, and
+without one it took `podman0` (root's bridge) once root ran a container, and the container's replies were lost.
+Examples: `lab/sre/_DRAFT_misc/podman1.py` (registries, images, signatures), `podman2.py` (rootless, user
+namespaces, pods), `podman3.py` (Quadlet, auto-update, the API).
+
 ### Kubernetes helpers (from `/opt/sre/lib/kube_helpers.py`)
 
 A machine of the image `sysreseval/devops13` (1.37 and later) is also a **k3s** node (v1.37.2+k3s1: API server,
@@ -2276,6 +2779,128 @@ about 1 s; checkout from the forge's mirror, flake8, pytest, `docker build` / `p
 `ssh` / `docker compose` to another machine; the packages of a public organisation pulled without authentication.
 Example: `lab/sre/_DRAFT_misc/cicd.py`.
 
+### OpenTofu helpers (from `/opt/sre/lib/tofu_helpers.py`)
+
+Since version 1.45 a machine of the image `sysreseval/devops13` has OpenTofu 1.13 (`tofu`, the package of its
+release) and the provider `kreuzwerker/docker` 4.7, unpacked as a filesystem mirror in
+`/usr/local/share/sre-tofu/providers`. The lab machines have no Internet access and that directory is none of those
+OpenTofu searches by itself: a CLI configuration (`~/.tofurc`) must name it, and `tofu init` then links a project to
+the mirror instead of copying the provider. The provider needs a Docker daemon: give the machine `"privileged": True` and
+`"entrypoint": "/sbin/init"`, and start the daemon with `docker_helpers.start_docker()`.
+
+```python
+from tofu_helpers import (cli_config, REQUIRED_PROVIDERS, write_project, init_cmd, apply_cmd, tofu_cmd,
+                          variables_env, holder_start_cmd, probe_cmd, parse_probe, env_of, sensitive_marks,
+                          raw_state_cmd, parse_raw_state, secret_scan_cmd, parse_secret_scan, holder_cmd,
+                          parse_holder, tfvars_values)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `cli_config(mirror=MIRROR_DIR)`, `CLI_CONFIG_FILE` | the text of `/root/.tofurc`: every provider of `registry.opentofu.org` from the mirror, never from the registry |
+| `REQUIRED_PROVIDERS` | the `terraform { required_providers }` block of the Docker provider, the first lines of every `.tf` file of a lab (root module and modules) |
+| `write_project(ns, m, directory, files, step)` | the files of a project (`{relative path: content}`) |
+| `tofu_cmd(directory, args, env=None, workspace=None)`, `init_cmd(directory)`, `apply_cmd(directory, env=None, workspace=None, options="")` | `tofu <args>` in a directory with `TF_IN_AUTOMATION` (and `TF_WORKSPACE`); `init` and `apply -auto-approve` for a state, their last lines only, `apply` never an error of the state |
+| `variables_env(variables)` | `{"TF_VAR_<name>": value}`: input variables given in the environment, so that a value is in no file |
+| `holder_start_cmd(directory, record, log, wait=40)` | starts `tofu apply` and leaves it at its prompt (its standard input is a FIFO nobody writes to): the state lock is held by a living process; *record* gets its pid and start time |
+| `probe_cmd(directory, env=None, workspace=None, plans=None, timeout=45)` / `parse_probe(text)` | one command per project, which changes nothing and does not wait for the state lock: the dependency lock file, the installed modules, the workspaces, `tofu show -json` (each resource with its address, a chosen set of values and its sensitive marks), `tofu output -json`, `tofu validate -json`, `tofu plan -detailed-exitcode -lock=false` (its exit status and its lines `Plan:`, `No changes`, `Error:`, `# address ...`), and one more plan per entry of *plans* (`{key: {variable: value}}`) → `Probe`: `present`, `status` (`present`, `empty`, `no workspace`, `missing`), `initialised`, `resources`, `managed(type, module)`, `named(type, name)`, `at(address)`, `module_source(call)`, `workspaces`, `current_workspace`, `outputs`, `valid`, `errors`, `plan` and `plans[key]` (`Plan`: `rc`, `text`, `clean`, `changes`, `refused`, `refused_by_validation()`). Nothing of OpenTofu runs in a directory without a `.tf` file, nor for a workspace that does not exist |
+| `env_of(resource)`, `sensitive_marks(value)` | the `env` of a `docker_container` resource as a dict; whether a `sensitive_values` entry marks anything |
+| `raw_state_cmd(directory, files=(STATE_FILE, BACKUP_FILE))` / `parse_raw_state(text)` | the state files read with `jq`, not through OpenTofu → `{file: RawState}`: `present`, `keys`, `encrypted` (`encrypted_data` and no `resources`), `key_provider(kind)` (`pbkdf2`, `openbao`) |
+| `secret_scan_cmd(directory, secrets)` / `parse_secret_scan(text)` | which files of a project (`.terraform` left out) hold each value of `{key: value}` in clear → `{key: [files]}`, `None` when the scan did not end; the values travel base64-encoded and an empty one is refused |
+| `holder_cmd(record)` / `parse_holder(text)` | whether the process of `holder_start_cmd` still runs: `alive`, `gone`, `none` |
+| `tfvars_values(text)` | the scalar assignments of a `terraform.tfvars` as `{name: text}` |
+
+The grader runs the same commands whatever the student did, and every one of them reads: `plan` is run with
+`-lock=false -input=false`, so an evaluation neither waits for an `apply` of the student nor answers a prompt. A
+project whose state is encrypted is read with its passphrase given in *env*. Measured with OpenTofu 1.13.13 and the
+provider 4.7.0 on docker-ce 29 (Kathara and Podman, 2026-12-24): `tofu init` from the mirror (the warning
+`Incomplete lock file information for providers` is expected); a `docker update` shown by the next plan as
+`~ restart = "no" -> "unless-stopped"` or `- memory = 80 -> null`, and an `apply` that cannot remove a memory limit
+from a living container (the plan keeps proposing it); a network imported in place by an `import` block when its
+`ipam_config` names the gateway (`1 to import, 0 to add`), a running container never (its import plans a
+replacement); workspaces under `terraform.tfstate.d/`; a state encrypted by `pbkdf2` + `aes_gcm` through a
+`fallback` to `unencrypted`, the backup of before left in clear; `moved` into a module and `removed` with
+`destroy = false` (`0 to add, 0 to change, 0 to destroy, 1 to forget`); the lock of the local backend held by the
+running process (`tofu force-unlock` answers `LocalState not locked`), while `show`, `validate` and `plan
+-lock=false` still read. Example: `lab/sre/_DRAFT_misc/opentofu.py`.
+
+### OpenBao helpers (from `/opt/sre/lib/bao_helpers.py`, `/opt/sre/lib/bao_probe.py` and `/opt/sre/lib/bao_app.py`)
+
+Since version 1.45 a machine of the image `sysreseval/devops13` has OpenBao 2.7 (`bao`, the Debian package of its
+release: the account `openbao`, its example `/etc/openbao/openbao.hcl`, `/opt/openbao/data`, an empty
+`/opt/openbao/tls`, the unit `openbao.service`, not enabled) and the `mariadb` client. A server needs systemd: give its machine
+`"privileged": True` and `"entrypoint": "/sbin/init"`. The API is served over TLS: the lab makes an authority and a
+certificate per server in `Data.generate()` (`tls.generate_ca_pem()`, `tls.generate_server_cert_pem()`) and puts the
+authority in the trust store of every machine that talks to a server.
+
+```python
+from bao_helpers import (address, server_config, operator_policy, trust_ca, install_probe, probe_cmd, parse_probe,
+                         seal_status_cmd, parse_seal_status, unit_cmd, parse_unit, audit_probe_cmd,
+                         parse_audit_probe, served_certificate_cmd, parse_served_certificate, file_modes_cmd,
+                         parse_file_modes, files_holding_cmd, parse_files_holding, seconds, networks,
+                         without_default, app_source)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `address(host, port=API_PORT)` | `https://host:8200` |
+| `server_config(name, cert_file, key_file, audit_file=AUDIT_FILE, static_seal_key_file=None)` | the text of `CONFIG_FILE` (`/etc/openbao/openbao.hcl`): integrated (raft) storage, the API over TLS on every address, a file audit device (`None`: no device), and with *static_seal_key_file* (32 random bytes, read by the account `openbao`) a seal that opens by itself at each start: the form of a server the lab gives, where no one types unseal keys |
+| `operator_policy(name="operator")` | the policy of the token a student gets on a given server: everything, except sealing or stepping down the server, reading its raw storage, rotating or rekeying its keys, generating a root token, listing the token accessors, changing the audit devices, and changing this policy itself (it may read both) |
+| `trust_ca(ns, m, ca_pem, step=1)` | the authority in `CA_FILE` and `update-ca-certificates`: `bao`, `curl`, `tofu` and Python then accept the certificates it signed without any option |
+| `install_probe(ns, m, step=1)` | copies `bao_probe.py` to `PROBE_PATH` (mode 0700) and makes `LAB_DIR` (0700), where the lab writes the root token of the server (`ROOT_TOKEN_FILE`) |
+| `probe_cmd(part, spec)` / `parse_probe(out)` | the command that asks the tool for one part (`PROBE_PARTS`: `kv`, `policies`, `database`, `approle`, `transit`, `pki`), the spec travelling base64-encoded → `Facts`: `ok`, `error`, `at(*keys, default=None)` (walks the document without ever raising), `status(*keys)` (an HTTP status, 0 without) |
+| `seal_status_cmd(host)` / `parse_seal_status(out)` | `GET /v1/sys/seal-status` without a token, the certificate checked against the trust store → `SealStatus`: `rc` (the exit status of curl: 7 nothing listens, 35 no TLS, 60 an authority that is not trusted), `initialized`, `sealed`, `shares`, `threshold`, `type`, `storage_type`, `version`, and `answered`, `unsealed` |
+| `unit_cmd(unit)` / `parse_unit(out)` | → `Unit`: `active`, `enabled`, `pid`, `user` (the account of the main process, read with `ps`) |
+| `audit_probe_cmd(host, nonce, audit_file=AUDIT_FILE)` / `parse_audit_probe(out)` | two requests with a token that does not exist to a path made of *nonce* (refused, and audited all the same), the lines of the audit file naming that path counted before and after → how many were added, `None` when the command did not run |
+| `served_certificate_cmd(host, port, name, ca_url)` / `parse_served_certificate(out)` | the certificate a TLS service presents for *name*, checked against the authority published at *ca_url* (the `ca/pem` of a PKI mount, read without a token) → `ServedCertificate`: `ca_fetched`, `verified` (the chain up to that authority and the name), `subject`, `names`, `not_before`, `not_after`, `common_name`, `lifetime_hours` |
+| `file_modes_cmd(paths)` / `parse_file_modes(out)` | → `{path: (mode, owner)}` of the files that exist |
+| `files_holding_cmd(directories, secrets)` / `parse_files_holding(out)` | which regular files under the directories (up to 1 MiB each, one file system) hold each value of `{key: value}` in clear → `{key: [paths]}`, `None` when the search did not end; the values travel base64-encoded |
+| `seconds(value)`, `networks(values)`, `without_default(policies)` | what the API answers in several forms, made comparable: a duration (`1200`, `"20m"`, `"1h30m"`) in seconds; the networks of a `*_bound_cidrs` field (an address alone is a /32); the policies of a token without `default` |
+| `app_source()`, `probe_source()` | the sources of `bao_app.py` and `bao_probe.py`, for a `file()` of a state |
+
+**The grader's tool, `bao_probe.py`.** A student of such a lab administers the given server, so no token of the grader
+may be read from a machine a student opens. The tool runs on the machine of that server, declared with
+`"allow_connection": False`: it reads the root token from `ROOT_TOKEN_FILE`, talks to `https://127.0.0.1:8200` and
+prints **one JSON document** per part, facts and never a verdict: `{"part": ..., "ok": true, ...}`, or
+`"ok": false` with an `error` when it could not work (no token file, a sealed server). What each part reads:
+
+| Part | Spec keys | Facts |
+|------|-----------|-------|
+| `kv` | `mount`, `path` | the mount (type, version), the metadata of the secret (`current_version`, `max_versions`, `custom_metadata`, each version deleted / destroyed), the current data, the status and data of version 1 |
+| `policies` | `auth`, `users` (`{role: {name, password}}`), `mount`, `allowed`, `list`, `restricted`, `other`, `probe`, `probe_other`, `probe_policy` | per user: the login (status, policies, TTL), then with the user's own token the status of a read, a list, a read of the restricted path and of another team's, a write and a write for the other team, `sys/mounts`, a policy write |
+| `database` | `mount`, `connection`, `role`, `host`, `database`, `table`, `admin`, `admin_password` | the connection and the role; credentials asked for (status, TTL, user name), tried with the `mariadb` client (a `SELECT`, an `INSERT` in a transaction rolled back, the grants), the lease revoked and the account tried again; the password of the sheet tried |
+| `approle` | `auth`, `role`, `policy`, `mount`, `path`, `other`, `login_address` | the role (policies, TTLs, bound networks), the secret, what a token of the policy alone reads and its capabilities, and a login tried with a secret-id of the tool through *login_address* (the address of the machine on the lab network: a role bound to the application's address refuses it) |
+| `transit` | `mount`, `key`, `state_key`, `policy`, `notes_mount`, `outbox` | both keys (versions, `min_decryption_version`), the ciphertext stored in the KV secret *outbox* decrypted, the capabilities of a token of the policy on seven paths, and from the audit file the policies of the tokens that were answered a data key of *state_key* |
+| `pki` | `mount`, `role` | the certificate of the authority (subject, CA flag, end) read without a token, the role |
+
+It leaves nothing behind: the tokens it gets are revoked, the database credentials are revoked in the same run (the
+server drops the account), what a write that passed created is deleted, the secret-id it generates is destroyed. The
+database passwords go to the client in `MYSQL_PWD`, never on a command line, and the document holds no token and no
+password.
+
+**The demo application, `bao_app.py`** (standard library alone, run by a systemd unit of the lab): an HTTP service
+that needs one secret. `API_KEY` in its environment is the old way; with `BAO_ADDR`, `BAO_ROLE_ID_FILE`,
+`BAO_SECRET_ID_FILE`, `BAO_SECRET_MOUNT` and `BAO_SECRET_PATH` it logs in with AppRole and reads the key
+`BAO_SECRET_KEY` (`api_key`) of a KV version 2 secret, again when its token is about to end. `GET /status` answers
+where the key comes from (`openbao`, `environment`, `none`) and, with OpenBao, the role and the policies of its token
+or the error of its last try; `GET /proof?nonce=N` answers `HMAC-SHA256(key, N)`, so the grader checks that the
+application holds the right key (`bao_app.proof_of(secret, nonce)`) without the key ever leaving. `--tls CERT KEY`
+serves one page over TLS instead (a certificate issued by the PKI engine).
+
+Measured with OpenBao 2.7.4 and MariaDB 11.8 (Kathara and Podman, 2026-12-24): the unit runs as the account
+`openbao` in a lab machine; a file audit device whose directory is missing leaves the service active and the server
+unusable once unsealed (`failed to setup audit table`); a restart seals a Shamir server again; a request with a
+token that does not exist is audited, like a refused one (an entry `response` with an `error`), and the audit file
+gives the policies of each token in clear; the login of a database account that was dropped is refused with the
+error **1045 or 1698**, by a hash of its name (MariaDB answers as it would for some existing account, and root is
+identified by its socket): a grader accepts both; an `INSERT` without the privilege is 1142; an AppRole login from
+an address outside `secret_id_bound_cidrs` is a status 400 (`unauthorized by CIDR restrictions`), and the API
+answers `token_bound_cidrs` without `/32` and the durations in seconds; a certificate of the PKI engine starts 30 s
+before it was asked (`not_before_duration`), so its lifetime is the TTL plus 30 s; OpenTofu's `key_provider
+"openbao"` needs `update` on `<mount>/datakey/plaintext/<key>` and `<mount>/decrypt/<key>` only, takes its token from
+`BAO_TOKEN`, and writes `key_provider.openbao.<name>` in the `meta` of the encrypted state. Example:
+`lab/sre/_DRAFT_misc/openbao.py`.
+
 ### NTP and chrony helpers (from `/opt/sre/lib/ntp.py` and `/opt/sre/lib/ntp_probe.py`)
 
 ```python
@@ -2364,6 +2989,42 @@ MACs; vsftpd needs `seccomp_sandbox=NO`, `isolate=NO`, `isolate_network=NO` in a
 inetutils-telnetd leaves its `inetd.conf` line disabled (`#<off>#`, through `tcpd`, not installed) and `-sV`
 names the service `telnet` without a product (the probes take about 45 s). Example:
 `lab/sre/_DRAFT_misc/scan-hardening.py`.
+
+### Denial-of-service helpers (from `/opt/sre/lib/dos.py`)
+
+```python
+from dos import (install_tcp_service, install_tcp_sink, set_backlog_and_syncookies, install_web_target,
+                 install_open_resolver, install_slowloris, synproxy_ruleset, conn_limit_ruleset,
+                 icmp_limit_ruleset, nginx_hardening, resolver_hardening_options, nft_load_cmd,
+                 syn_flood_probe_cmd, slowloris_probe_cmd, conn_limit_probe_cmd, reachable_cmd, parse_served,
+                 served, parse_conn_limit, icmp_flood_cmd, parse_ping_replies, dns_amplification_cmd,
+                 parse_dig_size, dns_flood_cmd, parse_dns_flood, dns_recursion_cmd, ruleset_has,
+                 nginx_directive_present, resolver_recursion_open, route_is_blackhole)
+```
+
+Helpers of the denial-of-service lab, where the student mounts a **capped** attack and then configures the
+mitigation. Every flood sends a bounded number of packets at a fixed interval (`hping3 -i uN`, `ping -i`), well
+under what a VDE link carries, so nothing leaves the lab. The grading is behavioural: a hidden machine launches the
+capped attack and, from a second source, tries a legitimate use of the service; an element scores when the defence
+is configured on the real target (read with the functions below, which wrap `firewall` / `quic` / `dns`) **and**
+the legitimate client is still served.
+
+| Function | Use |
+|----------|-----|
+| `install_tcp_service(ns, m, port=80)` / `install_tcp_sink(ns, m, port=80)` | an HTTP echo server (`server_echo_helpers`), or a listener that accepts and never closes (connections persist in conntrack for the per-source limit) |
+| `set_backlog_and_syncookies(ns, m, syncookies, backlog=64)` | the `initial` sysctls of a SYN-flood target (cookies off, a small backlog) |
+| `install_web_target(ns, m, worker_connections=64)` / `install_open_resolver(ns, m, zone, big_label, txt_chunks)` / `install_slowloris(ns, m)` | nginx with few worker connections (the slowloris target); bind9, open and authoritative for a zone with one large `TXT` record (the amplification target); the slowloris client copied onto the probe |
+| `synproxy_ruleset(port)`, `conn_limit_ruleset(port, limit)`, `icmp_limit_ruleset(rate)` | the reference nftables rulesets of the solutions; load one with `nft_load_cmd(ruleset)` (`printf \| nft -f -`, no file left); `synproxy` also needs `net.ipv4.tcp_syncookies=1`, `net.ipv4.tcp_timestamps=1` and `net.netfilter.nf_conntrack_tcp_loose=0` |
+| `nginx_hardening(limit, timeout)` / `resolver_hardening_options(zone)` | the nginx `http` directives (timeouts + `limit_conn`) and the hardened `named.conf.options` (`recursion no`, `rate-limit`) of the solutions |
+| `syn_flood_probe_cmd(target, port, seconds, interval_us, http=False)` → `parse_served` / `served` | a capped SYN flood (`hping3 -S --rand-source`) with legitimate connects run during it (`http=True`: whole HTTP requests, for a target behind `synproxy`, where a handshake alone proves nothing); `served(out, need=2)` is true when the service survived |
+| `conn_limit_probe_cmd(target, port, hold, attack_source, legit_source)` → `parse_conn_limit` | hold many connections from one source, then one more from it and one from another; `{'same', 'other'}` says which succeeded |
+| `slowloris_probe_cmd(target, port, connections, seconds, attack_source, legit_source)` → `parse_served` | a bounded slowloris with a legitimate `GET` from another source |
+| `dns_amplification_cmd(resolver, name)` → `parse_dig_size`; `dns_flood_cmd(resolver, name, count)` → `parse_dns_flood`; `dns_recursion_cmd(resolver, name)` → `dns.parse_dig` | the response size (`;; MSG SIZE rcvd:`), how many of a query flood are answered (RRL), and whether recursion is still open (`REFUSED` once closed) |
+| `reachable_cmd(target, port)` → `parse_served(out, 'VICTIM', 1)`; `icmp_flood_cmd(target, count)` → `parse_ping_replies` | one connect test (the blackhole check) and a capped ping flood with its replies counted |
+| `ruleset_has(grade, m, *needles)`, `nginx_directive_present(grade, m, name, max_seconds=None)`, `resolver_recursion_open(grade, m)`, `route_is_blackhole(grade, m, target)` | read the live configuration of a target |
+
+Everything runs on the default image `sysreseval/base13` (it ships `hping3`, `nginx`, `bind9`, `nftables` +
+`conntrack`). Example: `lab/sre/_DRAFT_misc/dos.py`.
 
 ### SDN helpers (from `/opt/sre/lib/sdn.py`)
 
@@ -2674,9 +3335,49 @@ Return `True` if the packet at 1-based `packet_number` in the pcap file (relativ
 
 Return all parsed fields for a single frame from a pcap file (relative to the project shared directory). Returns `None` if the file is missing, too large, not a valid pcap, or `frame_number` does not exist. The returned dict always contains `frame_number`, `frame_link_type`, `captured_length`, `original_length`, `timestamp_sec`, `timestamp_usec`; plus protocol-specific fields for Ethernet, Linux cooked capture, ARP, IPv4, IPv6, ICMP, TCP, and UDP headers.
 
+### Files a re-evaluation needs
+
+`sre re-eval` and `sre check-eval` grade an archive without the project, whose shared directory is usually gone. These two functions then read the capture saved in the archive (found by its base name, with the same `max_length`), and look in the shared directory only for a capture the archive does not hold. So a lab graded on a capture must put it in its archives:
+
+1. copy it among the files of the project, in a state: `self.cp_to_host("h2", "/shared/capture1.pcap", "capture1.pcap", step=4)`, at a step where the capture is complete;
+2. name it in `files_to_save_in_archives = ["*.pcap"]`.
+
+Without the copy, a re-evaluation gives 0 to everything graded on the capture. A question whose text shows the path of the shared directory (`self.net_scheme.get_shared_dir()`) also needs a fixed `hash=`: that path is not the same once the project is closed, and the answers stored under a hash computed from the text would not be found (`sbin/pin-question-hashes` writes one).
+
+In the `grade()` of a lab, `self.archived_file(name)` gives the bytes of any file saved in the archive (`None` in an evaluation, or when the archive does not hold it).
+
+### Program checking helpers (from `/opt/sre/lib/program_check.py`)
+
+For a lab whose answers are **programs** (awk programs, shell scripts): the grader writes hidden inputs of the format a question describes into a temporary directory of the machine, runs the student's program on them and compares its output with what a Python reference of the lab computes from the same inputs. A copied output never passes, and a program written only for the sample data of the machine fails the edge cases the question announces. Used by `lab/sre/_DRAFT_misc/awk1.py` and `awk2.py`, by the three sed labs `sed1.py`, `sed2.py`, `sed3.py` (every case exact), and by the two shell scripting labs `linux-scripting1.py` and `linux-scripting2.py` (bash scripts run by their name: each case is a series of runs, see below).
+
+```python
+from program_check import ProgramCase, CheckEntry, check_cmd, parse_runs, case_ok, cases_passed, check_script
+from program_check import Step, StepResult, steps_cmd, steps_expected
+```
+
+`ProgramCase(key, command, expected, ordered=True, status=0, stdin=None, exact=False, terminal=False)` — one run: `command` is run in the work directory, where the input files are (`"awk -f /root/awk/humans.awk passwd.1"`); `expected` is the expected standard output; `ordered=False` compares the lines in any order; `status` is the expected exit status (`None`: any); `stdin` names a file of the work directory read as standard input (else `/dev/null`); `exact=True` compares the output as it is printed, its empty lines (a trailing one too) and the blanks at the end of its lines included, only a missing newline at the very end tolerated: the run prints the mark `EXACT_END` after the output, so that the lines read back keep a last empty line (`exact_text(run.out)` gives the output without the mark); `terminal=True` runs the program on a terminal of its own (`script` of util-linux), where its lines and those of the commands it starts come in the order a student sees: an awk program that forgets `close()` after `print | "sort"` looks right in a file only. A command that edits a file in place runs as `sh -c 'sed -i -f PROG "$1" && cat "$1"' sh FILE`, so that `timeout` and the redirections cover all of it. `key`: letters, digits, `_ . : -`, unique in a check.
+
+`check_cmd(files, cases, timeout=5, output_limit=20000, error_limit=600, odd_files=None, setup=()) → str` — one shell command for `grade.test()`: `mktemp -d /tmp/sre-check.XXXXXX`, the `files` (`{name: text}`; a name may hold directories, `df/web1.txt`, never `..`) written in base64 on one line, every case run with `ulimit -f`, `timeout` and its output cut at `output_limit` bytes, the directory removed. The command is a pure function of its arguments (no compression: a re-evaluation finds a test of the archive by its command), and holds no newline and no `@@@`. Keep the inputs of one machine to some tens of KB: every test of a machine and a step travels in one environment string (128 KiB at most on Linux). Two optional arguments, for scripts that work on files (a call without them builds the same command as before, byte for byte: the archives of the labs above re-grade by command): `odd_files` (`{name: text}`) are files whose name may hold any character but NUL (blanks, a newline, quotes, `*`, a leading dash; no absolute path, no `..`): the name travels in base64 like the text (`write_odd_file_cmd(name, text)`); `setup` is a sequence of one-line commands run in the work directory after the files and before the cases (`chmod +x bin/probe`, `ln -s target link`, `mkdir -p empty`, `mkfifo`): a set-up that fails ends the test, and no case passes.
+
+`parse_runs(output) → {key: Run(out, err, status)}` reads its output (the markers of `sysadmin.marked_cmd`; `err` is the beginning of the error output, for diagnostics only). `case_ok(runs, case)`: the case ran, ended with its status and printed its output, blanks at the end of the lines and empty lines ignored (`same_output()`, `normalize()`), or exactly for an exact case (`same_output(..., exact=True)`); `cases_passed(runs, cases)` counts them. The awk labs give a program its points when both of its runs pass, half when one does.
+
+**A case made of several runs.** A script is judged on a handful of runs (arguments with blanks, a missing file, a usage error…), each with its output and its exit status. `Step(label, command, stderr=False)` is one run (`label` is what the student reads, usually the command line itself; `stderr=True` compares its error output too), `StepResult(out, status, err="")` what the Python reference of the lab says it must give. `steps_cmd(steps) → str` is the `command` of one `ProgramCase`: an `sh -c '…'` that runs the steps in turn and prints, for each, a line `== label`, its standard output, its error output behind `stderr: ` when the step compares it, and a line `exit status N`; `steps_expected([(step, result), …]) → str` is the `expected` text of the case (its `status` is 0: the statuses are in the text). The same pair gives the command and the expected file of a `CheckEntry`, so the self-check command shows a student which run differs:
+
+```python
+steps = [(Step("label -n 3 'two words'", "cd label.1 && timeout 5 bash -c \"label -n 3 'two words'\""), StepResult("3: two words\n", 0)),
+         (Step("label", "cd label.1 && timeout 5 bash -c label", stderr=True), StepResult("", 64, "usage: label [-n COUNT] TEXT\n"))]
+case = ProgramCase("label.1", steps_cmd([s for s, _ in steps]), steps_expected(steps))
+```
+
+Two labels of one case never match, and a label holds no newline. A step that may hang gets its own `timeout`, shorter than the one of the case.
+
+`check_script(entries, command_name="awk-check", expected_dir="/root/awk/expected") → str` — the text of a self-check command for the students (POSIX sh), written by `initial` with the expected outputs of the sample data of the machine: `CheckEntry(name, program, command, expected, ordered=True, status=0, exact=False, terminal=False)` per program (a terminal entry is run on a terminal too: its command is plain words, or any one-line command, which is then given quoted to the shell of that terminal, so `bash -c 'a; b'` plays several runs on one terminal; an exact entry compared with `cmp` as printed; the comment at the head of the script says which; the sed labs pass `command_name="sed-check"`, `expected_dir="/root/sed/expected"`, and run a script that edits in place on a copy of the sample). Without argument it checks every program, else the names given; it prints `NAME: OK`, `NAME: missing (write PATH)`, `NAME: exit status N (expected M)` or `NAME: DIFFERENT` with the first lines of a `diff -u`, and exits 1 when one is not OK.
+
 ## Module-level Attributes
 
 Declare these at the top level of `srelab.py` to customize behavior. They are read with `getattr(module, name, default)`, so any attribute may simply be omitted to keep the default.
+
+Some of them may be overwritten for the labs of one directory of the lab tree, without touching the lab file, by the option `"@attributes"` of the `titles.json` of that directory: see [The flavor and the attributes of a lab in its directory](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes) for the list.
 
 ### Lab identity and presentation
 
@@ -2691,7 +3392,12 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 |-----------|------|---------|-------------|
 | `allow_self_grade` | `bool` | `False` | If `True`, students may trigger their own evaluation from the GUI |
 | `delay_between_self_grade` | `int` | `0` | Cooldown in seconds between two student self-evaluations (only enforced for `sre --user eval --auto-eval`, i.e. when the student presses **Start evaluation** in the GUI; periodic background evals do not count). The remaining delay is stored under `params.self_grade_timestamp_dir` (`/var/lib/sre/last_self_grades/{lab_name}`) |
+| `max_self_grades_in_exam` | `int` | `0` | How many self-evaluations a student may run **during an exam**, for example `3`; `0`: none. During an exam this number decides alone, whatever `allow_self_grade` says; outside an exam it changes nothing. `delay_between_self_grade` applies between them. See [Self-evaluations during an exam](exam.md#self-evaluations-during-an-exam) |
 | `no_mark_on_self_grade` | `bool` | `False` | During a student-triggered evaluation, hide numeric grades and show only the `OK` / `MEH` / `FAIL` letters |
+| `no_hints` | `bool` | `False` | If `True`, the [hints](#hints--hint) of the lab (its `hint()` texts) are ignored: no student is offered one, none is written in the `info.json` of a student's project, `sre hint` takes none, and `self.hints_used()` is 0 in `grade()`. An instructor still reads them with the *Instructor mode* button of a debug project or of a project in instructor mode. `sre check` refuses a value that is not a `bool` |
+| `hint_penalties` | `list` or `dict` | none | What the [hints](#hints--hint) of the lab cost: one value per level, the whole penalty once that level is taken, as percentages of the grade obtained (`["20%", "35%", "50%"]`) or as points (`[0.5, 1]`); `{"self": [...], "exo": [...]}` for other values in a self-evaluation and in the other evaluations. It applies to the grade elements that name a question (`add_grade_element(..., hints=)`). See [The cost of the hints](#the-cost-of-the-hints--hint_penalties). `sre check` refuses a value that cannot be read |
+| `hint_penalties_by_order` | `bool` | `False` | If `True`, a grade element written without `hints=` takes the questions registered since the grade element before it. `sre check` refuses a value that is not a `bool` |
+| `hint_transfer_period` | `int`, `float` or `str` | none (`"4h"`, `params.default_hint_transfer_period`) | How far back a project of the lab takes the [hints its student took in another project of the same lab](#hints--hint) (*The hints of the other projects of the lab*), counted from its own start: a number of seconds, `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` (whenever), `0` (none). The hints of a project that still runs always count. `sre check` refuses a value that is no period |
 | `hide_potential_penalty_grades_in_self_grade` | `bool` | `False` | During a student-triggered evaluation, drop grade-list entries whose `grade` and `max_grade` are both `0` (i.e. penalty rubrics that have not yet fired). Has no effect on instructor-triggered evals |
 
 ### Automatic evaluation
@@ -2708,8 +3414,8 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs` |
-| `files_to_save_in_archives` | `list[str]` | `[]` | Container paths whose contents are copied into each evaluation archive (under the `files` key). Useful for capturing config files, logs, or pcap traces produced by the student |
+| `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs`. An entry ending with `@@@day` (`"/net/archives/r306@@@day"`) gets one subdirectory per day, as in `params.py`; `@@@daystart` takes the day the project started, `@@@start` adds one subdirectory per running project (`"/net/archives/r306@@@daystart@@@start"`): see [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch) and the section after it |
+| `files_to_save_in_archives` | `list[str]` | `[]` | Name patterns (`"*"`, `"*.pcap"`) of the files copied into each evaluation archive (under the `files` key), among the files the project keeps on the host (`.private/files/`). A file of a machine or of the shared directory is not there by itself: a state copies it with `cp_to_host()`. See [Files a re-evaluation needs](#files-a-re-evaluation-needs) |
 | `record_sessions` | `bool` \| `None` | `None` | Override whether terminal sessions opened from the GUI are recorded (asciinema). `None` defers to the global / exam setting |
 | `save_records_dir` | `list[str]` | `[]` | Extra directories to write session-record archives (`.tar.gz`) to during an exam, in addition to `params.save_records_dir` (`/var/lib/sre/archives`). Read by `sre save-records` and by the automatic save loop during `eval-exam` |
 | `save_record_interval_during_exams` | `int` | `params.default_save_record_interval_during_exams` (`60`) | Minimum delay in seconds between two automatic session-record saves for the same project during an exam. Set to `0` to disable automatic saving for this lab |
@@ -2719,7 +3425,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `allow_user_states` | `bool` | `False` | If `True`, students can apply states decorated with `@sre_state(user_allowed=True)` from the GUI. States decorated with `user_allowed=False` remain instructor-only |
-| `flavor_form_at_startup` | `bool` | `False` | If `True` and a `Flavor` subclass is defined, the GUI shows the flavor form before calling `sre start`, letting the student parameterize the lab |
+| `flavor_form_at_startup` | `bool` | `False` | If `True` and a `Flavor` subclass is defined, the GUI shows the flavor form before calling `sre start`, letting the student parameterize the lab. No form is asked for a lab whose directory gives it a flavor (`"@flavors"` of its `titles.json`) |
 
 ### Networking
 
@@ -2727,6 +3433,8 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 |-----------|------|---------|-------------|
 | `ipv6` | `bool` | `params.default_ipv6` (`None`: Kathara's own setting, off) | If `True`, IPv6 is enabled in every machine (`disable_ipv6=0`, forwarding and `accept_ra=0` set by Kathara); `Machine(ipv6=...)` overrides it per machine. The effective value is written to the `lab.conf` of `sre export`. See [IPv6 labs](#ipv6-labs) |
 | `container_engines` | tuple of names | every engine | The container engines the lab accepts, among `"kathara"` (Docker on the host), `"podman"` and `"kathara-kvm"` (Docker in a virtual machine of the host): `("kathara", "kathara-kvm")` for a lab that needs a machine whose root is root for a kernel (a kernel NFS server, an eBPF program), `("podman",)`, or any other choice. A project of the lab is started with the first engine of the host that is in the list, and refused on a host that allows none of them (see [Both engines on one host](installation.md#podman-engine-rootless-containers)). `sre check` refuses a value that is not a list of engines. Run `sre make-titles` on the directory afterwards: it stores the engines of the labs that restrict them under `"@engines"` of `titles.json`, which is what the web site places a project by. |
+| `cables_required` | `bool` | `False` | If `True`, the lab is refused on a host whose engine cannot make the networks of mode `'cable'`, before anything is started. By default they are hubs there: the traffic is the same, but a machine does not see the interface at the other end go down. For a lab whose questions or grading need the link state. `sre check` refuses a value that is not a boolean. See [A cable between two machines](switches.md#a-cable-between-two-machines) |
+| `show_link_states` | `bool` | `True` | If `False`, the students do not get the *Link state* column of the Networks tab, and `sre links` refuses to tell them: for a troubleshooting lab whose answer is an interface that is down. Instructors on the web site and debug projects keep it. Without it, the state of a machine the students may not open is never told to them. `sre check` refuses a value that is not a boolean. See [The state of the links](switches.md#the-state-of-the-links) |
 | `disable_local_run` | `bool` | `False` | If `True`, students start the lab **from the web site only**: at a workstation `sre start` refuses it to a student (the lab is greyed in the *Open project* dialog of the GUI), and `sre restore` too. Instructors of the host, privileged callers, the web site and the labs of an exam are not concerned. See [A lab started from the web site only](#a-lab-started-from-the-web-site-only) |
 | `lab_weight` | number | the sum of the weights of the machines | The weight of the lab in the load of a pool host (see [The weight of a lab](#the-weight-of-a-lab)): set it when the machines depend on the flavor (the weight of the largest one), or when the lab cannot be built without Docker |
 | `default_image` | `str` | `params.default_docker_image` | Image of the machines whose spec has no `image` (e.g. `sre_docker_image("base12")`), so that a lab keeps its image when the default of SRE changes. `scripts/keep-images-debian12 [-r] <file_or_dir>...` adds `default_image = sre_docker_image("base12")` to every lab file that does not set it, and replaces the former names `sre_docker_image("init")` / `("base")` and `sre_docker_image()` with `init12` / `base12` |
@@ -2744,7 +3452,7 @@ Declare these at the top level of `srelab.py` to customize behavior. They are re
 
 ### Schema rendering
 
-These attributes tweak the graphviz topology diagram drawn for the GUI's *Schema* tab and embedded in the PDF produced by `sre export`.
+These attributes tweak the graphviz topology diagram drawn for the GUI's *Schema* tab and embedded in the PDF produced by `sre export`. On it the name of every network (a node, or a cable's line) is underlined, the name of a machine is not; the host network of `show_nat_network` keeps its name plain.
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
@@ -2867,7 +3575,7 @@ The name of a lab is its path relative to the tree, with the `.py` of a file lab
 
 ### Exam-only labs
 
-A lab whose name, or the name of any directory above it, contains `_EXAM_`, `_OLD_`, `_DRAFT_` or `_TESTS_` (`params.exam_only_affix`) is left out of `sre list` and of both pickers, and the directory is not even walked. It stays usable by the privileged commands (`sre start s4/ssh_EXAM_final.py`, `sre check`) and by `sre set-exam --labs`, which is how an exam lab stays invisible until the exam starts, and how a draft stays out of the students' sight: see [Exam-only labs](exam.md#exam-only-labs).
+A lab whose name, or the name of any directory above it, contains `_EXAM_`, `_OLD_`, `_DRAFT_`, `_TESTS_` or `_HIDDEN_` (`params.exam_only_affix`) is left out of `sre list` and of both pickers, and the directory is not even walked. It stays usable by the privileged commands (`sre start s4/ssh_EXAM_final.py`, `sre check`) and by `sre set-exam --labs`, which is how an exam lab stays invisible until the exam starts, and how a draft stays out of the students' sight: see [Exam-only labs](exam.md#exam-only-labs).
 
 ### Titles: `sre make-titles` and `titles.json`
 
@@ -2987,6 +3695,69 @@ So run `sre make-titles` on the directory when a lab starts or stops setting the
 
 `sre check` says that the lab is started from the web site only, and fails on a value that is neither `True` nor `False` (`sre start` reads the truth of the value: a string, `"False"` too, would disable).
 
+### The flavor and the attributes of a lab in its directory: `"@flavors"`, `"@attributes"`
+
+The same lab file may be offered in several directories of the tree, and an instructor may want it to behave differently in each: started with a given [flavor](#flavor-class) without asking the students the form, without its hints, with another delay between two self-evaluations. Two options written by hand in the `titles.json` of a directory do it, without a copy of the lab file:
+
+```json
+{
+  "@flavors": {
+    "static_routing.py": {"network_size": "medium", "self_evaluation": "basic"},
+    "vlan.py": "fixed"
+  },
+  "@attributes": {
+    "*": {"no_hints": true},
+    "static_routing.py": {"no_mark_on_self_grade": false, "delay_between_self_grade": 120}
+  },
+  "static_routing.py": {"en": "Static routing", "fr": "Routage statique"},
+  "vlan.py": "VLAN"
+}
+```
+
+**Which file speaks of a lab.** The `titles.json` of the directory the lab is **named** in, under its local name there, the one its title is written under (`"dhcp.py"`, `"tp_ssh"` for a directory lab): for the lab `s4/static_routing.py`, the entry `static_routing.py` of `/opt/sre/lab/s4/titles.json`. Links are not resolved, and the options of a directory are not inherited by its sub-directories. A course directory made of symbolic links to the shipped labs therefore has its own settings, while the shipped entries keep the values of the lab files:
+
+```bash
+mkdir /opt/sre/lab/s4
+ln -s ../sre/static_routing.py /opt/sre/lab/s4/static_routing.py
+sre make-titles /opt/sre/lab/s4          # then write the two options in /opt/sre/lab/s4/titles.json
+```
+
+Two links to one lab file in one directory, each with its entry, give two variants of the lab. A link to a **directory lab** is another matter: the tree never walks a directory twice, so such a lab is listed under one of its two names only. For a variant of a directory lab, make a directory of its own holding links to its `srelab.py` and to its state directories (`mkdir s4/tp_ssh; ln -s ../../sre/tp_ssh/srelab.py ../../sre/tp_ssh/initial s4/tp_ssh/`). A lab started by its path (`sre start -p`, `--debug-project`) is named by the real path of its file: it gets the settings of the directory the file is in.
+
+**`"@flavors"`: the flavor a lab starts with.** The value of an entry is either the name of a preset of the `Flavor` class of the lab (`Flavor.fixed = Flavor(...)` in its file) or a table of field values, the fields left out keeping the defaults of the dataclass (`{}`: the default flavor). A lab with an entry starts with that flavor and **never asks its form**, whatever `flavor_form_at_startup` says, for a student in the GUI or on the web site as for a privileged caller. `allowed_by_user()` is not asked: like a preset, the entry is the choice of who wrote the file. `null` is no entry. What decides the flavor of a start, first match:
+
+1. a preset named by a privileged caller (`--set-flavor-name`) or by an exam (`sre set-exam --labs lab:preset`, the preset of an exam of the web site);
+2. the values a privileged caller gives (`--flavor`, `--flavor-json`); a student who gives values to a lab whose entry has a flavor is refused (`the flavor of this lab is set: it cannot be started with another one`); the web site gives none with the start of an exam project, whatever the browser of the student sent, and an exam project is always a project started for the exam (a project of the lab that the student started before it, with the values of the form, is not taken as theirs);
+3. the data of another project (`-d`, which carry their flavor) or a `data_version` (which takes none), for a privileged caller;
+4. the flavor of the entry;
+5. the form of the lab for a student when `flavor_form_at_startup` is true, else the default `Flavor()`.
+
+So the lab of an exam listed without a preset starts with the flavor of its entry. The field values are checked against the dataclass: the name of each field, and its value when the field is annotated `bool`, `int`, `float`, `str` or `Literal[...]` (true or false, a whole number, a number, a string, one of the values); a field with another annotation takes the value as it is.
+
+**`"@attributes"`: attributes of the lab file overwritten.** The key of an entry is the local name of a lab, or `"*"` for every lab of the directory; its value is a table `{attribute: value}`. For each attribute the table of the lab wins over `"*"`, which wins over the lab file. The attributes that may be written there (see [Module-level Attributes](#module-level-attributes) for what each does):
+
+| Value | Attributes |
+|-------|------------|
+| `true` or `false` | `no_hints`, `hint_penalties_by_order`, `no_mark_on_self_grade`, `allow_self_grade`, `hide_potential_penalty_grades_in_self_grade`, `eval_before_exit`, `display_marks_in_auto_evaluations`, `use_numerical_marks`, `allow_user_states`, `flavor_form_at_startup`, `show_link_states`, `export_kathara_project`, `export_schema_pdf`, `disable_local_run` |
+| a whole number, 0 or more | `delay_between_self_grade`, `max_self_grades_in_exam`, `eval_interval_without_exam_mode` |
+| a number above 0 | `maximum_mark` |
+| a list of non-empty strings | `archive_dirs` (the list replaces the one of the lab file) |
+| the penalties of the hints: a list, or a table of lists | `hint_penalties`, written as in a lab file: `["20%", "35%"]`, `[0.5, 1]`, `{"self": ["10%"], "exo": [1, 2]}`; `[]` makes the hints of a lab free again. With `hint_penalties_by_order` a directory can give a cost to the hints of a lab whose file declares none |
+| a period: a number of seconds, 0 or more, or `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `hint_transfer_period`: `"infinity"` for the labs of a graded session, `0` for a directory whose labs take no hint from another project |
+
+The value is set on the module of the lab right after its import, by every command that loads the lab, so the lab behaves as if its file said so. An attribute that the lab file reads itself while it is imported (in a class body, in a default argument) is not concerned: that code ran before. Any other attribute (`allow_save_restore`, `save_key`, `shared_path`, `title`, the images…) is refused there.
+
+**When a change takes effect.** The file is read by every command, like the lab file. A new project gets the settings at its start; a **running project follows the file**: its next command applies the attributes of the moment (an evaluation counts the hints or not, shows the marks or not, by what the file says then), and its `info.json`, which is what the GUI and the web pages show (the hint buttons, the interval of the automatic evaluations, the states a student may apply…), is written again at its next evaluation. The flavor of a project is the one it started with: `"@flavors"` is read by `sre start` alone.
+
+**A file with a fault.** A `titles.json` that is missing, cannot be read or is no JSON object gives no flavor and no attribute, as it gives no title: the labs are the ones of their files. In a file that can be read, a faulty entry **for the lab** (an option that is no table, an unknown attribute, a value of the wrong kind, an unknown preset or field, a value its field does not take, a flavor for a lab without `Flavor`) ends the command: a privileged caller reads the file and the fault (`sre: /opt/sre/lab/s4/titles.json: "@attributes", *: no_hints = 'yes': true or false is expected`), a student one line, `this lab cannot be used: the settings its directory gives it are not valid`. A faulty flavor stops the starts of that lab only, and never a project that runs; a faulty attribute stops every command of the lab, as a lab file that no longer loads does, except `sre stop`: a project can always be closed. The entry of another lab stops nobody else.
+
+**Checking a directory.**
+
+- `sre check /opt/sre/lab/s4/static_routing.py` checks the lab as it is in that directory (the path as it is given, links not resolved): one line per attribute overwritten, with the value of the lab file, one for the flavor; the lab is then built and graded **with that flavor**, and a faulty entry fails the check. A `titles.json` that cannot be read is named.
+- `sre make-titles` keeps both options as they are written, and looks at each lab as it is in its directory: the weight (`"@weights"`) and the languages are those of the lab built with the flavor of its entry, and the labs of `"@disable_local_run"` those the directory makes web-only, so run it again after changing `disable_local_run` there. It warns on stderr of every fault of the two options, and of an entry that names no lab of the directory; it corrects nothing.
+
+**Archives graded again.** `sre re-eval -s <lab>` grades with the lab as it is in the directory of the path given: the attributes its `titles.json` overwrites are applied, and named once on stderr (`static_routing.py: graded with what /opt/sre/lab/s4/titles.json overwrites in the lab file: no_hints = True`). `sre check-eval` without `-s` takes the path the archive recorded, which is the one the project started from. To grade with the lab file alone, give its path in a directory that sets nothing.
+
 ### The order of a directory: `"@sort"`
 
 Written by hand in the `titles.json` of a directory, the reserved key `"@sort"` chooses the order of the entries of that directory, the same in the GUI and on the web (every key starting with `@` is an option, never an entry):
@@ -3068,7 +3839,7 @@ A directory without `README.md` shows nothing: the pane disappears, the text of 
 
 - The names are exact, capitals included: `readme.md`, `README.txt` and `README.FR.md` are ignored.
 - The text is markdown rendered like the Informations text of a lab: headings, lists, tables, fenced code. It is plain text for everybody, the `instructor()` fragments and the `@@…@@` markers of a lab file mean nothing here.
-- Links must be absolute (`https://…`); they open in the browser of the user. No file of the lab tree is served: an image can only be a `data:` URI.
+- Links must be absolute (`https://…`); they open in the browser of the user. No file of the lab tree is served: an image can only be a `data:` URI. On the web site the text is held to *What a text may hold on the web site* above.
 - A file bigger than 64 KiB (`params.lab_readme_max_size`), empty or unreadable by the `sre` user is not shown.
 - Only the directories listed have a text: an exam-only directory (`_DRAFT_`, `_EXAM_`…) shows its `README.md` to those who are listed it (an instructor in the debug mode of the web Open page), a directory without any lab below is not listed at all, and the inside of a directory lab is never read (a `README.md` next to a `srelab.py` stays private).
 - Like the labs, the files must be readable by the `sre` user; nothing else has to be done (`sre make-titles` ignores them, no service is restarted). The web front-end keeps the lab list a minute or two (`lab_list_cache_ttl` of the agents, `labs_cache_ttl` of the portal), so a new text appears there after that delay.

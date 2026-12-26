@@ -86,7 +86,7 @@ The package follows the FHS instead of the `/opt/sre` tree:
 | `/usr/sbin/sre`, `/usr/bin/sysreseval`, `/usr/bin/sre-wrapper` | the CLI, the GUI, the wrapper (`sudo /usr/sbin/sre --user`) |
 | `/usr/bin/strip-instructor`, `/usr/bin/pin-question-hashes`, `/usr/bin/*-sre-translations` | the lab-authoring tools |
 | `/usr/sbin/sysreseval-network-plugin` | `make network-plugin` of a checkout (`scripts/network-plugin.sh`) |
-| `/usr/sbin/sysreseval-podman-setup`, `/usr/sbin/sre-podman`, `/usr/lib/sysreseval/bin/sre-vde-switch`, `/usr/lib/sysctl.d/60-sysreseval-podman.conf` | package `sysreseval-podman`: `make podman-setup`, `sbin/sre-podman` (podman on the store of the engine, for root) and `make vde-switch` of a checkout, the key quota of the machines running systemd |
+| `/usr/sbin/sysreseval-podman-setup`, `/usr/sbin/sre-podman`, `/usr/lib/sysreseval/bin/sre-vde-switch`, `/usr/lib/sysreseval/bin/sre-cable`, `/usr/lib/sysctl.d/60-sysreseval-podman.conf` | package `sysreseval-podman`: `make podman-setup`, `sbin/sre-podman` (podman on the store of the engine, for root), `make vde-switch` and `make sre-cable` of a checkout, the key quota of the machines running systemd |
 | `/usr/lib/sysreseval/` | the Python code (`src/`), `lib/` readable by the `sre` user only |
 | `/usr/share/sysreseval/lab/sre/` | the labs of the project, linked as `/var/lib/sre/lab/sre` |
 | `/var/lib/sre/` | projects, archives, `exam.json`, `home/` (the directories shared with the machines), `lab/` (the site's own labs next to the `sre` link) |
@@ -104,9 +104,9 @@ The package follows the FHS instead of the `/opt/sre` tree:
 
 ## Updating
 
-`sudo sre update` refreshes an installed tree from the GitHub repository: the latest release by default, `--main` for the head of `main`, `--check` to only see whether a newer version exists. It downloads the sources, merges `src/SRE/params.py` with the site's settings (customised parameters are kept; the questions concern only the parameters both customised here and changed upstream), replaces the files, keeps the site's own labs (everything in `lab/` but `lab/sre/`) and extra `lib/` files, rebuilds `bin/sre-wrapper`, keeps `bin/sre-vde-switch` (the switch of the Podman engine, built on the host; the update says when its recipe changed and it has to be built again with `make vde-switch FORCE=1`) and records the installed commit in `<main_sre_dir>/.sre-update.json`. See the [CLI reference](cli.md) for the details.
+`sudo sre update` refreshes an installed tree from the GitHub repository: the latest release by default, `--main` for the head of `main`, `--check` to only see whether a newer version exists. It downloads the sources, merges `src/SRE/params.py` with the site's settings (customised parameters are kept; the questions concern only the parameters both customised here and changed upstream), replaces the files, keeps the site's own labs (everything in `lab/` but `lab/sre/`) and extra `lib/` files, rebuilds `bin/sre-wrapper`, keeps `bin/sre-vde-switch` and `bin/sre-cable` (the switch and the cable of the Podman engine, built on the host; the update says when one of them has to be built again, with `make vde-switch FORCE=1` or `make sre-cable`) and records the installed commit in `<main_sre_dir>/.sre-update.json`. See the [CLI reference](cli.md) for the details.
 
-Before it replaces anything it runs `sre wipe`: run it outside class hours, every running project is stopped. It must run on the host that owns the tree: the NFS server in the read-only export topology (a host that can run no project skips the wipe, and `sre wipe` has to be run on the client hosts: a host without Docker daemon, or, where the engine is Podman, a host the setup script never prepared), and every workstation of the "replicate per workstation" topology. The per-host bits listed above are not touched; when the templates of `scripts/etc/` changed, the update says so and they have to be reinstalled by hand. The venv is rebuilt only with `--venv` (or `make venv` afterwards; the update says when the recipe changed). To go back to the previous version: `sudo sre update --ref <previous commit>`, printed at the end of each update. The sample labs of `lab/sre/` are reinstalled in full at every update.
+Before it replaces anything it runs `sre wipe`: run it outside class hours, every running project is stopped. It must run on the host that owns the tree: the NFS server in the read-only export topology (a host that can run no project skips the wipe, and `sre wipe` has to be run on the client hosts: a host without Docker daemon, or, where the engine is Podman, a host the setup script never prepared), and every workstation of the "replicate per workstation" topology. The per-host bits listed above are not touched; when the templates of `scripts/etc/` changed, the update says so and they have to be reinstalled by hand. The venv is rebuilt only with `--venv` (or `make venv` afterwards; the update says when the recipe changed). To go back to the previous version: `sudo sre update --ref <previous commit>`, printed at the end of each update. The sample labs of `lab/sre/` are reinstalled in full at every update. `lab/` and `lib/` belong to the `sre` user, so the update follows no symbolic link there, `lab` and `lib` themselves included: one found where the new version has a directory makes it stop before anything is stopped or replaced, and names it.
 
 ## Running the installer
 
@@ -149,7 +149,7 @@ After you confirm the summary, the installer:
 8. Optionally installs `scripts/etc/sre_bash_completion` to `/etc/bash_completion.d/sre` so the `sre` CLI gets bash completion system-wide.
 9. Optionally installs the `sre-preload-images.service` systemd unit (oneshot, requires `opt-sre.mount`; not enabled by default — enable with `systemctl enable --now sre-preload-images.service` once `/opt/sre` is mounted), then the `sre-wipe-at-shutdown.service` unit (`sre wipe` when the machine halts; not enabled by default either — see [Stopping the projects when the machine halts](#6-stopping-the-projects-when-the-machine-halts)).
 10. Optionally installs `scripts/etc/sre-inotify.conf` to `/etc/sysctl.d/60-sre-inotify.conf` and runs `sysctl --system`, raising the kernel inotify limits that privileged labs (systemd PID 1 in each container) would otherwise exhaust.
-11. Runs `make venv` then `make install` (which is `check-debug-mode` + `sre-wrapper` + `wrappers`), then, for each engine asked for: offers `make network-plugin` (Kathara); runs `make vde-switch` and `make podman-setup` (Podman: the switch of the networks, then the host itself, see [Podman engine](#podman-engine-rootless-containers)); runs `make kvm-setup` and offers `make kvm-image` (kathara-kvm: the host, then the image of the virtual machine, which needs the Internet and a few minutes and can be copied from a host that has it instead, see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). A step that fails is reported with the command to run again, and the installer goes on; each may be run again later.
+11. Runs `make venv` then `make install` (which is `check-debug-mode` + `sre-wrapper` + `wrappers`), then, for each engine asked for: offers `make network-plugin` (Kathara); runs `make vde-switch`, `make sre-cable` and `make podman-setup` (Podman: the switch and the cable of the networks, then the host itself, see [Podman engine](#podman-engine-rootless-containers)); runs `make kvm-setup` and offers `make kvm-image` (kathara-kvm: the host, then the image of the virtual machine, which needs the Internet and a few minutes and can be copied from a host that has it instead, see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). A step that fails is reported with the command to run again, and the installer goes on; each may be run again later.
 12. Optionally creates symlinks in `/usr/local/bin/` and `/usr/local/sbin/` pointing to each executable under `main_sre_dir/bin/` and `main_sre_dir/sbin/`, so `sre`, `sysreseval`, and `sre-wrapper` can be launched without their full path. Existing non-symlink files at the same paths are left untouched (with a warning).
 13. Last, on a host with systemd, offers to set the web site up on this host (default: no): it runs `scripts/install-web.sh`, the guided set-up of the portal, its reverse proxy, the certificates and, as answered, an LDAP sign-in, a MariaDB database and the agent of this host (see [Guided set-up](#guided-set-up-scriptsinstall-websh) in *The web portal* below). That script can be run later, and on a machine that only serves the site, where this installer is not needed; when it does not finish, this installer only warns and gives the command to run again.
 
@@ -223,7 +223,7 @@ Install it system-wide:
    make install   # check-debug-mode + sre-wrapper + wrappers
    ```
 
-10. **(For labs with switches) Install the network plugin with the switch types:** `make network-plugin` — see [Network plugin for the switch types](#network-plugin-for-the-switch-types). Labs whose networks are all hubs do not need it.
+10. **(For labs with switches or cables) Install the network plugin with the switch types:** `make network-plugin` — see [Network plugin for the switch types](#network-plugin-for-the-switch-types). Labs whose networks are all hubs do not need it; without it a lab with a switch does not start, and the cables of a lab are hubs.
 
 You can also run the CLI and GUI directly from source against the venv:
 
@@ -299,6 +299,24 @@ Both helpers use `setfacl` on the Docker socket, so the change is immediate and 
 To use it during an exercise session or an exam, every workstation must drop its archives into a directory the instructor can read from one place. 
 Set the `archive_dirs` attribute in `params.py` (or on some lab's `srelab.py`) so evaluations are written into the shared location in addition to the local one.
 
+`archive_dirs` is the same for every host that shares the `params.py`. The hosts that must differ are named in `archive_dirs_by_host`, a table like the ones that give a host its engines (host name → value):
+
+```python
+archive_dirs = [sre_pub_dir + "/archives", "/home/sre-archives"]     # every host
+archive_dirs_by_host = {                                             # the hosts that differ
+    "s17": [sre_pub_dir + "/archives@@@day"],
+    "srv1.example.org": "/srv/archives",
+}
+```
+
+- A host named there uses its own list **in place of** `archive_dirs`, not in addition: repeat in its entry the directories of `archive_dirs` it must keep. The other hosts use `archive_dirs`.
+- A host is looked up by the name it gives itself (`hostname`), then by that name cut at its first dot: `"s17"` names `s17.example.org`.
+- In an entry, `None` is the default (`[sre_pub_dir + "/archives"]`), `[]` no directory at all, and one directory may be written without a list (in `archive_dirs` too).
+- The `archive_dirs` of a lab file is added on every host, as before.
+- An entry of the host that is no list of directory names ends every `sre` command there with one line that names it (`sre: archive_dirs_by_host['s17'] = 5 in params.py: a list of directories is expected`); the entries of the other hosts are not looked at.
+- `sre status` shows what the host uses: `archive directories (archive_dirs_by_host['s17']): /var/lib/sre/archives (by day)`.
+- An entry may end with suffixes that give its directory subdirectories (`@@@day`, `@@@daystart`, `@@@start`): the two sections below.
+
 There are several ways to set up the shared hierarchy:
 
 **Single NFS share, server-side watch.** Export one NFS directory, restrict read-write access to the `sre` user (e.g. `rw,no_root_squash` for the workstations, mounted only as `sre`), and run `sre watch` directly on the NFS server. This is the simplest setup and works well when the instructor's session is on the server itself.
@@ -313,6 +331,172 @@ There are several ways to set up the shared hierarchy:
 Edit the `MACHINES`, `BASE_DIR`, and `EXPORTS_FILE` constants at the top of the script to match your site before installing the cron job. `sre watch /home/sre-archives/current` then sees every workstation's live archives.
 
 **Read-only cross-mount for the instructor.** In addition to either of the above, you can re-export the shared directory read-only to the instructor's workstation. The instructor can then run `sre watch` from their own machine without logging into the server.
+
+#### One subdirectory per day
+
+Nothing ever leaves an archive directory: it gets one file per evaluation (those the students ask for, the periodic ones of the web agent, one a minute for each project of an exam), and a directory of some hundred thousand files is slow to list, over NFS above all. An entry of `archive_dirs` that ends with `@@@day` names a directory in which each day has its own subdirectory:
+
+```python
+archive_dirs = ["/var/lib/sre/archives@@@day"]
+# an evaluation of 2026-12-30 at 14:30:15 writes
+#   /var/lib/sre/archives/2026-12-30/20261230143015_<project>.zst
+```
+
+- The directory is `/var/lib/sre/archives`: the suffix is not part of its name. The subdirectory of a day (`YYYY-MM-DD`, on the clock of the host that evaluates) is made by the first evaluation of that day, mode 0700 like the directory itself, whatever the umask of who ran that evaluation; an evaluation whose archive cannot be saved says so in the system log of the host (`journalctl -t sre`). An archive is always in the directory of the day its file name starts with.
+- It is chosen entry by entry, in `params.py` (`/etc/sysreseval/params.py` on a packaged host) and in the `archive_dirs` of a lab file. An entry without the suffix is written as before, and a list may hold both kinds. For some hosts only, give them the entry in `archive_dirs_by_host` (above): `{"s17": ["/var/lib/sre/archives@@@day"]}`.
+- The recordings of the terminals of an exam (`…__records.tar.gz`) go to the directory of the day too. The one file kept per project is looked for in the days since the project started, so a project still running after midnight keeps one recording.
+- A project that is still running after midnight has its later archives in the directory of the new day. To keep all the archives of a project in the directory of the day it started, write `@@@daystart` instead (next section).
+- **The files already there stay where they are** and are still read by the web agent (the Watch page, the Archives page of the portal). They may be moved by hand into the directory of the day their name starts with (`20261122143015_….zst` into `2026-11-22/`); nothing asks for it. Taking the suffix away later is another matter: the web agent then reads the directory alone, not its subdirectories, so keep the suffix on a directory that has day subdirectories.
+- `sre watch <directory>` enters the subdirectories as it always did; give it the directory of a day to watch that day alone. `sre sheet`, `sre outline` and `sre re-eval` take `-r` to enter them, or the directory of a day.
+- The web site needs nothing more (see [Web front-end](web.md)): the agent of each host reads its directories by day and lists only the days it needs, and `[archives] directory` of the portal finds a file in the directory of its day as anywhere else.
+
+This is about the size of the directories, not about who reads them: every day stays under the directory the workstation writes in. Where the point is that a workstation no longer reaches the archives of the days before, keep the rotation above.
+
+#### One subdirectory per project, and the day a project started
+
+With `@@@day` the archives of a project that is still running after midnight are spread over two day directories, and nothing puts the archives of one project together. Two more suffixes choose the subdirectories of an entry, alone or combined:
+
+| Entry of `archive_dirs` | Where the archive of an evaluation is written |
+|---|---|
+| `/x` | `/x/<archive>` |
+| `/x@@@day` | `/x/<day of the evaluation>/<archive>` |
+| `/x@@@daystart` | `/x/<day the project started>/<archive>` |
+| `/x@@@start` | `/x/<project>/<archive>` |
+| `/x@@@day@@@start` | `/x/<day of the evaluation>/<project>/<archive>` |
+| `/x@@@daystart@@@start` | `/x/<day the project started>/<project>/<archive>` |
+
+```python
+archive_dirs = ["/var/lib/sre/archives@@@daystart@@@start"]
+# the project 20261230221500@@@sre@dhcp.py@@@alice, started on 2026-12-30 at 22:15 and
+# evaluated the next day at 00:40:10, writes
+#   /var/lib/sre/archives/2026-12-30/20261230221500@@@sre@dhcp.py@@@alice/20261231004010_20261230221500@@@sre@dhcp.py@@@alice.zst
+```
+
+- **`@@@start`**: one subdirectory per running project, named as the project (`<start>@@@<lab>@@@<user>`, what its archives are named after), made by its first evaluation: every evaluation of the project goes there.
+- **`@@@daystart`**, in place of `@@@day`: the day is the one the project **started** (the date its name begins with), not the day of the evaluation. All the evaluations of a project are then under one day, however long it runs.
+- The two kinds combine, the day above the project. With `@@@day@@@start` a project still running after midnight gets a second directory, under the new day; with `@@@daystart@@@start` it has one directory for its whole life. The suffixes may be written in either order (`@@@start@@@day` is `@@@day@@@start`), and `@@@day` with `@@@daystart` is `@@@daystart`.
+- Everything said of `@@@day` above holds: the suffixes are not part of the name of the directory, they are chosen entry by entry (`params.py`, `archive_dirs_by_host`, the `archive_dirs` of a lab file), the subdirectories are made with mode 0700, and the recordings of the terminals of an exam go where the archives go (one kept per project, looked for wherever the suffixes put the earlier ones).
+- **The suffixes of an entry may change later.** A directory that has any of them is read by the web agent through all these levels (the directory itself, its days, the directories of projects in both), so the archives written before, flat or under other suffixes, are still found; nothing moves them. Taking every suffix away is the one change that hides them: the agent then reads the directory alone.
+- `sre watch <directory>` enters every subdirectory. `sre sheet`, `sre outline` and `sre re-eval` take `-r` to enter them, or the directory of a day, or the directory of one project (all its evaluations and nothing else). `sre status` names the layout of each entry: `(by day)`, `(by start day)`, `(by project)`, `(by day and project)`, `(by start day and project)`.
+- The web site needs nothing more. The agent of a host opens, for the Watch page, the directories of the projects that run on it and no other; for the Archives page of the portal it opens the days and the projects in which something was written since its last pass (it goes by the modification time of the directories: `sre` gives the day above the directory of a project the time of each archive written there). `[archives] directory` of the portal finds a file in the directory of its project from the name of the file, without ever listing those directories.
+
+Which one to take:
+
+- `@@@day`: the archives in the order they were written, one directory a day. The day of a file is in its name, so a day directory is complete once the day is over: the simplest to archive or purge by date.
+- `@@@daystart`: the same number of directories, and a session of work that crosses midnight (an evening exam) stays in one of them. A day directory may still get files on later days, as long as a project started that day runs.
+- `@@@daystart@@@start`: the same, with one directory per project in each day. The form for a directory several hosts share, or one that is kept for years.
+- `@@@day@@@start`: one directory per project and per day it was evaluated on.
+- `@@@start` alone: one directory per project directly in the archive directory, which then grows by one name per project and is never emptied. Fine for the directory of one host; on a large shared directory prefer a day above (at each pass for the Archives page, every 30 seconds, the agent asks the modification time of every project directory found directly in the archive directory).
+
+Limits: the clock of the host and the one of the file server that holds a shared directory must agree to within a day (the agent compares the date in the name of an archive with the modification time of a directory, and allows one day between them).
+
+To give the archives a directory already holds the layout of `@@@start`, set the suffix in `params.py`, restart `sre-agent` on the hosts that use the directory, then run, as root or as the owner of the directory:
+
+```bash
+/opt/sre/scripts/archives-by-project.py --dry-run /var/lib/sre/archives   # what it would move
+/opt/sre/scripts/archives-by-project.py /var/lib/sre/archives             # one or several directories
+/opt/sre/scripts/archives-by-project.py --days /var/lib/sre/archives      # and its days: the layout of @@@day@@@start
+```
+
+It moves the archives and the exam recordings found directly in the directory into the directory of their project, by renames only. It never overwrites a file, leaves everything else where it is, and may run while projects are evaluated; an interrupted run is finished by a second one. It is optional: the web agent finds the old archives without it. Subdirectories are entered with an option only: `--days` for those of `@@@day`, `-r` for all of them at any depth (the web agent reads the days and the projects, nothing deeper). An archive stays under the subdirectory it was in, so the days are not merged; the directory of a project is never entered, and is refused as an argument. No script makes the layouts of `@@@day` or `@@@daystart`.
+
+#### One file for the archives of a closed project
+
+The archives of one project are nearly the same file written again and again: a project nobody touches, evaluated every minute, writes the same few kilobytes each time, and each file takes at least one block of the disk. Nothing changes in what an evaluation writes, but once a project is closed `sbin/sre-archives` replaces its archives by **one file, its pack**, in the directory they were in:
+
+```
+20261222181027_20261222180746@@@sre@dhcp.py@@@alice.zst    an evaluation, as sre writes it
+pack_20261222180746@@@sre@dhcp.py@@@alice.tzst             the pack of that project: all its evaluations
+```
+
+Measured on the 135 archives of one student's exam: 686 kB in 135 files (1.1 MB on the disk) became one file of 21 kB; on a whole exam day, the 1947 archives of 19 projects, 12.4 MB (17 MB on the disk), became 19 files and 0.4 MB, in 3 seconds. A project evaluated a few times only gains little (three evaluations: about half).
+
+```bash
+/opt/sre/sbin/sre-archives --dry-run /var/lib/sre/archives     # what it would pack
+/opt/sre/sbin/sre-archives /var/lib/sre/archives               # the projects not evaluated for 7 days
+/opt/sre/sbin/sre-archives --older-than 30 /var/lib/sre/archives /home/sre-archives
+/opt/sre/sbin/sre-archives --check /var/lib/sre/archives       # read every pack whole, change nothing
+/opt/sre/sbin/sre-archives --unpack /var/lib/sre/archives      # the archives back as files, the packs removed
+```
+
+It is meant for `cron`, with a check of the packs now and then:
+
+```
+# /etc/cron.d/sre-archives
+30 3 * * *  root  /opt/sre/sbin/sre-archives -q /var/lib/sre/archives
+50 3 * * 0  root  /opt/sre/sbin/sre-archives -q --check /var/lib/sre/archives
+```
+
+**Every reader of archives opens a pack**, and a packed archive keeps the path it had:
+
+- `sre cat`, `check-eval` and `sre start -d` given `<directory>/<date>_<project>.zst` read it from the pack beside it when the file is no longer there. A file that is there is always read before a pack.
+- `sre sheet`, `outline`, `re-eval` and `watch` given a directory take the archives of its packs with its files, under the same options (`-r`, `-S`, `-F`). `cat`, `check-eval`, `sheet`, `outline` and `re-eval` also take a pack as an argument: it stands for all the archives it holds (`sre cat --grades pack_….tzst` prints every evaluation of the project).
+- The web site: the Watch page, the Archives page and its *Archive file…* dialog show a packed evaluation as before. The file the instructor downloads there is a regular `.zst` archive, made from the pack.
+
+**Update first, then pack.** An `sre`, an agent or a portal older than this ignores the packs (their name is none it knows): the evaluations of a packed project are then missing from its sheets, reports and pages, without any error. Update every host that reads the directory, restart the agents and the portal, and only then run the script.
+
+Which projects are packed, and where:
+
+- A project whose archives **in that directory** are all at least `--older-than` days old (default 7; a fraction is accepted), by the date in their name and by the time of their file. `--older-than 0` packs every project, a running one included. The age is the only rule: nothing is asked of the agents.
+- A project with a single archive is left as it is: it is one file already (with `--replace-directories` it is packed when it is alone in the directory of its project: below).
+- The directory given (without suffix: the directory itself), its day subdirectories and the project subdirectories of both, that is every level a host writes with the suffixes above; `-r` enters every subdirectory at any depth (the dated directories of a file server). Links are not followed. The pack is made in the directory the archives are in, one per project and directory: a project spread over two day directories gets a pack in each.
+- A project that is evaluated again after it was packed gets new files beside its pack; a later run makes a new pack with all of them. A pack is never changed in place.
+- The recordings of the terminals of an exam (`…__records.tar.gz`) are not touched.
+
+What a run does for one project, so that no evaluation is lost on the way:
+
+1. each archive is read whole and checked to be an archive. One that cannot be read stays a file and is reported; the others are packed;
+2. the pack is written to a temporary file of the directory and synchronised to the disk;
+3. it is read back from the disk and each archive in it is compared with what step 1 read (size and SHA-256);
+4. it takes its name (a rename), and the directory is synchronised;
+5. each original is removed, only if it is still the file that was read.
+
+A failure at any step removes the temporary file and leaves the archives as they were. A run that is killed between steps 4 and 5 leaves the pack and the files, which is harmless (the readers take the file), and the next run removes the files after comparing them with the pack. `--keep-originals` stops after step 4: a way to try the script, or to keep the files until a backup has run. A file that has the name of a packed archive and another content is never removed: the project is left as it is and reported.
+
+Run it as root or as the owner of the directory. Root does the work as the owner of the directory given, so the packs belong to that account (mode 0600, like the archives), and a subdirectory of another account is reported and left alone. A second run on a directory another run is working on says so and does nothing there. The pack has the time of its newest archive, and the directory of a project keeps the time it had, so the web agent does not go through old projects again. The script needs the `zstandard` and `msgpack` libraries of Python (`python3-zstandard`, `python3-msgpack`); in a checkout it runs itself again with the Python of `venv/`. It is a file of the checkout (`sbin/`, so `/opt/sre/sbin` on a host installed from one): the Debian packages do not install it.
+
+| Option | |
+|---|---|
+| `--older-than DAYS` | Pack the projects whose archives are all at least this old (default 7; 0: every project). |
+| `-r`, `--recursive` | Every subdirectory at any depth. |
+| `--keep-originals` | Leave the archives that were packed where they are. |
+| `--replace-directories` | Put the pack of a project that has a directory of its own in the directory above, and remove that directory when it holds nothing else (below). Not with `--keep-originals`. |
+| `--level N` | zstandard level of a pack, 1 to 22 (default 19). |
+| `-n`, `--dry-run` | Tell what would be done, change nothing. |
+| `-v` / `-q` | One line per pack / the errors only. |
+| `--unpack` | Give the archives of the packs back as files (level 6, the time they had, never over a file with another content), each read back and compared, then remove the packs. A pack made in the directory of its project gives them back in such a directory (below). Takes directories or packs. |
+| `--check` | Read every pack whole against the list it holds; change nothing. Takes directories or packs. |
+
+It ends with status 0, with 1 when something could not be done or a pack is damaged (the reason on the error output, one line each; the rest is still done), with 2 for a wrong command line.
+
+**The directory of a project replaced by its pack.** Where each project has a directory of its own (an entry ending with `@@@start`), a packed project leaves a directory that holds one file. With `--replace-directories` the pack goes to the directory above and the directory of the project is removed:
+
+```
+p/20261222180746@@@sre@dhcp.py@@@alice/pack_20261222180746@@@sre@dhcp.py@@@alice.tzst      without the option
+p/pack_20261222180746@@@sre@dhcp.py@@@alice.tzst                                           with it
+```
+
+```
+30 3 * * *  root  /opt/sre/sbin/sre-archives -q --replace-directories /var/lib/sre/archives
+```
+
+- Only a directory **named as the project of the pack** that **holds nothing but that pack**, the pack being `--older-than` days old (its time is the one of its newest archive). A directory that holds anything else keeps its pack: the recordings of the terminals of an exam (`…__records.tar.gz`), a note, a hidden file, a subdirectory, an archive that could not be read. The directory given on the command line is never removed itself, nor one that belongs to another account, nor one that is inside the directory of another project.
+- With the option, a project that has a single archive is packed too when that archive is alone in the directory of its project, so that the directory can go. Anywhere else a single archive stays a file.
+- The pack made by an earlier run without the option is taken as it is: the option may be added to a cron line at any time, and the first run with it replaces the directories of every project packed before. (A pack made by a version of the script that did not yet write where it was made is first written again with that information, the same archives and the same time.)
+- **Nothing changes for who reads the archives.** The evaluations of such a pack are listed in the directory the pack is in (`p/<date>_<project>.zst`), and the path they had in the directory of the project (`p/<project>/<date>_<project>.zst`: a list of files kept from before, a line of an old report) is still read by every command. The web site shows them as before. One visible difference: a command given the whole directory now finds these archives in the order of their dates, no longer project by project, so `sre sheet -r` on a directory that holds several labs may put the tables of the labs in another order (the order it has for a directory without `@@@start`); the rows and the PDF reports are the same.
+- A project that is evaluated again gets its directory back (each evaluation makes it), with the new archive in it. The next run adds the archives of that directory to the pack above, which is written again as any pack is (a temporary file, read back, compared, renamed), and removes the directory again. An archive that is in both with two different contents is reported and both are left as they are.
+- **The way back is `--unpack`.** A pack made in the directory of its project says so in the list it holds (written by every run, with or without the option). Its archives are given back in `<project>/` beside the pack, made when it is not there (mode 0700, with the time of its newest archive, as when the last evaluation wrote in it), wherever the pack was moved meanwhile: a pack copied to another machine and unpacked there gives its directory too. A pack that is still in the directory of its project is unpacked there.
+
+How the directory goes, so that the pack is at every instant under a name the readers know: the pack gets a second name in the directory above (a hard link, which never takes the place of a file that is there), the directory above is synchronised, then the pack loses the name it had and the empty directory is removed. A run that is killed between the two leaves the pack under both names, which loses nothing: until the next run finishes the work, a command given the whole directory (`sre sheet -r`, `sre outline -r`) lists each evaluation of that project twice (the best grade of a student does not change), while the web site shows each once. An evaluation written in the directory at that very instant keeps the directory, with its archive, and the next run takes it. A file system without hard links keeps the directories, with one line that says so for each.
+
+Limits:
+
+- A pack is one compressed stream holding every evaluation of a project: a damaged block makes what follows it unreadable, where a damaged archive was one evaluation lost. What stands against that: the comparison before the originals go, the checksum of the stream, `--check`, and the backups of the site. **Run `--check` from time to time** (the cron line above): for a project whose pack is damaged the web agent shows no evaluation, or not the last ones, with at best one line in its log.
+- A program that reads the `.zst` files by itself does not see the packed evaluations: `--unpack` the directory first (or a copy of it), or read them with `sre cat --json`.
+- A project whose archives take more than 256 MiB once decompressed is left as separate files (a line says so).
+- An archive is read by decompressing its pack up to it. The commands that go through a directory decompress each pack once; reading one evaluation alone costs some milliseconds more than its file did (measured on an exam of 135 evaluations: 4 ms for one of them, 15 ms for the 135 one after the other, against 0.1 ms for a file of its own).
+
+How a pack is made, and how to read one without `sre`: [Archive format](internals.md#archive-format).
 
 ### 5. Pre-loading Docker images
 
@@ -567,7 +751,8 @@ For a whole classroom at once, see *A whole site at once* below.
 
 ### By hand, from a checkout
 
-`make venv` installs the Python dependencies (`aiohttp`, `jinja2`, `aiohttp-jinja2`, `ldap3`, and
+`make venv` installs the Python dependencies (`aiohttp` 3.14.4 or later, `jinja2`,
+`aiohttp-jinja2`, `ldap3`, and
 `pymysql` for the optional database of the connection log); on a machine that only serves the
 site, `make web-venv` makes instead a small venv on the Python packages of the distribution
 (*On the machine itself* above);
@@ -710,14 +895,17 @@ get `instructors_only = true`) and `INSTRUCTOR_MACHINES` (the names of the hosts
 their own, whatever their room), `ROOM_PRIORITIES` (`"z=0:1 h=1:0"`: the `priority`, `group:order`, of
 the hosts of a room, `0:0` for a host it does not name; *Priorities* in [A pool of workstations](web.md#a-pool-of-workstations)), `ROOM_USABLE_CAPACITIES`
 (`"z=80 h=50"`: the `total_usable_capacity`, a percentage, of the hosts of a room, `100` for a host it
-does not name; *The load of a host* in [A pool of virtual machines](web.md#a-pool-of-virtual-machines)), `ROOM_OCCUPIED_CHECKS` (`"srv=never s3=sessions"`: the
+does not name; *The load of a host* in [A pool of virtual machines](web.md#a-pool-of-virtual-machines)), `ROOM_MAX_PROJECTS`
+(`"srv1=256 a=10"`: the `max_projects`, from 1 to 9999, of the hosts of a room, `MAX_PROJECTS` for a host
+it does not name; with `capacity = "resources"` it is still a ceiling above the memory and the processors,
+so a large server needs a large one), `ROOM_OCCUPIED_CHECKS` (`"srv=never s3=sessions"`: the
 `occupied_check` of the agents of a room, `sessions`, `projects`, `both` or `never`, no line for a host
 it does not name; *Occupied hosts* in [A pool of workstations](web.md#a-pool-of-workstations)), `TLS_DIR_ON_HOSTS` (`/etc/sreweb/tls`,
 the paths written in the files) and `CA_KEY` / `CA_CRT` (both set: an existing CA copied into
 `OUT_DIR` instead of a new one, so that the hosts of a new `OUT_DIR` are signed by the CA the
 portal already knows; refused when `OUT_DIR` holds another CA) are optional.
 
-A key of `ROOM_PRIORITIES`, `ROOM_USABLE_CAPACITIES` and `ROOM_OCCUPIED_CHECKS` is a room or a single machine: the name of
+A key of `ROOM_PRIORITIES`, `ROOM_USABLE_CAPACITIES`, `ROOM_MAX_PROJECTS` and `ROOM_OCCUPIED_CHECKS` is a room or a single machine: the name of
 a selected host (as in the list, any case) is that machine, any other key a room. A host takes the
 value of its own name, else that of its room, whatever the order of the pairs: with
 `ROOM_PRIORITIES="a=50 a3=35 b=10"` the host `a3` gets `0:35` and the other hosts of room `a` `0:50`.
@@ -762,9 +950,10 @@ A site set up by `scripts/install-web.sh` adds its hosts one at a time with `add
 | `make wrappers` | Marks `sbin/sre` and `bin/sysreseval` shell wrappers executable. Refuses to build while `params.debug_mode = True`. |
 | `make sre-wrapper` | `bin/sre-wrapper` (small C helper that escalates via `sudo`). |
 | `make install` | `check-debug-mode` + `sre-wrapper` + `wrappers`. |
-| `make network-plugin` | Kathara VDE network plugin with the switch types, built from the fork and installed in place of the stock plugin (see [Network plugin for the switch types](#network-plugin-for-the-switch-types)). |
+| `make network-plugin` | Kathara VDE network plugin with the switch types and the cable, built from the fork and installed in place of the stock plugin (see [Network plugin for the switch types](#network-plugin-for-the-switch-types)). |
 | `make podman-setup` | Prepares the host for the Podman engine, as root: subordinate uids of the `sre` account, its user manager and the resource controllers of its machines, the directory of the engine, and on a host without Docker the address the machines reach the host at (see [Podman engine](#podman-engine-rootless-containers)). |
 | `make vde-switch` | `bin/sre-vde-switch`: the switch of the Podman engine for the networks of mode `switch` and `managed`, the `vde_switch` of the Kathara network plugin built from a pinned, checksummed archive (see [Podman engine](#podman-engine-rootless-containers)). |
+| `make sre-cable` | `bin/sre-cable`: the cable of the Podman engine, for the networks of mode `cable`, compiled from `src/sre-cable/sre-cable.c` (needs a C compiler, nothing to download; see [Podman engine](#podman-engine-rootless-containers)). |
 | `make kvm-setup` | Prepares the host for the kathara-kvm engine, as root: the account of its virtual machine, its directory and its secret, the units of systemd that start the machine with the first project and stop it after the last (see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). |
 | `make kvm-image` | The image of that virtual machine (`kvm_dir/image`), built once from the pinned Debian 13 cloud image; `FORCE=1` builds it again, `KVM_DOCKER_CONFIG=<daemon.json>` gives its Docker the registry mirror and proxies of the site for this build (`kvm_docker_config` otherwise). |
 | `make translations` | Compile Qt `.ts → .qm` and gettext `.po → .mo`. |
@@ -832,13 +1021,13 @@ The Sphinx targets pip-install `sphinx myst-parser furo` into the existing venv 
 
 ### Network plugin for the switch types
 
-A lab may give each network a type of switch (`'mode': 'hub'`, `'switch'` or `'managed'` in its `_network_specs`, see [Hubs, switches and VLANs](switches.md)). Hubs — the default, and the only type of every lab written before — work with the stock Kathara network plugin, the one Kathara downloads by itself on the first start. The two other types need the VDE plugin of the fork `emotchane/NetworkPlugin` (branch `main`), installed under the name Kathara uses (`kathara/katharanp_vde:<arch>`):
+A lab may give each network a type (`'mode': 'hub'`, `'switch'`, `'managed'` or `'cable'` in its `_network_specs`, see [Hubs, switches and VLANs](switches.md)). Hubs — the default, and the only type of every lab written before — work with the stock Kathara network plugin, the one Kathara downloads by itself on the first start. The others need the VDE plugin of the fork `emotchane/NetworkPlugin` (branch `main`), installed under the name Kathara uses (`kathara/katharanp_vde:<arch>`):
 
 ```bash
 make network-plugin      # as root or a member of the docker group
 ```
 
-The target installs the plugin **in place of the stock one** and enables it. It first tries the published build, `sysreseval/katharanp_vde:<arch>` on Docker Hub (`NETWORK_PLUGIN_IMAGE`), downloaded under the name Kathara uses; when that one is not available, or with `BUILD=1`, it clones the fork into `build/` and builds the plugin for the architecture of the host (a few minutes; needs `git`, `python3` and Docker with `buildx`). It does nothing when the installed plugin already knows the switch types (`FORCE=1` installs it again) and refuses to run while a Kathara network exists: stop the running projects first (`sre wipe`). The plugin belongs to Docker, not to the SRE tree: it is installed once per host and stays when SRE is reinstalled. `scripts/install.sh` offers to run the target.
+The target installs the plugin **in place of the stock one** and enables it. It first tries the published build, `sysreseval/katharanp_vde:<arch>` on Docker Hub (`NETWORK_PLUGIN_IMAGE`), downloaded by its digest (written in `scripts/network-plugin.sh`) under the name Kathara uses, so that a registry mirror that still has an older build for the tag cannot give it; another `NETWORK_PLUGIN_IMAGE` is taken by its tag. When that one is not available, or with `BUILD=1`, it clones the fork into `build/` and builds the plugin for the architecture of the host (a few minutes; needs `git`, `python3` and Docker with `buildx`). It does nothing when the installed plugin is already the build of this version of SRE — it has the cable and its version is the one the script pins, see below — (`FORCE=1` installs it again), replaces an earlier build, and refuses to run while a Kathara network exists: stop the running projects first (`sre wipe`). The plugin belongs to Docker, not to the SRE tree: it is installed once per host and stays when SRE is reinstalled. `scripts/install.sh` offers to run the target.
 
 To publish a build (maintainers), from a clone of the fork on a host of the wanted architecture, in a terminal, after `docker login` with an account allowed to push to the organisation:
 
@@ -847,13 +1036,18 @@ cd NetworkPlugin/vde
 make push_amd64 PLUGIN_NAME=sysreseval/katharanp_vde     # builds sysreseval/katharanp_vde:amd64 and pushes it
 ```
 
-A plugin that knows the switch types says so in its settings:
+Every published build has a version of its own, an integer: `KATHARA_PLUGIN_VERSION` in `vde/plugin-src/config.json` of the fork, raised before each build (3 is the first build that carries one, on 2026-12-16; the builds before have none). Then write the digest of the new build in `scripts/network-plugin.sh` (`DIGEST_AMD64`, `DIGEST_ARM64`) with its version (`PLUGIN_VERSION`), its amd64 digest and its version in `scripts/etc/kvm-guest/sre-kvm-provision`, and its version in `network_plugin_version` of `src/SRE/params.py` (a test keeps the three in step): until then the hosts go on installing the former one. Docker Hub shows the digest on the page of the tag. On a host that has the former plugin, `make network-plugin` installs the new one; `make kvm-image` builds the image of the virtual machine again by itself, since one of its files changed.
+
+A plugin says in its settings the switch types it knows and the version of its build:
 
 ```bash
-docker plugin inspect kathara/katharanp_vde:amd64 --format '{{.Settings.Env}}'   # ... KATHARA_SWITCH_MODES=hub,switch,managed
+docker plugin inspect kathara/katharanp_vde:amd64 --format '{{.Settings.Env}}'
+# [KATHARA_SWITCH_MODES=hub,switch,managed,cable KATHARA_PLUGIN_VERSION=3]
 ```
 
-Without it `sre start` of a lab that uses a switch fails — Kathara's message (*the Kathara Network Plugin ... does not support it*) followed by the networks concerned and a reminder of `make network-plugin` — and nothing is left running. The management console of a managed switch is a unix socket the plugin gives to the group of `/var/run/docker.sock`: the `sre` user reaches it as it reaches Docker.
+`sre status` says it for every engine of the host (the plugin of the Docker daemon of the host, that of the virtual machine of kathara-kvm while it runs, the cable program of Podman), and so does the *Network* column of the Pool page of the web site for every host of the pool, green when the plugin is the build the `sre` of the host installs.
+
+Without it `sre start` of a lab that uses a switch fails — Kathara's message (*the Kathara Network Plugin ... does not support it*) followed by the networks concerned and a reminder of `make network-plugin` — and nothing is left running. With a plugin that knows the switches but not the cable (one installed before the cable existed), a lab with cables starts with hubs in their place, and `sre start` says so to a privileged caller: run `make network-plugin` again. The management console of a managed switch is a unix socket the plugin gives to the group of `/var/run/docker.sock`: the `sre` user reaches it as it reaches Docker.
 
 ### Podman engine (rootless containers)
 
@@ -889,12 +1083,15 @@ A host is prepared once, as root. With the Debian packages, `apt install sysrese
 ```bash
 apt install podman uidmap vdeplug passt catatonit dbus-user-session
 make vde-switch              # scripts/vde-switch-build.sh; once for a tree several hosts share
+make sre-cable               # src/sre-cable/sre-cable.c; once for a tree several hosts share
 make podman-setup            # scripts/podman-setup.sh (sysreseval-podman-setup of the package)
 ```
 
 The host needs no Docker: neither the daemon, nor Kathara, nor the Docker SDK of Python. The units of SRE (the web agent, the preload of the images) start without `docker.service`, which they only *want*. A host may also keep its Docker and use the Podman engine; each host uses one engine.
 
 `make vde-switch` builds `bin/sre-vde-switch`, the program behind the networks of mode `switch` and `managed` (`vde_switch_program` in `params.py`). It is the switch of the Kathara network plugin: vde-2 at the commit the plugin pins, with the plugin's one change, a frame buffer of 16 kB instead of 1.5 kB, so that a switch carries the 9000-byte frames a hub carries. The build takes a few seconds and needs `curl`, `cmake` and a C compiler; the archive is checked against its SHA-256 (`scripts/vde-switch-build.sh --fetch FILE` downloads it only, and `VDE_ARCHIVE=FILE` builds from it without network: what the Debian package build does). Without that program a lab with a switch is refused, with a line saying how to get it (the `make` target on a checkout, the package otherwise). A site may name another `vde_switch` in `vde_switch_program`; the one of Debian's `vde-switch` package works but loses every frame above 1518 bytes. `passt` (the `pasta` program) is needed by the labs that have a machine with an outside interface, and only by them.
+
+`make sre-cable` compiles `bin/sre-cable`, the program behind the networks of mode `cable` (`cable_program` in `params.py`): one small C file of SRE, which needs a C compiler and the headers of the kernel (`linux-libc-dev`, which a compiler brings) and nothing else. Without that program the cables of a lab are hubs, and `sre start` says so to a privileged caller.
 
 The setup script reads `sre_user`, `podman_dir` and `podman_uid_ranges` in `params.py` (or `PODMAN_USER`, `PODMAN_DIR`, `PODMAN_UID_RANGES` in its environment) and changes nothing when run again:
 
@@ -978,7 +1175,7 @@ Rootless Podman keeps one user namespace per account, made by its first command 
 
 #### What differs from Docker
 
-**Networks.** A hub is the hub of vdeplug4, a switch or a managed switch is a `vde_switch` as with the Kathara network plugin, with the same console: `sre connect <switch>`, `sre exec`, `switch_cmd()` in a state and `test_switch()` in a grade give the same outputs and the same error codes. The links are much faster than those of the plugin (several Gbit/s, where the plugin gives some 50 Mbit/s): a lab that counts on an unshaped link being slow sees a difference.
+**Networks.** A hub is the hub of vdeplug4, a cable is the program `sre-cable`, a switch or a managed switch is a `vde_switch` as with the Kathara network plugin, with the same console: `sre connect <switch>`, `sre exec`, `switch_cmd()` in a state and `test_switch()` in a grade give the same outputs and the same error codes. The links give several Gbit/s, as those of the plugin do.
 
 **Privileged machines.** `privileged: True` gives a machine every capability *inside its own namespaces*, a writable `/proc/sys` and, when its entrypoint is an init, a real systemd (`systemctl`, the journal, the units of the image). It gives nothing of the host: the root of the machine is an ordinary uid, so there is no host device, no kernel log (`dmesg`), no kernel setting outside the network namespace (`kernel.*`), no module loaded with `modprobe`, no eBPF program, and `/sys` is read-only but for the control groups. Nested containers work (Docker, Compose and Vagrant's Docker provider in the `devops13` image). `sre start` returns once systemd is up in such a machine, a few seconds after its start, so the `initial` state of a lab can use `systemctl` at once.
 
@@ -1022,7 +1219,7 @@ The choice is recorded in the project (`.private/origin.json`, which a student c
 
 **What it costs.**
 - *Two image stores.* Each engine has its own: the lab images are on the disk twice, and `sre preload-images` pulls them for every engine the host allows (`--engine <name>` for one, several times for several; for the preloads of the web agent, `agent_preload_engines` and `agent_preload_engines_by_host` in `params.py`). An image cannot be shared between the two stores, but it need not be downloaded twice: with `--from-other-stores` an image the store of one engine lacks is copied from the store of the other (see `sre preload-images` in *Command line*).
-- *An image missing when a project starts.* A project whose engine lacks an image downloads it from the registry, even when the store of the other engine of the host has it. With `images_from_other_stores = True` in `params.py`, `sre start`, `sre restore` and `sre pre-start-exam` first copy such an image from the store of another engine of the host, and the registry is only asked for what no store has (see `sre start` in *Command line*). It is off by default: a copy saves the download, not always the time.
+- *An image missing when a project starts.* A project whose engine lacks an image downloads it from the registry, even when the store of the other engine of the host has it. With `images_from_other_stores = True` in `params.py`, `sre start`, `sre restore` and `sre pre-start-exam` first copy such an image from the store of another engine of the host, and the registry is only asked for what no store has (see `sre start` in *Command line*). It is off by default: a copy saves the download, not always the time. `images_never_copied_from` names the engines whose store is never such a source.
 - *The account reaches the Docker daemon.* The `sre` account must be able to ask Docker on such a host (its commands work with the group `docker_gid` there, and the account stays a member of the `docker` group), so the isolation the Podman engine brings to a host (nothing of SRE can be root there) is that of the hosts that allow Podman **alone**. For the same reason the rule *Root only at entry* above does not apply to a host that allows Kathara: its commands keep root in reserve as before.
 - *Several projects evaluated at once* (`sre eval-all`, `eval-exam`, `end-exam`): the projects of the engine that needs root are evaluated first, then the others, so that the code of a lab run with Podman never runs while root is held for a project run with Docker.
 
@@ -1194,7 +1391,11 @@ No lab of `lab/sre` uses one.
 
 **Managed switches.** The same console and the same outputs (`sre connect <switch>`, `sre exec`, `switch_cmd()`, `test_switch()`): the management socket of a switch is a file of the virtual machine, which the engine asks through a small container it keeps there.
 
-**Images.** The virtual machine has its own image store, a third one beside those of Docker and Podman: `sre preload-images` fills it like the others (`--engine kathara-kvm` for it alone), and with `--from-other-stores` an image another engine of the host has is copied instead of downloaded. With `images_from_other_stores = True` in `params.py`, a project started in the virtual machine takes the images it lacks from the stores of Docker and Podman in the same way; in the other direction the store of the virtual machine is a source **only while the machine runs**: a stopped one is never started to see what it holds.
+**Images.** The virtual machine has its own image store, a third one beside those of Docker and Podman: `sre preload-images` fills it like the others (`--engine kathara-kvm` for it alone; the web agent does not, unless `agent_preload_engines` or `agent_preload_engines_by_host` of `params.py` says so), and with `--from-other-stores` an image another engine of the host has is copied instead of downloaded. With `images_from_other_stores = True` in `params.py`, a project started in the virtual machine takes the images it lacks from the stores of Docker and Podman in the same way; in the other direction the store of the virtual machine is a source **only while the machine runs**: a stopped one is never started to see what it holds. `sre preload-images --from-other-stores` does start it to ask. With `images_never_copied_from = ("kathara-kvm",)` in `params.py` the store of the virtual machine is a source for neither, whether the machine runs or not; it still receives the images its projects lack.
+
+**When the disk of the host is full.** The disk of the virtual machine (`kvm_dir/data.img`) is a file that grows as it fills, up to `kvm_disk_gb`. When the host has no space left for it, QEMU pauses the virtual machine: nothing is lost, but nothing in it answers any more. The relay of its Docker daemon sees it (it asks QEMU every few seconds) and says so: each command about a project of this engine then fails at once with `the virtual machine of this host is stopped: no space left on the disk of the host`, and a command that was waiting for an answer ends after a minute. The virtual machine is kept as it is, its projects with it, and goes on by itself within seconds once 1 GiB is free again on that disk, its clock set right (below); the journal tells both (`journalctl -u sre-kvm-relay.service`). To give up its projects instead: `systemctl stop sre-kvm.service`. The preload of the web agent stops well before that (`[preload] min_free_space` of `agent.toml`, 10 GiB by default); on a small disk, a lower `kvm_disk_gb` bounds what the virtual machine may take.
+
+**The clock of the virtual machine.** A program of the guest (`sre-kvm-clock`, in the image) keeps its clock at the one of the host, which the kernel of the guest can read (the module `ptp_kvm`): no time server is needed. It corrects the clock before the first project starts, then every second: a virtual machine would otherwise start up to one second late, and go on late by the length of the pause after a full disk. An image built before this program (0.25.1 and older) does not have it: `make kvm-image` builds it again, and the next start of the virtual machine makes its disks from it (the images of the labs it held must then be preloaded again). On a host whose clock source is not the one of its processor (`cat /sys/devices/system/clocksource/clocksource0/current_clocksource` is not `tsc`), the kernel does not give that clock: the time servers of Debian are then the only source, if the site lets the host reach them.
 
 **Saved projects.** A save file is the same as with the other engines, and restores with any of them. The shared directory and the volumes are restored on the host by SRE itself; what a save made with Docker holds at those places of a machine is left out.
 
@@ -1242,7 +1443,7 @@ Installed by `make venv`:
 
 | Package | Purpose |
 |---------|---------|
-| `kathara` | Docker lab orchestration — installed from the fork `emotchane/Kathara`, branch `main`, which adds `save_lab()` / `restore_lab()` (used by `sre save` / `sre restore`) and the switch modes of the collision domains (hub / switch / managed switch with VLANs, used by the `mode` of a network), and whose start-up of a device no longer runs `chmod -R 777 /var/www/*` (upstream does it at every start, which undid the modes of the files a restore puts back); `git` must be available when running `make venv` |
+| `kathara` | Docker lab orchestration — installed from the fork `emotchane/Kathara`, branch `main`, which adds `save_lab()` / `restore_lab()` (used by `sre save` / `sre restore`) and the modes of the collision domains (hub / switch / managed switch with VLANs / cable, used by the `mode` of a network), and whose start-up of a device no longer runs `chmod -R 777 /var/www/*` (upstream does it at every start, which undid the modes of the files a restore puts back); `git` must be available when running `make venv` |
 | `cryptography` | AES-GCM encryption of save files for labs that define `save_key` |
 | `pyside6` | Qt6 GUI |
 | `msgpack` | Efficient binary serialization |
