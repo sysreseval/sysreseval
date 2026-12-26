@@ -67,7 +67,13 @@ def _load_lab(parent_dir_abs: str, lab_local_name: str, settings: dict):
 def _script_problem(module, srelab_file: str) -> None:
     """Warn of a lab whose script (its attribute ``params.adjust_parameters_attribute``, from
     its file or from the ``titles.json``) cannot be found: every start of the lab is refused.
-    The script is never run here: it answers for a user and a project, and there is none."""
+    The script is never run here: it answers for a user and a project, and there is none.
+
+    Such a script is itself a ``.py`` file of the lab tree, met here like a lab, and what it has
+    under that name is its function (``params.adjust_parameters_function``): only a lab names a
+    script."""
+    if not _is_lab(module):
+        return
     try:
         adjust_parameters.script_of(module, srelab_file)
     except adjust_parameters.AdjustError as e:

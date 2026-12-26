@@ -1550,6 +1550,16 @@ class TestTheScriptOfALab:
         _make(tmp_lab_dir, recursive=True)
         assert self.warnings(capsys) == []
 
+    def test_the_script_met_in_the_tree_is_no_lab(self, tmp_lab_dir, capsys):
+        """A script is a ``.py`` file of the tree: a recursive run meets it like a lab, and its
+        function has the name of the attribute.  It names no script, and gets no titles.json."""
+        _write(tmp_lab_dir / 'a.py', self.named('_HIDDEN_tools/adjust.py'))
+        _write(tmp_lab_dir / '_HIDDEN_tools' / 'adjust.py',
+               f"def {params.adjust_parameters_function}(context):\n    return None\n")
+        _make(tmp_lab_dir, recursive=True)
+        assert self.warnings(capsys) == []
+        assert not (tmp_lab_dir / '_HIDDEN_tools' / 'titles.json').exists()
+
     def test_a_script_named_by_the_file_of_a_directory_of_links(self, tmp_lab_dir, capsys):
         """The name of a titles.json is relative to the directory of that file, also for a lab
         that is a link to a file of another directory."""

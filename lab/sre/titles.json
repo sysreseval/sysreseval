@@ -128,6 +128,7 @@
     "fr": "*** travaux en cours : divers projets non encore finalisés et testés (certains peuvent être buggés et/ou incomplets)"
   },
   "_HIDDEN_same_labs_with_different_attributes": null,
+  "_HIDDEN_tools": null,
   "@subtitle linux-admin": {
     "en": "Linux system administration",
     "fr": "Administration système Linux"

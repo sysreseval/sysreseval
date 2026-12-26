@@ -768,3 +768,95 @@ class TestAsText:
     def test_what_is_written_reads_back_as_json(self):
         text = A.as_text({ATTRIBUTES: {'hint_penalties': {'self': ['20%'], 'exo': ['1']}}})
         assert json.loads(text.split('=', 1)[1]) == {'self': ['20%'], 'exo': ['1']}
+
+
+# -- the example shipped with the labs --------------------------------------------------------------
+
+SHIPPED_EXAMPLE = Path(__file__).parent.parent / 'lab' / 'sre' / '_HIDDEN_tools' / 'hints_by_year.py'
+
+
+class Directory:
+    """A stand-in for ``ldap3.Connection``: it finds the entries it was given, or fails, and notes
+    what it was asked."""
+
+    def __init__(self, departments=None, error=None):
+        """*departments*: ``{login: [values of departmentNumber]}``."""
+        self.departments, self.error = departments or {}, error
+        self.connections, self.searches, self.entries = [], [], []
+
+    def __call__(self, server, **options):
+        self.connections.append((server, options))
+        if self.error is not None:
+            raise self.error
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def search(self, base, ldap_filter, attributes):
+        self.searches.append((base, ldap_filter, attributes))
+        self.entries = [{'departmentNumber': types.SimpleNamespace(values=values)}
+                        for login, values in self.departments.items() if ldap_filter == f"(uid={login})"]
+        return bool(self.entries)
+
+
+class TestTheShippedExample:
+    """``lab/sre/_HIDDEN_tools/hints_by_year.py``: the levels of the hints by the year of the
+    student, read in a directory."""
+
+    @pytest.fixture
+    def example(self, monkeypatch):
+        """``example(directory)`` is the function of the script, asking *directory*."""
+        ldap3 = pytest.importorskip('ldap3')
+        if not os.access(SHIPPED_EXAMPLE, os.R_OK):
+            pytest.skip(f"{SHIPPED_EXAMPLE} cannot be read")
+
+        def asking(directory):
+            monkeypatch.setattr(ldap3, 'Connection', directory)
+            return A.load(str(SHIPPED_EXAMPLE))
+        return asking
+
+    @pytest.mark.parametrize('values, level', [
+        (['1A'], 2), (['1.A'], 2), (['1B', '2A'], 2),
+        (['2A'], 1), (['2.3'], 1),
+        (['3A'], None), (['G12'], None), (['A1'], None), (['1'], None), ([''], None), ([], None)])
+    def test_the_level_of_each_year(self, example, values, level):
+        answer = example(Directory({'alice': values}))(context())
+        assert answer == (None if level is None else {'max_hint_level': level})
+        assert A.checked(answer, None, str(SHIPPED_EXAMPLE)) == (answer or {}, None, None)
+
+    def test_a_login_the_directory_does_not_know(self, example):
+        assert example(Directory({'bob': ['1A']}))(context()) is None
+
+    def test_a_directory_that_does_not_answer(self, example):
+        from ldap3.core.exceptions import LDAPSocketOpenError
+        directory = Directory({'alice': ['1A']}, error=LDAPSocketOpenError('no answer'))
+        assert example(directory)(context()) is None and len(directory.connections) == 1
+
+    def test_another_error_is_not_hidden(self, example):
+        """A fault of the script refuses the start: it is not taken for a directory that is down."""
+        function = example(Directory(error=KeyError('oops')))
+        assert 'KeyError' in refused(lambda: A.ask(function, context(), str(SHIPPED_EXAMPLE)))
+
+    @pytest.mark.parametrize('told', [{'privileged': True}, {'debug_project': True}])
+    def test_the_project_of_an_instructor(self, example, told):
+        directory = Directory({'alice': ['1A']})
+        assert example(directory)(context(**told)) is None and directory.connections == []
+
+    def test_what_the_directory_is_asked(self, example):
+        """The login is escaped; the certificate of the server is verified; no wait without end."""
+        import ssl
+        directory = Directory()
+        function = example(directory)
+        assert function(context(user='a*)(uid=b')) is None
+        settings = function.__globals__
+        assert directory.searches == [(settings['SEARCH_BASE'], r'(uid=a\2a\29\28uid=b)', ['departmentNumber'])]
+        (server, options), = directory.connections
+        assert server.ssl and server.tls.validate == ssl.CERT_REQUIRED
+        assert server.connect_timeout == options['receive_timeout'] == settings['TIMEOUT'] > 0
+
+    def test_the_students_do_not_see_it_in_the_list_of_labs(self):
+        assert any(affix in SHIPPED_EXAMPLE.parent.name for affix in params.exam_only_affix)
