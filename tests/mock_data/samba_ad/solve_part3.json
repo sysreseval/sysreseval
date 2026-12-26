@@ -1,0 +1,224 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"seed\": 530187495, \"domains\": {\"new\": [\"int.harbor.test\", \"HARBOR\", \"Walnut-Copper-1608\"], \"lab\": [\"ad.silvermoor.test\", \"SILVERMOOR\", \"Ember-Meadow-5221\"], \"hq\": [\"dir.larkspur.test\", \"LARKSPUR\", \"Cedar-Lagoon-4583\"], \"pair\": [\"int.meridian.test\", \"MERIDIAN\", \"Maple-Walnut-7087\"]}, \"passwords\": {\"chloe\": \"Ember-Willow-7541\", \"hugo\": \"Maple-Willow-8610\", \"vera\": \"Quartz-Cedar-7571\", \"alice\": \"Copper-Maple-9095\", \"marco\": \"Ember-Quartz-9617\", \"karim\": \"Willow-Ember-3609\", \"lea\": \"Willow-Cedar-8940\", \"ulrich\": \"Walnut-Maple-5796\", \"quentin\": \"Cedar-Walnut-1177\", \"walid\": \"Quartz-Walnut-9571\", \"bruno\": \"Cedar-Maple-3079\", \"david\": \"Quartz-Cedar-1952\", \"elena\": \"Copper-Cedar-4962\", \"greta\": \"Copper-Ember-9194\"}, \"forwarded_name\": \"depot-952.stormgate.test\", \"forwarded_address\": \"203.0.113.174\", \"site_unit\": \"Prague\", \"department_unit\": \"Support\", \"staff\": [[\"chloe\", \"Chloe\", \"Evans\"], [\"hugo\", \"Hugo\", \"Becker\"], [\"vera\", \"Vera\", \"Jansen\"]], \"inner_group\": \"trainers\", \"outer_group\": \"buyers\", \"min_length\": 11, \"lock_threshold\": 3, \"lock_minutes\": 20, \"group_policy\": \"trainers-policy\", \"group_length\": 15, \"ws_unit\": \"Desktops\", \"ws_group\": \"brokers\", \"ws_user\": \"alice\", \"ws_other\": \"marco\", \"share\": \"contracts\", \"writers\": \"curators\", \"readers\": \"editors\", \"writer\": \"karim\", \"reader\": \"lea\", \"outsider\": \"ulrich\", \"id_low\": 340000, \"id_high\": 389999, \"pair_user\": \"quentin\", \"script_name\": \"logon-39a1.cmd\", \"script_token\": \"b77934184e64\", \"name_fault\": \"ad_server\", \"machine_fault\": \"disabled\", \"user_fault\": \"group\", \"kiosk_unit\": \"Displays\", \"kiosk_group\": \"designers\", \"kiosk_user\": \"walid\", \"kiosk_other\": \"bruno\", \"blocked_user\": \"david\", \"former_user\": \"elena\", \"retired_controller\": \"winsrv3\", \"retired_domain\": \"int.ironwood.test\", \"web_name\": \"wiki\", \"web_path\": \"staff\", \"web_token\": \"3baa5fd5aa89\", \"web_user\": \"greta\", \"copy_key\": \"-----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz\\nc2gtZWQyNTUxOQAAACCrqpjaHwESNK92LjkJfbdoEKvNv6YeiM5wIfYoJZrqwQAA\\nAIgOydTHDsnUxwAAAAtzc2gtZWQyNTUxOQAAACCrqpjaHwESNK92LjkJfbdoEKvN\\nv6YeiM5wIfYoJZrqwQAAAECv7enCtb4+O5J/tSs+d7/vPu7cvVt51NHgkIrIWSDh\\nUauqmNofARI0r3YuOQl9t2gQq82/ph6IznAh9iglmurBAAAAAAECAwQF\\n-----END OPENSSH PRIVATE KEY-----\\n\", \"copy_key_pub\": \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKuqmNofARI0r3YuOQl9t2gQq82/ph6IznAh9iglmurB root@dc2\", \"ips\": {\"dc1\": \"192.168.250.138/24\", \"dc2\": \"192.168.250.178/24\", \"hq\": \"192.168.250.203/24\", \"ws3\": \"192.168.250.145/24\", \"fs4\": \"192.168.250.218/24\", \"dc5a\": \"192.168.250.106/24\", \"dc5b\": \"192.168.250.103/24\", \"ws6a\": \"192.168.250.192/24\", \"ws6b\": \"192.168.250.8/24\", \"web7\": \"192.168.250.177/24\", \"admin\": \"192.168.250.206/24\", \"ns\": \"192.168.250.133/24\", \"probe\": \"192.168.250.33/24\", \"retired\": \"192.168.250.222/24\"}, \"nets\": {\"lan\": \"192.168.250.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-samba-ad/lab/sre/_DRAFT_misc/samba-ad.py\"}}",
+ "outputs": {
+  "dc1 1": {
+   "for u in samba-ad-dc; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT samba-ad-dc inactive disabled\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-self; printf '%s\\n' Walnut-Copper-1608 | KRB5CCNAME=FILE:/tmp/.sre-cc-self kinit Administrator 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-self": [
+    "kinit: Configuration file does not specify default realm when parsing name Administrator\n===RC 1\n",
+    0
+   ]
+  },
+  "dc5b 1": {
+   "for u in samba-ad-dc; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT samba-ad-dc inactive disabled\n",
+    0
+   ],
+   "test -d /var/lib/samba/sysvol/int.meridian.test/Policies && samba-tool ntacl sysvolcheck >/dev/null 2>&1; echo \"SYSVOL $?\"": [
+    "SYSVOL 1\n",
+    0
+   ]
+  },
+  "fs4 1": {
+   "for u in smbd winbind; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT smbd inactive disabled\nUNIT winbind inactive disabled\n",
+    0
+   ],
+   "id 'LARKSPUR\\karim' 2>&1": [
+    "id: ‘LARKSPUR\\\\karim’: no such user\n",
+    1
+   ],
+   "id 'LARKSPUR\\lea' 2>&1": [
+    "id: ‘LARKSPUR\\\\lea’: no such user\n",
+    1
+   ],
+   "timeout 15 net ads testjoin 2>&1": [
+    "net_ads_join_ok: Failed to get machine credentials\nJoin to domain is not valid: {Access Denied} A process has requested access to an object but has not been granted those access rights.\n",
+    255
+   ]
+  },
+  "fs4 2": {
+   "d=$(testparm -s --section-name=contracts --parameter-name=path 2>/dev/null | tail -n 1); echo \"STAT $(stat -c \"%U %G %a\" \"$d\"/sre-check-a35fc704.txt 2>/dev/null)\"": [
+    "STAT \n",
+    0
+   ]
+  },
+  "fs4 3": {
+   "d=$(testparm -s --section-name=contracts --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && rm -rf \"$d\"/sre-check-a35fc704.txt \"$d\"/sre-check-b6e217a2.txt; true": [
+    "",
+    0
+   ]
+  },
+  "probe 1": {
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/accounts.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"SILVERMOOR\", \"objects\": {\"department\": [], \"inner\": [], \"outer\": [], \"site\": [], \"user0\": [], \"user1\": [], \"user2\": []}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC2\", \"forestdns\": \"DC2\", \"infrastructure\": \"DC2\", \"naming\": \"DC2\", \"pdc\": \"DC2\", \"rid\": \"DC2\", \"schema\": \"DC2\"}, \"root\": {\"defaultNamingContext\": \"DC=ad,DC=silvermoor,DC=test\", \"dnsHostName\": \"dc2.ad.silvermoor.test\"}}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/company.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"LARKSPUR\", \"objects\": {\"blocked\": [{\"dn\": \"CN=david,CN=Users,DC=dir,DC=larkspur,DC=test\", \"userAccountControl\": [\"512\"]}], \"former\": [{\"dn\": \"CN=elena,CN=Users,DC=dir,DC=larkspur,DC=test\", \"userAccountControl\": [\"514\"]}], \"fs4\": [], \"kiosk_group\": [{\"dn\": \"CN=designers,CN=Users,DC=dir,DC=larkspur,DC=test\", \"name\": [\"designers\"]}], \"other\": [{\"dn\": \"CN=bruno,CN=Users,DC=dir,DC=larkspur,DC=test\"}], \"ws3\": [{\"dn\": \"CN=WS3,OU=Desktops,DC=dir,DC=larkspur,DC=test\", \"userAccountControl\": [\"69632\"]}], \"ws6b\": [{\"dn\": \"CN=WS6B,OU=Displays,DC=dir,DC=larkspur,DC=test\", \"userAccountControl\": [\"69634\"]}]}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"HQ\", \"forestdns\": \"HQ\", \"infrastructure\": \"HQ\", \"naming\": \"HQ\", \"pdc\": \"HQ\", \"rid\": \"HQ\", \"schema\": \"HQ\"}, \"root\": {\"defaultNamingContext\": \"DC=dir,DC=larkspur,DC=test\", \"dnsHostName\": \"hq.dir.larkspur.test\"}}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/new.json 2>/dev/null": [
+    "{\"connected\": false, \"error\": \"LdbError: (1, 'LDAP client internal error: NT_STATUS_CONNECTION_REFUSED')\"}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/second.json 2>/dev/null": [
+    "{\"connected\": false, \"error\": \"LdbError: (1, 'LDAP client internal error: NT_STATUS_CONNECTION_REFUSED')\"}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/service.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"SILVERMOOR\", \"objects\": {\"service\": []}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC2\", \"forestdns\": \"DC2\", \"infrastructure\": \"DC2\", \"naming\": \"DC2\", \"pdc\": \"DC2\", \"rid\": \"DC2\", \"schema\": \"DC2\"}, \"root\": {\"defaultNamingContext\": \"DC=ad,DC=silvermoor,DC=test\", \"dnsHostName\": \"dc2.ad.silvermoor.test\"}}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe policy /etc/sre-ad/policy.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"group_lengths\": {}, \"group_policy\": \"\", \"lengths\": {\"10\": \"accepted\", \"11\": \"accepted\"}, \"locked_after\": null}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe replication /etc/sre-ad/replication.json 2>/dev/null": [
+    "{\"connected\": false, \"controllers\": {\"first\": true, \"second\": false}, \"error\": \"LdbError: (1, 'LDAP client internal error: NT_STATUS_CONNECTION_REFUSED')\", \"first_to_second\": {\"pulled\": false, \"read\": false, \"written\": false}, \"second_to_first\": {\"pulled\": false, \"read\": false, \"written\": false}}\n",
+    0
+   ],
+   "curl -s -m 5 -i -w '\\n===HTTP %{http_code}\\n' http://wiki.ad.silvermoor.test/staff/ 2>&1; echo \"===RC $?\"": [
+    "HTTP/1.1 200 OK\r\nDate: Sat, 26 Dec 2026 21:35:46 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nLast-Modified: Sat, 26 Dec 2026 21:35:28 GMT\r\nETag: \"43-66390381b0800\"\r\nAccept-Ranges: bytes\r\nContent-Length: 67\r\nContent-Type: text/html\r\n\r\n<!DOCTYPE html>\n<title>staff</title>\n<p>Reference 3baa5fd5aa89</p>\n\n===HTTP 200\n===RC 0\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @192.168.250.103 _kerberos._udp.int.meridian.test SRV 2>&1": [
+    ";; communications error to 192.168.250.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.250.103 _kerberos._udp.int.meridian.test SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @192.168.250.103 dc5b.int.meridian.test A 2>&1": [
+    ";; communications error to 192.168.250.103#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.250.103 dc5b.int.meridian.test A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @192.168.250.138 _kerberos._udp.int.harbor.test SRV 2>&1": [
+    ";; communications error to 192.168.250.138#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.250.138 _kerberos._udp.int.harbor.test SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @192.168.250.138 _ldap._tcp.int.harbor.test SRV 2>&1": [
+    ";; communications error to 192.168.250.138#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.250.138 _ldap._tcp.int.harbor.test SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=1 +tries=1 @192.168.250.138 dc1.int.harbor.test A 2>&1": [
+    ";; communications error to 192.168.250.138#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.250.138 dc1.int.harbor.test A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @192.168.250.138 -x 192.168.250.138 2>&1": [
+    ";; communications error to 192.168.250.138#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @192.168.250.138 -x 192.168.250.138\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "dig +time=3 +tries=1 @192.168.250.138 depot-952.stormgate.test A 2>&1": [
+    ";; communications error to 192.168.250.138#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @192.168.250.138 depot-952.stormgate.test A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+    9
+   ],
+   "rm -f /tmp/.sre-cc-blocked; printf '%s\\n' Quartz-Cedar-1952 | KRB5CCNAME=FILE:/tmp/.sre-cc-blocked kinit david@DIR.LARKSPUR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-blocked": [
+    "Password for david@DIR.LARKSPUR.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:36 2027\n===RC 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-new; printf '%s\\n' Walnut-Copper-1608 | KRB5CCNAME=FILE:/tmp/.sre-cc-new kinit Administrator@INT.HARBOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-new": [
+    "kinit: Cannot contact any KDC for realm 'INT.HARBOR.TEST' while getting initial credentials\n===RC 1\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-pair; printf '%s\\n' Cedar-Walnut-1177 | KRB5CCNAME=FILE:/tmp/.sre-cc-pair kinit quentin@INT.MERIDIAN.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-pair": [
+    "kinit: Cannot contact any KDC for realm 'INT.MERIDIAN.TEST' while getting initial credentials\n===RC 1\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-staff0; printf '%s\\n' Ember-Willow-7541 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff0 kinit chloe@AD.SILVERMOOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff0": [
+    "kinit: Client 'chloe@AD.SILVERMOOR.TEST' not found in Kerberos database while getting initial credentials\n===RC 1\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-staff1; printf '%s\\n' Maple-Willow-8610 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff1 kinit hugo@AD.SILVERMOOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff1": [
+    "kinit: Client 'hugo@AD.SILVERMOOR.TEST' not found in Kerberos database while getting initial credentials\n===RC 1\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-staff2; printf '%s\\n' Quartz-Cedar-7571 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff2 kinit vera@AD.SILVERMOOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff2": [
+    "kinit: Client 'vera@AD.SILVERMOOR.TEST' not found in Kerberos database while getting initial credentials\n===RC 1\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-web; printf '%s\\n' Copper-Ember-9194 | KRB5CCNAME=FILE:/tmp/.sre-cc-web kinit greta@AD.SILVERMOOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; if [ $rc -eq 0 ]; then KRB5CCNAME=FILE:/tmp/.sre-cc-web curl -s -m 5 --negotiate -u : -w '\\n===HTTP %{http_code}\\n' http://wiki.ad.silvermoor.test/staff/ 2>&1; echo \"===RC $?\"; else echo \"===RC none\"; fi; rm -f /tmp/.sre-cc-web": [
+    "Password for greta@AD.SILVERMOOR.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:36 2027\n===RC 0\n<!DOCTYPE html>\n<title>staff</title>\n<p>Reference 3baa5fd5aa89</p>\n\n===HTTP 200\n===RC 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-down; timeout 10 smbclient //192.168.250.103/netlogon -U 'MERIDIAN\\quentin%Cedar-Walnut-1177' -c 'get logon-39a1.cmd /tmp/.sre-down' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null": [
+    "do_connect: Connection to 192.168.250.103 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
+    1
+   ],
+   "rm -f /tmp/.sre-smb; printf '%s\\n' Walnut-Maple-5796 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit ulrich@DIR.LARKSPUR.TEST >/dev/null 2>&1; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.dir.larkspur.test/contracts --use-kerberos=required -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; rm -f /tmp/.sre-smb": [
+    "do_connect: Connection to fs4.dir.larkspur.test failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ],
+   "rm -f /tmp/.sre-smb; printf '%s\\n' Willow-Cedar-8940 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit lea@DIR.LARKSPUR.TEST >/dev/null 2>&1; printf \"%s\\n\" b6e217a209c35ed7 > /tmp/.sre-up; rm -f /tmp/.sre-down; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.dir.larkspur.test/contracts --use-kerberos=required -c 'get sre-check-a35fc704.txt /tmp/.sre-down; put /tmp/.sre-up sre-check-b6e217a2.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null; rm -f /tmp/.sre-smb": [
+    "do_connect: Connection to fs4.dir.larkspur.test failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
+    0
+   ],
+   "rm -f /tmp/.sre-smb; printf '%s\\n' Willow-Ember-3609 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit karim@DIR.LARKSPUR.TEST >/dev/null 2>&1; printf \"%s\\n\" a35fc704e3caf8cb > /tmp/.sre-up; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.dir.larkspur.test/contracts --use-kerberos=required -c 'put /tmp/.sre-up sre-check-a35fc704.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; rm -f /tmp/.sre-smb": [
+    "do_connect: Connection to fs4.dir.larkspur.test failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ]
+  },
+  "web7 1": {
+   "klist -ke /etc/apache2/http.keytab 2>&1": [
+    "klist: Key table file '/etc/apache2/http.keytab' not found while starting keytab scan\nKeytab name: FILE:/etc/apache2/http.keytab\n",
+    1
+   ],
+   "stat -c %a /etc/apache2/http.keytab 2>/dev/null": [
+    "",
+    1
+   ]
+  },
+  "ws3 1": {
+   "dig +time=3 +tries=1 SRV _ldap._tcp.dir.larkspur.test 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 SRV _ldap._tcp.dir.larkspur.test\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 55731\n;; flags: qr aa rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 0\n\n;; QUESTION SECTION:\n;_ldap._tcp.dir.larkspur.test.\tIN\tSRV\n\n;; ANSWER SECTION:\n_ldap._tcp.dir.larkspur.test. 900 IN\tSRV\t0 100 389 hq.dir.larkspur.test.\n\n;; AUTHORITY SECTION:\ndir.larkspur.test.\t3600\tIN\tSOA\thq.dir.larkspur.test. hostmaster.dir.larkspur.test. 1 900 600 86400 3600\n\n;; Query time: 0 msec\n;; SERVER: 192.168.250.203#53(192.168.250.203) (UDP)\n;; WHEN: Sat Dec 26 21:35:44 UTC 2026\n;; MSG SIZE  rcvd: 116\n\n",
+    0
+   ],
+   "id alice 2>&1": [
+    "uid=333601103(alice) gid=333600513(domain users) groups=333600513(domain users),333601112(brokers)\n",
+    0
+   ],
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su marco Ember-Quartz-9617 2>&1": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": true, \"exit\": 1, \"timeout\": false, \"output\": \"Password: \\r\\nsu: Permission denied\\r\\n\"}\n",
+    1
+   ],
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --klist --as student su alice Copper-Maple-9095 2>&1": [
+    "{\"ok\": true, \"login\": \"alice\", \"home\": \"/home/alice\", \"home_exists\": true, \"prompted\": true, \"exit\": 0, \"timeout\": false, \"output\": \"Password: \\r\\nSRE_LOGIN_OK\\r\\nLOGIN=alice\\r\\nHOME=/home/alice\\r\\nHOME_EXISTS=1\\r\\nTGT=1\\r\\n\", \"tgt\": true}\n",
+    0
+   ],
+   "timeout 15 adcli testjoin -D dir.larkspur.test 2>&1": [
+    "Sucessfully validated join to domain dir.larkspur.test\n",
+    0
+   ]
+  },
+  "ws6a 1": {
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su bruno@dir.larkspur.test Cedar-Maple-3079 2>&1": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": false, \"exit\": 1, \"timeout\": false, \"output\": \"su: user bruno@dir.larkspur.test does not exist or the user entry does not contain all the required fields\\r\\n\"}\n",
+    1
+   ],
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su walid@dir.larkspur.test Quartz-Walnut-9571 2>&1": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": false, \"exit\": 1, \"timeout\": false, \"output\": \"su: user walid@dir.larkspur.test does not exist or the user entry does not contain all the required fields\\r\\n\"}\n",
+    1
+   ]
+  },
+  "ws6b 1": {
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su bruno@dir.larkspur.test Cedar-Maple-3079 2>&1": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": false, \"exit\": 1, \"timeout\": false, \"output\": \"su: user bruno@dir.larkspur.test does not exist or the user entry does not contain all the required fields\\r\\n\"}\n",
+    1
+   ],
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su walid@dir.larkspur.test Quartz-Walnut-9571 2>&1": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": false, \"exit\": 1, \"timeout\": false, \"output\": \"su: user walid@dir.larkspur.test does not exist or the user entry does not contain all the required fields\\r\\n\"}\n",
+    1
+   ],
+   "timeout 15 adcli testjoin -D dir.larkspur.test 2>&1": [
+    "adcli: couldn't connect to dir.larkspur.test domain: Couldn't authenticate as machine account: WS6B: Client's credentials have been revoked\n",
+    3
+   ]
+  }
+ },
+ "total": [
+  18.0,
+  0.0
+ ]
+}

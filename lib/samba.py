@@ -103,18 +103,23 @@ def _auth(user: Optional[str], password: Optional[str]) -> str:
 def smb_session_cmd(host, share: str, user: Optional[str] = None, password: Optional[str] = None,
                     commands: Sequence[str] = ('ls',), upload: Optional[Tuple[str, str]] = None,
                     download: Optional[str] = None, timeout: int = DEFAULT_TIMEOUT,
-                    max_protocol: Optional[str] = None) -> str:
+                    max_protocol: Optional[str] = None, ccache: Optional[str] = None) -> str:
     """One shell command running ``smbclient //host/share`` with *commands* (``user=None``: a
     guest, ``-N``).  *upload* = ``(local path, one line of text)``: the file is made first;
     *download* = a local path removed first and printed after :data:`FILE_MARK` (what a ``get``
-    of *commands* wrote).  The exit status of smbclient follows :data:`EXIT_MARK`."""
+    of *commands* wrote).  *ccache* = a Kerberos ticket cache: the session is opened with that
+    ticket and with nothing else (*user* and *password* are ignored).  The exit status of
+    smbclient follows :data:`EXIT_MARK`."""
     before = []
     if upload:
         before.append(f'printf "%s\\n" {shlex.quote(upload[1])} > {shlex.quote(upload[0])}')
     if download:
         before.append(f'rm -f {shlex.quote(download)}')
     options = f' -m {shlex.quote(max_protocol)}' if max_protocol else ''
-    run = (f'timeout {int(timeout)} smbclient {shlex.quote(f"//{host}/{share}")} {_auth(user, password)}{options} '
+    auth, env = _auth(user, password), ''
+    if ccache:
+        auth, env = '--use-kerberos=required', f'KRB5CCNAME={shlex.quote(f"FILE:{ccache}")} '
+    run = (f'{env}timeout {int(timeout)} smbclient {shlex.quote(f"//{host}/{share}")} {auth}{options} '
            f'-c {shlex.quote("; ".join(commands))} 2>&1; echo "{EXIT_MARK} $?"')
     after = f'; echo "{FILE_MARK}"; cat {shlex.quote(download)} 2>/dev/null' if download else ''
     return '; '.join(before + [run]) + after

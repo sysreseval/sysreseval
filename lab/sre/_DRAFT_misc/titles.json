@@ -63,6 +63,7 @@
     "redistribution.py": 164,
     "reverse-proxy.py": 45,
     "rsyslog.py": 43,
+    "samba-ad.py": 538,
     "scan-hardening.py": 61,
     "sdn1.py": 28,
     "sdn2.py": 22,
@@ -112,6 +113,10 @@
       "kathara-kvm"
     ],
     "quic.py": [
+      "kathara",
+      "kathara-kvm"
+    ],
+    "samba-ad.py": [
       "kathara",
       "kathara-kvm"
     ]
@@ -370,6 +375,9 @@
     ],
     "rsyslog.py": [
       "fr",
+      "en"
+    ],
+    "samba-ad.py": [
       "en"
     ],
     "scan-hardening.py": [
@@ -743,6 +751,9 @@
   "file-services.py": {
     "en": "File services: Samba, FTP and TFTP / PXE",
     "fr": "Services de fichiers : Samba, FTP et TFTP / PXE"
+  },
+  "samba-ad.py": {
+    "en": "Active Directory with Samba: a domain, its members, a second controller"
   },
   "mail1.py": {
     "en": "SMTP and IMAP: electronic mail with Postfix",

@@ -1,0 +1,224 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"seed\": 237182155, \"domains\": {\"new\": [\"dir.northwind.test\", \"NORTHWIND\", \"Lagoon-Cedar-3125\"], \"lab\": [\"int.silvermoor.test\", \"SILVERMOOR\", \"Quartz-Cedar-3478\"], \"hq\": [\"dir.larkspur.test\", \"LARKSPUR\", \"Quartz-Maple-8019\"], \"pair\": [\"int.oakfield.test\", \"OAKFIELD\", \"Willow-Lagoon-6745\"]}, \"passwords\": {\"karim\": \"Maple-Copper-2277\", \"samir\": \"Meadow-Walnut-3381\", \"bruno\": \"Quartz-Walnut-6001\", \"nadia\": \"Quartz-Cedar-3382\", \"rosa\": \"Quartz-Lagoon-9988\", \"lea\": \"Walnut-Copper-2504\", \"oscar\": \"Copper-Willow-5700\", \"ulrich\": \"Walnut-Lagoon-2581\", \"xenia\": \"Walnut-Ember-6125\", \"elena\": \"Willow-Maple-6571\", \"alice\": \"Maple-Quartz-3888\", \"david\": \"Copper-Maple-2709\", \"walid\": \"Lagoon-Maple-5097\", \"chloe\": \"Ember-Willow-3489\"}, \"forwarded_name\": \"depot-efc.meridian.test\", \"forwarded_address\": \"203.0.113.207\", \"site_unit\": \"Vienna\", \"department_unit\": \"Finance\", \"staff\": [[\"karim\", \"Karim\", \"Fabre\"], [\"samir\", \"Samir\", \"Castel\"], [\"bruno\", \"Bruno\", \"Becker\"]], \"inner_group\": \"drivers\", \"outer_group\": \"analysts\", \"min_length\": 10, \"lock_threshold\": 4, \"lock_minutes\": 15, \"group_policy\": \"drivers-policy\", \"group_length\": 16, \"ws_unit\": \"Stations\", \"ws_group\": \"pilots\", \"ws_user\": \"nadia\", \"ws_other\": \"rosa\", \"share\": \"surveys\", \"writers\": \"testers\", \"readers\": \"curators\", \"writer\": \"lea\", \"reader\": \"oscar\", \"outsider\": \"ulrich\", \"id_low\": 360000, \"id_high\": 409999, \"pair_user\": \"xenia\", \"script_name\": \"logon-6f89.cmd\", \"script_token\": \"3fbfa492c378\", \"name_fault\": \"discovery\", \"machine_fault\": \"deleted\", \"user_fault\": \"expired\", \"kiosk_unit\": \"Kiosks\", \"kiosk_group\": \"editors\", \"kiosk_user\": \"elena\", \"kiosk_other\": \"alice\", \"blocked_user\": \"david\", \"former_user\": \"walid\", \"retired_controller\": \"dc-old\", \"retired_domain\": \"dir.bluepeak.test\", \"web_name\": \"wiki\", \"web_path\": \"staff\", \"web_token\": \"758cb0c3a2f0\", \"web_user\": \"chloe\", \"copy_key\": \"-----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz\\nc2gtZWQyNTUxOQAAACAyXocEkE13XHRmpV1pU04+drtIUQPyk8vZuycoayWLmAAA\\nAIhMojK6TKIyugAAAAtzc2gtZWQyNTUxOQAAACAyXocEkE13XHRmpV1pU04+drtI\\nUQPyk8vZuycoayWLmAAAAED9ok9VHG3atJMJC5t/5PZUsXvgmo2Bh52imjeuzgsN\\nMzJehwSQTXdcdGalXWlTTj52u0hRA/KTy9m7JyhrJYuYAAAAAAECAwQF\\n-----END OPENSSH PRIVATE KEY-----\\n\", \"copy_key_pub\": \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDJehwSQTXdcdGalXWlTTj52u0hRA/KTy9m7JyhrJYuY root@dc2\", \"ips\": {\"dc1\": \"172.25.217.236/24\", \"dc2\": \"172.25.217.17/24\", \"hq\": \"172.25.217.213/24\", \"ws3\": \"172.25.217.59/24\", \"fs4\": \"172.25.217.84/24\", \"dc5a\": \"172.25.217.248/24\", \"dc5b\": \"172.25.217.196/24\", \"ws6a\": \"172.25.217.66/24\", \"ws6b\": \"172.25.217.73/24\", \"web7\": \"172.25.217.170/24\", \"admin\": \"172.25.217.173/24\", \"ns\": \"172.25.217.135/24\", \"probe\": \"172.25.217.238/24\", \"retired\": \"172.25.217.199/24\"}, \"nets\": {\"lan\": \"172.25.217.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-samba-ad/lab/sre/_DRAFT_misc/samba-ad.py\"}}",
+ "outputs": {
+  "dc1 1": {
+   "for u in samba-ad-dc; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT samba-ad-dc active enabled\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-self; printf '%s\\n' Lagoon-Cedar-3125 | KRB5CCNAME=FILE:/tmp/.sre-cc-self kinit Administrator 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-self": [
+    "Password for Administrator@DIR.NORTHWIND.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:31 2027\n===RC 0\n",
+    0
+   ]
+  },
+  "dc5b 1": {
+   "for u in samba-ad-dc; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT samba-ad-dc active enabled\n",
+    0
+   ],
+   "test -d /var/lib/samba/sysvol/int.oakfield.test/Policies && samba-tool ntacl sysvolcheck >/dev/null 2>&1; echo \"SYSVOL $?\"": [
+    "SYSVOL 0\n",
+    0
+   ]
+  },
+  "fs4 1": {
+   "for u in smbd winbind; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+    "UNIT smbd active enabled\nUNIT winbind active enabled\n",
+    0
+   ],
+   "id 'LARKSPUR\\lea' 2>&1": [
+    "uid=361105(lea) gid=360513(domain users) groups=360513(domain users),361105(lea),361115(testers),3001(BUILTIN\\users)\n",
+    0
+   ],
+   "id 'LARKSPUR\\oscar' 2>&1": [
+    "uid=361106(oscar) gid=360513(domain users) groups=360513(domain users),361106(oscar),361112(curators),3001(BUILTIN\\users)\n",
+    0
+   ],
+   "timeout 15 net ads testjoin 2>&1": [
+    "Join is OK\n",
+    0
+   ]
+  },
+  "fs4 2": {
+   "d=$(testparm -s --section-name=surveys --parameter-name=path 2>/dev/null | tail -n 1); echo \"STAT $(stat -c \"%U %G %a\" \"$d\"/sre-check-c03e36f7.txt 2>/dev/null)\"": [
+    "STAT lea testers 660\n",
+    0
+   ]
+  },
+  "fs4 3": {
+   "d=$(testparm -s --section-name=surveys --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && rm -rf \"$d\"/sre-check-c03e36f7.txt \"$d\"/sre-check-6a56c210.txt; true": [
+    "",
+    0
+   ]
+  },
+  "probe 1": {
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/accounts.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"SILVERMOOR\", \"objects\": {\"department\": [{\"dn\": \"OU=Finance,OU=Vienna,DC=int,DC=silvermoor,DC=test\", \"name\": [\"Finance\"]}], \"inner\": [{\"dn\": \"CN=drivers,CN=Users,DC=int,DC=silvermoor,DC=test\", \"memberOf\": [\"CN=analysts,CN=Users,DC=int,DC=silvermoor,DC=test\"]}], \"outer\": [{\"dn\": \"CN=analysts,CN=Users,DC=int,DC=silvermoor,DC=test\"}], \"site\": [{\"dn\": \"OU=Vienna,DC=int,DC=silvermoor,DC=test\", \"name\": [\"Vienna\"]}], \"user0\": [{\"dn\": \"CN=Karim Fabre,OU=Finance,OU=Vienna,DC=int,DC=silvermoor,DC=test\", \"givenName\": [\"Karim\"], \"mail\": [\"karim@silvermoor.test\"], \"memberOf\": [\"CN=drivers,CN=Users,DC=int,DC=silvermoor,DC=test\"], \"sn\": [\"Fabre\"], \"userAccountControl\": [\"512\"]}], \"user1\": [{\"dn\": \"CN=Samir Castel,OU=Finance,OU=Vienna,DC=int,DC=silvermoor,DC=test\", \"givenName\": [\"Samir\"], \"mail\": [\"samir@silvermoor.test\"], \"memberOf\": [\"CN=drivers,CN=Users,DC=int,DC=silvermoor,DC=test\"], \"sn\": [\"Castel\"], \"userAccountControl\": [\"512\"]}], \"user2\": [{\"dn\": \"CN=Bruno Becker,OU=Finance,OU=Vienna,DC=int,DC=silvermoor,DC=test\", \"givenName\": [\"Bruno\"], \"mail\": [\"bruno@silvermoor.test\"], \"memberOf\": [\"CN=analysts,CN=Users,DC=int,DC=silvermoor,DC=test\"], \"sn\": [\"Becker\"], \"userAccountControl\": [\"512\"]}]}, \"policy\": {\"lockOutObservationWindow\": -9000000000, \"lockoutDuration\": -9000000000, \"lockoutThreshold\": 4, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 10, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC2\", \"forestdns\": \"DC2\", \"infrastructure\": \"DC2\", \"naming\": \"DC2\", \"pdc\": \"DC2\", \"rid\": \"DC2\", \"schema\": \"DC2\"}, \"root\": {\"defaultNamingContext\": \"DC=int,DC=silvermoor,DC=test\", \"dnsHostName\": \"dc2.int.silvermoor.test\"}}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/company.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"LARKSPUR\", \"objects\": {\"blocked\": [{\"dn\": \"CN=david,CN=Users,DC=dir,DC=larkspur,DC=test\", \"memberOf\": [\"CN=editors,CN=Users,DC=dir,DC=larkspur,DC=test\"], \"userAccountControl\": [\"512\"]}], \"former\": [{\"dn\": \"CN=walid,CN=Users,DC=dir,DC=larkspur,DC=test\", \"userAccountControl\": [\"514\"]}], \"fs4\": [{\"dn\": \"CN=FS4,CN=Computers,DC=dir,DC=larkspur,DC=test\", \"userAccountControl\": [\"4096\"]}], \"kiosk_group\": [{\"dn\": \"CN=editors,CN=Users,DC=dir,DC=larkspur,DC=test\", \"name\": [\"editors\"]}], \"other\": [{\"dn\": \"CN=alice,CN=Users,DC=dir,DC=larkspur,DC=test\"}], \"ws3\": [{\"dn\": \"CN=WS3,OU=Stations,DC=dir,DC=larkspur,DC=test\", \"userAccountControl\": [\"69632\"]}], \"ws6b\": [{\"dn\": \"CN=WS6B,OU=Kiosks,DC=dir,DC=larkspur,DC=test\", \"userAccountControl\": [\"69632\"]}]}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"HQ\", \"forestdns\": \"HQ\", \"infrastructure\": \"HQ\", \"naming\": \"HQ\", \"pdc\": \"HQ\", \"rid\": \"HQ\", \"schema\": \"HQ\"}, \"root\": {\"defaultNamingContext\": \"DC=dir,DC=larkspur,DC=test\", \"dnsHostName\": \"hq.dir.larkspur.test\"}}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/new.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"NORTHWIND\", \"objects\": {}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC1\", \"forestdns\": \"DC1\", \"infrastructure\": \"DC1\", \"naming\": \"DC1\", \"pdc\": \"DC1\", \"rid\": \"DC1\", \"schema\": \"DC1\"}, \"root\": {\"defaultNamingContext\": \"DC=dir,DC=northwind,DC=test\", \"dnsHostName\": \"dc1.dir.northwind.test\"}}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/second.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"OAKFIELD\", \"objects\": {\"dc5b\": [{\"dn\": \"CN=DC5B,OU=Domain Controllers,DC=int,DC=oakfield,DC=test\", \"userAccountControl\": [\"532480\"]}]}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC5B\", \"forestdns\": \"DC5B\", \"infrastructure\": \"DC5B\", \"naming\": \"DC5B\", \"pdc\": \"DC5B\", \"rid\": \"DC5B\", \"schema\": \"DC5B\"}, \"root\": {\"defaultNamingContext\": \"DC=int,DC=oakfield,DC=test\", \"dnsHostName\": \"dc5b.int.oakfield.test\"}}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/service.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"SILVERMOOR\", \"objects\": {\"service\": [{\"dn\": \"CN=svc-wiki,CN=Users,DC=int,DC=silvermoor,DC=test\", \"objectClass\": [\"top\", \"person\", \"organizationalPerson\", \"user\"], \"sAMAccountName\": [\"svc-wiki\"], \"userAccountControl\": [\"512\"]}]}, \"policy\": {\"lockOutObservationWindow\": -9000000000, \"lockoutDuration\": -9000000000, \"lockoutThreshold\": 4, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 10, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC2\", \"forestdns\": \"DC2\", \"infrastructure\": \"DC2\", \"naming\": \"DC2\", \"pdc\": \"DC2\", \"rid\": \"DC2\", \"schema\": \"DC2\"}, \"root\": {\"defaultNamingContext\": \"DC=int,DC=silvermoor,DC=test\", \"dnsHostName\": \"dc2.int.silvermoor.test\"}}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe policy /etc/sre-ad/policy.json 2>/dev/null": [
+    "{\"connected\": true, \"error\": \"\", \"group_lengths\": {\"15\": \"short\", \"16\": \"accepted\"}, \"group_policy\": \"CN=drivers-policy,CN=Password Settings Container,CN=System,DC=int,DC=silvermoor,DC=test\", \"lengths\": {\"10\": \"accepted\", \"9\": \"short\"}, \"locked_after\": 4}\n",
+    0
+   ],
+   "/usr/local/sbin/sre-ad-probe replication /etc/sre-ad/replication.json 2>/dev/null": [
+    "{\"connected\": true, \"controllers\": {\"first\": true, \"second\": true}, \"error\": \"\", \"first_to_second\": {\"pulled\": true, \"read\": true, \"written\": true}, \"second_to_first\": {\"pulled\": true, \"read\": true, \"written\": true}}\n",
+    0
+   ],
+   "curl -s -m 5 -i -w '\\n===HTTP %{http_code}\\n' http://wiki.int.silvermoor.test/staff/ 2>&1; echo \"===RC $?\"": [
+    "HTTP/1.1 401 Unauthorized\r\nDate: Sat, 26 Dec 2026 21:35:44 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nWWW-Authenticate: Negotiate\r\nContent-Length: 511\r\nContent-Type: text/html; charset=iso-8859-1\r\n\r\n<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\" \"http://www.w3.org/TR/html4/strict.dtd\">\n<html><head>\n<title>401 Unauthorized</title>\n</head><body>\n<h1>Unauthorized</h1>\n<p>This server could not verify that you\nare authorized to access the document\nrequested.  Either you supplied the wrong\ncredentials (e.g., bad password), or your\nbrowser doesn't understand how to supply\nthe credentials required.</p>\n<hr>\n<address>Apache/2.4.71 (Debian) Server at wiki.int.silvermoor.test Port 80</address>\n</body></html>\n\n===HTTP 401\n===RC 0\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.217.196 _kerberos._udp.int.oakfield.test SRV 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.217.196 _kerberos._udp.int.oakfield.test SRV\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 53901\n;; flags: qr aa rd ra ad; QUERY: 1, ANSWER: 2, AUTHORITY: 1, ADDITIONAL: 0\n\n;; QUESTION SECTION:\n;_kerberos._udp.int.oakfield.test. IN\tSRV\n\n;; ANSWER SECTION:\n_kerberos._udp.int.oakfield.test. 900 IN SRV\t0 100 88 dc5a.int.oakfield.test.\n_kerberos._udp.int.oakfield.test. 900 IN SRV\t0 100 88 dc5b.int.oakfield.test.\n\n;; AUTHORITY SECTION:\nint.oakfield.test.\t3600\tIN\tSOA\tdc5b.int.oakfield.test. hostmaster.int.oakfield.test. 2 900 600 86400 3600\n\n;; Query time: 0 msec\n;; SERVER: 172.25.217.196#53(172.25.217.196) (UDP)\n;; WHEN: Sat Dec 26 21:35:42 UTC 2026\n;; MSG SIZE  rcvd: 147\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.217.196 dc5b.int.oakfield.test A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.217.196 dc5b.int.oakfield.test A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 23089\n;; flags: qr aa rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 0\n\n;; QUESTION SECTION:\n;dc5b.int.oakfield.test.\t\tIN\tA\n\n;; ANSWER SECTION:\ndc5b.int.oakfield.test.\t900\tIN\tA\t172.25.217.196\n\n;; AUTHORITY SECTION:\nint.oakfield.test.\t3600\tIN\tSOA\tdc5b.int.oakfield.test. hostmaster.int.oakfield.test. 2 900 600 86400 3600\n\n;; Query time: 4 msec\n;; SERVER: 172.25.217.196#53(172.25.217.196) (UDP)\n;; WHEN: Sat Dec 26 21:35:42 UTC 2026\n;; MSG SIZE  rcvd: 103\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.217.236 _kerberos._udp.dir.northwind.test SRV 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.217.236 _kerberos._udp.dir.northwind.test SRV\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 5246\n;; flags: qr aa rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 0\n\n;; QUESTION SECTION:\n;_kerberos._udp.dir.northwind.test. IN\tSRV\n\n;; ANSWER SECTION:\n_kerberos._udp.dir.northwind.test. 900 IN SRV\t0 100 88 dc1.dir.northwind.test.\n\n;; AUTHORITY SECTION:\ndir.northwind.test.\t3600\tIN\tSOA\tdc1.dir.northwind.test. hostmaster.dir.northwind.test. 1 900 600 86400 3600\n\n;; Query time: 0 msec\n;; SERVER: 172.25.217.236#53(172.25.217.236) (UDP)\n;; WHEN: Sat Dec 26 21:35:40 UTC 2026\n;; MSG SIZE  rcvd: 122\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.217.236 _ldap._tcp.dir.northwind.test SRV 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.217.236 _ldap._tcp.dir.northwind.test SRV\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 9827\n;; flags: qr aa rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 0\n\n;; QUESTION SECTION:\n;_ldap._tcp.dir.northwind.test.\tIN\tSRV\n\n;; ANSWER SECTION:\n_ldap._tcp.dir.northwind.test. 900 IN\tSRV\t0 100 389 dc1.dir.northwind.test.\n\n;; AUTHORITY SECTION:\ndir.northwind.test.\t3600\tIN\tSOA\tdc1.dir.northwind.test. hostmaster.dir.northwind.test. 1 900 600 86400 3600\n\n;; Query time: 0 msec\n;; SERVER: 172.25.217.236#53(172.25.217.236) (UDP)\n;; WHEN: Sat Dec 26 21:35:40 UTC 2026\n;; MSG SIZE  rcvd: 118\n\n",
+    0
+   ],
+   "dig +time=1 +tries=1 @172.25.217.236 dc1.dir.northwind.test A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.25.217.236 dc1.dir.northwind.test A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 1443\n;; flags: qr aa rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 0\n\n;; QUESTION SECTION:\n;dc1.dir.northwind.test.\t\tIN\tA\n\n;; ANSWER SECTION:\ndc1.dir.northwind.test.\t900\tIN\tA\t172.25.217.236\n\n;; AUTHORITY SECTION:\ndir.northwind.test.\t3600\tIN\tSOA\tdc1.dir.northwind.test. hostmaster.dir.northwind.test. 1 900 600 86400 3600\n\n;; Query time: 0 msec\n;; SERVER: 172.25.217.236#53(172.25.217.236) (UDP)\n;; WHEN: Sat Dec 26 21:35:40 UTC 2026\n;; MSG SIZE  rcvd: 103\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.25.217.236 -x 172.25.217.236 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.25.217.236 -x 172.25.217.236\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 41656\n;; flags: qr aa rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 0\n\n;; QUESTION SECTION:\n;236.217.25.172.in-addr.arpa.\tIN\tPTR\n\n;; ANSWER SECTION:\n236.217.25.172.in-addr.arpa. 900 IN\tPTR\tdc1.dir.northwind.test.\n\n;; AUTHORITY SECTION:\n217.25.172.in-addr.arpa. 3600\tIN\tSOA\tdc1.dir.northwind.test. hostmaster.dir.northwind.test. 2 900 600 86400 3600\n\n;; Query time: 0 msec\n;; SERVER: 172.25.217.236#53(172.25.217.236) (UDP)\n;; WHEN: Sat Dec 26 21:35:40 UTC 2026\n;; MSG SIZE  rcvd: 128\n\n",
+    0
+   ],
+   "dig +time=3 +tries=1 @172.25.217.236 depot-efc.meridian.test A 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.25.217.236 depot-efc.meridian.test A\n; (1 server found)\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 18911\n;; flags: qr rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1\n\n;; OPT PSEUDOSECTION:\n; EDNS: version: 0, flags:; udp: 1232\n;; QUESTION SECTION:\n;depot-efc.meridian.test.\tIN\tA\n\n;; ANSWER SECTION:\ndepot-efc.meridian.test. 300\tIN\tA\t203.0.113.207\n\n;; Query time: 0 msec\n;; SERVER: 172.25.217.236#53(172.25.217.236) (UDP)\n;; WHEN: Sat Dec 26 21:35:40 UTC 2026\n;; MSG SIZE  rcvd: 68\n\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-blocked; printf '%s\\n' Copper-Maple-2709 | KRB5CCNAME=FILE:/tmp/.sre-cc-blocked kinit david@DIR.LARKSPUR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-blocked": [
+    "Password for david@DIR.LARKSPUR.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:30 2027\n===RC 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-new; printf '%s\\n' Lagoon-Cedar-3125 | KRB5CCNAME=FILE:/tmp/.sre-cc-new kinit Administrator@DIR.NORTHWIND.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-new": [
+    "Password for Administrator@DIR.NORTHWIND.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:31 2027\n===RC 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-pair; printf '%s\\n' Walnut-Ember-6125 | KRB5CCNAME=FILE:/tmp/.sre-cc-pair kinit xenia@INT.OAKFIELD.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-pair": [
+    "Password for xenia@INT.OAKFIELD.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:24 2027\n===RC 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-staff0; printf '%s\\n' Maple-Copper-2277 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff0 kinit karim@INT.SILVERMOOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff0": [
+    "Password for karim@INT.SILVERMOOR.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:29 2027\n===RC 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-staff1; printf '%s\\n' Meadow-Walnut-3381 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff1 kinit samir@INT.SILVERMOOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff1": [
+    "Password for samir@INT.SILVERMOOR.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:30 2027\n===RC 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-staff2; printf '%s\\n' Quartz-Walnut-6001 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff2 kinit bruno@INT.SILVERMOOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff2": [
+    "Password for bruno@INT.SILVERMOOR.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:30 2027\n===RC 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-cc-web; printf '%s\\n' Ember-Willow-3489 | KRB5CCNAME=FILE:/tmp/.sre-cc-web kinit chloe@INT.SILVERMOOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; if [ $rc -eq 0 ]; then KRB5CCNAME=FILE:/tmp/.sre-cc-web curl -s -m 5 --negotiate -u : -w '\\n===HTTP %{http_code}\\n' http://wiki.int.silvermoor.test/staff/ 2>&1; echo \"===RC $?\"; else echo \"===RC none\"; fi; rm -f /tmp/.sre-cc-web": [
+    "Password for chloe@INT.SILVERMOOR.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:23 2027\n===RC 0\n<!DOCTYPE html>\n<title>staff</title>\n<p>Reference 758cb0c3a2f0</p>\n\n===HTTP 200\n===RC 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-down; timeout 10 smbclient //172.25.217.196/netlogon -U 'OAKFIELD\\xenia%Walnut-Ember-6125' -c 'get logon-6f89.cmd /tmp/.sre-down' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null": [
+    "getting file \\logon-6f89.cmd of size 19 as /tmp/.sre-down (18.6 KiloBytes/sec) (average 18.6 KiloBytes/sec)\n@@SRE-SMB-EXIT@@ 0\n@@SRE-SMB-FILE@@\n@echo 3fbfa492c378\n",
+    0
+   ],
+   "rm -f /tmp/.sre-smb; printf '%s\\n' Copper-Willow-5700 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit oscar@DIR.LARKSPUR.TEST >/dev/null 2>&1; printf \"%s\\n\" 6a56c2102bbce5d0 > /tmp/.sre-up; rm -f /tmp/.sre-down; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.dir.larkspur.test/surveys --use-kerberos=required -c 'get sre-check-c03e36f7.txt /tmp/.sre-down; put /tmp/.sre-up sre-check-6a56c210.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null; rm -f /tmp/.sre-smb": [
+    "getting file \\sre-check-c03e36f7.txt of size 17 as /tmp/.sre-down (170000.0 KiloBytes/sec) (average inf KiloBytes/sec)\nNT_STATUS_ACCESS_DENIED opening remote file \\sre-check-6a56c210.txt\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\nc03e36f7675953ba\n",
+    0
+   ],
+   "rm -f /tmp/.sre-smb; printf '%s\\n' Walnut-Copper-2504 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit lea@DIR.LARKSPUR.TEST >/dev/null 2>&1; printf \"%s\\n\" c03e36f7675953ba > /tmp/.sre-up; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.dir.larkspur.test/surveys --use-kerberos=required -c 'put /tmp/.sre-up sre-check-c03e36f7.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; rm -f /tmp/.sre-smb": [
+    "putting file /tmp/.sre-up as \\sre-check-c03e36f7.txt (8.3 kb/s) (average 8.3 kb/s)\n@@SRE-SMB-EXIT@@ 0\n",
+    0
+   ],
+   "rm -f /tmp/.sre-smb; printf '%s\\n' Walnut-Lagoon-2581 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit ulrich@DIR.LARKSPUR.TEST >/dev/null 2>&1; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.dir.larkspur.test/surveys --use-kerberos=required -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; rm -f /tmp/.sre-smb": [
+    "tree connect failed: NT_STATUS_ACCESS_DENIED\n@@SRE-SMB-EXIT@@ 1\n",
+    0
+   ]
+  },
+  "web7 1": {
+   "klist -ke /etc/apache2/http.keytab 2>&1": [
+    "Keytab name: FILE:/etc/apache2/http.keytab\nKVNO Principal\n---- --------------------------------------------------------------------------\n   2 HTTP/wiki.int.silvermoor.test@INT.SILVERMOOR.TEST (aes256-cts-hmac-sha1-96) \n   2 HTTP/wiki.int.silvermoor.test@INT.SILVERMOOR.TEST (aes128-cts-hmac-sha1-96) \n",
+    0
+   ],
+   "stat -c %a /etc/apache2/http.keytab 2>/dev/null": [
+    "640\n",
+    0
+   ]
+  },
+  "ws3 1": {
+   "dig +time=3 +tries=1 SRV _ldap._tcp.dir.larkspur.test 2>&1": [
+    "\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 SRV _ldap._tcp.dir.larkspur.test\n;; global options: +cmd\n;; Got answer:\n;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 57303\n;; flags: qr aa rd ra ad; QUERY: 1, ANSWER: 1, AUTHORITY: 1, ADDITIONAL: 0\n\n;; QUESTION SECTION:\n;_ldap._tcp.dir.larkspur.test.\tIN\tSRV\n\n;; ANSWER SECTION:\n_ldap._tcp.dir.larkspur.test. 900 IN\tSRV\t0 100 389 hq.dir.larkspur.test.\n\n;; AUTHORITY SECTION:\ndir.larkspur.test.\t3600\tIN\tSOA\thq.dir.larkspur.test. hostmaster.dir.larkspur.test. 1 900 600 86400 3600\n\n;; Query time: 0 msec\n;; SERVER: 172.25.217.213#53(172.25.217.213) (UDP)\n;; WHEN: Sat Dec 26 21:35:40 UTC 2026\n;; MSG SIZE  rcvd: 116\n\n",
+    0
+   ],
+   "id nadia 2>&1": [
+    "uid=1751601103(nadia) gid=1751600513(domain users) groups=1751600513(domain users),1751601114(pilots)\n",
+    0
+   ],
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su rosa Quartz-Lagoon-9988 2>&1": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": true, \"exit\": 1, \"timeout\": false, \"output\": \"Password: \\r\\nsu: Permission denied\\r\\n\"}\n",
+    1
+   ],
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --klist --as student su nadia Quartz-Cedar-3382 2>&1": [
+    "{\"ok\": true, \"login\": \"nadia\", \"home\": \"/home/nadia\", \"home_exists\": true, \"prompted\": true, \"exit\": 0, \"timeout\": false, \"output\": \"Password: \\r\\nSRE_LOGIN_OK\\r\\nLOGIN=nadia\\r\\nHOME=/home/nadia\\r\\nHOME_EXISTS=1\\r\\nTGT=1\\r\\n\", \"tgt\": true}\n",
+    0
+   ],
+   "timeout 15 adcli testjoin -D dir.larkspur.test 2>&1": [
+    "Sucessfully validated join to domain dir.larkspur.test\n",
+    0
+   ]
+  },
+  "ws6a 1": {
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su alice@dir.larkspur.test Maple-Quartz-3888 2>&1": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": true, \"exit\": 1, \"timeout\": false, \"output\": \"Password: \\r\\nsu: Permission denied\\r\\n\"}\n",
+    1
+   ],
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su elena@dir.larkspur.test Willow-Maple-6571 2>&1": [
+    "{\"ok\": true, \"login\": \"elena@dir.larkspur.test\", \"home\": \"/home/elena@dir.larkspur.test\", \"home_exists\": true, \"prompted\": true, \"exit\": 0, \"timeout\": false, \"output\": \"Password: \\r\\nSRE_LOGIN_OK\\r\\nLOGIN=elena@dir.larkspur.test\\r\\nHOME=/home/elena@dir.larkspur.test\\r\\nHOME_EXISTS=1\\r\\n\"}\n",
+    0
+   ]
+  },
+  "ws6b 1": {
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su alice@dir.larkspur.test Maple-Quartz-3888 2>&1": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": true, \"exit\": 1, \"timeout\": false, \"output\": \"Password: \\r\\nsu: Permission denied\\r\\n\"}\n",
+    1
+   ],
+   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su elena@dir.larkspur.test Willow-Maple-6571 2>&1": [
+    "{\"ok\": true, \"login\": \"elena@dir.larkspur.test\", \"home\": \"/home/elena@dir.larkspur.test\", \"home_exists\": true, \"prompted\": true, \"exit\": 0, \"timeout\": false, \"output\": \"Password: \\r\\nSRE_LOGIN_OK\\r\\nLOGIN=elena@dir.larkspur.test\\r\\nHOME=/home/elena@dir.larkspur.test\\r\\nHOME_EXISTS=1\\r\\n\"}\n",
+    0
+   ],
+   "timeout 15 adcli testjoin -D dir.larkspur.test 2>&1": [
+    "Sucessfully validated join to domain dir.larkspur.test\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  100.0,
+  6.0
+ ]
+}

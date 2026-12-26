@@ -37,8 +37,12 @@ VERSION_netdev13 := 1.48
 # mobile13 1.49: a new image, Open5GS (the 5G core functions), MongoDB and UERANSIM for the 5G core lab
 # (lab/sre/_DRAFT_misc/5g-core.py), FROM init13; amd64 only; nothing is built FROM mobile13
 VERSION_mobile13 := 1.49
+# ad13 1.50: a new image, Samba as an Active Directory domain controller, winbind, sssd, realmd and
+# mod_auth_gssapi for the Active Directory lab (lab/sre/_DRAFT_misc/samba-ad.py), FROM init13; nothing is
+# built FROM ad13
+VERSION_ad13 := 1.50
 
-IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 base12 init12
+IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 base12 init12
 
 .PHONY: all $(IMAGES) push $(addprefix push-,$(IMAGES)) help docker-hub-images
 
@@ -125,6 +129,12 @@ devops13: init13 docker-hub-images
 mobile13: init13
 	$(BUILD)
 
+# The Active Directory lab (samba-ad.py): Samba as a domain controller, winbind and sssd with realmd for the
+# members, the Kerberos clients and Apache's mod_auth_gssapi, on init13; nothing autostarts.  Not in
+# identity13: samba-ad-dc and winbind come with changes of PAM and nsswitch that its other labs would feel.
+ad13: init13
+	$(BUILD)
+
 # The Docker Hub images shipped in the devops13 image: one `docker save` per tag into devops13/cache/
 # (<repository>_<tag>.tar), pulled through the build host's own Docker daemon (its registry mirror
 # and proxy apply), for the architecture of that daemon.  A tarball already there is kept.  The
@@ -164,8 +174,8 @@ $(PUSH_TARGETS): push-%:
 
 help:
 	@echo "Targets:"
-	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + base12 + init12"
-	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | base12 | init12  build one image (deps included)"
+	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + base12 + init12"
+	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | base12 | init12  build one image (deps included)"
 	@echo "  docker-hub-images the Docker Hub tarballs of the devops13 image (devops13/cache/)"
 	@echo "  push              push all images"
 	@echo "  push-<name>       push one image"

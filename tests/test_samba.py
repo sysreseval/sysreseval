@@ -90,6 +90,12 @@ class TestSessionCommand:
         command = samba.smb_session_cmd('h', 's', 'u', 'p', max_protocol='SMB2', timeout=4)
         assert ' -m SMB2 ' in command and command.startswith('timeout 4 ')
 
+    def test_a_ticket_in_place_of_a_password(self):
+        command = samba.smb_session_cmd('srv9.example.org', 'team', 'alice', 'Pw-1', ccache='/tmp/cc 1')
+        assert command.startswith("KRB5CCNAME='FILE:/tmp/cc 1' timeout ")
+        assert ' --use-kerberos=required -c ' in command and 'alice' not in command and 'Pw-1' not in command
+        assert 'KRB5CCNAME' not in samba.smb_session_cmd('h', 's', 'u', 'p')
+
     def test_a_password_with_shell_characters_is_quoted(self):
         command = samba.smb_session_cmd('h', 's', 'u', "it's $HOME")
         assert sh_syntax_ok(command)

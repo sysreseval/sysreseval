@@ -1757,6 +1757,35 @@ Helpers of the file services lab (`lab/sre/_DRAFT_misc/file-services.py`: a Samb
 
 Facts worth knowing (Debian 13, measured on a Kathara host): a Samba share writable in `smb.conf` still refuses a write when the Unix directory does not allow it (`NT_STATUS_ACCESS_DENIED opening remote file`); `server min protocol = SMB3` means 3.1.1, and a default server answers 3.1.1 without requiring signing; vsftpd refuses a chroot whose root is writable (`500 OOPS`), answers `530` to a clear login when `force_local_logins_ssl=YES`, and waits a few seconds before a `530`; `/etc/nftables.conf` of a router must replace its own table only, never `flush ruleset` (the machine also holds the NAT table of the engine); `nf_conntrack_ftp` and `cifs` are loaded on the host at the first use; tftpd-hpa answers *File not found* for a name outside its root, *Permission denied* for a file its account cannot read (curl exits 68 and 71), and does not start when `TFTP_USERNAME` names no account; `isc-dhcp-server` needs `INTERFACESv4` in `/etc/default/isc-dhcp-server`; a machine of the Podman engine cannot mount a CIFS share.
 
+### Active Directory helpers (from `/opt/sre/lib/samba_ad.py` and `/opt/sre/lib/ad_probe.py`)
+
+```python
+from samba_ad import (install_ad_probe, write_spec, connection, by_name, populate, ad_directory, ad_policy, ad_replication,
+                      ticket, ticket_session, provision_command, dc_ready_cmd, one_worker_cmd, render_hosts,
+                      render_resolv_conf, render_probe_krb5_conf, render_member_smb_conf, render_site_resolver,
+                      parse_testjoin, parse_domain_id, short_name)
+```
+
+Helpers of the Active Directory lab (`lab/sre/_DRAFT_misc/samba-ad.py`: a domain controller provisioned with `samba-tool`, its accounts and password policies, a Linux workstation joined with `realm` and served by sssd, a file server joined with `net ads` and served by winbind, a second controller with its replication, its sysvol and the roles, three tickets with one fault each; bonus a web page opened by a Kerberos ticket; image `sysreseval/ad13` since 1.50: Samba 4.22, winbind, sssd 2.10, realmd, adcli, mod_auth_gssapi, faketime). Every point is read in the directory or measured from a hidden client, and a refusal counts only once the access it protects works: an untouched project scores 0. `container_engines = ("kathara", "kathara-kvm")`: a domain controller writes the `security.*` attributes of its sysvol, which a rootless machine may not do.
+
+**The directory (`ad_probe.py`, copied to a hidden machine by `install_ad_probe(net_scheme, machine)`; it uses the Samba Python library, so that machine needs the image `ad13` too):**
+
+- each command reads a specification, a JSON file written by `write_spec(net_scheme, machine, name, spec)` (mode 0600: no password is on a command line of an archive). `connection(address, domain, netbios, password, user="Administrator")` gives the keys every specification has. The probe connects with NTLM to an address, so its answers depend on no DNS, no clock and no KDC;
+- `ad_directory(grade, machine, name)` → `DirectoryFacts` (`connected`, `error`, `naming_context`, `host_name`, `netbios`, `policy`, `roles` / `holds_every_role(controller)`, and the objects of the searches of the key `search`, a dictionary of `by_name(account, *attributes)`: `entry(label)`, `value()`, `values()`, `number()`, `inside(label, container)`, `member_of(label, group)`);
+- `ad_policy(grade, machine, name)` → `PolicyFacts`: the policy **measured** with an account the probe creates and removes: `minimum(n)` (a password of n − 1 characters is refused for its length, one of n accepted), `group_minimum(n)` (the same as a member of a group that has a policy of its own), `locked_after` (the number of failures that lock the account);
+- `ad_replication(grade, machine, name)` → `ReplicationFacts` (`first_to_second`, `second_to_first`): a value written on one controller, a replication asked, the value read on the other one;
+- `populate(net_scheme, machine, spec)` fills a domain that the lab gives (`units`, `users`, `groups`) from the controller itself, in less than a second (one `samba-tool` command per account takes about one second each), and leaves nothing on the machine.
+
+**Tickets and members:**
+
+- `ticket(grade, machine, user, domain, password, tag)`: a ticket asked with the `krb5.conf` of `render_probe_krb5_conf({domain: address of its KDC})`, which names one controller per realm: the answer says something of that controller and of no DNS;
+- `ticket_session(grade, machine, principal, password, host, share, commands=, …)` → `SmbSession` of `samba.py`: a ticket, then a session opened with that ticket and nothing else (the new option `ccache=` of `samba.smb_session_cmd()`; `host` must be a name, a ticket is given for a name);
+- `testjoin_cmd(domain="")` + `parse_testjoin()` (`adcli testjoin` or `net ads testjoin`), `parse_domain_id()` → `DomainId` (the output of `id`, whose group names may hold spaces), `short_name()` (`EXAMPLE\zoe` and `zoe@ad.example.org` are `zoe`), `parse_keytab_keys()` (`klist -ke`), `minutes()` (an interval of the directory, in units of 100 ns), `same_dn()`, `parent_dn()`.
+
+**Files and commands, shown in the solutions and run by the states:** `provision_command(domain, netbios, password, forwarder)`, `dc_ready_cmd(password)` (waits until the controller answers in LDAP and gives a ticket), `one_worker_cmd()` (one process per service on a controller the lab gives, 60 to 200 MiB less), `nsswitch_cmd("sss" | "winbind")`, `sssd_restart_cmd()`, `render_hosts()`, `render_resolv_conf()`, `render_member_smb_conf(domain, netbios, low, high, shares)`, `render_site_resolver(domains, records, pointers)` (an `unbound.conf` that asks each domain to its controllers and answers anything else at once, without Internet).
+
+Facts worth knowing (Debian 13, Samba 4.22, measured on a Kathara host): a domain is provisioned in 4 s and a second controller joins in 3 s; the first replication may take 50 s by itself, `samba-tool drs replicate` does it at once; Samba replicates the directory but **never the sysvol**, to be copied with its attributes (`samba-tool ntacl sysvolcheck` tells); the default policy asks for 7 characters and locks nothing; a reverse record that gives another name for a controller breaks `realm join` (*Server not found in Kerberos database*), a missing one does not; a DNS server that does not answer makes the logins hang, one that answers NXDOMAIN at once does not; `realm leave` removes `sssd.conf`; `net ads join` does not start winbind, and the names of the domain are unknown to `chgrp` until it runs; an account without `msDS-SupportedEncryptionTypes` gets an RC4 key in its keytab, `net ads enctypes set <account> 24` before the export gives AES keys only; systemd refuses a sixth start of sssd within ten seconds (`systemctl reset-failed sssd`); a clock more than 5 minutes off gives *Clock skew too great*, which `kinit` hides by correcting the time unless `kdc_timesync = 0`.
+
 ### VRRP / keepalived helpers (from `/opt/sre/lib/vrrp.py`)
 
 ```python
