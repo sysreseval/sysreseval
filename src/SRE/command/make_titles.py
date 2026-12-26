@@ -7,7 +7,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from .. import params, titles_settings
+from .. import adjust_parameters, params, titles_settings
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..utils import (_iter_labs, _lab_tree, error_quit, user_not_allowed, generate_default_data,
@@ -55,10 +55,24 @@ def _load_lab(parent_dir_abs: str, lab_local_name: str, settings: dict):
         print(f"sre make-titles: skipping {srelab_file}: {e}", file=sys.stderr)
         return None, lab_path, srelab_file
     try:
-        titles_settings.apply(module, titles_settings.attributes_of(settings, lab_local_name))
+        # (a script named there is relative to the directory of the lab)
+        titles_settings.apply(module, adjust_parameters.anchored(
+            titles_settings.attributes_of(settings, lab_local_name), parent_dir_abs))
     except titles_settings.SettingsError:
         pass
+    _script_problem(module, srelab_file)
     return module, lab_path, srelab_file
+
+
+def _script_problem(module, srelab_file: str) -> None:
+    """Warn of a lab whose script (its attribute ``params.adjust_parameters_attribute``, from
+    its file or from the ``titles.json``) cannot be found: every start of the lab is refused.
+    The script is never run here: it answers for a user and a project, and there is none."""
+    try:
+        adjust_parameters.script_of(module, srelab_file)
+    except adjust_parameters.AdjustError as e:
+        print(f"sre make-titles: {srelab_file}: {params.adjust_parameters_attribute}: {e} "
+              f"(no project of this lab would start)", file=sys.stderr)
 
 
 def _settings_of(path: str) -> dict:

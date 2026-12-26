@@ -133,6 +133,8 @@ TOTAL_WITHOUT_HINTS_SELF = 'total_grade_without_hints_self_eval'
 MARK_WITHOUT_HINTS_SELF = 'mark_without_hints_self_eval'
 TOTAL_WITHOUT_HINTS_EXO = 'total_grade_without_hints_exo_eval'
 MARK_WITHOUT_HINTS_EXO = 'mark_without_hints_exo_eval'
+# what the script of the lab adjusted when the evaluated project started; missing for a project without it
+ADJUSTED_PARAMETERS = 'adjusted_parameters'
 
 
 class ArchiveFileError(Exception):
@@ -858,6 +860,7 @@ def archive_view(raw: dict, *, max_output: int = MAX_OUTPUT_CHARS, max_outputs: 
             **_without_hints(raw, TOTAL_WITHOUT_HINTS_EXO, MARK_WITHOUT_HINTS_EXO),
             'maximum_mark': _plain(raw.get('maximum_mark')),
             EXAM_JSON: _plain(raw.get(EXAM_JSON)),
+            **({ADJUSTED_PARAMETERS: _plain(raw.get(ADJUSTED_PARAMETERS))} if ADJUSTED_PARAMETERS in raw else {}),
         },
         **hints,
         'files': [{'name': str(name), 'size': _file_size(content)} for name, content in files.items()],

@@ -516,14 +516,16 @@ class Lab(Grade0):
 @pytest.fixture
 def graded(tmp_pub_dir):
     """`graded(entries)`: the grade of a project whose log holds *entries*, after one grade();
-    *no_hints*: of a lab that ignores its hints, as the command that grades tells the grade."""
-    def make(entries=(), load=True, no_hints=False):
+    *no_hints*: of a lab that ignores its hints, *max_hint_level*: of a lab that offers the first
+    levels only, as the command that grades tells the grade."""
+    def make(entries=(), load=True, no_hints=False, max_hint_level=None):
         rln = '20261220100000@@@lab@@@alice'
         os.makedirs(params.private_lab_dir(rln), exist_ok=True)
         log = Path(params.hints_log_filename(rln))
         log.write_text(''.join(json.dumps(e) + '\n' for e in entries))
         grade = Lab(net_scheme=SimpleNamespace(running_lab_name=rln, instructor_texts=False))
         grade._no_hints = no_hints
+        grade._max_hint_level = max_hint_level
         if load:
             grade.load_hints()
         grade.reset_before_grade()
@@ -636,6 +638,61 @@ class TestALabThatIgnoresItsHints:
         grade._hints, grade._archive_hints = list(recorded), list(recorded)        # as `sre re-eval` does
         assert grade._hints_for_archive() == recorded
         assert grade.hints_used('gateway') == 0 and grade.hints_used() == 0
+
+
+class TestALabThatOffersTheFirstLevelsOnly:
+    """`max_hint_level = N` in a lab file: no question has a level above N, no level taken above
+    it counts.  The grade is told by the command that grades (`Grade0._max_hint_level`)."""
+
+    TAKEN = [hints_log.entry('gateway', 1, 'T1'), hints_log.entry('gone', 1, 'T2'),
+             hints_log.entry('gateway', 2, 'T3'), hints_log.entry('gone', 2, 'T4'),
+             hints_log.entry('gateway', 3, 'T5')]
+
+    def test_a_grade_caps_nothing_by_itself(self):
+        grade = Grade0(net_scheme=SimpleNamespace(running_lab_name='x', instructor_texts=False))
+        assert grade._max_hint_level is None
+
+    def test_a_level_above_it_counts_for_nothing(self, graded):
+        grade = graded(self.TAKEN, max_hint_level=1)
+        assert (grade.seen_gateway, grade.seen_all) == (1, 2)
+        # a question the lab has, one it does not have (any more), one nobody took a hint of, all
+        assert (grade.hints_used('gateway'), grade.hints_used('gone'), grade.hints_used('never'),
+                grade.hints_used()) == (1, 1, 0, 2)
+        assert [e['at'] for e in grade.hints] == ['T1', 'T2'] and grade._hints_text == 'Hints taken: 2'
+        # the same log in the lab that offers every level: the numbers above are the attribute's
+        grade = graded(self.TAKEN)
+        assert (grade.seen_gateway, grade.hints_used('gone'), grade.seen_all, len(grade.hints)) == (3, 2, 5, 5)
+
+    def test_the_level_itself_counts(self, graded):
+        grade = graded(self.TAKEN, max_hint_level=2)
+        assert (grade.hints_used('gateway'), grade.hints_used('gone'), grade.hints_used()) == (2, 2, 4)
+        assert [e['at'] for e in grade.hints] == ['T1', 'T2', 'T3', 'T4']
+
+    @pytest.mark.parametrize('cap, levels', [(0, [0, 0, 0]), (1, [1, 1, 0]), (2, [2, 1, 0]), (3, [3, 1, 0]),
+                                             (9, [3, 1, 0]), (None, [3, 1, 0])])
+    def test_the_levels_of_a_question(self, graded, cap, levels):
+        grade = graded(max_hint_level=cap)
+        assert [grade._hint_levels_of(q) for q in grade.get_questions_ordered()] == levels
+
+    def test_none_at_all(self, graded):
+        grade = graded(self.TAKEN, max_hint_level=0)
+        assert (grade.hints_used('gateway'), grade.hints_used('gone'), grade.hints_used()) == (0, 0, 0)
+        assert grade.hints == []
+
+    def test_the_list_for_the_archive(self, graded):
+        entries = graded(self.TAKEN, max_hint_level=2)._hints_for_archive()
+        assert [(e['question'], e['level'], e.get('levels')) for e in entries] == [
+            ('gateway', 1, 2), ('gone', 1, None), ('gateway', 2, 2), ('gone', 2, None)]
+        assert len(graded(self.TAKEN)._hints_for_archive()) == 5
+
+    def test_graded_again_the_list_of_the_archive_is_written_back(self, graded):
+        """What the student took then stays in the archive, whatever the lab offers now."""
+        grade = graded(max_hint_level=1)
+        recorded = [{'question': 'gateway', 'level': level, 'at': 'T', 'title': 'Old title', 'levels': 3}
+                    for level in (1, 2, 3)]
+        grade._hints, grade._archive_hints = list(recorded), list(recorded)        # as `sre re-eval` does
+        assert grade._hints_for_archive() == recorded
+        assert grade.hints_used('gateway') == 1 and grade.hints_used() == 1
 
 
 # -- sre check -----------------------------------------------------------------------------------

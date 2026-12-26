@@ -1837,3 +1837,104 @@ class TestHintPenalties:
         elements[0].hint_penalty = {name: penalty(self.PERCENT, 20, 0.4) for name in names} or None
         assert (mock_sre.stub_without_hints(elements, params.SELF_EVAL_SCOPE),
                 mock_sre.stub_without_hints(elements, params.EXO_EVAL_SCOPE)) == expected
+
+
+# ---------------------------------------------------------------------------------------------
+# a script that adjusts the parameters of each project (MOCK_ADJUSTED_PARAMETERS)
+# ---------------------------------------------------------------------------------------------
+
+ADJUSTING = {'MOCK_ADJUSTED_PARAMETERS': '1'}
+
+
+def keys_at_any_depth(value) -> set:
+    if isinstance(value, dict):
+        return set(value) | {key for item in value.values() for key in keys_at_any_depth(item)}
+    if isinstance(value, (list, tuple)):
+        return {key for item in value for key in keys_at_any_depth(item)}
+    return set()
+
+
+def texts_at_any_depth(value) -> list:
+    if isinstance(value, dict):
+        return [text for item in value.values() for text in texts_at_any_depth(item)]
+    if isinstance(value, (list, tuple)):
+        return [text for item in value for text in texts_at_any_depth(item)]
+    return [value] if isinstance(value, str) else []
+
+
+class TestAdjustedParameters:
+    """The stub lab with a script that adjusts every project: what the real `sre` keeps of the
+    answer of such a script, in the project and in its archives, and in nothing a student reads."""
+
+    def record_file(self, pub, project) -> Path:
+        return project_dir(pub, project) / params.private_dir_name / params.adjusted_parameters_name
+
+    def test_the_record_of_a_new_project(self, pub):
+        import mock_sre
+        from SRE import adjust_parameters
+        project = start_project(pub, FIRST_LAB, extra_env=ADJUSTING)
+        path = self.record_file(pub, project)
+        assert str(path) == str(pub / 'projects' / project / '.private' / 'adjusted_parameters.json')
+        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        # a record the real reader takes whole
+        assert adjust_parameters.read(str(path)) == mock_sre.STUB_ADJUSTED == json.loads(path.read_text())
+        assert adjust_parameters.clean(mock_sre.STUB_ADJUSTED) == mock_sre.STUB_ADJUSTED
+        assert mock_sre.STUB_ADJUSTED == {
+            'attributes': {'max_hint_level': 1, 'no_mark_on_self_grade': False},
+            'flavor': mock_sre.STUB_ADJUSTED_SECRET, 'script': mock_sre.STUB_ADJUSTED_SCRIPT}
+
+    def test_the_archives_of_the_project_have_it(self, pub):
+        import mock_sre
+        from SRE import archive_summary
+        project = start_project(pub, FIRST_LAB, extra_env=ADJUSTING)
+        completed = run_mock(pub, 'eval', '--auto-eval', project, extra_env=ADJUSTING)
+        assert completed.returncode == 0, completed.stderr
+        (path,) = (pub / 'archives').iterdir()
+        raw = read_archive(str(path))
+        assert raw[params.archive_adjusted_parameters_keyword] == mock_sre.STUB_ADJUSTED
+        assert archive_summary.summarize(raw, str(path)).adjusted_parameters == mock_sre.STUB_ADJUSTED
+        # the variable is read when the project starts: an evaluation run without it tells it too
+        time.sleep(1.1)                                     # another second: another archive name
+        assert run_mock(pub, 'eval', project, user=False).returncode == 0
+        assert all(read_archive(str(p))[params.archive_adjusted_parameters_keyword] == mock_sre.STUB_ADJUSTED
+                   for p in (pub / 'archives').iterdir())
+        assert len(list((pub / 'archives').iterdir())) == 2
+
+    def test_nothing_of_it_where_a_student_reads(self, pub):
+        """info.json, and what `start` and `eval` print."""
+        import mock_sre
+        started = run_mock(pub, 'start', FIRST_LAB, extra_env=ADJUSTING)
+        assert started.returncode == 0, started.stderr
+        project = next(e for e in events(started) if e.get('phase') == 'project')['running_lab_name']
+        evaluated = run_mock(pub, 'eval', '--auto-eval', project, extra_env=ADJUSTING)
+        assert evaluated.returncode == 0
+        info = info_of(pub, project)
+        result = json.loads(evaluated.stdout)
+        for told in (info, result, events(started)):
+            assert not {key for key in keys_at_any_depth(told) if 'adjust' in key}
+            assert not [text for text in texts_at_any_depth(told)
+                        if mock_sre.STUB_ADJUSTED_SECRET in text or mock_sre.STUB_ADJUSTED_SCRIPT in text]
+        printed = started.stdout + started.stderr + evaluated.stdout + evaluated.stderr
+        assert mock_sre.STUB_ADJUSTED_SECRET.encode() not in printed
+        assert mock_sre.STUB_ADJUSTED_SCRIPT.encode() not in printed
+        # the project is the one of the stub lab without a script, the record apart
+        assert info == {**info_of(pub, start_project(pub, FIRST_LAB)), **{
+            key: info[key] for key in (params.running_lab_name_keyword, 'lab_hash', 'public_dir') if key in info}}
+
+    def test_a_restored_project_has_it_again(self, pub):
+        """The script of a lab runs when a save is restored: the new project has its record,
+        whether the saved one had one or not."""
+        import mock_sre
+        plain = start_project(pub, FIRST_LAB)
+        assert not self.record_file(pub, plain).exists()
+        completed = run_mock(pub, 'restore', params.save_stdio_arg, input=_save(pub, plain), extra_env=ADJUSTING)
+        assert completed.returncode == 0, completed.stderr
+        restored = next(e for e in events(completed) if e.get('phase') == 'project')['running_lab_name']
+        assert restored != plain
+        assert json.loads(self.record_file(pub, restored).read_text()) == mock_sre.STUB_ADJUSTED
+
+    def test_without_the_variable_nothing_is_kept_nor_told(self, pub, project):
+        assert not self.record_file(pub, project).exists()
+        assert run_mock(pub, 'eval', '--auto-eval', project).returncode == 0
+        (path,) = (pub / 'archives').iterdir()
+        assert params.archive_adjusted_parameters_keyword not in read_archive(str(path))

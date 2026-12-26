@@ -11,7 +11,9 @@ preset of its ``Flavor`` class, or a table of field values.  Such a lab starts w
 ``"@attributes"`` (``params.titles_attributes_key``) overwrites attributes of the lab file, for
 one lab or, under ``"*"`` (``params.titles_all_labs_key``), for every lab of the directory, the
 table of a lab winning over it.  Only the attributes of ``params.titles_attribute_kinds`` may
-be written there, each with a value of its kind.
+be written there, each with a value of its kind.  One of them names a script
+(``params.adjust_parameters_attribute``, :func:`script_fault`): what it is and what it does is in
+``adjust_parameters.py``, which is built on this module.
 
 The directory is the one the lab is **named** in (:func:`entry_of`), links not resolved: a
 directory that links a lab of another one gives that lab its own settings.
@@ -99,6 +101,24 @@ def _of_kind(value, kind: str) -> bool:
     return False
 
 
+#: what a script is named by (the suffix of its file)
+SCRIPT_SUFFIX = '.py'
+
+
+def script_fault(value) -> str | None:
+    """What is wrong with *value* as the name of a script (the attribute
+    ``params.adjust_parameters_attribute``), ``None`` when it may be one: the path of a Python
+    file, or ``""`` for no script.  Whether the file is there is not asked here."""
+    if not isinstance(value, str):
+        return 'the path of a Python script, or "" for none, is expected'
+    if value == '':
+        return None
+    if '\0' in value or value != value.strip() or not value.endswith(SCRIPT_SUFFIX) \
+            or os.path.basename(value) == SCRIPT_SUFFIX:
+        return f'the path of a Python script (a name ending with {SCRIPT_SUFFIX}), or "" for none, is expected'
+    return None
+
+
 def attribute_fault(name, value) -> str | None:
     """What is wrong with the attribute *name* given *value* in a ``titles.json``, ``None`` when
     it may be set: a name of ``params.titles_attribute_kinds`` with a value of its kind."""
@@ -112,6 +132,9 @@ def attribute_fault(name, value) -> str | None:
         return None if fault is None else f"{name} = {value!r}: {fault}"
     if kind == params.titles_attribute_period:
         fault = periods.fault(value)
+        return None if fault is None else f"{name} = {value!r}: {fault}"
+    if kind == params.titles_attribute_script:
+        fault = script_fault(value)
         return None if fault is None else f"{name} = {value!r}: {fault}"
     if not _of_kind(value, kind):
         return f"{name} = {value!r}: {_EXPECTED[kind]}"
@@ -165,7 +188,7 @@ def apply(module, attributes: dict) -> dict:
 # The flavor
 #
 
-def _flavor_fault(value) -> str | None:
+def flavor_fault(value) -> str | None:
     """What is wrong with the shape of a flavor value, ``None`` for the name of a preset or a
     table of field values."""
     if isinstance(value, str):
@@ -188,7 +211,7 @@ def flavor_of(titles: dict, local_name: str):
     value = _option(titles, params.titles_flavors_key).get(local_name)
     if value is None:
         return None
-    fault = _flavor_fault(value)
+    fault = flavor_fault(value)
     if fault is not None:
         raise SettingsError(f'"{params.titles_flavors_key}", {local_name}: {fault}')
     return value
@@ -276,7 +299,7 @@ def problems(titles: dict, labs) -> list:
             faults.append(f'"{params.titles_flavors_key}": {name} is no lab of this directory')
         if value is None:
             continue
-        fault = _flavor_fault(value)
+        fault = flavor_fault(value)
         if fault is not None:
             faults.append(f'"{params.titles_flavors_key}", {name}: {fault}')
     for key, entry in table_of(params.titles_attributes_key).items():

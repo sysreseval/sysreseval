@@ -1385,6 +1385,100 @@ class TestGradesScreen:
 
 
 # ---------------------------------------------------------------------------
+# What the script of a lab adjusted when the project started: a line of the grades screen
+# ---------------------------------------------------------------------------
+
+class TestTheParametersAdjustedAtTheStart:
+    """`sre watch`: the grades screen of an evaluation whose archive tells what the script of
+    the lab adjusted when the project started has one line for it, under its title."""
+
+    ADJUSTED = {'attributes': {'no_mark_on_self_grade': False, 'max_hint_level': 1,
+                               'hint_penalties': ['20%', '30%']},
+                'flavor': {'size': 'large'}, 'script': '/opt/sre/lab/course/adjust.py'}
+    LINE = ('  Adjusted at the start of the project: hint_penalties=["20%", "30%"]; max_hint_level=1; '
+            'no_mark_on_self_grade=false; flavor={"size": "large"}')
+    GRADES = [_ge(title='a', description='Gateway', grade=4.0, max_grade=4.0)]
+    TABLE = ['  Grade    Label', '  ───────  ' + '─' * 20, '  4.0/4.0    1. Gateway', '  ───────  ' + '─' * 20,
+             '  4.0/4.0  Total']
+
+    @pytest.fixture
+    def frames(self, monkeypatch):
+        """The frames `sre watch` draws at a terminal of 200 x 60, whose keys are *keys*."""
+        drawn, keys = [], []
+        monkeypatch.setattr(watch, 'termios', types.SimpleNamespace(
+            tcsetattr=lambda *a: None, tcgetattr=lambda *a: ['settings'], TCSADRAIN=1))
+        monkeypatch.setattr(watch, 'tty', types.SimpleNamespace(setcbreak=lambda *a: None))
+        monkeypatch.setattr(watch.sys, 'stdin', types.SimpleNamespace(fileno=lambda: 0, isatty=lambda: True))
+        monkeypatch.setattr(watch, '_read_key', lambda: keys.pop(0))
+        monkeypatch.setattr(watch, '_BOLD_ENABLED', False)
+        monkeypatch.setattr(watch.os, 'get_terminal_size', lambda *_fd: os.terminal_size((200, 60)))
+        monkeypatch.setattr(watch, '_print_frame', lambda lines, columns: drawn.append([l.rstrip() for l in lines]))
+        drawn_and_keys = types.SimpleNamespace(drawn=drawn, keys=keys)
+        return drawn_and_keys
+
+    def shown(self, frames, **options) -> list:
+        frames.keys[:] = ['q']
+        watch._show_grades_screen(_rec(), list(self.GRADES), [], 4.0, 4.0, None, **options)
+        (frame,) = frames.drawn
+        frames.drawn.clear()
+        return frame
+
+    def test_the_line_under_the_title(self, frames):
+        frame = self.shown(frames, adjusted=self.ADJUSTED)
+        assert frame[0].startswith('── Grades: host1 / lab/x (alice, started ')
+        assert frame[1:] == [self.LINE, '', *self.TABLE]
+
+    @pytest.mark.parametrize('options', [{}, {'adjusted': None}, {'adjusted': {}}])
+    def test_the_screen_of_before_without_it(self, frames, options):
+        frame = self.shown(frames, **options)
+        assert frame[1:] == ['', *self.TABLE]
+
+    def test_a_flavor_alone_and_attributes_alone(self, frames):
+        assert self.shown(frames, adjusted={'attributes': {}, 'flavor': 'big'})[1] == \
+            '  Adjusted at the start of the project: flavor="big"'
+        assert self.shown(frames, adjusted={'attributes': {'no_hints': True}})[1] == \
+            '  Adjusted at the start of the project: no_hints=true'
+
+    def test_the_line_stays_while_the_table_scrolls(self, frames, monkeypatch):
+        """The line is part of the header: on a short terminal the table scrolls below it."""
+        monkeypatch.setattr(watch.os, 'get_terminal_size', lambda *_fd: os.terminal_size((200, 6)))
+        frames.keys[:] = ['down', 'down', 'q']
+        watch._show_grades_screen(_rec(), list(self.GRADES), [], 4.0, 4.0, None, adjusted=self.ADJUSTED)
+        first, second, third = frames.drawn
+        assert [frame[1:3] for frame in (first, second, third)] == [[self.LINE, '']] * 3
+        assert first[3:] == self.TABLE[:3] and second[3:] == self.TABLE[1:4] and third[3:] == self.TABLE[2:]
+
+    def run(self, frames, tmp_path, monkeypatch, extra) -> list:
+        """`sre watch` on a directory with one archive (whose keys are also *extra*): down to
+        its row (the first one is its lab's), Enter, any key to come back, q.  The frame of the
+        grades screen."""
+        rln = _rln(start_ts='20260516100000')
+        _write_archive(tmp_path / _archive_name(rln, '20260516101000'), hostname='host1', login='alice',
+                       running_lab_name=rln, grade=4.0, max_grade=4.0, grade_list=self.GRADES, extra=extra)
+        monkeypatch.setattr(watch, '_CACHE', {})
+        args = params.SRE.args
+        args.dirs, args.timeout, args.interval = [str(tmp_path)], 90, 3600
+        args.hostname_filter, args.starting_time = '', ''
+        args.only_last_instances = args.bonus_in_prefix = False
+        frames.keys[:] = ['down', '\n', 'x', 'q']
+        watch.action_watch()
+        assert frames.keys == []
+        (grades,) = [frame for frame in frames.drawn if frame[0].startswith('── Grades: ')]
+        return grades
+
+    def test_the_dashboard_reads_it_in_the_archive(self, frames, tmp_path, monkeypatch, capsys):
+        grades = self.run(frames, tmp_path, monkeypatch, {params.archive_adjusted_parameters_keyword: self.ADJUSTED})
+        assert grades[1:] == [self.LINE, '', *self.TABLE]
+
+    @pytest.mark.parametrize('extra', [None, {'adjusted_parameters': 'broken'},
+                                       {'adjusted_parameters': {'attributes': {'no_hints': 'yes'}}}])
+    def test_an_archive_that_tells_none_or_no_such_record(self, frames, tmp_path, monkeypatch, capsys, extra):
+        """The screen of before: nothing of a record that is not one is shown."""
+        grades = self.run(frames, tmp_path, monkeypatch, extra)
+        assert grades[1:] == ['', *self.TABLE]
+
+
+# ---------------------------------------------------------------------------
 # The grade without hints: a column of the table of a lab whose hints cost points
 # ---------------------------------------------------------------------------
 

@@ -218,8 +218,10 @@ pre-start-exam start-exam"
             COMPREPLY=($(compgen -W "--display-grades --no-display-grades --help" -- "$cur"))
             ;;
         check)
-            if [[ "$cur" == -* ]]; then
-                COMPREPLY=($(compgen -W "--help" -- "$cur"))
+            if [[ "$prev" == --for-user ]]; then
+                COMPREPLY=($(compgen -u -- "$cur"))
+            elif [[ "$cur" == -* ]]; then
+                COMPREPLY=($(compgen -W "--for-user --help" -- "$cur"))
             else
                 _filedir
             fi

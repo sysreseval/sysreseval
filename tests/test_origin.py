@@ -31,6 +31,34 @@ class TestProjectOrigin:
         assert origin.project_origin(env, by_sudo=True) == params.origin_local
 
 
+EXAM_ENV = {params.sre_exam_start_env_variable: params.sre_exam_start_env_value}
+
+
+class TestStartedForAnExam:
+    """The start of a project of an exam of the web site, told by the agent (a privileged call
+    it makes for the student): what the script of a lab is told of the project."""
+
+    def test_when_the_caller_says_so(self):
+        assert origin.started_for_an_exam(EXAM_ENV, by_sudo=False) is True
+        assert origin.started_for_an_exam({**WEB_ENV, **EXAM_ENV}, by_sudo=False) is True
+
+    def test_the_variable_is_not_trusted_through_sudo(self):
+        """The student path (sre-wrapper → sudo): the environment is the student's."""
+        assert origin.started_for_an_exam(EXAM_ENV, by_sudo=True) is False
+
+    @pytest.mark.parametrize('env', [{}, WEB_ENV, {params.sre_exam_start_env_variable: ''},
+                                     {params.sre_exam_start_env_variable: '0'},
+                                     {params.sre_exam_start_env_variable: 'yes'},
+                                     {params.sre_exam_start_env_variable: ' 1'}])
+    def test_not_otherwise(self, env):
+        assert origin.started_for_an_exam(env, by_sudo=False) is False
+        assert origin.started_for_an_exam(env, by_sudo=True) is False
+
+    def test_the_names(self):
+        assert (params.sre_exam_start_env_variable, params.sre_exam_start_env_value) == ('SRE_EXAM_START', '1')
+        assert params.sre_exam_start_env_variable != params.sre_origin_env_variable
+
+
 class TestFile:
     def test_round_trip(self, tmp_path):
         path = tmp_path / params.origin_json_name

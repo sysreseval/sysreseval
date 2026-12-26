@@ -297,6 +297,9 @@ def parse_args():
     parser_check.add_argument('path', metavar='path', help=_('path to the lab file or directory'))
     parser_check.add_argument('state', metavar='state', nargs='?', default=None,
                               help=_('also check this state method of NetScheme'))
+    parser_check.add_argument('--for-user', dest='for_user', metavar='login', action='append', default=None,
+                              help=_('also tell what the script of the lab (adjust_parameters) gives a project '
+                                     'this student starts (may be repeated)'))
 
     parser_watch = subparsers.add_parser('watch', help=_('Monitor exam archive directories in real time'))
     parser_watch.add_argument('dirs', nargs='+', metavar='dir', help=_('directories to scan for .zst archives'))

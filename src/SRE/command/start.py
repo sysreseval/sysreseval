@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from .state import do_action_state
-from .. import access, archive_pack, params
+from .. import access, adjust_parameters, archive_pack, params
 from ..archive_summary import read_archive
 from ..engine import EngineError, get_engine, allowed_engine_names, images_of_save, take_from_other_stores
 from ..engine.choice import EngineChoiceError, choose_engine, lab_engines
@@ -18,7 +18,8 @@ from ..origin import project_origin, write_origin
 from ..params import SRE
 from ..progress import register_progress_handlers, emit_cables_as_hubs, emit_project_created, emit_pull
 
-from ..utils import NO_LOCAL_RUN, cables_required, called_by_web_agent, declared_lab_weight, error_quit, \
+from ..utils import NO_LOCAL_RUN, adjust_new_project, cables_required, called_by_web_agent, \
+    declared_lab_weight, error_quit, \
     in_user_mode, lab_flavor, local_run_disabled, log_error, set_lab_dir_and_import_module, \
     should_record_sessions, student_at_the_host, user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently, gain_privileges_if_needed, \
@@ -238,6 +239,13 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
         module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(start_projet=True,
                                                                                        lab_cli_arg=lab_cli_arg,
                                                                                        path=None)
+    debug_project = bool(getattr(SRE.args, 'debug_project', False)
+                         or getattr(SRE.args, 'debug_web_project', False))
+    # What the script of the lab adjusts for this project (its attribute adjust_parameters), set
+    # on the module before anything reads it; a script that cannot be used ends the start here,
+    # nothing created.
+    adjustment = adjust_new_project(module_rvlab, lab_name, current_srelab_file,
+                                    debug_project=debug_project, instructor_mode=instructor_mode)
     # before anything is asked or created: a lab students start from the web site only, and a
     # lab no engine of this host can run, are refused here
     if by_a_student_at_the_host and local_run_disabled(module_rvlab):
@@ -246,15 +254,19 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
 
     # --- Flavor handling ---
     # What decides, in this order: a preset named by a privileged caller or by an exam; the
-    # values a caller gives (a student none, for a lab whose directory gives it a flavor); a
-    # data file or a data version, which carry theirs; the flavor the titles.json of the
-    # directory of the lab gives it (no form then); the form of the lab; its default Flavor().
+    # values a caller gives (a student none, for a lab that is given a flavor); a data file or a
+    # data version, which carry theirs; the flavor the lab is given (no form then): the one of
+    # its script, else the one of the titles.json of its directory; the form of the lab; its
+    # default Flavor().
     flavor = None
     flavor_json = getattr(SRE.args, 'flavor_json', None)
     flavor_kv   = getattr(SRE.args, 'flavor', None)    # list of "key:value" strings
     set_flavor_name = flavor_name if flavor_name is not None else getattr(SRE.args, 'set_flavor_name', None)
     # read whatever decides in the end: a faulty entry of the file stops every start of the lab
     given_by_its_directory = lab_flavor(module_rvlab, lab_name)
+    given_by_its_script = adjustment.flavor if adjustment is not None else None
+    given_flavor = given_by_its_script if given_by_its_script is not None else given_by_its_directory
+    started_with_the_flavor_of_its_script = False
 
     if set_flavor_name is not None:
         if getattr(SRE.args, 'data_version', None) is not None:
@@ -269,7 +281,7 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
             error_quit(f"Flavor has no preset named '{set_flavor_name}'")
         flavor = preset
     elif flavor_kv is not None or flavor_json is not None:
-        if given_by_its_directory is not None and in_user_mode():
+        if given_flavor is not None and in_user_mode():
             error_quit(FLAVOR_ALREADY_SET)
         if getattr(SRE.args, 'data_version', None) is not None:
             error_quit("--flavor/--flavor-json and data_version are mutually exclusive")
@@ -297,10 +309,11 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
                 "message": reason,
             }), file=sys.stderr, flush=True)
             sys.exit(params.exit_code_flavor_not_allowed)
-    elif (given_by_its_directory is not None and data_file is None
+    elif (given_flavor is not None and data_file is None
             and getattr(SRE.args, 'data_version', None) is None):
-        # the choice of who wrote the file, like a preset: allowed_by_user() is not asked
-        flavor, set_flavor_name = given_by_its_directory
+        # the choice of who wrote the file or the script, like a preset: allowed_by_user() is not asked
+        flavor, set_flavor_name = given_flavor
+        started_with_the_flavor_of_its_script = given_by_its_script is not None
     elif (in_user_mode() and not skip_flavor_form_at_startup
             and getattr(module_rvlab, 'flavor_form_at_startup', False)):
         flavor_cls = getattr(module_rvlab, 'Flavor', None)
@@ -357,9 +370,10 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
     setup = ProjectSetup(running_lab_name=running_lab_name, engine_name=engine)
     try:
         create_project_directories(setup, module_rvlab, current_srelab_file,
-                                   debug_project=bool(getattr(SRE.args, 'debug_project', False)
-                                                      or getattr(SRE.args, 'debug_web_project', False)),
-                                   instructor_mode=instructor_mode)
+                                   debug_project=debug_project,
+                                   instructor_mode=instructor_mode,
+                                   adjusted=(adjustment.record(with_flavor=started_with_the_flavor_of_its_script)
+                                             if adjustment is not None else None))
 
         net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)
         net_scheme.engine_name = engine
@@ -514,11 +528,15 @@ def user_public_dir_of_lab(running_lab_name: str) -> str:
 
 def create_project_directories(setup: ProjectSetup, module_rvlab, current_srelab_file, debug_project: bool,
                                instructor_mode: bool = False, open_to_the_student: bool = True,
-                               made_user_public_dir: str | None = None):
+                               made_user_public_dir: str | None = None, adjusted: dict | None = None):
     """Create the on-disk layout of a new project (public/private dirs, answers, files,
     srelab symlink, user public dir, shared dir, debug / instructor-mode markers, the origin
     file read by ``sre status``, which also records the engine of the project:
     ``setup.engine_name``).  Fills ``setup`` as it goes.
+
+    *adjusted*: what the script of the lab adjusted for this project (the record of
+    ``utils.Adjustment``), kept in its private directory for every later command; ``None``: the
+    lab names no script, or the script adjusted nothing.
 
     *open_to_the_student*: ``answers/`` and ``shared/`` are made writable by everybody, as a
     running project has them.  A restore asks for closed ones (0o700) and opens them itself once
@@ -559,6 +577,8 @@ def create_project_directories(setup: ProjectSetup, module_rvlab, current_srelab
     write_origin(params.origin_filename(running_lab_name),
                  project_origin(os.environ, by_sudo=access.launched_by_sudo(os.environ, params.sre_exe)),
                  SRE.username or '', engine=setup.engine_name)
+    if adjusted is not None:
+        adjust_parameters.write(params.adjusted_parameters_filename(running_lab_name), adjusted)
 
     files_dir = params.files_dir(running_lab_name)
     try:

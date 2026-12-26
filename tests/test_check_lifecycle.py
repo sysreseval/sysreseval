@@ -662,3 +662,256 @@ class TestTheSettingsOfItsDirectory:
         out = self.check(mock_sre_args, capsys, course.directory / named).out
         assert f"ok  allow_self_grade = False: overwritten by {course.file} (the lab file: True)\n" in out
         assert "ok  flavor: the preset 'big'" in out and "ok  weight: 5 (5 machine(s))" in out
+
+
+@pytest.fixture
+def lessons(tmp_path, monkeypatch, mock_sre_args):
+    """A lab directory `lessons/` under the lab tree, with `f.py` (a lab with a Flavor) and
+    `h.py` (a lab with hints); `lessons.lab(name, more)` writes one with lines added,
+    `lessons.titles(attributes)` the titles.json, `lessons.check(name)` runs the check and
+    gives its output, `lessons.failed(name)` the output and the message of a check that fails."""
+    import json
+    from types import SimpleNamespace
+    monkeypatch.setattr(params, 'authorized_src_dir', [str(tmp_path)])
+    monkeypatch.setattr(params, 'lab_dir', str(tmp_path))
+    monkeypatch.setattr(params, 'default_machine_weight', 1.0)
+    monkeypatch.setattr(params, 'image_weights', {})
+    monkeypatch.setattr(params.SRE, 'username', 'teacher')
+    mock_sre_args.state = None
+    mock_sre_args.user = False
+    mock_sre_args.for_user = None
+    directory = tmp_path / 'lessons'
+    directory.mkdir()
+    sources = {'f.py': _FLAVOR_LAB, 'h.py': _HINTS_LAB}
+    found = SimpleNamespace(directory=directory, file=directory / 'titles.json', args=mock_sre_args)
+
+    def lab(name, more=''):
+        (directory / name).write_text(sources[name].read_text() + more)
+        return directory / name
+
+    def titles(attributes):
+        found.file.write_text(json.dumps({params.titles_attributes_key: attributes}))
+    found.lab, found.titles = lab, titles
+    for name in sources:
+        lab(name)
+    return found
+
+
+def _checked(lessons, capsys, name, for_user=None) -> str:
+    lessons.args.path, lessons.args.for_user = str(lessons.directory / name), for_user
+    capsys.readouterr()
+    action_check()
+    out = capsys.readouterr().out
+    assert "All checks passed." in out and "FAIL" not in out
+    return out
+
+
+def _check_failed(lessons, capsys, name, for_user=None) -> tuple:
+    lessons.args.path, lessons.args.for_user = str(lessons.directory / name), for_user
+    capsys.readouterr()
+    with pytest.raises(SystemExit) as failure:
+        action_check()
+    assert failure.value.code != 0
+    captured = capsys.readouterr()
+    assert "All checks passed." not in captured.out
+    return captured.out, captured.err
+
+
+class TestTheScriptThatAdjustsItsParameters:
+    """`sre check` runs the script a lab names (``adjust_parameters``): for the caller, then as
+    a student for each login of `--for-user`, and tells what each gets.  A script that cannot
+    be used fails the check: no project of the lab would start."""
+
+    NAME = params.adjust_parameters_attribute
+
+    def script(self, lessons, answers=None, text=None, name='adjust.py'):
+        from test_adjust_parameters_commands import write_script
+        return write_script(lessons.directory / name, answers, lessons.directory / 'journal', text)
+
+    def told(self, lessons) -> list:
+        from test_adjust_parameters_commands import told
+        return told(lessons.directory / 'journal')
+
+    def test_a_lab_without_script_says_nothing_of_it(self, lessons, capsys):
+        assert self.NAME not in _checked(lessons, capsys, 'h.py')
+
+    def test_the_script_is_named_and_asked_for_the_caller(self, lessons, capsys):
+        lessons.lab('h.py', f"\n{self.NAME} = 'adjust.py'\n")
+        script = self.script(lessons, {'teacher': {'no_mark_on_self_grade': True, 'max_hint_level': 1}})
+        out = _checked(lessons, capsys, 'h.py')
+        assert f"  ok  {self.NAME}: {script.resolve()}, run when a project of the lab starts\n" in out
+        assert f"  ok  {self.NAME}, for the caller: max_hint_level=1; no_mark_on_self_grade=true\n" in out
+        assert out.index("module imported") < out.index(f"ok  {self.NAME}:") < out.index("[ 2/")
+        (call,) = self.told(lessons)
+        assert (call['user'], call['privileged'], call['lab'], call['restore']) == (
+            'teacher', True, 'lessons/h.py', False)
+        assert call['lab_file'] == str((lessons.directory / 'h.py').resolve())
+
+    def test_nothing_adjusted(self, lessons, capsys):
+        lessons.lab('h.py', f"\n{self.NAME} = 'adjust.py'\n")
+        self.script(lessons, {})
+        assert f"  ok  {self.NAME}, for the caller: nothing adjusted\n" in _checked(lessons, capsys, 'h.py')
+
+    def test_for_the_students_named(self, lessons, capsys):
+        """One line each, in the order given, a login named twice asked once; each is asked as
+        a student who starts the lab."""
+        lessons.lab('f.py', f"\n{self.NAME} = 'adjust.py'\n")
+        self.script(lessons, {'alice': {'flavor': 'big', 'maximum_mark': 10},
+                              'bob': {'flavor': {'size': 'large'}, 'no_mark_on_self_grade': False}})
+        out = _checked(lessons, capsys, 'f.py', for_user=['bob', 'alice', 'bob', 'carol'])
+        lines = [line for line in out.splitlines() if f"{self.NAME}, for" in line]
+        assert lines == [
+            f"  ok  {self.NAME}, for the caller: nothing adjusted",
+            f"  ok  {self.NAME}, for the student 'bob': no_mark_on_self_grade=false; flavor={{\"size\": \"large\"}}",
+            f"  ok  {self.NAME}, for the student 'alice': maximum_mark=10; flavor=\"big\"",
+            f"  ok  {self.NAME}, for the student 'carol': nothing adjusted"]
+        assert [(call['user'], call['privileged']) for call in self.told(lessons)] == [
+            ('teacher', True), ('bob', False), ('alice', False), ('carol', False)]
+
+    def test_a_script_the_students_would_see_in_the_list_of_labs(self, lessons, capsys):
+        """Every ``.py`` file of the lab tree is listed as a lab: the check says under which name."""
+        self.script(lessons, {}, name='tools/by_login.py')
+        lessons.titles({'*': {self.NAME: 'tools/by_login.py'}})
+        out = _checked(lessons, capsys, 'h.py')
+        assert (f"  --  {self.NAME}: the script is a file of the lab tree, and the students see it in the list of "
+                "labs as 'lessons/tools/by_login.py': a directory or a file name holding one of _EXAM_, _OLD_, "
+                "_DRAFT_, _TESTS_, _HIDDEN_ keeps it out of that list\n") in out
+        assert out.index(f"ok  {self.NAME}:") < out.index("in the list of labs") < out.index(f"ok  {self.NAME}, for")
+
+    @pytest.mark.parametrize('place', ['_HIDDEN_tools/by_login.py', 'tools/_HIDDEN_by_login.py',
+                                       '_DRAFT_tools/deep/by_login.py'])
+    def test_a_script_kept_out_of_the_list_of_labs(self, lessons, capsys, place):
+        self.script(lessons, {'alice': {'no_hints': True}}, name=place)
+        lessons.titles({'*': {self.NAME: place}})
+        out = _checked(lessons, capsys, 'h.py', for_user=['alice'])
+        assert f"  ok  {self.NAME}, for the student 'alice': no_hints=true\n" in out
+        assert 'in the list of labs' not in out
+
+    def test_a_script_the_students_reach_through_a_link(self, lessons, capsys):
+        """Its own path is hidden, a directory that links its directory is not: listed there."""
+        self.script(lessons, {}, name='_HIDDEN_real/by_login.py')
+        (lessons.directory.parent / 'shown').symlink_to(lessons.directory / '_HIDDEN_real')
+        lessons.titles({'*': {self.NAME: '_HIDDEN_real/by_login.py'}})
+        assert "see it in the list of labs as 'shown/by_login.py': " in _checked(lessons, capsys, 'h.py')
+
+    def test_named_by_the_file_of_its_directory(self, lessons, capsys):
+        """The script is the one the lab has in the directory it is checked in; what it is told
+        of the attributes is what that directory leaves."""
+        self.script(lessons, {'alice': {'no_hints': True}}, name='tools/by_login.py')
+        lessons.titles({'*': {self.NAME: 'tools/by_login.py', 'maximum_mark': 40}})
+        out = _checked(lessons, capsys, 'h.py', for_user=['alice'])
+        assert f"  ok  {self.NAME}: {(lessons.directory / 'tools' / 'by_login.py').resolve()}, run when" in out
+        assert f"  ok  {self.NAME}, for the student 'alice': no_hints=true\n" in out
+        assert self.told(lessons)[0]['attributes']['maximum_mark'] == 40
+        assert self.NAME not in self.told(lessons)[0]['attributes']
+
+    def test_a_name_in_the_file_of_a_directory_of_links_is_relative_to_that_directory(self, lessons, capsys, tmp_path):
+        """A lab that is a link to a file elsewhere: the script its titles.json names is looked
+        for from the directory of that titles.json, not from the one of the lab file."""
+        import json
+        from test_adjust_parameters_commands import write_script
+        other = tmp_path / 'other'
+        other.mkdir()
+        (other / 'h.py').symlink_to(lessons.directory / 'h.py')
+        script = write_script(other / 'tools' / 'theirs.py', {'alice': {'no_hints': True}},
+                              lessons.directory / 'journal')
+        (other / 'titles.json').write_text(json.dumps(
+            {params.titles_attributes_key: {'h.py': {self.NAME: 'tools/theirs.py'}}}))
+        out = _checked(lessons, capsys, str(other / 'h.py'), for_user=['alice'])
+        assert f"  ok  {self.NAME}: {script.resolve()}, run when a project of the lab starts\n" in out
+        assert f"  ok  {self.NAME}, for the student 'alice': no_hints=true\n" in out
+        assert not (lessons.directory / 'tools').exists()
+
+    def test_the_lab_is_checked_as_its_file_and_its_directory_give_it(self, lessons, capsys):
+        """The answer is told, not applied: the rest of the check is the one of the lab."""
+        lessons.lab('h.py', f"\n{self.NAME} = 'adjust.py'\n")
+        self.script(lessons, {'*': {'no_hints': True, 'max_hint_level': 0}})
+        out = _checked(lessons, capsys, 'h.py', for_user=['alice'])
+        assert "ok  hints: 3 question(s) with hints, 5 level(s) in all" in out
+        assert "the hints of this lab are ignored" not in out and "max_hint_level = 0" not in out
+
+    def test_students_named_for_a_lab_without_script(self, lessons, capsys):
+        out = _checked(lessons, capsys, 'h.py', for_user=['alice'])
+        assert f"  --  --for-user: this lab names no script ({self.NAME})\n" in out
+
+    @pytest.mark.parametrize('text, fault', [
+        ("import nothing_of_that_name\n", "cannot be loaded: ModuleNotFoundError"),
+        ("x = 1\n", "defines no function adjust_parameters(context)"),
+    ])
+    def test_a_script_that_cannot_be_used_fails(self, lessons, capsys, text, fault):
+        lessons.lab('h.py', f"\n{self.NAME} = 'adjust.py'\n")
+        script = self.script(lessons, text=text)
+        out, err = _check_failed(lessons, capsys, 'h.py')
+        assert f"  FAIL  {self.NAME}: the script {script.resolve()} {fault}" in out
+        assert "the script that adjusts the parameters of the lab cannot be used" in err
+
+    def test_a_script_that_is_not_there_fails(self, lessons, capsys):
+        lessons.lab('h.py', f"\n{self.NAME} = 'gone.py'\n")
+        out, err = _check_failed(lessons, capsys, 'h.py')
+        assert (f"  FAIL  {self.NAME}: the script {(lessons.directory / 'gone.py').resolve()} does not exist "
+                f"(or is not a file)\n") in out
+
+    def test_an_answer_that_cannot_be_used_fails(self, lessons, capsys):
+        lessons.lab('h.py', f"\n{self.NAME} = 'adjust.py'\n")
+        script = self.script(lessons, {'teacher': {'flavor': 'big'}})
+        out, err = _check_failed(lessons, capsys, 'h.py')
+        assert (f"  FAIL  {self.NAME}, for the caller: the script {script.resolve()}: flavor: the lab defines "
+                f"no Flavor class\n") in out
+        assert "the script that adjusts the parameters of the lab failed: no project of it would start" in err
+
+    def test_the_fault_of_one_student_fails(self, lessons, capsys):
+        """What the caller gets is fine, what bob would get is not: found before any student
+        meets it."""
+        lessons.lab('h.py', f"\n{self.NAME} = 'adjust.py'\n")
+        script = self.script(lessons, {'bob': {'no_hints': 'yes'}})
+        assert self.NAME in _checked(lessons, capsys, 'h.py', for_user=['alice'])
+        out, err = _check_failed(lessons, capsys, 'h.py', for_user=['alice', 'bob', 'carol'])
+        assert f"  ok  {self.NAME}, for the student 'alice': nothing adjusted\n" in out
+        assert (f"  FAIL  {self.NAME}, for the student 'bob': the script {script.resolve()}: no_hints = 'yes': "
+                f"true or false is expected\n") in out
+        assert "'carol'" not in out and "no project of it would start" in err
+
+
+class TestTheHighestLevelOfItsHints:
+    """``max_hint_level`` of a lab: told with its hints; a value that is no level fails."""
+
+    def test_nothing_is_said_without_it(self, lessons, capsys):
+        assert params.max_hint_level_attribute not in _checked(lessons, capsys, 'h.py')
+
+    @pytest.mark.parametrize('level, more', [(1, 1), (2, 1), (3, 0), (9, 0)])
+    def test_a_cap(self, lessons, capsys, level, more):
+        lessons.lab('h.py', f"\nmax_hint_level = {level}\n")
+        out = _checked(lessons, capsys, 'h.py')
+        assert (f"  ok  max_hint_level = {level}: the hints of a question are offered up to that level "
+                f"({more} question(s) have more)\n") in out
+        assert "ok  hints: 3 question(s) with hints, 5 level(s) in all" in out
+
+    def test_no_level_at_all(self, lessons, capsys):
+        lessons.lab('h.py', "\nmax_hint_level = 0\n")
+        out = _checked(lessons, capsys, 'h.py')
+        assert ("  ok  max_hint_level = 0: no level of the hints is offered to the students and none counts in "
+                "the grading\n") in out
+
+    def test_from_the_file_of_its_directory(self, lessons, capsys):
+        lessons.titles({'h.py': {'max_hint_level': 2}})
+        out = _checked(lessons, capsys, 'h.py')
+        assert f"ok  max_hint_level = 2: overwritten by {lessons.file} (the lab file: unset)\n" in out
+        assert "  ok  max_hint_level = 2: the hints of a question are offered up to that level" in out
+
+    def test_a_lab_without_hints(self, lessons, capsys):
+        lessons.lab('f.py', "\nmax_hint_level = 2\n")
+        out = _checked(lessons, capsys, 'f.py')
+        assert "  --  max_hint_level = 2 in a lab without hint(): there is nothing to cap\n" in out
+
+    def test_a_lab_that_ignores_its_hints(self, lessons, capsys):
+        """Nothing is offered anyway: one line, the one of `no_hints`."""
+        lessons.lab('h.py', "\nmax_hint_level = 1\nno_hints = True\n")
+        out = _checked(lessons, capsys, 'h.py')
+        assert "the hints of this lab are ignored" in out and "max_hint_level = 1:" not in out
+
+    @pytest.mark.parametrize('value', [-1, 1.5, '2', True])
+    def test_a_value_that_is_no_level_fails(self, lessons, capsys, value):
+        lessons.lab('h.py', f"\nmax_hint_level = {value!r}\n")
+        out, err = _check_failed(lessons, capsys, 'h.py')
+        assert f"  FAIL  max_hint_level = {value!r} of the lab: a whole number, 0 or more, is expected\n" in out
+        assert "the max_hint_level attribute of the lab is not a number of levels" in err

@@ -61,7 +61,8 @@ from .saves import SaveStore, SaveRefused, sweep_tmp_dir
 from .runner import (SreRunner, CommandError, CommandTimeout, FlavorFormNeeded, FlavorError, HostFull, build_argv,
                      sre_args, RESULT_CREATED, RESULT_FLAVOR_FORM, RESULT_FLAVOR_ERROR, RESULT_ERROR,
                      RESULT_FULL, FULL_RETRY_AFTER,
-                     build_env, PHASE_NETWORK, PHASE_PROJECT, LAB_README_KEY)
+                     build_env, PHASE_NETWORK, PHASE_PROJECT, LAB_README_KEY,
+                     EXAM_START_ENV_VARIABLE, EXAM_START)
 from .schedulers import Schedulers
 from .usage import UsageSampler, vm_used_mb, STATUS_CPUS, STATUS_MEM_TOTAL, STATUS_CPU_BUSY, STATUS_USAGE
 from .terminals import (TerminalSession, MAX_CLIENTS_PER_SESSION, MAX_READONLY_CLIENTS_PER_SESSION,
@@ -1187,6 +1188,16 @@ class Agent:
             self._display_warning = message
             log.warning("%s", message)
 
+    def _creation_env(self, reservation, exam: dict | None) -> dict | None:
+        """The variables a ``sre start`` / ``sre restore`` gets beside those of every call: the
+        virtual desktop of the project (*reservation*), and, for the project of an exam of the
+        web site (*exam*), the word that tells ``sre start`` so: its call is privileged, and
+        the script a lab names to adjust its parameters must not take it for an instructor's."""
+        env = dict(self.displays.env_for(reservation)) if reservation else {}
+        if exam is not None:
+            env[EXAM_START_ENV_VARIABLE] = EXAM_START
+        return env or None
+
     async def _stream_creation(self, request, identity: Identity, args: list, idle_timeout, *, reservation=None,
                                privileged: bool = False, exam: dict | None = None, source=None):
         """``sre start`` / ``sre restore`` as an NDJSON stream (privileged: ``--instructor-mode``,
@@ -1224,7 +1235,7 @@ class Agent:
         try:
             try:
                 run = await self.runner.stream(identity.login, args, privileged=privileged, lang=identity.language,
-                                               env=self.displays.env_for(reservation) if reservation else None,
+                                               env=self._creation_env(reservation, exam),
                                                stdin=source.open if source is not None else None)
                 async for event in run.events():
                     if event.get('phase') == PHASE_NETWORK:

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 
-from .. import archive_pack, archive_summary, params, web_updates
+from .. import adjust_parameters, archive_pack, archive_summary, params, web_updates
 from .. import hints as hints_log
 from ..lib_sre import Data0
 from ..params import SRE
@@ -105,6 +105,12 @@ def action_re_eval():
     except Exception as e:
         error_quit(f"cannot load srelab '{args.srelab}': {e}")
 
+    # One module grades every archive: the parameters the script of the lab adjusted for the
+    # project of an archive (its key adjusted_parameters) are set on it for that archive alone
+    # (set() first puts the module back as it was before the record of the archive before).
+    adjusted = adjust_parameters.Applied(module_rvlab)
+    graded_adjusted = 0
+
     # a directory gives its archives, those of its packs included; a pack, the archives it holds
     for archive_path in collect_archive_paths(args.files, args.recursive):
         try:
@@ -112,6 +118,14 @@ def action_re_eval():
         except Exception as e:
             print(f"error: cannot read {archive_path}: {e}", file=sys.stderr)
             continue
+
+        try:
+            kept = adjust_parameters.of_archive(archive)
+        except adjust_parameters.AdjustError as e:
+            # graded with other parameters than its project had, it would get another grade
+            print(f"error: {archive_path}: {e}", file=sys.stderr)
+            continue
+        adjusted.set(kept)
 
         running_lab_name = _running_lab_name_from_filename(archive_path)
 
@@ -145,6 +159,7 @@ def action_re_eval():
         grade._exam_json = archive.get(params.exam_json_keyword)
         grade._container_engine = archive.get(params.archive_engine_keyword)    # the engine of the evaluation itself
         grade._sre_version = archive.get(params.archive_sre_version_keyword)    # the version of the evaluation itself
+        grade._adjusted_parameters = kept    # written back as it was (no key for an archive without it)
         # the hints the student had taken at that evaluation: what hints_used() counts, and the
         # list written back (none for an archive without the key)
         grade._hints = hints_log.clean_entries(archive.get(params.archive_hints_keyword))
@@ -184,6 +199,8 @@ def action_re_eval():
             continue
 
         print(f"saved: {output_path}")
+        if kept is not None:
+            graded_adjusted += 1
 
         if update_web:
             try:
@@ -194,6 +211,10 @@ def action_re_eval():
                 queued += 1
             else:
                 print(f"error: {archive_path} not queued for the web portal: {reason}", file=sys.stderr)
+
+    if graded_adjusted:
+        print(f"{graded_adjusted} archive(s) graded with the parameters adjusted at the start of their "
+              f"project ({params.archive_adjusted_parameters_keyword})", file=sys.stderr)
 
     if update_web:
         print(f"queued for the web portal: {queued} evaluation(s) in {params.web_updates_dir}")

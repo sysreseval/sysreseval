@@ -1,7 +1,8 @@
 // The dialog of one row of the Watch page (the grades screen of `sre watch`): the last archived
 // evaluation of the project (GET /api/projects/{host}/{rln}/evaluation: the table the agent
 // lays out, then the errors and the warnings of the run, then the hints the student had taken
-// when the lab has hints), the owner, the lab and the host in
+// when the lab has hints, then the parameters the script of the lab adjusted when the project
+// started, when it did), the owner, the lab and the host in
 // the title, a link to the project page.  The page keeps polling while the dialog is open:
 // update() reloads the content when the project has a new archive, and says so when the
 // project is closed.
@@ -11,6 +12,7 @@ import {el, clear} from './ui.js';
 import {_, format} from './i18n.js';
 import {renderEvaluationTable} from './evaluation_table.js';
 import {showHintsTaken} from './hints_list.js';
+import {showAdjustedParameters} from './adjusted_parameters.js';
 
 const WARNING = 'WARNING';
 
@@ -35,10 +37,11 @@ export function createDetailDialog({projectUrl, projectApi, title}) {
     const table = el('table', {class: 'grid evaluation'});
     const errors = el('ul', {class: 'evaluation-errors'});
     const hints = el('div', {class: 'evaluation-hints-taken', hidden: true});
+    const adjusted = el('div', {class: 'evaluation-adjusted', hidden: true});
     const openLink = el('a', {class: 'button primary', href: projectUrl(row)}, _('Open the project'));
     const close = el('button', {type: 'button'}, _('Close'));
     const dialog = el('dialog', {class: 'modal watch-detail'},
-      el('h2', {}, heading(row)), caption, table, errors, hints,
+      el('h2', {}, heading(row)), caption, table, errors, hints, adjusted,
       el('div', {class: 'buttons'}, openLink, el('span', {class: 'spacer'}), close));
     close.addEventListener('click', () => dialog.close());
     dialog.addEventListener('close', () => {
@@ -48,7 +51,7 @@ export function createDetailDialog({projectUrl, projectApi, title}) {
       }
     });
     // archive: the name of the archive shown (null: none), undefined while the first load runs
-    current = {row, dialog, caption, table, errors, hints, openLink, archive: undefined, closed: false};
+    current = {row, dialog, caption, table, errors, hints, adjusted, openLink, archive: undefined, closed: false};
     document.body.append(dialog);
     dialog.showModal();
     load();
@@ -69,6 +72,7 @@ export function createDetailDialog({projectUrl, projectApi, title}) {
       clear(c.table);
       clear(c.errors);
       showHintsTaken(c.hints, null);
+      showAdjustedParameters(c.adjusted, null);
       if (e.status === 404) {
         c.caption.textContent = _('No archived evaluation yet.');
         c.archive = null;
@@ -98,6 +102,8 @@ export function createDetailDialog({projectUrl, projectApi, title}) {
     }
     // the hints taken at that evaluation, their titles in the language the agent answered in
     showHintsTaken(c.hints, data.hints);
+    // what the script of the lab adjusted when the project started (no key: nothing shown)
+    showAdjustedParameters(c.adjusted, data.adjusted_parameters);
   }
 
   // the rows of the last poll: a new archive of the project reloads, a project gone is closed

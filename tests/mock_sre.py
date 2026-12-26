@@ -142,6 +142,14 @@ Environment variables (all optional but the first):
                       SRE/command/transfer_hints.py itself) keeps of the hints the student took
                       in other projects of the lab.  info.json then counts them per question
                       (`hints_transferred`)
+  MOCK_ADJUSTED_PARAMETERS  set: the stub lab names a script (`adjust_parameters`) that adjusts
+                      the parameters of every project when it starts, with one answer for
+                      everybody, STUB_ADJUSTED.  A new project (`start`, `restore`) then keeps
+                      it in .private/adjusted_parameters.json, written by
+                      `SRE.adjust_parameters.write()` itself, and the archives of `eval` have
+                      the key `adjusted_parameters`, as those of the real command.  Nothing
+                      else of the fake follows the answer (its grades, its hints and its flavor
+                      are those of before): it is there for what is sent to whom
 
 `main(argv, env)` runs one invocation and returns its exit code (the script itself runs
 `main(sys.argv[1:], os.environ)`); `connect` replaces the process by a shell, so never call it
@@ -183,7 +191,7 @@ if __name__ == '__main__':
 import msgpack  # noqa: E402
 import zstandard as zstd  # noqa: E402
 
-from SRE import access, archive_summary, hint_penalties, link_states, params, periods  # noqa: E402
+from SRE import access, adjust_parameters, archive_summary, hint_penalties, link_states, params, periods  # noqa: E402
 from SRE import hints as hints_log  # noqa: E402
 from SRE.answers import load_answers  # noqa: E402
 from SRE.origin import project_origin, write_origin  # noqa: E402
@@ -229,13 +237,14 @@ ENV_HINTS = 'MOCK_HINTS'            # set: the stub lab has hints
 ENV_HINTS_TEXT = 'MOCK_HINTS_TEXT'  # set: and says what they cost
 ENV_HINT_PENALTIES = 'MOCK_HINT_PENALTIES'  # set: and its hints cost points
 ENV_HINT_TRANSFER_PERIOD = 'MOCK_HINT_TRANSFER_PERIOD'  # the hint_transfer_period of the stub lab
+ENV_ADJUSTED_PARAMETERS = 'MOCK_ADJUSTED_PARAMETERS'  # set: a script adjusts the parameters of each project
 SAVE_PAYLOAD_SIZE = 1024
 NO_SAVE_RESTORE_MESSAGE = "save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)"
 NO_LOCAL_RUN_MESSAGE = "this lab can only be started from the web site"
 
 #: the environment keys written to MOCK_SRE_LOG (when present in the environment)
 LOGGED_ENV = ('SUDO_USER', 'USER_USERNAME', 'LOGNAME', 'SUDO_COMMAND', 'SRE_IN_RECORDER', 'TERM',
-              'SRE_XAUTH_COOKIE', 'SRE_X11_DISPLAY', 'SRE_ORIGIN')
+              'SRE_XAUTH_COOKIE', 'SRE_X11_DISPLAY', 'SRE_ORIGIN', 'SRE_EXAM_START')
 
 DEFAULT_LAB_LIST = ["sre/dhcp.py", "s4/tp_ssh", "sre/_EXAM_/exam1.py"]
 #: the exam-only lab of the default list (listed with `--include-exam-only` only)
@@ -279,6 +288,15 @@ STUB_DATA_SECRET = 'only-an-instructor-reads-this'
 STUB_DATA = {'secret': STUB_DATA_SECRET, 'server': {params.data_json_iface_marker: '10.0.0.1/24'},
              'ips': {'m1': '10.0.0.2/24', 'm2': '10.0.0.3/24'}, 'nets': {'lan': '10.0.0.0/24'},
              params.data_json_ips6_key: {}, params.data_json_nets6_key: {}, 'macs': {}}
+#: what the script of the stub lab adjusts when a project starts (MOCK_ADJUSTED_PARAMETERS): the
+#: record of .private/adjusted_parameters.json and of each archive of the project.  Its flavor
+#: and the place of its script are what no student is ever sent
+STUB_ADJUSTED_SECRET = 'a-flavor-only-an-instructor-reads'
+STUB_ADJUSTED_SCRIPT = '/srv/labs/tools/who-gets-what.py'
+STUB_ADJUSTED = {params.adjusted_attributes_keyword: {params.max_hint_level_attribute: 1,
+                                                      'no_mark_on_self_grade': False},
+                 params.adjusted_flavor_keyword: STUB_ADJUSTED_SECRET,
+                 params.adjusted_script_keyword: STUB_ADJUSTED_SCRIPT}
 FORM_SIZE = [640, 480]
 SWITCH_PROMPT = 'switch> '
 SHELL_PROMPT = 'mock$ '
@@ -756,6 +774,9 @@ class Mock:
         data_file.touch(mode=0o600)
         data_file.write_text(json.dumps({params.data_json_type_key: STUB_DATA_TYPE,
                                          params.data_json_data_key: STUB_DATA}, indent=2))
+        # ... and what the script of the lab adjusted for this project, when the lab has one
+        if self.env.get(ENV_ADJUSTED_PARAMETERS):
+            adjust_parameters.write(params.adjusted_parameters_filename(running_lab_name), STUB_ADJUSTED)
 
         info = stub_info(running_lab_name, self.lab_title(lab_cli_arg) or lab_name.removesuffix('.py'),
                          debug_project=debug_project, instructor_mode=instructor_mode, x11_host=bool(self.env.get(ENV_X11)),
@@ -1122,6 +1143,14 @@ class Mock:
             without = stub_without_hints(elements, scope)
             if without is not None:
                 archive[total_key], archive[mark_key] = without
+        # what the script of the lab adjusted when the project started: the record the project
+        # keeps, for a project that has one (Grade0.load_adjusted_parameters())
+        try:
+            adjusted = adjust_parameters.read(params.adjusted_parameters_filename(running_lab_name))
+        except adjust_parameters.AdjustError:
+            adjusted = None
+        if adjusted is not None:
+            archive[params.archive_adjusted_parameters_keyword] = adjusted
         packed = msgpack.packb(archive, use_bin_type=True)
         (archive_dir / params.get_archive_name(running_lab_name, now)).write_bytes(
             zstd.ZstdCompressor(level=6).compress(packed))

@@ -27,7 +27,8 @@ from ..params import SRE
 from ..progress import register_progress_handlers, emit_project_created
 from ..save_archive import DecryptingReader, SavedEntry, derive_key, extract_payload, header_aad, \
     lab_cli_arg_from_lab_name, read_header
-from ..utils import NO_LOCAL_RUN, called_by_web_agent, error_quit, in_user_mode, local_run_disabled, \
+from ..utils import NO_LOCAL_RUN, adjust_new_project, called_by_web_agent, error_quit, in_user_mode, \
+    local_run_disabled, \
     local_save_restore_allowed, log_error, set_lab_dir_and_import_module, student_at_the_host, \
     user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently_if_not_needed, drop_privileges_temporarily, \
@@ -259,6 +260,12 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
                 error_quit("save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)")
             if from_a_file_of_the_user and not local_save_restore_allowed(module_rvlab):
                 error_quit(NO_LOCAL_RESTORE)
+            # The script of the lab runs again, as at a start: a save file is the student's to
+            # write, so the parameters of the saved project are not taken from it.  The flavor
+            # is the one of the saved data.
+            adjustment = adjust_new_project(module_rvlab, lab_name, current_srelab_file,
+                                            debug_project=debug_project, instructor_mode=instructor_mode,
+                                            restore=True)
             if by_a_student_at_the_host and local_run_disabled(module_rvlab):
                 error_quit(NO_LOCAL_RUN)
             engine_name = engine_of_new_project(module_rvlab, engine)
@@ -299,7 +306,9 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
                 # the change of owner made as root, somewhere else
                 create_project_directories(setup, module_rvlab, current_srelab_file, debug_project=debug_project,
                                            instructor_mode=instructor_mode, open_to_the_student=False,
-                                           made_user_public_dir=named.get(_USER_PUBLIC_DIR))
+                                           made_user_public_dir=named.get(_USER_PUBLIC_DIR),
+                                           adjusted=(adjustment.record(with_flavor=False)
+                                                     if adjustment is not None else None))
                 _copy_saved_project_files(tmp, setup)
 
                 net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)

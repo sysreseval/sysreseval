@@ -42,6 +42,13 @@ def project_origin(env, *, by_sudo: bool) -> str:
     return params.origin_local
 
 
+def started_for_an_exam(env, *, by_sudo: bool) -> bool:
+    """The ``sre start`` whose environment is *env* makes the project of an exam of the web
+    site: the agent says so (a privileged call it makes for the student) and sudo did not
+    launch the command (*by_sudo*: ``access.launched_by_sudo()``)."""
+    return not by_sudo and env.get(params.sre_exam_start_env_variable) == params.sre_exam_start_env_value
+
+
 def write_origin(path, origin: str, user: str, engine: str | None = None) -> None:
     """Create the origin file *path* (mode 0600); it must not exist yet.  *engine*: the
     container engine of the project (left out when ``None``)."""

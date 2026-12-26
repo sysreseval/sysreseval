@@ -856,6 +856,11 @@ dialog.hint-dialog .hints-text { margin: 0; }
 /* what the mark of a hint taken in another project of the lab means, under that table (the same
    told in the Evaluation tab is a paragraph of the box above, with its margins) */
 .hints-taken .hints-elsewhere { margin: 0 0 8px; font-size: 12px; }
+/* the parameters the script of a lab adjusted when the project started, in the same dialogs */
+.adjusted-parameters h3 { margin: 10px 0 4px; font-size: 1em; }
+.adjusted-parameters table.grid { width: 100%; margin: 0 0 8px; }
+.adjusted-parameters table.grid td { font-family: var(--mono); overflow-wrap: anywhere; }
+.adjusted-parameters .adjusted-script { margin: 0 0 8px; font-size: 12px; overflow-wrap: anywhere; }
 
 /* forms (form questions and the flavor form) */
 .form { padding: 4px 8px; font-size: var(--content-font-size); }

@@ -22,6 +22,7 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 
+from SRE import adjust_parameters
 from SRE import archive_pack
 from SRE import hint_penalties
 from SRE import hints as hints_log
@@ -55,16 +56,22 @@ class ArchiveSummary:
     #: whose hints cost points in that scope (:func:`without_hints`), ``None`` for every other
     grade_without_hints: float | None = None
     mark_without_hints: float | None = None
+    #: what the script of the lab adjusted when the evaluated project started
+    #: (:func:`adjusted_parameters`), ``None`` for a project without it
+    adjusted_parameters: dict | None = None
 
     def to_json(self, now: datetime | None = None) -> dict:
         """A JSON-friendly dict, ``age_s`` being the age of the evaluation at *now*.  The grade
-        and the mark without hints are two more keys for an archive that has them, and no key
-        at all for any other: its dict is the one of before."""
+        and the mark without hints are two more keys for an archive that has them, the adjusted
+        parameters one more for an archive that has them, and no key at all for any other: its
+        dict is the one of before."""
         now = now or datetime.now()
         without = {}
         if self.grade_without_hints is not None:
             without = {params.summary_grade_without_hints_keyword: self.grade_without_hints,
                        params.summary_mark_without_hints_keyword: self.mark_without_hints}
+        if self.adjusted_parameters is not None:
+            without[params.archive_adjusted_parameters_keyword] = self.adjusted_parameters
         return {
             **without,
             'eval_date': self.eval_date.isoformat(timespec='seconds'),
@@ -180,6 +187,24 @@ def without_hints(raw: dict) -> dict:
     return found
 
 
+def adjusted_parameters(raw: dict) -> dict | None:
+    """What the script of the lab adjusted when the project of the archive (or of the record)
+    *raw* started: the record of its key ``params.archive_adjusted_parameters_keyword``
+    (``{attributes, flavor, script}``: ``SRE.adjust_parameters``), checked.  ``None`` for an
+    archive without the key (a lab without script, or a script that adjusted nothing), and for
+    a key that does not hold such a record."""
+    try:
+        return adjust_parameters.of_archive(raw)
+    except adjust_parameters.AdjustError:
+        return None
+
+
+def _adjusted_of(raw: dict) -> dict:
+    """The key of :func:`adjusted_parameters` for a dict that has it, nothing for any other."""
+    adjusted = adjusted_parameters(raw)
+    return {} if adjusted is None else {params.archive_adjusted_parameters_keyword: adjusted}
+
+
 def _without_hints_of_record(record: dict) -> dict:
     """The inverse of :func:`without_hints`: the keys of an archive from those of a record."""
     found = {}
@@ -221,6 +246,7 @@ def summarize(raw: dict, path: str) -> ArchiveSummary:
         fullname=str(answers.get(params.fullname_keyword, '') or ''),
         grade_without_hints=without.get(params.summary_grade_without_hints_keyword),
         mark_without_hints=without.get(params.summary_mark_without_hints_keyword),
+        adjusted_parameters=adjusted_parameters(raw),
     )
 
 
@@ -462,7 +488,8 @@ def archive_record(raw: dict, path: str) -> dict:
     (``[{'question', 'level', 'at', 'title', 'levels'}]``, the entries of ``SRE.hints``); the key
     is absent for every other archive.  For the archive of a lab whose hints cost points, the
     totals and marks without any hint (:func:`without_hints`), absent as well for every other.
-    No answer of the student."""
+    For the archive of a project whose parameters the script of its lab adjusted, that record
+    (:func:`adjusted_parameters`), absent as well for every other.  No answer of the student."""
     summary = summarize(raw, path)
     answers = raw.get('answers') or {}
     if not isinstance(answers, dict):
@@ -494,6 +521,7 @@ def archive_record(raw: dict, path: str) -> dict:
     return {
         **({} if hints is None else {params.archive_hints_keyword: hints}),
         **without_hints(raw),
+        **_adjusted_of(raw),
         params.archive_keyword: os.path.basename(path),
         params.running_lab_name_keyword: summary.running_lab_name,
         'lab': lab_name_of_rln(summary.running_lab_name),
@@ -600,6 +628,7 @@ def raw_from_record(record: dict) -> dict:
     return {
         **({} if hints is None else {params.archive_hints_keyword: hints}),
         **_without_hints_of_record(record),
+        **_adjusted_of(record),
         params.running_lab_name_keyword: str(record.get('running_lab_name') or ''),
         params.eval_date_keyword: eval_date,
         params.re_eval_date_keyword: record.get('re_eval_date'),

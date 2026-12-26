@@ -4887,6 +4887,211 @@ class TestHintPenalties:
 
 
 # ---------------------------------------------------------------------------------------------
+# the parameters the script of a lab adjusted when a project started, in the dialogs of an evaluation
+# ---------------------------------------------------------------------------------------------
+
+ADJUSTED_MODEL_RUNNER = """\
+// argv: the records to read
+const {adjustedValue, adjustedEntries, adjustedScript} = await import('./adjusted_model.js');
+const records = JSON.parse(process.argv[2]);
+process.stdout.write(JSON.stringify({
+  values: [true, false, 0, 1, 2.5, 'a b', '', ['20%', '30%'], [], {self: [1], exo: [2]}, null, undefined,
+           () => 1].map(adjustedValue),
+  entries: records.map(adjustedEntries),
+  scripts: records.map(adjustedScript),
+  nothing: [adjustedEntries(undefined), adjustedScript(undefined)],
+}));
+"""
+ADJUSTED_ELEMENT_RUNNER = """\
+// argv: {lang, catalog, records}: what the dialogs show for each record
+class Node {}
+class Element extends Node {
+  constructor(tag) {
+    super();
+    Object.assign(this, {tag, className: '', attributes: {}, children: [], hidden: false});
+  }
+  setAttribute(name, value) { this.attributes[name] = String(value); }
+  append(...children) { this.children.push(...children); }
+  set textContent(value) { this.children = value === '' ? [] : [value]; }
+}
+const input = JSON.parse(process.argv[2]);
+globalThis.Node = Node;
+globalThis.document = {createElement: (tag) => new Element(tag), createTextNode: (text) => text,
+                       documentElement: {lang: input.lang}};
+globalThis.fetch = async () => ({ok: true, json: async () => input.catalog});
+const {init} = await import('./i18n.js');
+await init();
+const {adjustedParameters, showAdjustedParameters} = await import('./adjusted_parameters.js');
+// an element as [tag, class, child, ...], a text as itself
+const tree = (node) => (node instanceof Element
+  ? [node.tag, node.className, ...node.children.map(tree)] : node);
+const shown = [];
+const container = new Element('div');
+container.append('what the dialog showed before');
+for (const record of input.records) {
+  showAdjustedParameters(container, record);
+  shown.push({hidden: container.hidden, children: container.children.map(tree)});
+}
+const built = adjustedParameters(input.records[0]);
+process.stdout.write(JSON.stringify({
+  built: built === null ? null : tree(built),
+  none: input.records.map((record) => adjustedParameters(record) === null),
+  shown,
+}));
+"""
+
+
+class TestAdjustedParameters:
+    """What the script of a lab adjusted when a project started, in the dialogs of an evaluation
+    (the Watch page, the Archives page): the pure reader of the record under the ``js`` runtime,
+    the element the dialogs show, the words, and what the modules rely on."""
+
+    RECORD = {'attributes': {'no_mark_on_self_grade': False, 'hint_penalties': ['20%', '30%'], 'max_hint_level': 1,
+                             'hint_transfer_period': '4h', 'Zeta': 0},
+              'flavor': {'size': 'large'}, 'script': '/opt/sre/lab/course/adjust.py'}
+    ENTRIES = [{'name': 'Zeta', 'value': '0'}, {'name': 'hint_penalties', 'value': '["20%","30%"]'},
+               {'name': 'hint_transfer_period', 'value': '"4h"'}, {'name': 'max_hint_level', 'value': '1'},
+               {'name': 'no_mark_on_self_grade', 'value': 'false'}, {'name': 'flavor', 'value': '{"size":"large"}'}]
+    #: (a record, its entries, its script)
+    RECORDS = [
+        (RECORD, ENTRIES, '/opt/sre/lab/course/adjust.py'),
+        # a flavor alone, a name; attributes alone; no script named
+        ({'flavor': 'medium', 'script': 'x.py'}, [{'name': 'flavor', 'value': '"medium"'}], 'x.py'),
+        ({'attributes': {'no_hints': True}}, [{'name': 'no_hints', 'value': 'true'}], ''),
+        # a record that adjusts nothing
+        ({}, [], ''), ({'attributes': {}, 'script': 's.py'}, [], 's.py'), ({'attributes': {}, 'flavor': None}, [], ''),
+        # what is no table of attributes is none; a script that is no name is none
+        ({'attributes': ['no_hints'], 'flavor': 0, 'script': 7}, [{'name': 'flavor', 'value': '0'}], ''),
+        ({'attributes': 'no_hints', 'script': ['a']}, [], ''),
+        ({'attributes': None, 'flavor': False, 'script': None}, [{'name': 'flavor', 'value': 'false'}], ''),
+        # no record: a project whose lab names no script, an archive of before, anything else
+        (None, None, ''), ('broken', None, ''), (['attributes'], None, ''), (7, None, ''), (True, None, ''),
+    ]
+    MESSAGES = ('Parameters adjusted at the start of the project', 'Parameter', 'Value', 'Script: {script}')
+    WORDS = {
+        'fr': ('Paramètres ajustés au démarrage du projet', 'Paramètre', 'Valeur', 'Script : {script}'),
+        'de': ('Beim Start des Projekts angepasste Parameter', 'Parameter', 'Wert', 'Skript: {script}'),
+    }
+
+    def test_model(self, tmp_path, js):
+        runner = js_project(tmp_path, ADJUSTED_MODEL_RUNNER, 'adjusted_model.js')
+        out = json.loads(js.run(tmp_path, runner, json.dumps([record for record, _, _ in self.RECORDS])))
+        # a value is shown as its JSON text; what has none (undefined, a function) as nothing
+        assert out['values'] == ['true', 'false', '0', '1', '2.5', '"a b"', '""', '["20%","30%"]', '[]',
+                                 '{"self":[1],"exo":[2]}', 'null', '', '']
+        # the attributes in the order of their names (capitals first, as a sort of the names), the flavor last
+        assert out['entries'] == [entries for _, entries, _ in self.RECORDS]
+        assert out['scripts'] == [script for _, _, script in self.RECORDS]
+        assert out['nothing'] == [None, '']
+
+    def test_the_model_is_pure(self):
+        """No page, no translation, no request: what a test runs alone, and what cannot leak."""
+        model = (JS / 'adjusted_model.js').read_text(encoding='utf-8')
+        assert 'import ' not in model and 'document' not in model and 'fetch' not in model
+        assert re.findall(r'^export function (\w+)', model, re.M) == ['adjustedValue', 'adjustedEntries',
+                                                                      'adjustedScript']
+
+    def element(self, tmp_path, js, lang: str, records) -> dict:
+        import gettext
+        catalog = {}
+        if lang != 'en':
+            translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+            catalog = {msgid: translation.gettext(msgid) for msgid in self.MESSAGES}
+        runner = js_project(tmp_path, ADJUSTED_ELEMENT_RUNNER, 'adjusted_model.js', 'adjusted_parameters.js',
+                            'ui.js', 'i18n.js')
+        return json.loads(js.run(tmp_path, runner, json.dumps({'lang': lang, 'catalog': catalog, 'records': records})))
+
+    @pytest.mark.parametrize('lang', ['en', 'fr', 'de'])
+    def test_the_element_of_the_dialogs(self, tmp_path, js, lang):
+        heading, parameter, value, script = self.WORDS.get(lang, self.MESSAGES)
+        out = self.element(tmp_path, js, lang, [self.RECORD])
+        assert out['built'] == [
+            'div', 'adjusted-parameters',
+            ['h3', '', heading],
+            ['table', 'grid',
+             ['thead', '', ['tr', '', ['th', '', parameter], ['th', '', value]]],
+             ['tbody', '', *[['tr', '', ['td', '', entry['name']], ['td', '', entry['value']]]
+                             for entry in self.ENTRIES]]],
+            ['p', 'muted adjusted-script', script.replace('{script}', '/opt/sre/lab/course/adjust.py')]]
+        assert out['shown'] == [{'hidden': False, 'children': [out['built']]}]
+
+    def test_nothing_is_shown_without_a_record_or_for_one_that_adjusts_nothing(self, tmp_path, js):
+        records = [record for record, _, _ in self.RECORDS]
+        out = self.element(tmp_path, js, 'en', records)
+        expected = [not entries for _, entries, _ in self.RECORDS]
+        assert out['none'] == expected and expected.count(True) == 9
+        # the container is emptied each time: nothing of the evaluation shown before stays
+        for record, shown, nothing in zip(records, out['shown'], expected):
+            assert shown['hidden'] is nothing, record
+            assert len(shown['children']) == (0 if nothing else 1), record
+        # no script named: no line under the table
+        (without,) = [shown['children'][0] for (record, _, _), shown in zip(self.RECORDS, out['shown'])
+                      if record == {'attributes': {'no_hints': True}}]
+        assert [child[0] for child in without[2:]] == ['h3', 'table']
+
+    def test_what_a_record_holds_is_shown_as_text(self):
+        """A value and the path of a script come from a file of a pool host: text nodes, never
+        markup."""
+        module = (JS / 'adjusted_parameters.js').read_text(encoding='utf-8')
+        assert 'innerHTML' not in module and 'setLabHtml' not in module and 'insertAdjacent' not in module
+        assert "import {el} from './ui.js';" in module
+        assert "import {adjustedEntries, adjustedScript} from './adjusted_model.js';" in module
+        assert "el('tr', {}, el('td', {}, entry.name), el('td', {}, entry.value))" in module
+        assert "format(_('Script: {script}'), {script})" in module
+
+    @pytest.mark.parametrize('name, key, source', [
+        ('watch_detail.js', 'data.adjusted_parameters', "await api.get(`${projectApi(c.row)}/evaluation`)"),
+        ('archive_detail.js', 'details.adjusted_parameters',
+         "await api.get(`/api/archives/${encodeURIComponent(c.row.id)}`)"),
+    ])
+    def test_wiring(self, name, key, source):
+        """Both dialogs: a place of its own after the hints taken, filled from the answer an
+        instructor alone gets, and emptied when that answer does not come."""
+        dialog = (JS / name).read_text(encoding='utf-8')
+        assert "import {showAdjustedParameters} from './adjusted_parameters.js';" in dialog
+        assert "const adjusted = el('div', {class: 'evaluation-adjusted', hidden: true});" in dialog
+        assert re.search(r"caption, table, errors, hints, adjusted,\n\s+el\('div', \{class: 'buttons'\}", dialog)
+        assert source in dialog
+        load = dialog[dialog.index('async function load()'):]
+        failed = load[load.index('} catch (e) {'):load.index('if (c !== current) {\n      return;\n    }\n    c.')]
+        assert 'showHintsTaken(c.hints, null);\n      showAdjustedParameters(c.adjusted, null);' in failed
+        assert dialog.count('showAdjustedParameters(') == 2
+        assert f'showAdjustedParameters(c.adjusted, {key});' in load
+        assert load.index('showHintsTaken(c.hints, d') < load.index(f'showAdjustedParameters(c.adjusted, {key});')
+
+    def test_no_other_page_reads_the_record(self):
+        """The record is in what an instructor is answered about an evaluation: the two dialogs
+        show it, and no module of a page a student opens names it."""
+        users = {path.relative_to(JS).as_posix() for path in JS.rglob('*.js')
+                 if 'vendor' not in path.parts and 'adjusted' in path.read_text(encoding='utf-8')}
+        assert users == {'adjusted_model.js', 'adjusted_parameters.js', 'watch_detail.js', 'archive_detail.js'}
+        templates = {path.name for path in (ROOT / 'web' / 'templates').glob('*.html')
+                     if 'adjusted' in path.read_text(encoding='utf-8')}
+        assert templates == set()
+
+    def test_css(self):
+        css = (STATIC / 'css' / 'sre.css').read_text(encoding='utf-8')
+        # the table has the edges of the evaluation table above it, as the one of the hints taken
+        assert '.adjusted-parameters table.grid { width: 100%; margin: 0 0 8px; }' in css
+        assert '.hints-taken table.grid { width: 100%; margin: 0 0 8px; }' in css
+        assert '.adjusted-parameters h3 { margin: 10px 0 4px; font-size: 1em; }' in css
+        # a value and a path are long words: they wrap where they must
+        assert '.adjusted-parameters table.grid td { font-family: var(--mono); overflow-wrap: anywhere; }' in css
+        assert '.adjusted-parameters .adjusted-script { margin: 0 0 8px; font-size: 12px; overflow-wrap: anywhere; }' in css
+        assert re.search(r'^\s*--mono:', css, re.M)
+
+    @pytest.mark.parametrize('lang', ['fr', 'de'])
+    def test_the_words_are_translated(self, lang):
+        import gettext
+        translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+        assert tuple(translation.gettext(text) for text in self.MESSAGES) == self.WORDS[lang]
+        # each of them is asked for by the module, as written
+        module = (JS / 'adjusted_parameters.js').read_text(encoding='utf-8')
+        for text in self.MESSAGES:
+            assert f"_('{text}')" in module, text
+
+
+# ---------------------------------------------------------------------------------------------
 # the markup a pool host wrote: the texts of a lab and the drawing of its schema
 # ---------------------------------------------------------------------------------------------
 

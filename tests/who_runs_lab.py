@@ -1,9 +1,10 @@
 """A lab that tells who runs its code, and what the lifecycle tests of the engines that need no
 root do with it on real machines.
 
-Wherever code of a lab runs in a `sre` command (when its file is imported, in `Data.generate`,
-when its `NetScheme` is built, in a state, in the `save` and `restore` hooks, in the grade), the
-lab of this module appends a line to a trace file: the three uids and the three gids of the
+Wherever code of a lab runs in a `sre` command (when its file is imported, when the script it
+names adjusts the parameters of a project that starts, in `Data.generate`, when its `NetScheme`
+is built, in a state, in the `save` and `restore` hooks, in the grade), the lab of this module
+appends a line to a trace file: the three uids and the three gids of the
 process, its supplementary groups, whether it could take root back (`seteuid(0)`), and whether
 the Docker daemon of the host answers it (who asks that daemon is root).
 
@@ -21,6 +22,7 @@ import datetime
 import json
 import os
 import shutil
+import stat
 import subprocess
 import sys
 import time
@@ -40,12 +42,15 @@ ACCOUNT_GID = params.host_account_gid()
 
 # where the code of a lab runs, by command
 OF_ANY_COMMAND = {'import', 'scheme'}       # of a project: `exec`, `connect`
-OF_A_START = {'import', 'generate', 'scheme', 'initial'}
+# ... and the script the lab names (`adjust_parameters`): when a project starts or is restored,
+# and in no other command (`_told()` checks both ways)
+OF_ITS_SCRIPT = 'adjust'
+OF_A_START = {'import', 'adjust', 'generate', 'scheme', 'initial'}
 OF_A_STATE = {'import', 'scheme', 'broken'}
 OF_AN_EVALUATION = {'import', 'scheme', 'grade'}
 OF_A_HINT = {'import', 'scheme', 'grade'}   # `hint` runs grade() to know the questions of the lab
 OF_A_SAVE = {'import', 'scheme', 'save'}
-OF_A_RESTORE = {'import', 'scheme', 'restore'}
+OF_A_RESTORE = {'import', 'adjust', 'scheme', 'restore'}
 
 A_STUDENT = 54321       # a uid and a gid of the host that are neither root's, the account's nor a machine's
 FAILURE = 'deliberate failure of the lab at '
@@ -65,6 +70,7 @@ allow_save_restore = True
 allow_user_states = True
 shared_path = True
 delay_between_self_grade = 2
+adjust_parameters = @SCRIPT@
 @ENGINES@
 TRACE = @TRACE@
 DOCKER, DOCKER_GROUP = @DOCKER@
@@ -182,11 +188,21 @@ class Grade(Grade0):
         self.add_grade_element(title='not_root', grade=int(0 not in os.getresuid()), max_grade=1)
         self.add_grade_element(title='effective', grade=int(os.geteuid() != 0), max_grade=1)
 '''
+# the script the lab names: it tells who runs it, as the lab does, and sets one attribute (to
+# the value the lab gives it), so that the project keeps a record of its answer
+SCRIPT_NAME = 'who_adjusts.py'
+ADJUSTED = {'delay_between_self_grade': 2}
+SCRIPT = '''
+def adjust_parameters(context):
+    context.module._who('adjust')
+    return @ADJUSTED@
+'''
 # a systemd machine (privileged) next to a plain one: what an engine that needs root keeps root for
 SYSTEMD_MACHINE = '{"privileged": True, "entrypoint": "/sbin/init", "image": sre_docker_image("init13")}'
 IMPORTED = "\n_who('import')\n"
-assert all(LAB.count(mark) == 1 for mark in ('@TRACE@', '@DOCKER@', '@ENGINES@', '@SRV@', '@FAILURE@', IMPORTED))
-assert LAB.count("_who('") == 8
+assert all(LAB.count(mark) == 1 for mark in ('@TRACE@', '@DOCKER@', '@ENGINES@', '@SRV@', '@FAILURE@', '@SCRIPT@',
+                                             IMPORTED))
+assert LAB.count("_who('") == 8 and LAB.index('@SCRIPT@') < LAB.index(IMPORTED)
 
 
 class Trace:
@@ -199,7 +215,9 @@ class Trace:
         self.directory.chmod(0o777)
         self.path = self.directory / 'trace'
         self.lab = labs_dir / 'who_runs_at_each_point.py'
+        self.script = labs_dir / SCRIPT_NAME        # named by the lab, relative to its directory
         self.text = LAB.replace('@TRACE@', repr(str(self.path))).replace('@FAILURE@', FAILURE).replace(
+            '@SCRIPT@', repr(SCRIPT_NAME)).replace(
             '@DOCKER@', repr((params.docker_socket_path, params.docker_group))).replace(
             '@ENGINES@', f'container_engines = {tuple(engines)!r}' if engines else '').replace(
             '@SRV@', SYSTEMD_MACHINE if params.allow_privileged_machines else '{}')
@@ -209,6 +227,8 @@ class Trace:
         """The lab as it is written, nothing asked of it, an empty trace."""
         self.lab.write_text(self.text)
         self.lab.chmod(0o644)
+        self.script.write_text(SCRIPT.replace('@ADJUSTED@', repr(ADJUSTED)))
+        self.script.chmod(0o644)
         for mark in self.directory.glob('trace*'):
             mark.unlink()
 
@@ -356,8 +376,22 @@ def _told(trace: Trace, points: set, command: str) -> list:
     the command left."""
     lines = trace.lines()
     assert_run_by_the_account(lines, points, command)
+    # the script of the lab: when a project starts or is restored, and in no other command
+    ran = sum(line['point'] == OF_ITS_SCRIPT for line in lines)
+    assert ran == (OF_ITS_SCRIPT in points), (command, f"the script of the lab ran {ran} time(s)")
     assert commands_left() == [], command
     return lines
+
+
+def _the_record_of(trace: Trace, running_lab_name: str):
+    """What the project keeps of the answer of the script: a file of the account, closed to the
+    others, with the attributes and the script that answered."""
+    kept = Path(params.adjusted_parameters_filename(running_lab_name))
+    status = kept.lstat()
+    assert stat.S_ISREG(status.st_mode) and stat.S_IMODE(status.st_mode) == 0o600, oct(status.st_mode)
+    assert status.st_uid == params.sre_uid, f"{kept} belongs to the uid {status.st_uid}"
+    assert json.loads(kept.read_text()) == {params.adjusted_attributes_keyword: ADJUSTED,
+                                            params.adjusted_script_keyword: os.path.realpath(trace.script)}
 
 
 def _stopped(host: Host, trace: Trace, running_lab_name: str, lab_hash: str):
@@ -428,6 +462,7 @@ def the_commands_of_a_project(host: Host, trace: Trace, tmp_path: Path):
     path: the lab is run by the account at each of its points."""
     running_lab_name, lab_hash = host.start(trace.lab)
     _told(trace, OF_A_START, 'start')
+    _the_record_of(trace, running_lab_name)
     for who, sre in (('root', _sre), ('a student', _sre_user)):
         r = sre('state', running_lab_name, 'broken')
         assert r.returncode == 0, r.stderr[-3000:]
@@ -488,6 +523,7 @@ def the_commands_of_a_project(host: Host, trace: Trace, tmp_path: Path):
             continue
         restored, restored_hash = host.restore(tmp_path / save_file, student=who != 'root')
         _told(trace, OF_A_RESTORE, f'restore ({who})')
+        _the_record_of(trace, restored)         # the script ran again: the new project has its own
         r = _sre('exec', restored, 'client', 'cat', '/root/save_hook', '/root/restore_hook')
         assert (r.returncode, r.stdout.split()) == (0, ['saved', 'restored']), r.stderr[-2000:]
         _told(trace, OF_ANY_COMMAND, f'exec in the project restored by {who}')
@@ -542,6 +578,7 @@ def the_commands_of_an_exam(host: Host, trace: Trace):
         assert r.returncode == 0, r.stderr[-3000:]
         running_lab_name, lab_hash = host._new_project(set())
         _told(trace, OF_A_START, 'pre-start-exam')
+        _the_record_of(trace, running_lab_name)
         for command in ('start-exam', 'eval-exam', 'end-exam'):
             r = _sre(command)
             assert r.returncode == 0 and 'Traceback' not in r.stderr, (command, r.stderr[-3000:])
@@ -594,9 +631,10 @@ def what_a_student_left_in_shared(host: Host, trace: Trace, tmp_path: Path):
 
 
 def a_restore_that_fails(host: Host, trace: Trace, tmp_path: Path, point: str):
-    """The lab fails at *point* of a restore (`scheme`: the directories of the new project are
-    made and the files copied; `restore`: its machines run): nothing of the new project is
-    left, neither what the lab part made nor what the command made as root."""
+    """The lab fails at *point* of a restore (`adjust`: its script, which runs again for the new
+    project, before anything is made; `scheme`: the directories of the new project are made and
+    the files copied; `restore`: its machines run): nothing of the new project is left, neither
+    what the lab part made nor what the command made as root."""
     running_lab_name, lab_hash = host.start(trace.lab)
     r = _sre('save', running_lab_name, '-o', str(tmp_path / 'p.sre'))
     assert r.returncode == 0, r.stderr[-3000:]
@@ -609,11 +647,30 @@ def a_restore_that_fails(host: Host, trace: Trace, tmp_path: Path, point: str):
         trace.nothing_asked()
     assert r.returncode != 0 and FAILURE + point in r.stderr, r.stderr[-3000:]
     assert host.everything() == before
-    _told(trace, {'import', 'scheme'}, f'restore failing at {point}')
+    _told(trace, {'import', 'adjust'} if point == OF_ITS_SCRIPT else {'import', 'adjust', 'scheme'},
+          f'restore failing at {point}')
     r = _sre('exec', running_lab_name, 'client', 'cat', '/root/from_initial')
     assert (r.returncode, r.stdout.strip()) == (0, 'from-initial'), "the saved project goes on"
     _told(trace, OF_ANY_COMMAND, 'exec')
     _stopped(host, trace, running_lab_name, lab_hash)
+
+
+def a_start_whose_script_fails(host: Host, trace: Trace):
+    """The script of the lab raises when a project starts: no project starts with parameters
+    nobody chose.  The start is refused with the script and its fault, nothing of a project is
+    left, and the script, like the lab file before it, was run by the account."""
+    before = host.everything()
+    trace.fail_at(OF_ITS_SCRIPT)
+    try:
+        r = _sre('start', '-p', str(trace.lab), timeout=host.start_timeout)
+    finally:
+        trace.nothing_asked()
+    assert r.returncode != 0 and FAILURE + OF_ITS_SCRIPT in r.stderr, r.stderr[-3000:]
+    assert f'{params.adjust_parameters_attribute}: ' in r.stderr and SCRIPT_NAME in r.stderr, r.stderr[-3000:]
+    assert 'Traceback' not in r.stderr, r.stderr[-3000:]
+    assert host.everything() == before
+    lines = _told(trace, {'import', OF_ITS_SCRIPT}, 'start refused by the script of the lab')
+    assert {line['point'] for line in lines} == {'import', OF_ITS_SCRIPT}
 
 
 def a_save_whose_command_is_killed(host: Host, trace: Trace, tmp_path: Path):

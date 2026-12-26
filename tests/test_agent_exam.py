@@ -534,6 +534,37 @@ class TestExamApi:
                 assert row['running_lab_name'] == rln2 and row['exam']['remaining'] is None
         run(go())
 
+    def test_only_the_start_of_an_exam_project_says_it_is_one(self, tmp_path):
+        """`sre start` of an exam project is a privileged call made for the student: the agent
+        tells it so in the environment (the script a lab names to adjust its parameters is then
+        told of an exam, and of a start that is no instructor's).  No other start, privileged or
+        not, and no later command of the exam project carries the word."""
+        name = params.sre_exam_start_env_variable
+
+        def said(entry) -> bool:
+            return name in entry['env']
+
+        async def go():
+            async with Harness(tmp_path, {'MOCK_FLAVOR_PRESETS': '["hard"]'}) as h:
+                rln = await h.started(ALICE, lab=EXAM_LAB, exam=exam_body(), flavor='hard')
+                (start,) = [e for e in h.entries() if A.command_of(e['argv']) == 'start']
+                assert start['env'][name] == params.sre_exam_start_env_value
+                assert start['env']['LOGNAME'] == 'alice' and '--user' not in start['argv']
+                assert start['env'][params.sre_origin_env_variable] == params.origin_web
+                # the later commands of that project, and the lists: nothing
+                resp = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers(PROF))
+                assert resp.status == 200, await resp.text()
+                others = [e for e in h.entries() if A.command_of(e['argv']) != 'start']
+                assert others and not any(said(e) for e in others)
+                # a student's own start, an instructor's privileged starts: nothing
+                before = len(h.entries())
+                await h.started(BOB)
+                await h.started(PROF, instructor_mode=True)
+                await h.started(PROF, debug_project=True)
+                starts = [e for e in h.entries()[before:] if A.command_of(e['argv']) == 'start']
+                assert len(starts) == 3 and not any(said(e) for e in starts)
+        run(go())
+
     def test_flavor_answers_are_for_the_starts_that_are_no_exam(self, tmp_path):
         """What the refusal of flavor answers with an exam must leave alone: the form of a lab
         filled by its student, the values an instructor gives with a privileged start of

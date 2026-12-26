@@ -77,6 +77,16 @@ class TestEnvAndArgv:
         for env in (R.build_env('alice'), R.build_env('prof', privileged=True)):
             assert env[params.sre_origin_env_variable] == params.origin_web
 
+    def test_the_agent_names_an_exam_start(self):
+        """The two strings that tell `sre start` it makes the project of an exam of the web site
+        are copies too; no call carries the variable by itself (the creation of an exam project
+        adds it: tests/test_agent_exam.py)."""
+        from SRE import params
+        assert (R.EXAM_START_ENV_VARIABLE, R.EXAM_START) == (params.sre_exam_start_env_variable,
+                                                             params.sre_exam_start_env_value)
+        for env in (R.build_env('alice'), R.build_env('prof', privileged=True)):
+            assert params.sre_exam_start_env_variable not in env
+
     def test_argv(self):
         assert R.build_argv('/usr/sbin/sre', ['start', 'sre/dhcp.py']) == ['/usr/sbin/sre', '--user', 'start', 'sre/dhcp.py']
         assert R.build_argv('/usr/sbin/sre', ['exec', 'x'], privileged=True) == ['/usr/sbin/sre', 'exec', 'x']

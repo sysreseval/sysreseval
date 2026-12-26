@@ -95,7 +95,11 @@ DETAIL_KEYS = ('elements', 'parts', 'errors', 'self_grade', 'self_max_grade', 's
                # what the evaluation would have given without any hint, the total and the mark of each
                # scope (absent unless the hints of the lab cost points there): a column of the Archives
                # page, the lab summary, the spreadsheets of the reports
-               'grade_without_hints', 'mark_without_hints', 'self_grade_without_hints', 'self_mark_without_hints')
+               'grade_without_hints', 'mark_without_hints', 'self_grade_without_hints', 'self_mark_without_hints',
+               # what the script of the lab adjusted when the evaluated project started (``{attributes,
+               # flavor, script}``; absent for a project without it): the detail dialog of the
+               # Archives page, the spreadsheets of the reports
+               'adjusted_parameters')
 #: Those of them a page of the table shows: read out of the details by the statement of the page.
 WITHOUT_HINTS_KEYS = ('grade_without_hints', 'mark_without_hints')
 #: The lab summary (the matrix of the students): the rows with their details, at most.

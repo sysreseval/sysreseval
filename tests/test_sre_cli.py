@@ -530,6 +530,51 @@ class TestParsing:
         assert sre_cli(['make-titles', '--help']).code == 0
         assert 'garder les titres déjà écrits dans titles.json' in ' '.join(capsys.readouterr().out.split())
 
+    def test_check_for_user_option(self, sre_cli, capsys, monkeypatch):
+        """`sre check --for-user <login>`: none unless asked, once per login, before or after the
+        lab and its state; privileged only."""
+        result = sre_cli(['check', 'lab/x.py'])
+        assert result.code == 0 and result.events[-1] == 'action_check'
+        assert result.args.for_user is None and result.args.state is None
+        result = sre_cli(['check', '--for-user', 'alice', 'lab/x.py'])
+        assert result.args.for_user == ['alice'] and result.args.path == 'lab/x.py'
+        result = sre_cli(['check', 'lab/x.py', 'final', '--for-user', 'alice', '--for-user', 'bob'])
+        assert result.args.for_user == ['alice', 'bob'] and result.args.state == 'final'
+        assert sre_cli(['check', '--for-user']).code == 2
+        capsys.readouterr()
+        assert sre_cli(['check', '--help']).code == 0
+        text = ' '.join(capsys.readouterr().out.split())
+        assert '--for-user login' in text
+        assert ('also tell what the script of the lab (adjust_parameters) gives a project this student starts '
+                '(may be repeated)') in text
+        monkeypatch.setenv('LANGUAGE', 'fr')
+        assert sre_cli(['check', '--help']).code == 0
+        assert ('indiquer aussi ce que le script du lab (adjust_parameters) donne à un projet démarré par cet '
+                'étudiant') in ' '.join(capsys.readouterr().out.split())
+        monkeypatch.setenv('LANGUAGE', 'de')
+        assert sre_cli(['check', '--help']).code == 0
+        assert ('auch angeben, was das Skript des Labors (adjust_parameters) einem Projekt gibt, das dieser '
+                'Studierende startet') in ' '.join(capsys.readouterr().out.split())
+
+    def test_check_for_user_from_the_command_line(self, sre_cli, tmp_path, capsys, monkeypatch):
+        """The real action behind the real parser, on a lab that names a script."""
+        from pathlib import Path
+        monkeypatch.setattr(params, 'authorized_src_dir', [str(tmp_path)])
+        monkeypatch.setattr(params, 'lab_dir', str(tmp_path))
+        lab = Path(__file__).parent / 'labs' / 'hints_test_lab.py'
+        (tmp_path / 'h.py').write_text(lab.read_text() + "\nadjust_parameters = 'adjust.py'\n")
+        (tmp_path / 'adjust.py').write_text(
+            "def adjust_parameters(context):\n"
+            "    return {'max_hint_level': 1} if context.user == 'alice' and not context.privileged else None\n")
+        capsys.readouterr()
+        result = sre_cli(['check', '--for-user', 'alice', '--for-user', 'bob', str(tmp_path / 'h.py')],
+                         real=('action_check',))
+        out = capsys.readouterr().out
+        assert result.code == 0 and "All checks passed." in out
+        assert "  ok  adjust_parameters, for the caller: nothing adjusted\n" in out
+        assert "  ok  adjust_parameters, for the student 'alice': max_hint_level=1\n" in out
+        assert "  ok  adjust_parameters, for the student 'bob': nothing adjusted\n" in out
+
     def test_make_titles_keep_titles_from_the_command_line(self, sre_cli, tmp_path):
         """The real action behind the real parser: a title written by hand stays with -k only."""
         import json

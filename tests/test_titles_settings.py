@@ -65,19 +65,23 @@ class TestNames:
             'flavor_form_at_startup', 'show_link_states', 'export_kathara_project', 'export_schema_pdf',
             'disable_local_run', 'hint_penalties_by_order'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_count} == {
-            'delay_between_self_grade', 'max_self_grades_in_exam', 'eval_interval_without_exam_mode'}
+            'delay_between_self_grade', 'max_self_grades_in_exam', 'eval_interval_without_exam_mode',
+            'max_hint_level'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_positive} == {'maximum_mark'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_strings} == {'archive_dirs'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_hint_penalties} == {
             'hint_penalties'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_period} == {
             'hint_transfer_period'}
-        assert len(kinds) == 21
+        assert {name for name, kind in kinds.items() if kind == params.titles_attribute_script} == {
+            'adjust_parameters'}
+        assert len(kinds) == 23
 
     def test_the_names_of_the_attributes_that_have_a_constant(self):
         for name in (params.no_hints_attribute, params.show_link_states_attribute,
                      params.disable_local_run_attribute, params.max_self_grades_in_exam_attribute,
-                     params.hint_penalties_attribute, params.hint_penalties_by_order_attribute):
+                     params.hint_penalties_attribute, params.hint_penalties_by_order_attribute,
+                     params.max_hint_level_attribute, params.adjust_parameters_attribute):
             assert name in params.titles_attribute_kinds
 
     @pytest.mark.parametrize('name', ['allow_save_restore', 'shared_path', 'record_sessions', 'title',
@@ -126,9 +130,14 @@ GOOD = [
     ('archive_dirs', []), ('archive_dirs', ['/a', '/b@@@day']),
     ('hint_transfer_period', 0), ('hint_transfer_period', 3600), ('hint_transfer_period', '4h'),
     ('hint_transfer_period', '30m'), ('hint_transfer_period', 'infinity'), ('hint_transfer_period', 0.5),
+    ('max_hint_level', 0), ('max_hint_level', 2),
+    ('adjust_parameters', ''), ('adjust_parameters', 'adjust.py'), ('adjust_parameters', '../tools/by group.py'),
+    ('adjust_parameters', '/opt/sre/lab/tools/a.py'),
 ]
 
 A_PERIOD = 'a number of seconds, "90s", "30m", "4h", "2d" or "infinity" is expected'
+NO_SCRIPT = 'the path of a Python script, or "" for none, is expected'
+NO_SCRIPT_NAME = 'the path of a Python script (a name ending with .py), or "" for none, is expected'
 
 BAD = [
     ('no_hints', 1, "true or false is expected"),
@@ -156,6 +165,22 @@ BAD = [
     ('hint_transfer_period', None, A_PERIOD),
     ('hint_transfer_period', ['4h'], A_PERIOD),
     ('hint_transfer_period', math.nan, A_PERIOD),
+    ('max_hint_level', -1, "a whole number, 0 or more, is expected"),
+    ('max_hint_level', 1.0, "a whole number, 0 or more, is expected"),
+    ('max_hint_level', True, "a whole number, 0 or more, is expected"),
+    ('max_hint_level', None, "a whole number, 0 or more, is expected"),
+    ('adjust_parameters', None, NO_SCRIPT),
+    ('adjust_parameters', True, NO_SCRIPT),
+    ('adjust_parameters', 3, NO_SCRIPT),
+    ('adjust_parameters', ['a.py'], NO_SCRIPT),
+    ('adjust_parameters', 'adjust', NO_SCRIPT_NAME),
+    ('adjust_parameters', 'adjust.sh', NO_SCRIPT_NAME),
+    ('adjust_parameters', 'adjust.PY', NO_SCRIPT_NAME),
+    ('adjust_parameters', '.py', NO_SCRIPT_NAME),
+    ('adjust_parameters', 'tools/.py', NO_SCRIPT_NAME),
+    ('adjust_parameters', ' a.py', NO_SCRIPT_NAME),
+    ('adjust_parameters', 'a.py ', NO_SCRIPT_NAME),
+    ('adjust_parameters', 'a\0.py', NO_SCRIPT_NAME),
 ]
 
 
@@ -177,6 +202,15 @@ class TestAttributeFault:
     def test_every_attribute_of_the_table_has_an_expected_text(self):
         for name in params.titles_attribute_kinds:
             assert attribute_fault(name, object()).startswith(f"{name} = ")
+
+    def test_the_name_of_a_script(self):
+        """`script_fault()`: the words alone, whatever the attribute; whether the file is there
+        is not asked."""
+        assert titles_settings.script_fault('no/such/file.py') is None
+        assert titles_settings.script_fault('') is None
+        assert titles_settings.script_fault(3) == NO_SCRIPT
+        assert titles_settings.script_fault('x') == NO_SCRIPT_NAME
+        assert titles_settings.SCRIPT_SUFFIX == '.py'
 
     def test_a_kind_nobody_knows_takes_no_value(self, monkeypatch):
         monkeypatch.setitem(params.titles_attribute_kinds, 'odd', 'no such kind')
@@ -511,6 +545,15 @@ class TestProblems:
             '"@attributes", b.py: maximum_mark = 0: a number above 0 is expected',
             '"@attributes": gone.py is no lab of this directory',
             '"@attributes", gone.py: no_hints = \'x\': true or false is expected']
+
+    def test_a_script_that_is_no_script_name(self):
+        """Whether the file is there needs the directory: `sre make-titles` looks."""
+        name = params.adjust_parameters_attribute
+        titles = {ATTRIBUTES: {ALL: {name: 'tools/a.py'}, 'a.py': {name: ''}, 'b.py': {name: 3},
+                               'tp': {name: 'tools/a'}}}
+        assert problems(titles, self.LABS) == [
+            f'"@attributes", b.py: {name} = 3: {NO_SCRIPT}',
+            f'"@attributes", tp: {name} = \'tools/a\': {NO_SCRIPT_NAME}']
 
     def test_what_the_lab_alone_can_tell_is_not_told_here(self):
         """An unknown preset or field needs the ``Flavor`` of the lab: `build_flavor`."""

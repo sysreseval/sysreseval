@@ -532,6 +532,12 @@ sre_display_env_variable = "SRE_DISPLAY"
 # the web agent sets it to origin_web for every `sre` it runs: the origin written in the origin
 # file of a new project (origin.py); ignored when sudo launched sre (the student path)
 sre_origin_env_variable = "SRE_ORIGIN"
+# the web agent sets it to sre_exam_start_env_value for the `sre start` of a project of an exam
+# of the web site, a privileged call it makes for the student: the script of the lab
+# (adjust_parameters) is then told of an exam and of a start that is no instructor's, as
+# for an exam of the host; ignored when sudo launched sre (the student path)
+sre_exam_start_env_variable = "SRE_EXAM_START"
+sre_exam_start_env_value = "1"
 
 sre_host_ip = "172.17.0.1"
 
@@ -1039,6 +1045,16 @@ origin_local = "local"             # the Qt GUI through sre-wrapper, or sre run 
 origin_web = "web"                 # the web agent (sre-agent), for a browser user
 origin_user_keyword = "user"       # the user who created the project (SRE.username)
 origin_engine_keyword = "engine"   # the container engine of the project; missing in a project created before it was recorded
+# The parameters the script of a lab adjusted when the project started (.private/adjusted_parameters.json,
+# SRE/adjust_parameters.py), written once by `sre start` / `sre restore` / `sre pre-start-exam` for a lab that
+# names a script (adjust_parameters_attribute) whose answer is not empty, and applied on the lab module by
+# every later command of the project, over what the lab file and the titles.json of its directory say.
+# The same object is the key archive_adjusted_parameters_keyword of each evaluation of such a project
+adjusted_parameters_name = "adjusted_parameters.json"
+adjusted_parameters_max_size = 1 << 16          # bytes of that file read at most
+adjusted_attributes_keyword = "attributes"      # {attribute: value}: what is set on the lab module
+adjusted_flavor_keyword = "flavor"              # the flavor the script gave (a preset name or field values); also the key of its answer
+adjusted_script_keyword = "script"              # the script that answered, its resolved path
 # Keys of the document printed by `sre status --json` (the projects also use running_lab_name_keyword,
 # origin_keyword and origin_user_keyword)
 status_sre_version_keyword = "sre_version"
@@ -1164,6 +1180,10 @@ archive_data_json_keyword = "data_json"         # the data of the evaluated proj
 archive_engine_keyword = "container_engine"     # the container engine of the evaluated project; missing in an archive written before it was recorded
 archive_sre_version_keyword = "sre_version"     # the sre_version of the evaluation (kept by sre re-eval); missing in an archive written before it was recorded
 archive_re_eval_sre_version_keyword = "re_eval_sre_version"   # the sre_version of each successive sre re-eval, oldest first; only in a re-evaluated archive
+# the parameters the script of the lab adjusted when the evaluated project started (the object of its
+# adjusted_parameters_name file); only in an archive of a project that has that file.  The same name in the
+# summary of an archive and in its record for the web site (SRE/archive_summary.py)
+archive_adjusted_parameters_keyword = "adjusted_parameters"
 # `sre report outline --manifest`: the member of the zip that tells, for each PDF, whose report it is
 # and the result of its best evaluation (read by the Archives page of the web site, which hands each
 # report to its student).  An entry also uses login_keyword, fullname_keyword, email_keyword,
@@ -1276,6 +1296,17 @@ hint_penalties_by_order_attribute = "hint_penalties_by_order"
 # its student had in another project of the same lab that still ran that long before its own start: a number of
 # seconds, "30m", "4h", "2d", "infinity"; 0 = it takes none (SRE/periods.py, `sre transfer-hints`)
 hint_transfer_period_attribute = "hint_transfer_period"
+# Lab attribute (no cap when the lab does not set it): the highest level of the hints of a question that is
+# offered to a student and counted: a whole number, 0 = none.  A level above it is neither written in the
+# info.json of a student's project nor taken by `sre hint`, and one taken before counts for nothing
+max_hint_level_attribute = "max_hint_level"
+# Lab attribute (none when the lab does not set it): a Python script run once when a project of the lab starts,
+# whose function adjust_parameters(context) returns the attributes (those of titles_attribute_kinds but this
+# one) and the flavor that project gets, over the lab file and the titles.json of its directory
+# (SRE/adjust_parameters.py).  A path, relative to the directory of the file that names it: the real directory
+# of the lab file, or the directory of the titles.json; "" in a titles.json = no script
+adjust_parameters_attribute = "adjust_parameters"
+adjust_parameters_function = "adjust_parameters"    # the function such a script defines
 
 # The attributes of a lab file that the titles.json of its directory may overwrite (titles_attributes_key),
 # each with the kind of value it takes there: any other name, or a value of another kind, is an error
@@ -1285,8 +1316,11 @@ titles_attribute_positive = "positive"    # a number above 0
 titles_attribute_strings = "strings"      # a list of non-empty strings
 titles_attribute_hint_penalties = "hint penalties"   # the penalties of the hints (SRE/hint_penalties.py)
 titles_attribute_period = "period"        # a number of seconds, "4h", "infinity" (SRE/periods.py)
+titles_attribute_script = "script"        # the path of a Python script, "" for none
 titles_attribute_kinds = {
     no_hints_attribute: titles_attribute_bool,
+    max_hint_level_attribute: titles_attribute_count,
+    adjust_parameters_attribute: titles_attribute_script,
     hint_penalties_attribute: titles_attribute_hint_penalties,
     hint_penalties_by_order_attribute: titles_attribute_bool,
     hint_transfer_period_attribute: titles_attribute_period,
@@ -1662,6 +1696,10 @@ def instructor_mode_marker_filename(running_lab_name: str) -> str:
 
 def origin_filename(running_lab_name: str) -> str:
     return f"{private_lab_dir(running_lab_name)}/{origin_json_name}"
+
+
+def adjusted_parameters_filename(running_lab_name: str) -> str:
+    return f"{private_lab_dir(running_lab_name)}/{adjusted_parameters_name}"
 
 
 def operations_log_filename(running_lab_name: str) -> str:

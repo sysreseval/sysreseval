@@ -2,6 +2,7 @@ import json
 import sys
 
 from .. import params
+from .. import adjust_parameters
 from .. import hint_penalties
 from .. import hints as hints_log
 from ..common import GradeElement
@@ -89,6 +90,14 @@ def action_check_eval():
             raise
         except Exception as e:
             print(f"error: cannot load srelab '{srelab_path}': {e}", file=sys.stderr)
+            continue
+
+        # the parameters the script of the lab adjusted for the project of the archive: the
+        # module, loaded for this archive alone, grades with them, as the evaluation did
+        try:
+            adjust_parameters.apply(module_rvlab, adjust_parameters.of_archive(archive))
+        except adjust_parameters.AdjustError as e:
+            print(f"error: {archive_path}: {e}", file=sys.stderr)
             continue
 
         try:

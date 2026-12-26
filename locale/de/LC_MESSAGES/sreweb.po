@@ -3965,3 +3965,12 @@ msgstr "Note ohne Hinweise: {mark}"
 
 msgid "Total without hints"
 msgstr "Summe ohne Hinweise"
+
+msgid "Parameters adjusted at the start of the project"
+msgstr "Beim Start des Projekts angepasste Parameter"
+
+msgid "Parameter"
+msgstr "Parameter"
+
+msgid "Script: {script}"
+msgstr "Skript: {script}"

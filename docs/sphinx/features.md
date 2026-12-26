@@ -78,6 +78,30 @@ some for instance, write `"no_hints": true` there, or `no_hints = True` in the l
 the hints otherwise work as they do outside one. See
 [the attributes a directory gives its labs](lab-authoring.md#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes).
 
+### Other rules for some students
+
+A directory of labs gives everybody the same rules. A lab, or a whole directory through its
+`titles.json`, may also name a small Python script that is run when a project starts and decides the
+rules of that project alone, from the login of its user, the place it is started from, the date, or
+anything else the script looks at:
+
+```python
+def adjust_parameters(context):
+    if context.user in FIRST_GROUP:
+        return {"no_mark_on_self_grade": False, "max_hint_level": 1}   # points, and the first hint only
+    return {"no_hints": True}                                           # letters, no hint
+```
+
+```json
+{"@attributes": {"*": {"adjust_parameters": "../_HIDDEN_tools/conditions.py"}}}
+```
+
+What the script answers holds for the whole life of the project and is recorded in each of its
+archives, so every grade can be read with the conditions it was obtained under; the students are not
+told. `max_hint_level` is also an attribute of its own: `max_hint_level = 1` in a lab file or a
+`titles.json` offers the first level of each question and no other. See
+[Parameters adjusted at the start of a project](lab-authoring.md#parameters-adjusted-at-the-start-of-a-project-adjust_parameters).
+
 ### A lab started twice
 
 On the hosts of a web portal the hints follow the student: a hint taken in one project is also taken
@@ -96,6 +120,9 @@ for never).
 - The spreadsheets of `sre sheet` and `sre outline` have columns for the hints, the points they removed
   and the grade without them. The PDF reports, which are given to the students, show the hints taken
   and their penalties, never the grade without hints.
+- For a project whose rules a script adjusted, the detail of an evaluation on both pages, `sre cat`, the
+  grades screen of `sre watch` and a column of the spreadsheets tell what was adjusted. The PDF reports
+  do not.
 
 ## Sharing a project between students
 

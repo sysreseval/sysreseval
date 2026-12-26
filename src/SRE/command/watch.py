@@ -14,7 +14,7 @@ from datetime import datetime
 from pathlib import Path
 
 
-from .. import archive_pack, hint_penalties, params
+from .. import adjust_parameters, archive_pack, archive_summary, hint_penalties, params
 from ..common import bonus_texts
 from ..params import SRE
 from ..utils import (user_not_allowed, exam_remaining_seconds, error_quit, parse_time_or_datetime,
@@ -724,7 +724,7 @@ def _resolve_title(v) -> str:
 
 def _show_grades_screen(rec: Record, grade_list: list, grade_parts: list,
                         total_grade: float, total_max: float, old_settings,
-                        bonus_in_prefix: bool = False) -> None:
+                        bonus_in_prefix: bool = False, adjusted: dict | None = None) -> None:
     """Display a full-screen grade-elements table for *rec*.  Any key returns.
 
     When *grade_parts* is non-empty and at least one element references a
@@ -739,6 +739,10 @@ def _show_grades_screen(rec: Record, grade_list: list, grade_parts: list,
     (``-20%`` or ``-0.5``) and ``Final`` (the grade less that penalty); the
     subtotals and the total show the three figures, the total of the header
     being the final one.
+
+    *adjusted*: what the script of the lab adjusted when the project started
+    (``archive_summary.adjusted_parameters``); a line under the title tells it.
+    A project without it has the screen of before.
     """
     termios.tcsetattr(sys.stdin, termios.TCSADRAIN, old_settings)
     try:
@@ -847,6 +851,8 @@ def _show_grades_screen(rec: Record, grade_list: list, grade_parts: list,
                 f"── Grades: {rec.hostname} / {rec.lab_name} ({rec.login}, started "
                 f"{_instance_start_label(rec.instance_start, datetime.now())}) ── "
                 f"{grade_str}  ──  ↑↓ scroll · any other key: back",
+                *([f"  Adjusted at the start of the project: {adjust_parameters.as_text(adjusted)}"]
+                  if adjusted else []),
                 "",
             ]
 
@@ -1369,7 +1375,8 @@ def action_watch():
                             total_max = float(raw.get('total_max_exo_eval', raw.get('total_max', 0)) or 0)
                             _show_grades_screen(rec, grade_list, grade_parts,
                                                 total_grade, total_max, old_settings,
-                                                bonus_in_prefix=bonus_in_prefix)
+                                                bonus_in_prefix=bonus_in_prefix,
+                                                adjusted=archive_summary.adjusted_parameters(raw))
                     elif entry[0] == 'lab':
                         _, lab_name, recs = entry
                         _show_lab_summary_screen(lab_name, recs, old_settings,

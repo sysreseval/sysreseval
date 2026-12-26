@@ -1246,6 +1246,21 @@ An instructor still reads the hints: in a debug project and in a project in inst
 
 The lab file is read by every command, so the attribute also applies to a project that is already running: its `info.json` is written again, without the hints, at its next evaluation or state. The log of the hints taken is left as it is: once the attribute is gone, they are shown and counted again. An archive graded again (`sre re-eval`, `sre check-eval`) by a lab that ignores its hints now is graded with none, and keeps the list of the hints its student had taken.
 
+**Offering the first levels only — `max_hint_level`.** A whole number at the top level of the lab file caps the level of the hints the lab offers, without removing any `hint()` call: a gentle nudge for everybody and no more, or the full ladder for one group of students and its first step for another (with a [script that adjusts the parameters](#parameters-adjusted-at-the-start-of-a-project-adjust_parameters) of each project).
+
+```python
+max_hint_level = 1          # the first level of each question, and no other
+```
+
+For its students and for the grading, a question then has the levels up to that one and no other:
+
+- the button offers them and stops there (*All hints shown*), the counts of `info.json` and of the Evaluation tab are those of the levels offered, and the text of a level above is written nowhere a student reads;
+- `sre hint` refuses a level above it (*this question has 1 level(s) of hints*);
+- `self.hints_used(...)` and `self.hints` count the levels up to it, and so do the [cost of the hints](#the-cost-of-the-hints--hint_penalties) (the values of `hint_penalties` beyond that level are never reached), the list of hints of the archive and the hints [taken from another project](#hints--hint) of the lab;
+- `0` offers no level at all: for the students the lab has no hint, as with `no_hints = True`, which wins when both are set.
+
+A level above the cap that a student took before the cap was set is neither shown nor counted, and the log of the hints taken is left as it is: without the attribute it counts again. An instructor still reads every level with the *Instructor mode* button of a debug project or of a project in instructor mode. `sre check` says what the cap does (`ok  max_hint_level = 1: the hints of a question are offered up to that level (4 question(s) have more)`), notes a cap in a lab without `hint()`, and fails on a value that is not a whole number, 0 or more.
+
 **The hints of the other projects of the lab — `hint_transfer_period`.** The hints are taken per project, so a student who starts a lab twice could read every hint in one copy and answer in the other. On the web site, and on every host of its pool, the hints therefore follow the student: a hint taken in one project is taken in the other projects **of the same student and of the same lab file**, on whatever host they run, and in a project of that lab started later. The portal carries them from one host to the other ([Web front-end](web.md), *Hints*); the project that receives a hint writes it in its own log, and from then on it is a hint of that project like the others: shown in the question with the values of that project, counted by `self.hints_used()` and by the [cost of the hints](#the-cost-of-the-hints--hint_penalties), written in its archives. The Evaluation tab says how many levels came this way (*Taken in another project of this lab: 2*) and the reports mark them.
 
 How far back a project looks is the choice of the lab:
@@ -3395,6 +3410,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 | `max_self_grades_in_exam` | `int` | `0` | How many self-evaluations a student may run **during an exam**, for example `3`; `0`: none. During an exam this number decides alone, whatever `allow_self_grade` says; outside an exam it changes nothing. `delay_between_self_grade` applies between them. See [Self-evaluations during an exam](exam.md#self-evaluations-during-an-exam) |
 | `no_mark_on_self_grade` | `bool` | `False` | During a student-triggered evaluation, hide numeric grades and show only the `OK` / `MEH` / `FAIL` letters |
 | `no_hints` | `bool` | `False` | If `True`, the [hints](#hints--hint) of the lab (its `hint()` texts) are ignored: no student is offered one, none is written in the `info.json` of a student's project, `sre hint` takes none, and `self.hints_used()` is 0 in `grade()`. An instructor still reads them with the *Instructor mode* button of a debug project or of a project in instructor mode. `sre check` refuses a value that is not a `bool` |
+| `max_hint_level` | `int` | none (every level) | The highest level of the [hints](#hints--hint) the lab offers (*Offering the first levels only*): the button, `sre hint`, `self.hints_used()`, the cost of the hints and the archives stop there; `0`: no level. An instructor still reads every level. `sre check` refuses a value that is not a whole number, 0 or more |
 | `hint_penalties` | `list` or `dict` | none | What the [hints](#hints--hint) of the lab cost: one value per level, the whole penalty once that level is taken, as percentages of the grade obtained (`["20%", "35%", "50%"]`) or as points (`[0.5, 1]`); `{"self": [...], "exo": [...]}` for other values in a self-evaluation and in the other evaluations. It applies to the grade elements that name a question (`add_grade_element(..., hints=)`). See [The cost of the hints](#the-cost-of-the-hints--hint_penalties). `sre check` refuses a value that cannot be read |
 | `hint_penalties_by_order` | `bool` | `False` | If `True`, a grade element written without `hints=` takes the questions registered since the grade element before it. `sre check` refuses a value that is not a `bool` |
 | `hint_transfer_period` | `int`, `float` or `str` | none (`"4h"`, `params.default_hint_transfer_period`) | How far back a project of the lab takes the [hints its student took in another project of the same lab](#hints--hint) (*The hints of the other projects of the lab*), counted from its own start: a number of seconds, `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` (whenever), `0` (none). The hints of a project that still runs always count. `sre check` refuses a value that is no period |
@@ -3426,6 +3442,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 |-----------|------|---------|-------------|
 | `allow_user_states` | `bool` | `False` | If `True`, students can apply states decorated with `@sre_state(user_allowed=True)` from the GUI. States decorated with `user_allowed=False` remain instructor-only |
 | `flavor_form_at_startup` | `bool` | `False` | If `True` and a `Flavor` subclass is defined, the GUI shows the flavor form before calling `sre start`, letting the student parameterize the lab. No form is asked for a lab whose directory gives it a flavor (`"@flavors"` of its `titles.json`) |
+| `adjust_parameters` | `str` | none | The path of a Python script, relative to the directory of the lab file, that is run when a project of the lab starts and decides attributes of this page and the flavor for that project alone, by its user or anything else it looks at. See [Parameters adjusted at the start of a project](#parameters-adjusted-at-the-start-of-a-project-adjust_parameters) |
 
 ### Networking
 
@@ -3739,11 +3756,12 @@ So the lab of an exam listed without a preset starts with the flavor of its entr
 | Value | Attributes |
 |-------|------------|
 | `true` or `false` | `no_hints`, `hint_penalties_by_order`, `no_mark_on_self_grade`, `allow_self_grade`, `hide_potential_penalty_grades_in_self_grade`, `eval_before_exit`, `display_marks_in_auto_evaluations`, `use_numerical_marks`, `allow_user_states`, `flavor_form_at_startup`, `show_link_states`, `export_kathara_project`, `export_schema_pdf`, `disable_local_run` |
-| a whole number, 0 or more | `delay_between_self_grade`, `max_self_grades_in_exam`, `eval_interval_without_exam_mode` |
+| a whole number, 0 or more | `delay_between_self_grade`, `max_self_grades_in_exam`, `eval_interval_without_exam_mode`, `max_hint_level` (the highest level of the hints offered) |
 | a number above 0 | `maximum_mark` |
 | a list of non-empty strings | `archive_dirs` (the list replaces the one of the lab file) |
 | the penalties of the hints: a list, or a table of lists | `hint_penalties`, written as in a lab file: `["20%", "35%"]`, `[0.5, 1]`, `{"self": ["10%"], "exo": [1, 2]}`; `[]` makes the hints of a lab free again. With `hint_penalties_by_order` a directory can give a cost to the hints of a lab whose file declares none |
 | a period: a number of seconds, 0 or more, or `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `hint_transfer_period`: `"infinity"` for the labs of a graded session, `0` for a directory whose labs take no hint from another project |
+| the path of a Python script, or `""` | `adjust_parameters`: the script run when a project of the lab starts ([Parameters adjusted at the start of a project](#parameters-adjusted-at-the-start-of-a-project-adjust_parameters)); a relative path is relative to the directory of this `titles.json`, `""` means no script for a lab whose file names one |
 
 The value is set on the module of the lab right after its import, by every command that loads the lab, so the lab behaves as if its file said so. An attribute that the lab file reads itself while it is imported (in a class body, in a default argument) is not concerned: that code ran before. Any other attribute (`allow_save_restore`, `save_key`, `shared_path`, `title`, the images…) is refused there.
 
@@ -3757,6 +3775,102 @@ The value is set on the module of the lab right after its import, by every comma
 - `sre make-titles` keeps both options as they are written, and looks at each lab as it is in its directory: the weight (`"@weights"`) and the languages are those of the lab built with the flavor of its entry, and the labs of `"@disable_local_run"` those the directory makes web-only, so run it again after changing `disable_local_run` there. It warns on stderr of every fault of the two options, and of an entry that names no lab of the directory; it corrects nothing.
 
 **Archives graded again.** `sre re-eval -s <lab>` grades with the lab as it is in the directory of the path given: the attributes its `titles.json` overwrites are applied, and named once on stderr (`static_routing.py: graded with what /opt/sre/lab/s4/titles.json overwrites in the lab file: no_hints = True`). `sre check-eval` without `-s` takes the path the archive recorded, which is the one the project started from. To grade with the lab file alone, give its path in a directory that sets nothing.
+
+### Parameters adjusted at the start of a project: `adjust_parameters`
+
+The lab file and the `titles.json` of its directory say the same thing to everybody. A lab may also name a **script that is run when a project starts** and decides, for that project alone, some of the attributes of the lab and its flavor: numerical grades for one group and letters for another, the first level of the hints only for the students of an experiment, a larger network for the second-year students, no self-evaluation after a date.
+
+```python
+adjust_parameters = "../_HIDDEN_tools/conditions.py"
+```
+
+in the lab file, the path being relative to the directory the lab file is really in (a link to the lab names the script its target names). Or in the `titles.json` of a directory, for one lab or for all of them, the path being relative to the directory of that `titles.json`:
+
+```json
+{
+  "@attributes": {
+    "*": {"adjust_parameters": "../_HIDDEN_tools/conditions.py"},
+    "dns1.py": {"adjust_parameters": ""}
+  }
+}
+```
+
+As for every attribute, the `titles.json` wins over the lab file; `""` there means no script, for a lab whose file names one. An absolute path is accepted too. The script must be a file of the directories lab files are taken from (`/opt/sre/lab` and the other entries of `params.authorized_src_dir`): it is code of the lab tree, written and protected like a lab file.
+
+**Keep the script out of the list of labs.** Every `.py` file of the lab tree is listed as a lab, a script included: the students would see its name in both pickers (starting it fails, it is no lab). So the script goes where the list does not look: in a directory, or under a file name, that holds `_HIDDEN_` or another of the [names left out of the list](#exam-only-labs) (`_HIDDEN_tools/conditions.py` above, or `tools/_HIDDEN_conditions.py`). `sre check` tells when the script of a lab is listed, with the name the students see.
+
+**The script** defines one function, which is told about the project that starts and returns what it adjusts:
+
+```python
+# /opt/sre/lab/_HIDDEN_tools/conditions.py
+import hashlib
+
+
+def adjust_parameters(context):
+    if context.privileged or context.debug_project:
+        return None                                   # an instructor's project: the lab as it is
+    half = int(hashlib.sha256(context.user.encode()).hexdigest(), 16) % 2
+    if half:
+        return {"no_mark_on_self_grade": False, "max_hint_level": 1}
+    return {"no_hints": True, "flavor": "medium"}
+```
+
+`context` has these fields, all read-only:
+
+| Field | Value |
+|-------|-------|
+| `user` | The login the project is for: the Unix login at a workstation, the login of the web site |
+| `lab` | The lab as it is listed (`sre/dhcp.py`), or its path for a lab started by path |
+| `lab_file` | The lab file, links resolved |
+| `origin` | `"local"` for a project started at the host itself, `"web"` for one of the web site |
+| `hostname` | The name of the host the project runs on |
+| `privileged` | `True` when the project is started by root or by an instructor: at the host, a command that is not a student's; on the web site, a project an instructor starts in instructor mode, in debug mode or with a container engine they chose. `False` for a student's own start and for the project of an exam, at the host and on the web site alike (`user` is the student) |
+| `debug_project`, `instructor_mode` | The project is a debug project, is started in instructor mode |
+| `exam` | The project is started for an exam: the host is in exam mode, or the project is the one of an exam of the web site |
+| `restore` | The project is restored from a save |
+| `now` | When the project starts (a `datetime`, local time) |
+| `attributes` | The attributes a script may set that the lab has, with the values the lab file and the `titles.json` give them |
+| `flavor` | The flavor the `titles.json` gives the lab (the name of a preset or a table), else `None` |
+| `module` | The module of the lab, to read anything else in it |
+
+Anything else is the script's to find: a list of logins in a file beside it, the groups of the user in the directory of the site, the day of the week. The role and the groups of a user of the web site are not given.
+
+The function returns `None` (or `{}`): nothing adjusted, or a table. Its keys are the attributes that [`"@attributes"`](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes) accepts, each with a value of the same kind (`adjust_parameters` itself excepted), and `"flavor"`: the name of a preset of the `Flavor` class of the lab or a table of field values, as an entry of `"@flavors"`. Any other key, and a value of another kind, is a fault.
+
+**What the answer does.** The attributes are set on the module of the lab before anything reads it, so the project starts as if the lab file said so, and they hold **for the whole life of the project**: they are kept in the project (`.private/adjusted_parameters.json`, a file of the account closed to the students) and every later command of the project sets them again, over what the lab file and the `titles.json` say at that time. So, for each attribute: the lab file, then the `titles.json`, then the script. An attribute the script did not name still follows the two files while the project runs. The script itself is **never run again** for that project: a change of the script, or of the list it reads, reaches the projects started afterwards.
+
+The flavor of the answer takes the place of the one `"@flavors"` gives, in the same order: a preset named by a privileged caller or by an exam, the values a privileged caller gives, a data file and a `data_version` win over it; a lab given a flavor by its script asks no form, and a student who gives values is refused (`the flavor of this lab is set: it cannot be started with another one`). Like a preset, it is not submitted to `allowed_by_user()`.
+
+**When it runs.** At `sre start` (the GUI, the web site, the exam starts of `sre pre-start-exam`) and at `sre restore`: a save file is the student's to write, so the parameters of the saved project are not taken from it; the script is asked again, with `context.restore` true, and the flavor stays the one of the saved data. A lab that asks its flavor form starts in two steps, so its script is called twice: it must give the same answer for the same project (draw nothing at random: derive a group from the login, as above) and leave nothing behind. A project that was running before its lab got a script is not concerned.
+
+The script is imported in the `sre` command, where the lab file is, with `lib/` on its path: on a host whose engine needs no root (Podman, kathara-kvm), after root was given up for good.
+
+**A fault refuses the start.** A script that is missing, is outside the lab directories, does not load, defines no `adjust_parameters(context)`, raises, or returns something that is not such a table: no project starts with parameters nobody chose. Nothing is created. A privileged caller reads the script and the fault (`sre: adjust_parameters: the script /opt/sre/lab/_HIDDEN_tools/conditions.py failed: KeyError: 'alice' (line 12)`), a student one line: `this lab cannot be used: the script that adjusts its parameters failed`. The same holds for a restore. A project whose kept file can no longer be used (changed by hand, or an attribute a later version refuses) answers `this project cannot be used: the parameters adjusted at its start are not valid` to every command except `sre stop`: a project can always be closed.
+
+**Trying a script.** `sre check <lab>` loads the script and asks it for the caller; `--for-user <login>`, which may be repeated, also asks it for that login as a student who starts the lab at the host:
+
+```console
+$ sre check /opt/sre/lab/s4/dhcp.py --for-user alice --for-user bob
+  ok  adjust_parameters: /opt/sre/lab/_HIDDEN_tools/conditions.py, run when a project of the lab starts
+  ok  adjust_parameters, for the caller: nothing adjusted
+  ok  adjust_parameters, for the student 'alice': max_hint_level=1; no_mark_on_self_grade=false
+  ok  adjust_parameters, for the student 'bob': no_hints=true; flavor="medium"
+```
+
+A fault fails the check, since every start would be refused. A script the students would see in the list of labs is told on a line of its own (`--  adjust_parameters: the script is a file of the lab tree, and the students see it in the list of labs as 'tools/conditions.py': …`): a remark, the check goes on. The rest of the check is the lab as its file and the `titles.json` give it: what one answer changes is not built. `sre make-titles` never runs a script (it has no user to ask for): the weights, the languages and the marks of the pickers are those of the lab file and of the `titles.json`, and it warns of a lab whose script is not found.
+
+**What an instructor sees afterwards.** Each archive of an evaluation of such a project holds what was adjusted (the key `adjusted_parameters`: the attributes, the flavor when the project started with the one of the script, the script that answered), so that a grade can always be read with the conditions it was obtained under:
+
+- `sre cat --grades` prints it, and the view of an archive file on the web site;
+- the spreadsheets of `sre sheet` and of `sre outline` have a column for it (`no_hints=true; flavor="medium"`), when an evaluation of the lab has it;
+- the screen of the grades of a project in `sre watch` has a line *Adjusted at the start of the project*;
+- on the web site, the dialog of an evaluation of the Watch page and of the Archives page lists the parameters and names the script.
+
+Nothing of it is written in the PDF reports, which are for the students, nor in `info.json`, nor in anything a student is sent: a student sees what the parameters do (a button that stops at the first hint, points in place of letters), not that a script chose them, nor what the others got.
+
+**Archives graded again.** `sre re-eval` and `sre check-eval` grade each archive with the parameters it records: they are set on the lab for that archive alone, over the lab file and the `titles.json` of the path given, and the new archive keeps the record as it was. Two archives of one lab with different parameters are graded each with its own in one run. The script is not asked again. `sre re-eval` ends with the number of archives graded so; an archive whose record cannot be used is skipped with an `error:` line.
+
+Limits: the script decides at the start and never afterwards (to change the conditions of a running project, change the lab file or the `titles.json`, for the attributes the script did not set, or have the project started again). The pickers show the lab as its files give it: a lab the script closes to the workstations (`disable_local_run`) is not greyed in the *Open project* dialog; the start is refused. The weight of a lab in the load of a pool host is the one of the flavor of its files.
 
 ### The order of a directory: `"@sort"`
 

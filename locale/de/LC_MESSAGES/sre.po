@@ -560,6 +560,9 @@ msgstr "punkte_ohne_hinweise"
 msgid "mark_without_hints"
 msgstr "note_ohne_hinweise"
 
+msgid "adjusted_parameters"
+msgstr "angepasste_parameter"
+
 msgid "name"
 msgstr "name"
 
@@ -1010,3 +1013,6 @@ msgstr "Der Link-Status jeder Maschine: up, no carrier (das andere Ende ist deak
 
 msgid "print the states again at each change, until the project is closed or the standard input is"
 msgstr "gibt den Status bei jeder Änderung erneut aus, bis das Projekt oder die Standardeingabe geschlossen wird"
+
+msgid "also tell what the script of the lab (adjust_parameters) gives a project this student starts (may be repeated)"
+msgstr "auch angeben, was das Skript des Labors (adjust_parameters) einem Projekt gibt, das dieser Studierende startet (mehrfach möglich)"

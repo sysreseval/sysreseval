@@ -289,9 +289,12 @@ class TestRootOnlyAtEntry:
     def test_stop_removes_what_a_student_left_in_shared(self, host, trace, tmp_path):
         who_runs_lab.what_a_student_left_in_shared(host, trace, tmp_path)
 
-    @pytest.mark.parametrize('point', ['scheme', 'restore'])
+    @pytest.mark.parametrize('point', ['adjust', 'scheme', 'restore'])
     def test_a_restore_that_fails_leaves_nothing(self, host, trace, tmp_path, point):
         who_runs_lab.a_restore_that_fails(host, trace, tmp_path, point)
+
+    def test_a_start_whose_script_fails_leaves_nothing(self, host, trace):
+        who_runs_lab.a_start_whose_script_fails(host, trace)
 
     def test_a_killed_save_leaves_no_process(self, host, trace, tmp_path):
         who_runs_lab.a_save_whose_command_is_killed(host, trace, tmp_path)

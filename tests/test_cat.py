@@ -138,6 +138,41 @@ class TestCat:
                     is there
                 assert ('without_hints' in out) is there
 
+    #: what the script of a lab adjusted when the project started, as its archive tells it
+    ADJUSTED = {'attributes': {'hint_penalties': ['20%', '30%'], 'no_mark_on_self_grade': False},
+                'flavor': {'size': 'large'}, 'script': '/opt/sre/lab/course/adjust.py'}
+
+    def test_the_parameters_adjusted_at_the_start_of_the_project(self, tmp_path, monkeypatch, capsys):
+        """Among the grades, last, as the archive has them; an archive without the key (a lab
+        without script, a project it adjusted nothing for) has the grades of before."""
+        key = params.archive_adjusted_parameters_keyword
+        assert key == 'adjusted_parameters' and key not in self.GRADES
+        grades = self.grades_of(write_archive(tmp_path / 'a.zst', **{key: self.ADJUSTED}), monkeypatch, capsys)
+        assert list(grades) == self.GRADES + [key] and grades[key] == self.ADJUSTED
+
+    @pytest.mark.parametrize('stored', [None, 'broken', {}, {'attributes': {}}])
+    def test_adjusted_parameters_printed_as_they_are(self, tmp_path, monkeypatch, capsys, stored):
+        """`sre cat` shows what the archive holds: nothing is checked nor left out."""
+        key = params.archive_adjusted_parameters_keyword
+        grades = self.grades_of(write_archive(tmp_path / 'a.zst', **{key: stored}), monkeypatch, capsys)
+        assert list(grades)[-1] == key and grades[key] == stored
+
+    def test_the_text_output_has_the_adjusted_parameters_too(self, tmp_path, monkeypatch, capsys):
+        key = params.archive_adjusted_parameters_keyword
+        for path, there in ((write_archive(tmp_path / 'a.zst', **{key: self.ADJUSTED}), True),
+                            (write_archive(tmp_path / 'b.zst'), False)):
+            for flags in ({'grades': True}, {}):                    # the grades alone, and every field
+                monkeypatch.setattr(params.SRE, 'args', args_for([path], **flags))
+                cat.action_cat()
+                out = capsys.readouterr().out
+                assert (f'"{key}": {{\n    "attributes": {{\n      "hint_penalties": [' in out) is there
+                assert ('"script": "/opt/sre/lab/course/adjust.py"' in out) is there
+                assert (f'"{key}":' in out) is there
+            for flags in ({'data': True}, {'answers': True}, {'tests': True}, {'errors': True}, {'show_files': True}):
+                monkeypatch.setattr(params.SRE, 'args', args_for([path], **flags))
+                cat.action_cat()
+                assert f'"{key}":' not in capsys.readouterr().out
+
     def test_extract_files(self, tmp_path, monkeypatch, capsys):
         """--extract-files writes the saved files of the archive into the current directory
         (it raised a NameError: `os` was not imported)."""

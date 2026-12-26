@@ -42,7 +42,8 @@ from .form_spec import shuffled_choices  # noqa: F401 (re-exported for the labs)
 from .common import (QuestionText, QuestionDummy, GradeElement, GradePart, InfoMachine, InfoLab, InfoInterface,
                      InfoSwitch, TranslatedText, _tt_hash_str)
 from .utils import log_error, log_to_host, error_quit, log_debug, normalized_weight, local_save_restore_allowed, \
-    link_states_shown, max_self_grades_in_exam, set_hint_settings
+    link_states_shown, max_self_grades_in_exam, set_hint_settings, lab_module
+from . import adjust_parameters
 from . import hint_penalties
 from . import hint_penalties as hint_penalties_module   # (add_grade_element() has a parameter of that name)
 from . import hints as hints_log
@@ -219,9 +220,10 @@ def prepare_volume_directory(base: str, name: str) -> str:
 
 
 def _lab_module():
-    """The imported srelab module (``sys.modules['srelab']``), or ``None`` when no lab is loaded
-    (unit tests, GUI)."""
-    return sys.modules.get(params.srelab_py_name.removesuffix(".py"))
+    """The imported srelab module (``sys.modules['srelab']``; the one this thread imported
+    when several projects are evaluated at once: ``utils.lab_module``), or ``None`` when no lab
+    is loaded (unit tests, GUI)."""
+    return lab_module()
 
 
 def lab_ipv6_default():
@@ -1883,6 +1885,13 @@ class Grade0:
         # the lab ignores its hints (its attribute no_hints; set, like _default_language, by the
         # command that grades): no question has a level to take and no level taken counts
         self._no_hints = False
+        # the highest level of the hints the lab offers and counts (its attribute max_hint_level,
+        # set like _no_hints); None: every level
+        self._max_hint_level = None
+        # what the script of the lab adjusted when the project started (the record of its
+        # .private/adjusted_parameters.json, read by run_tests(); set by re_eval.py from the
+        # archive it grades again): written in the archive as it is; None: no key
+        self._adjusted_parameters = None
         self._last_question = None   # the question registered last
         # what the hints cost on the grade elements (SRE.hint_penalties; both set, like _no_hints,
         # by the command that grades: utils.set_hint_settings()): the penalties of the lab as
@@ -2146,12 +2155,30 @@ class Grade0:
         ``sre hint``) for :meth:`hints_used`."""
         self._hints = hints_log.read_log(params.hints_log_filename(self.get_running_lab_name()))
 
+    def load_adjusted_parameters(self):
+        """Load what the script of the lab adjusted when the project started (its
+        ``.private/adjusted_parameters.json``), for the archive of the evaluation.  The command
+        already set these attributes on the lab module, and refused a file it could not use."""
+        try:
+            self._adjusted_parameters = adjust_parameters.read(
+                params.adjusted_parameters_filename(self.get_running_lab_name()))
+        except adjust_parameters.AdjustError:
+            self._adjusted_parameters = None
+
+    def _hints_counted(self) -> list:
+        """The entries of the hints taken that count: all of them, but the levels above the
+        highest one the lab offers (``max_hint_level``)."""
+        if self._max_hint_level is None:
+            return self._hints
+        return [e for e in self._hints if e[hints_log.LEVEL] <= self._max_hint_level]
+
     @property
     def hints(self) -> list:
         """The hints the student took, oldest first: one dict per level taken, with the hash of
         its question (``"question"``), the level (``"level"``) and the local time
-        (``"at"``, ISO 8601).  Empty in a lab that ignores its hints (``no_hints = True``)."""
-        return [] if self._no_hints else [dict(e) for e in self._hints]
+        (``"at"``, ISO 8601).  Empty in a lab that ignores its hints (``no_hints = True``); in
+        a lab that caps their level (``max_hint_level``), without the levels above it."""
+        return [] if self._no_hints else [dict(e) for e in self._hints_counted()]
 
     @property
     def last_question_hash(self) -> str | None:
@@ -2166,23 +2193,26 @@ class Grade0:
         The number is the one of the start of the evaluation, the same at every pass of
         :meth:`grade`; an evaluation graded again (``sre re-eval``) gets the one of its archive.
         For one question it never exceeds the levels its description has now.  In a lab that
-        ignores its hints (``no_hints = True``) it is 0, whatever was taken before."""
+        ignores its hints (``no_hints = True``) it is 0, whatever was taken before; in a lab
+        that caps their level (``max_hint_level``), a level above the cap counts for nothing."""
         self._hints_used_called = True
         if self._no_hints:
             return 0
         if hash is None:
-            return sum(hints_log.used_levels(self._hints).values())
+            return sum(hints_log.used_levels(self._hints_counted()).values())
         q = self._questions.get(hash)
         if q is None:
-            return hints_log.used(self._hints, hash)
+            return hints_log.used(self._hints_counted(), hash)
         return self._hints_used_of(q)
 
     def _hint_levels_of(self, q) -> int:
         """How many levels of hints the question *q* has for its student: the highest level of
-        the ``hint()`` texts of its description, and none in a lab that ignores its hints."""
+        the ``hint()`` texts of its description, at most the highest level the lab offers
+        (``max_hint_level``), and none in a lab that ignores its hints."""
         if self._no_hints:
             return 0
-        return max(hint_levels(q.description), default=0)
+        levels = max(hint_levels(q.description), default=0)
+        return levels if self._max_hint_level is None else min(levels, self._max_hint_level)
 
     def _hints_used_of(self, q) -> int:
         """The levels taken of the question *q*: at most the levels of its description."""
@@ -2303,7 +2333,7 @@ class Grade0:
         if not has_hints and not self._hints:
             return None
         entries = []
-        for e in self._hints:
+        for e in self._hints_counted():     # (without the levels above the cap of the lab)
             e = dict(e)
             if e[hints_log.QUESTION] in known:
                 q, levels = known[e[hints_log.QUESTION]]
@@ -2698,7 +2728,11 @@ class Grade0:
                          for net in visible_networks if net.net_adapters]
         cable_networks = sorted({net.name for m in visible_machines for net in m.net_adapters if net.is_cable()})
 
-        module_rvlab = sys.modules[params.srelab_py_name.removesuffix(".py")]
+        # the lab of this project: when several are evaluated at once, the module this thread
+        # imported, with what the script of the lab adjusted for this very project
+        module_rvlab = _lab_module()
+        if module_rvlab is None:
+            raise KeyError(params.srelab_py_name.removesuffix(".py"))
         default_language = getattr(module_rvlab, 'default_language', 'en')
         self._default_language = default_language
         # before grade(): a lab that ignores its hints counts none in the texts it builds there
@@ -2923,6 +2957,7 @@ class Grade0:
         self._errors = []
         self.load_answers()
         self.load_hints()
+        self.load_adjusted_parameters()
         self._eval_date = datetime.datetime.now().isoformat()
         self._container_engine = self.net_scheme.get_engine_name()
         self._sre_version = params.sre_version
@@ -3221,6 +3256,10 @@ class Grade0:
         if hints is not None:
             archive[params.archive_hints_keyword] = hints
         archive.update(self._without_hints_for_archive())
+        # what the script of the lab adjusted when the project started (no key for a project
+        # without it): an evaluation graded again gets the parameters it had
+        if self._adjusted_parameters is not None:
+            archive[params.archive_adjusted_parameters_keyword] = self._adjusted_parameters
         cctx = zstd.ZstdCompressor(level=6)
         with tempfile.NamedTemporaryFile(
                 mode="wb",

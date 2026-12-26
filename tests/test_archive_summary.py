@@ -112,6 +112,82 @@ def without(mapping) -> dict:
     return {key: value for key, value in mapping.items() if 'without_hints' in key}
 
 
+#: What the script of a lab adjusted when the project started, as its archive tells it (the
+#: arrays of an archive read back are tuples) and as a summary and a record give it.
+ADJUSTED_IN_ARCHIVE = {'attributes': {'hint_penalties': ('20%', '30%'), 'max_hint_level': 2},
+                       'flavor': {'size': 'large'}, 'script': '/opt/sre/lab/course/adjust.py', 'more': 1}
+ADJUSTED = {'attributes': {'hint_penalties': ['20%', '30%'], 'max_hint_level': 2},
+            'flavor': {'size': 'large'}, 'script': '/opt/sre/lab/course/adjust.py'}
+ADJUSTED_KEY = 'adjusted_parameters'
+
+
+class TestAdjustedParameters:
+    """The parameters the script of a lab adjusted when the project started
+    (``adjusted_parameters`` of its archive): in the summary an instructor is sent and in the
+    record the portal keeps, only for an archive that has them."""
+
+    def test_the_name(self):
+        assert params.archive_adjusted_parameters_keyword == ADJUSTED_KEY
+
+    def test_an_archive_without_them(self, tmp_path):
+        raw = archive_dict()
+        assert A.adjusted_parameters(raw) is None and A.adjusted_parameters({}) is None
+        summary = A.summarize(raw, str(tmp_path / 'x.zst'))
+        assert summary.adjusted_parameters is None and ADJUSTED_KEY not in summary.to_json()
+        record = A.archive_record(raw, str(tmp_path / 'x.zst'))
+        assert ADJUSTED_KEY not in record and ADJUSTED_KEY not in A.raw_from_record(record)
+
+    def test_the_summary_of_an_archive_that_has_them(self, tmp_path):
+        """Checked and plain (lists, the known keys alone): what a page can show."""
+        raw = archive_dict(**{ADJUSTED_KEY: ADJUSTED_IN_ARCHIVE})
+        assert A.adjusted_parameters(raw) == ADJUSTED
+        summary = A.summarize(raw, str(tmp_path / 'x.zst'))
+        assert summary.adjusted_parameters == ADJUSTED
+        js = summary.to_json()
+        assert js[ADJUSTED_KEY] == ADJUSTED
+        assert json.loads(json.dumps(js))[ADJUSTED_KEY] == ADJUSTED
+        # nothing else of the summary moved
+        plain = A.summarize(archive_dict(), str(tmp_path / 'x.zst')).to_json()
+        assert {key: value for key, value in js.items() if key != ADJUSTED_KEY} == plain
+
+    def test_read_from_a_real_archive(self, tmp_path):
+        path = write_archive(tmp_path, f'20261025100102_{RLN}.zst', archive_dict(**{ADJUSTED_KEY: ADJUSTED}))
+        assert A.summarize(A.read_archive(path), path).adjusted_parameters == ADJUSTED
+
+    @pytest.mark.parametrize('stored', [
+        'broken', 3, ['no_hints'], {'attributes': 'x'}, {'attributes': {'no_hints': 'yes'}},
+        {'attributes': {'allow_save_restore': False}}, {'attributes': {}, 'flavor': 3},
+        {'attributes': {}, 'script': 3}])
+    def test_a_key_that_holds_no_such_record_is_not_told(self, tmp_path, stored):
+        """Nothing of a faulty record reaches a page or a spreadsheet (`sre cat` prints it)."""
+        raw = archive_dict(**{ADJUSTED_KEY: stored})
+        assert A.adjusted_parameters(raw) is None
+        summary = A.summarize(raw, str(tmp_path / 'x.zst'))
+        assert summary.adjusted_parameters is None and ADJUSTED_KEY not in summary.to_json()
+        assert ADJUSTED_KEY not in A.archive_record(raw, str(tmp_path / 'x.zst'))
+        assert ADJUSTED_KEY not in A.raw_from_record({'running_lab_name': RLN, ADJUSTED_KEY: stored})
+
+    def test_nothing_adjusted_but_recorded(self, tmp_path):
+        """A record without attribute nor flavor is still one (no project writes it)."""
+        raw = archive_dict(**{ADJUSTED_KEY: {}})
+        assert A.adjusted_parameters(raw) == {'attributes': {}}
+        assert A.summarize(raw, str(tmp_path / 'x.zst')).to_json()[ADJUSTED_KEY] == {'attributes': {}}
+
+    def test_the_record_and_back(self, tmp_path):
+        """archive_record() keeps the record under the same key, raw_from_record() gives it
+        back to `sre report`, which builds the spreadsheets of the web site from it."""
+        raw = archive_dict(**{ADJUSTED_KEY: ADJUSTED_IN_ARCHIVE})
+        path = write_archive(tmp_path, f'20261025100102_{RLN}.zst', raw)
+        record = A.archive_record(A.read_archive(path), path)
+        assert record[ADJUSTED_KEY] == ADJUSTED
+        rebuilt = A.raw_from_record(json.loads(json.dumps(record)))
+        assert rebuilt[ADJUSTED_KEY] == ADJUSTED
+        assert A.archive_record(rebuilt, path)[ADJUSTED_KEY] == ADJUSTED
+        # the rest of the record is the one of an archive without the key
+        plain = A.archive_record(archive_dict(), path)
+        assert {key: value for key, value in record.items() if key != ADJUSTED_KEY} == plain
+
+
 class TestWithoutHints:
     """What an evaluation would have given without any hint: read from the four keys of an
     archive, and absent from everything built from an archive that does not have them."""
@@ -199,7 +275,12 @@ class TestWithoutHints:
         """The two fields are optional: a summary built as before has none."""
         fields = A.ArchiveSummary.__dataclass_fields__
         assert (fields['grade_without_hints'].default, fields['mark_without_hints'].default) == (None, None)
-        assert list(fields)[-2:] == ['grade_without_hints', 'mark_without_hints']
+        assert list(fields)[-3:-1] == ['grade_without_hints', 'mark_without_hints']
+
+    def test_a_summary_built_by_position_is_the_one_of_before(self):
+        """The fields added since come last, each with a default."""
+        fields = A.ArchiveSummary.__dataclass_fields__
+        assert list(fields)[-1] == 'adjusted_parameters' and fields['adjusted_parameters'].default is None
 
     def test_a_mark_alone_in_a_summary_is_not_told(self, tmp_path):
         summary = A.summarize(archive_dict(), str(tmp_path / 'x.zst'))

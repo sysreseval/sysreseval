@@ -13,7 +13,9 @@ from odf.style import Style, TextProperties, TableCellProperties
 from odf.table import Table, TableRow, TableCell
 from odf.text import P
 
+from .. import adjust_parameters
 from .. import archive_pack
+from .. import archive_summary
 from .. import hint_penalties
 from .. import hints as hints_log
 from .. import params
@@ -127,6 +129,9 @@ def _record_of_raw(archive: dict) -> dict:
         # which is given to the student
         'grade_without_hints': archive.get(params.archive_total_without_hints_exo_keyword),
         'mark_without_hints': archive.get(params.archive_mark_without_hints_exo_keyword),
+        # what the script of the lab adjusted when the project started, on one line; None for a
+        # project without it.  For the summary sheet alone, as the two above: never in a PDF report
+        'adjusted_parameters': adjust_parameters.as_text(archive_summary.adjusted_parameters(archive)) or None,
         'grade_list': [dict(e) for e in archive.get('grade_list', [])
                        if e.get('scope', params.BOTH_EVAL_SCOPE) & params.EXO_EVAL_SCOPE],
         'grade_parts': [dict(p) for p in archive.get('grade_parts', [])],
@@ -765,6 +770,9 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
     # give the same columns as every record
     has_any_without_hints = any(_best_record(recs).get('grade_without_hints') is not None
                                 for _key, recs in sorted_groups)
+    # the same for what the script of the lab adjusted for the project of the best evaluation
+    has_any_adjusted = any(_best_record(recs).get('adjusted_parameters') is not None
+                           for _key, recs in sorted_groups)
 
     # ODS setup (only with a summary)
     doc = sheet = sname = None
@@ -786,6 +794,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
             ods_cols.append(_('hint_penalty'))
         if has_any_without_hints:
             ods_cols += [_('grade_without_hints'), _('mark_without_hints')]
+        if has_any_adjusted:
+            ods_cols.append(_('adjusted_parameters'))
         if has_any_name:
             ods_cols.append(_('name'))
         if has_any_email:
@@ -860,6 +870,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
                 mark = best.get('mark_without_hints')
                 tr.addElement(_num_cell(mark) if isinstance(mark, (int, float))
                               else _str_cell(str(mark) if mark is not None else ''))
+            if has_any_adjusted:
+                tr.addElement(_str_cell(best.get('adjusted_parameters') or ''))
             if has_any_name:
                 name_val = info['name'] if info else recs[0]['fullname']
                 tr.addElement(_str_cell(name_val))

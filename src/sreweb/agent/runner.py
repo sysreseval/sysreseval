@@ -39,6 +39,12 @@ EXIT_HOST_FULL = 5
 #: ``build_env`` compares them): the origin file of a project it starts says "web".
 ORIGIN_ENV_VARIABLE = 'SRE_ORIGIN'
 ORIGIN_WEB = 'web'
+#: What tells ``sre start`` that it makes the project of an exam of the web site
+#: (params.sre_exam_start_env_variable / params.sre_exam_start_env_value, copied for the same
+#: reason): the start is a privileged call made for the student, and the script a lab names
+#: to adjust its parameters is told of an exam and of a start that is no instructor's.
+EXAM_START_ENV_VARIABLE = 'SRE_EXAM_START'
+EXAM_START = '1'
 
 PHASE_MESSAGE = 'message'       # a plain stderr line
 PHASE_PROJECT = 'project'       # {"phase": "project", "status": "created", "running_lab_name": ...}

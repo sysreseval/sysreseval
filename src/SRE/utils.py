@@ -4,15 +4,18 @@ import inspect
 import json
 import math
 import os
+import socket
 import sys
 import re
 import logging
+import threading
+import weakref
 from datetime import datetime, timedelta
 from pathlib import Path
 
 from .params import SRE
-from . import access, archive_pack, hint_penalties, params, periods, titles_settings
-from .origin import project_origin
+from . import access, adjust_parameters, archive_pack, hint_penalties, params, periods, titles_settings
+from .origin import project_origin, started_for_an_exam
 from .instructor_text import set_instructor_context
 from .common import TranslatedText, project_accessible
 from .exam_self_evals import allowed_number, epoch_of
@@ -130,6 +133,20 @@ def lab_hint_penalties(module_rvlab):
     return penalties, None
 
 
+def lab_max_hint_level(module_rvlab):
+    """The highest level of the hints of a question that the lab offers and counts
+    (``max_hint_level``): ``(level, fault)``, the level being ``None`` for a lab that sets no
+    cap.  A value that is no whole number, 0 or more, is no cap and *fault* says why
+    (``sre check`` fails on it, and a command that grades tells it)."""
+    value = getattr(module_rvlab, params.max_hint_level_attribute, None)
+    if value is None:
+        return None, None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        return None, (f"{params.max_hint_level_attribute} = {value!r} of the lab: a whole number, 0 or more, "
+                      f"is expected")
+    return value, None
+
+
 def lab_hint_transfer_period(module_rvlab):
     """How far back a project of the lab takes the hints its student took in another project of
     the same lab, counted from its own start: ``(seconds, fault)``.  The attribute
@@ -157,8 +174,12 @@ def set_hint_settings(grade, module_rvlab) -> None:
     """Give the grading object *grade* what the lab says of its hints, before its ``grade()``
     runs: whether it ignores them (``no_hints``), what they cost (``hint_penalties``) and whether
     a grade element takes the questions registered just before it
-    (``hint_penalties_by_order``).  Every command that grades calls it."""
+    (``hint_penalties_by_order``), and the highest level it offers (``max_hint_level``).  Every
+    command that grades calls it."""
     grade._no_hints = hints_ignored(module_rvlab)
+    grade._max_hint_level, fault = lab_max_hint_level(module_rvlab)
+    if fault is not None:
+        log_error(f"{fault}; every level of the hints is offered")
     grade._hint_penalties, fault = lab_hint_penalties(module_rvlab)
     if fault is not None:
         log_error(f"{fault}; the hints are counted as free")
@@ -402,6 +423,48 @@ def refuse_project_of_an_engine_given_up(running_lab_name: str):
 
 
 #
+# The module of the lab a thread works on
+#
+# Every lab is imported under one name (``srelab``), so ``sys.modules`` has one entry for the
+# whole process, while the commands that evaluate several projects (``eval-all``, ``eval-exam``,
+# ``end-exam``) import one module per project, each in a thread of its own: the entry is the
+# module of whichever thread imported last, which may be the lab of another project, or the
+# same lab with the parameters of another project.  The module a thread imported is kept for it.
+_lab_of_thread = threading.local()
+_imported_by: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()   # {lab module: the thread that imported it}
+
+
+def _lab_module_imported(module):
+    """*module* is the lab this thread just imported (`set_lab_dir_and_import_module`)."""
+    _lab_of_thread.module = module
+    try:
+        _imported_by[module] = threading.current_thread()
+    except TypeError:       # (what cannot be referenced weakly is no module)
+        pass
+
+
+def lab_module():
+    """The module of the lab this thread works on, ``None`` when no lab is loaded: the entry
+    ``srelab`` of ``sys.modules``, but, in a thread that is not the main one, the lab this
+    thread imported when the entry is a lab **another thread** imported since.  The main
+    thread, and an entry anything else put there (`lab_module_as_srelab`, a test), read the
+    entry as they always did."""
+    entry = sys.modules.get(params.srelab_py_name.removesuffix(".py"))
+    if entry is None or threading.current_thread() is threading.main_thread():
+        return entry
+    mine = getattr(_lab_of_thread, 'module', None)
+    if mine is None or entry is mine:
+        return entry
+    try:
+        importer = _imported_by.get(entry)
+    except TypeError:
+        importer = None
+    if importer is not None and importer is not threading.current_thread():
+        return mine
+    return entry
+
+
+#
 # return module, lab_name, running_lab_name, current_srelab_file
 #
 def set_lab_dir_and_import_module(start_projet=False, lab_cli_arg=None, path=None, running_lab_name=None,
@@ -460,6 +523,7 @@ def set_lab_dir_and_import_module(start_projet=False, lab_cli_arg=None, path=Non
         spec = importlib.util.spec_from_file_location(params.srelab_py_name.removesuffix(".py"), current_srelab_file)
         module = importlib.util.module_from_spec(spec)
         sys.modules[spec.name] = module
+        _lab_module_imported(module)
         # the mode of the project is only known once its NetScheme exists: instructor() texts
         # built while the lab module is imported are always dropped
         set_instructor_context(False)
@@ -490,6 +554,9 @@ def set_lab_dir_and_import_module(start_projet=False, lab_cli_arg=None, path=Non
     # entry of that file must not keep a project from being closed)
     if lab_settings:
         apply_lab_attributes(module, lab_name)
+        # and, over them, what the script of the lab adjusted when this project started
+        if running_lab_name is not None:
+            apply_project_adjustments(module, running_lab_name)
     return module, lab_name, running_lab_name, current_srelab_file
 
 
@@ -788,7 +855,8 @@ def lab_attributes(lab_name: str) -> dict:
     when it sets none.  A faulty entry ends the command (`_quit_on_lab_settings`)."""
     titles, local_name, directory = lab_entry(lab_name)
     try:
-        return titles_settings.attributes_of(titles, local_name)
+        # (a script named there is relative to that directory)
+        return adjust_parameters.anchored(titles_settings.attributes_of(titles, local_name), directory)
     except titles_settings.SettingsError as e:
         _quit_on_lab_settings(directory, e)
 
@@ -816,6 +884,136 @@ def lab_flavor(module, lab_name: str):
         return titles_settings.build_flavor(getattr(module, 'Flavor', None), value)
     except titles_settings.SettingsError as e:
         _quit_on_lab_settings(directory, f'"{params.titles_flavors_key}", {local_name}: {e}')
+
+
+#
+# The parameters the script of a lab adjusts when a project starts (adjust_parameters.py)
+#
+
+#: what a student is told of a lab whose script cannot be used, or whose answer cannot
+BAD_ADJUSTMENT = "this lab cannot be used: the script that adjusts its parameters failed"
+#: ... and of a project whose kept parameters cannot be read
+BAD_PROJECT_ADJUSTMENT = "this project cannot be used: the parameters adjusted at its start are not valid"
+
+
+def _quit_on_adjustment(error, to_a_student: str = BAD_ADJUSTMENT):
+    """End the command on a fault of the script of a lab: a privileged caller reads which
+    script and what is wrong, a student that the lab cannot be used."""
+    if in_user_mode():
+        error_quit(to_a_student)
+    error_quit(f"{params.adjust_parameters_attribute}: {error}")
+
+
+class Adjustment:
+    """What the script of a lab answered for a project that starts: the *attributes* it sets,
+    the flavor it gives as the script wrote it (*flavor_value*) and built for the lab
+    (*flavor*: ``(flavor, preset name)``), ``None`` and ``None`` for none, and the *script*."""
+
+    def __init__(self, attributes: dict, flavor_value, flavor, script: str):
+        self.attributes = attributes
+        self.flavor_value = flavor_value
+        self.flavor = flavor
+        self.script = script
+
+    def record(self, with_flavor: bool = True) -> dict | None:
+        """What the project keeps (``adjust_parameters.record``): its attributes, and the
+        flavor when the project started with it (*with_flavor*); ``None`` for nothing."""
+        return adjust_parameters.record(self.attributes, self.flavor_value if with_flavor else None, self.script)
+
+
+def adjustment_context(module, lab_name: str, current_srelab_file, *, user: str | None = None,
+                       privileged: bool | None = None, debug_project: bool = False,
+                       instructor_mode: bool = False, restore: bool = False) -> adjust_parameters.Context:
+    """What the script of the lab *module* is told of a project that starts now: who it is for
+    (*user*: the caller by default), where and how, and the parameters as the lab file and the
+    ``titles.json`` of its directory leave them."""
+    titles, local_name, directory = lab_entry(lab_name)
+    try:
+        flavor = titles_settings.flavor_of(titles, local_name)
+    except titles_settings.SettingsError as e:
+        _quit_on_lab_settings(directory, e)
+    by_sudo = access.launched_by_sudo(os.environ, params.sre_exe)
+    # The project of an exam of the web site is started by a privileged call the agent makes
+    # for the student: the script is told what it is told of an exam of the host, where the
+    # student's own command starts the project.
+    for_an_exam = started_for_an_exam(os.environ, by_sudo=by_sudo)
+    return adjust_parameters.Context(
+        user=(SRE.username or '') if user is None else user,
+        lab=lab_name.replace('@', '/'),
+        lab_file=os.path.realpath(current_srelab_file),
+        origin=project_origin(os.environ, by_sudo=by_sudo),
+        hostname=socket.gethostname(),
+        privileged=(not in_user_mode() and not for_an_exam) if privileged is None else privileged,
+        debug_project=debug_project,
+        instructor_mode=instructor_mode,
+        exam=exam_mode_is_on() or for_an_exam,
+        restore=restore,
+        now=datetime.now(),
+        attributes=adjust_parameters.current_attributes(module),
+        flavor=flavor,
+        module=module)
+
+
+def lab_script(module, current_srelab_file) -> tuple | None:
+    """``(script, function)`` of the lab *module*: the script it names, links resolved, and the
+    function of it, loaded (the file is executed: to be called where the code of a lab may
+    run); ``None`` for a lab that names no script.  An ``adjust_parameters.AdjustError`` for a
+    script that cannot be used."""
+    script = adjust_parameters.script_of(module, current_srelab_file)
+    if script is None:
+        return None
+    return script, adjust_parameters.load(script)
+
+
+def ask_lab_script(loaded: tuple, module, lab_name: str, current_srelab_file, **told) -> Adjustment:
+    """What the script *loaded* (`lab_script`) answers for a project of the lab *module* that
+    starts (*told*: the keywords of `adjustment_context`), checked.  Nothing is set on the
+    module.  An ``adjust_parameters.AdjustError`` for any fault."""
+    script, function = loaded
+    context = adjustment_context(module, lab_name, current_srelab_file, **told)
+    answer = adjust_parameters.ask(function, context, script)
+    attributes, flavor_value, flavor = adjust_parameters.checked(answer, getattr(module, 'Flavor', None), script)
+    return Adjustment(attributes, flavor_value, flavor, script)
+
+
+def lab_adjustment(module, lab_name: str, current_srelab_file, **told) -> Adjustment | None:
+    """What the script of the lab *module* answers for a project that starts (*told*: the
+    keywords of `adjustment_context`), checked; ``None`` for a lab that names no script.  Nothing
+    is set on the module.  An ``adjust_parameters.AdjustError`` for any fault."""
+    loaded = lab_script(module, current_srelab_file)
+    if loaded is None:
+        return None
+    return ask_lab_script(loaded, module, lab_name, current_srelab_file, **told)
+
+
+def adjust_new_project(module, lab_name: str, current_srelab_file, **told) -> Adjustment | None:
+    """Run the script of the lab *module*, just imported for a project that starts, and set on
+    the module the attributes it answers, over what the lab file and the ``titles.json`` of its
+    directory say: to be called before anything reads the module.  The answer (`Adjustment`),
+    whose record the caller writes in the new project and whose flavor it may start with;
+    ``None`` for a lab without script.  Any fault ends the command (`_quit_on_adjustment`):
+    no project starts with parameters nobody chose."""
+    try:
+        adjustment = lab_adjustment(module, lab_name, current_srelab_file, **told)
+    except adjust_parameters.AdjustError as e:
+        _quit_on_adjustment(e)
+    if adjustment is not None:
+        titles_settings.apply(module, adjustment.attributes)
+    return adjustment
+
+
+def apply_project_adjustments(module, running_lab_name: str) -> dict:
+    """Set on the lab *module*, just imported for a command of the running project
+    *running_lab_name*, the attributes the script of the lab adjusted when that project started
+    (its ``params.adjusted_parameters_name`` file), over what the lab file and the
+    ``titles.json`` say now.  ``{attribute: (value of before, value)}``, ``{}`` for a project
+    without the file.  A file that cannot be used ends the command."""
+    path = params.adjusted_parameters_filename(running_lab_name)
+    try:
+        kept = adjust_parameters.read(path)
+    except adjust_parameters.AdjustError as e:
+        _quit_on_adjustment(e, BAD_PROJECT_ADJUSTMENT)
+    return adjust_parameters.apply(module, kept)
 
 
 def lab_settings_mtime(lab_name: str) -> float:

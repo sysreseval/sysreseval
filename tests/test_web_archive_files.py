@@ -1014,9 +1014,17 @@ class TestReading:
         archive(total_grade_without_hints_self_eval=1.5, mark_without_hints_self_eval='B'),
         archive(total_grade_without_hints_exo_eval=1.5),
         archive(mark_without_hints_exo_eval=15.0),
+        # what the script of the lab adjusted when the project started: a whole record, with the
+        # arrays as tuples (an archive read back), nothing adjusted but a flavor, a key that is no table
+        archive(adjusted_parameters={'attributes': {'hint_penalties': ('20%', '30%'), 'no_hints': False},
+                                     'flavor': {'size': 'large'}, 'script': '/opt/sre/lab/course/adjust.py'}),
+        archive(adjusted_parameters={'attributes': {}, 'flavor': 'big', 'script': '/opt/sre/lab/a.py'}),
+        archive(adjusted_parameters='broken'),
+        archive(adjusted_parameters=None),
     ], ids=['full', 'exam', 'hints', 'no hint taken', 'broken hints', 'old', 'bare', 'without hints',
             'without hints, the instructor alone', 'without hints, a letter', 'without hints, no mark',
-            'a mark without hints alone'])
+            'a mark without hints alone', 'adjusted', 'adjusted, a flavor alone', 'adjusted, broken',
+            'adjusted, null'])
     def test_the_view_is_what_sre_cat_prints(self, tmp_path, raw):
         """The sections of ``sre cat --json`` key for key (the portal cannot import the command:
         the fields are written again in archivefiles.py), the files with their size."""
@@ -1044,6 +1052,15 @@ class TestReading:
                         for key in (f'total_grade_without_hints_{scope}_eval', f'mark_without_hints_{scope}_eval')]
         for key in told:
             assert view['grades'][key] == raw.get(key)
+        # what the script of the lab adjusted: the last of the grades of an archive that has the key
+        assert (F.ADJUSTED_PARAMETERS in view['grades']) is (F.ADJUSTED_PARAMETERS in raw)
+        if F.ADJUSTED_PARAMETERS in raw:
+            assert list(view['grades'])[-1] == F.ADJUSTED_PARAMETERS
+            assert view['grades'][F.ADJUSTED_PARAMETERS] == json.loads(json.dumps(raw[F.ADJUSTED_PARAMETERS]))
+
+    def test_the_name_of_the_adjusted_parameters_is_the_one_of_sre(self):
+        from SRE import params
+        assert F.ADJUSTED_PARAMETERS == params.archive_adjusted_parameters_keyword
 
     def test_the_names_of_the_totals_without_hints_are_those_of_sre(self):
         """The portal imports nothing from SRE: its four names are written again."""

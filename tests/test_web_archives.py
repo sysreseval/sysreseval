@@ -51,8 +51,12 @@ HINTS_TAKEN = [{'question': 'q1', 'level': 1, 'at': '2026-10-25T09:40:00+02:00',
 #: points tells it: the total and the mark of each scope.
 WITHOUT_HINTS = {'grade_without_hints': 2.0, 'mark_without_hints': 13.4,
                  'self_grade_without_hints': 2.5, 'self_mark_without_hints': 16.7}
+#: What the script of a lab adjusted when the project started, as the record of such a project
+#: tells it.
+ADJUSTED = {'attributes': {'max_hint_level': 1, 'no_mark_on_self_grade': False}, 'flavor': 'big',
+            'script': '/opt/sre/lab/course/adjust.py'}
 #: The details a record has only when its lab gives them.
-OPTIONAL_DETAILS = {'hints', *WITHOUT_HINTS}
+OPTIONAL_DETAILS = {'hints', *WITHOUT_HINTS, 'adjusted_parameters'}
 
 
 def json_value(details: str, key: str):
@@ -261,7 +265,7 @@ class TestReports:
             row = R.row_of_record('a01', rec)
             assert len(row) == len(R.COLUMNS)                              # a detail, not a column
             details = json.loads(row[18])
-            assert set(details) == set(R.DETAIL_KEYS) - set(WITHOUT_HINTS) and details['hints'] == taken
+            assert set(details) == set(R.DETAIL_KEYS) - OPTIONAL_DETAILS | {'hints'} and details['hints'] == taken
             back = R.record_of_row(R.row_to_dict(names, (7, *row)))
             assert back['hints'] == taken
         assert 'hints' not in R.record_of_row(R.row_to_dict(names, (7, *R.row_of_record('a01', record()))))
@@ -278,7 +282,7 @@ class TestReports:
         row = R.row_of_record('a01', record(**WITHOUT_HINTS))
         assert len(row) == len(R.COLUMNS)                                  # details, not columns
         details = json.loads(row[18])
-        assert set(details) == set(R.DETAIL_KEYS) - {'hints'}
+        assert set(details) == set(R.DETAIL_KEYS) - OPTIONAL_DETAILS | set(WITHOUT_HINTS)
         assert {key: details[key] for key in WITHOUT_HINTS} == WITHOUT_HINTS
         back = R.record_of_row(R.row_to_dict(names, (7, *row)))
         assert {key: back[key] for key in WITHOUT_HINTS} == WITHOUT_HINTS
@@ -294,6 +298,31 @@ class TestReports:
         back = R.record_of_row(R.row_to_dict(names, (8, *R.row_of_record('a01', big))))
         assert back['truncated'] is True and 'elements' not in back
         assert {key: back[key] for key in WITHOUT_HINTS} == WITHOUT_HINTS
+
+    def test_the_adjusted_parameters_of_a_record(self):
+        """What the script of a lab adjusted when the project started is a detail of the row
+        (no column), kept as the agent gives it, given back to ``sre report``, and still there
+        when the elements were too large to keep; a record that tells none (no script, or
+        nothing adjusted) has no such detail."""
+        names = ['id', *R.COLUMNS]
+        row = R.row_of_record('a01', record(adjusted_parameters=ADJUSTED))
+        assert len(row) == len(R.COLUMNS)                                  # a detail, not a column
+        details = json.loads(row[18])
+        assert set(details) == set(R.DETAIL_KEYS) - OPTIONAL_DETAILS | {'adjusted_parameters'}
+        assert details['adjusted_parameters'] == ADJUSTED
+        assert R.DETAIL_KEYS[-1] == 'adjusted_parameters'
+        back = R.record_of_row(R.row_to_dict(names, (7, *row)))
+        assert back['adjusted_parameters'] == ADJUSTED
+        plain = R.record_of_row(R.row_to_dict(names, (7, *R.row_of_record('a01', record()))))
+        assert 'adjusted_parameters' not in plain
+        big = record(adjusted_parameters=ADJUSTED,
+                     elements=[dict(record()['elements'][0], description='x' * (R.MAX_DETAILS + 1))])
+        back = R.record_of_row(R.row_to_dict(names, (8, *R.row_of_record('a01', big))))
+        assert back['truncated'] is True and 'elements' not in back
+        assert back['adjusted_parameters'] == ADJUSTED
+        # the page of the table does not read it: the dialog of one evaluation does, with the details
+        sql, _ = R.build_archives_select('archives', R.parse_archive_filters({}))
+        assert 'adjusted' not in sql
 
     def test_a_page_of_the_table_reads_the_grade_without_hints_out_of_the_details(self):
         """The page of the Archives table shows the grade and the mark without hints of its
@@ -733,6 +762,15 @@ class TestUpdates:
         again = dict(zip(('id',) + R.COLUMNS, R.updated_row(dict(zip(R._STORED_COLUMNS, stored())),
                                                             re_evaluation(hints=HINTS_TAKEN))))
         assert json.loads(again['details'])['hints'] == HINTS_TAKEN
+        # what the script of the lab adjusted at the start of the project is the one the
+        # re-evaluation read in the archive: written for a row of before, gone when it tells none
+        first = stored(details=json.dumps({'managed': True, 'elements': []}))
+        written = json.loads(R.updated_row(dict(zip(R._STORED_COLUMNS, first)),
+                                           re_evaluation(adjusted_parameters=ADJUSTED))[-1])
+        assert written['adjusted_parameters'] == ADJUSTED and written['managed'] is True
+        first = stored(details=json.dumps({'managed': True, 'elements': [], 'adjusted_parameters': ADJUSTED}))
+        assert 'adjusted_parameters' not in json.loads(
+            R.updated_row(dict(zip(R._STORED_COLUMNS, first)), re_evaluation())[-1])
 
     def test_updated_row_of_a_row_without_the_detail(self):
         """A row whose details say nothing of `managed` (or cannot be read) gets none from the

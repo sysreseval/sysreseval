@@ -3780,3 +3780,12 @@ msgstr "Note sans indices : {mark}"
 
 msgid "Total without hints"
 msgstr "Total sans indices"
+
+msgid "Parameters adjusted at the start of the project"
+msgstr "Paramètres ajustés au démarrage du projet"
+
+msgid "Parameter"
+msgstr "Paramètre"
+
+msgid "Script: {script}"
+msgstr "Script : {script}"

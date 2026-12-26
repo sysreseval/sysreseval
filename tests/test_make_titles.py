@@ -1474,3 +1474,124 @@ class TestSettings:
         _make(tmp_lab_dir, recursive=True)
         assert _disable_local_run(tmp_lab_dir / 'one') == {'a.py': True}
         assert _disable_local_run(tmp_lab_dir / 'two') is None
+
+
+class TestTheScriptOfALab:
+    """A lab may name a script that adjusts the parameters of each project when it starts
+    (``adjust_parameters``, in its file or in the titles.json).  `sre make-titles` never runs
+    it (it answers for a user, and there is none), keeps the option as written, and warns when
+    the script a lab names cannot be found: no project of that lab would start."""
+
+    NAME = params.adjust_parameters_attribute
+    #: a script that must never be imported nor called here
+    SCRIPT = "raise RuntimeError('imported by sre make-titles')\n"
+
+    @pytest.fixture(autouse=True)
+    def _labs_are_taken_from_here(self, tmp_lab_dir, monkeypatch):
+        monkeypatch.setattr(params, 'authorized_src_dir', [str(tmp_lab_dir)])
+
+    def named(self, value) -> str:
+        return _lab(head=f"{self.NAME} = {value!r}\n")
+
+    def given(self, directory, attributes):
+        (Path(directory) / 'titles.json').write_text(json.dumps({_ATTRIBUTES: attributes}))
+
+    def warnings(self, capsys) -> list:
+        return [line for line in capsys.readouterr().err.splitlines() if self.NAME in line]
+
+    def refusal(self, lab: Path, said: str) -> str:
+        return f"sre make-titles: {lab}: {self.NAME}: {said} (no project of this lab would start)"
+
+    def test_a_script_that_is_there_is_neither_told_nor_run(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'a.py', self.named('tools/adjust.py'))
+        _write(tmp_lab_dir / 'tools' / 'adjust.py', self.SCRIPT)
+        _make(tmp_lab_dir)
+        assert self.warnings(capsys) == []
+        assert _weights(tmp_lab_dir) == {'a.py': 2}                 # (the lab was built all the same)
+
+    def test_a_lab_without_script_says_nothing(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'a.py', _lab())
+        _make(tmp_lab_dir)
+        assert self.warnings(capsys) == []
+
+    def test_a_script_that_is_not_there(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'a.py', self.named('tools/adjust.py'))
+        _make(tmp_lab_dir)
+        script = Path(tmp_lab_dir / 'tools' / 'adjust.py').resolve()
+        assert self.warnings(capsys) == [self.refusal(
+            tmp_lab_dir / 'a.py', f"the script {script} does not exist (or is not a file)")]
+        assert _weights(tmp_lab_dir) == {'a.py': 2}                 # (told, and the lab still listed)
+
+    def test_a_script_named_by_the_file_of_the_directory(self, tmp_lab_dir, capsys):
+        """Relative to that directory, for one lab or for all; the file is kept as written."""
+        _write(tmp_lab_dir / 'course' / 'a.py', _lab())
+        _write(tmp_lab_dir / 'course' / 'b.py', _lab())
+        _write(tmp_lab_dir / 'tools' / 'adjust.py', self.SCRIPT)
+        attributes = {'*': {self.NAME: '../tools/adjust.py'}, 'b.py': {self.NAME: 'gone.py'}}
+        self.given(tmp_lab_dir / 'course', attributes)
+        _make(tmp_lab_dir / 'course')
+        gone = Path(tmp_lab_dir / 'course' / 'gone.py').resolve()
+        assert self.warnings(capsys) == [self.refusal(
+            tmp_lab_dir / 'course' / 'b.py', f"the script {gone} does not exist (or is not a file)")]
+        assert _read_titles(tmp_lab_dir / 'course' / 'titles.json')[_ATTRIBUTES] == attributes
+
+    def test_no_script_for_a_lab_whose_file_names_one(self, tmp_lab_dir, capsys):
+        _write(tmp_lab_dir / 'a.py', self.named('gone.py'))
+        self.given(tmp_lab_dir, {'a.py': {self.NAME: ''}})
+        _make(tmp_lab_dir)
+        assert self.warnings(capsys) == []
+
+    def test_a_lab_linked_in_another_directory(self, tmp_lab_dir, capsys):
+        """The name of a lab file is relative to the real directory of that file."""
+        _write(tmp_lab_dir / 'shipped' / 'a.py', self.named('adjust.py'))
+        _write(tmp_lab_dir / 'shipped' / 'adjust.py', self.SCRIPT)
+        (tmp_lab_dir / 'course').mkdir()
+        (tmp_lab_dir / 'course' / 'a.py').symlink_to(tmp_lab_dir / 'shipped' / 'a.py')
+        _make(tmp_lab_dir, recursive=True)
+        assert self.warnings(capsys) == []
+
+    def test_a_script_named_by_the_file_of_a_directory_of_links(self, tmp_lab_dir, capsys):
+        """The name of a titles.json is relative to the directory of that file, also for a lab
+        that is a link to a file of another directory."""
+        _write(tmp_lab_dir / 'shipped' / 'a.py', _lab())
+        (tmp_lab_dir / 'course').mkdir()
+        (tmp_lab_dir / 'course' / 'a.py').symlink_to(tmp_lab_dir / 'shipped' / 'a.py')
+        _write(tmp_lab_dir / 'course' / 'tools' / 'adjust.py', self.SCRIPT)
+        self.given(tmp_lab_dir / 'course', {'a.py': {self.NAME: 'tools/adjust.py'}})
+        _make(tmp_lab_dir / 'course')
+        assert self.warnings(capsys) == []
+        # the same name in the directory of the file itself names a script that is not there
+        self.given(tmp_lab_dir / 'shipped', {'a.py': {self.NAME: 'tools/adjust.py'}})
+        _make(tmp_lab_dir / 'shipped')
+        gone = Path(tmp_lab_dir / 'shipped' / 'tools' / 'adjust.py').resolve()
+        assert self.warnings(capsys) == [self.refusal(
+            tmp_lab_dir / 'shipped' / 'a.py', f"the script {gone} does not exist (or is not a file)")]
+
+    def test_a_script_outside_the_directories_of_the_labs(self, tmp_lab_dir, tmp_path, capsys):
+        outside = tmp_path / 'outside.py'
+        outside.write_text(self.SCRIPT)
+        _write(tmp_lab_dir / 'a.py', self.named(str(outside)))
+        _make(tmp_lab_dir)
+        assert self.warnings(capsys) == [self.refusal(
+            tmp_lab_dir / 'a.py', f"the script {outside.resolve()} is not in a directory labs are taken from")]
+
+    def test_a_name_that_names_no_script(self, tmp_lab_dir, capsys):
+        """In the lab file: told for the lab.  In the titles.json: a fault of that file, told
+        with the others, and the lab is then looked at as its file says."""
+        _write(tmp_lab_dir / 'a.py', self.named('adjust'))
+        _write(tmp_lab_dir / 'b.py', _lab())
+        self.given(tmp_lab_dir, {'b.py': {self.NAME: 3}})
+        _make(tmp_lab_dir)
+        found = self.warnings(capsys)
+        assert self.refusal(tmp_lab_dir / 'a.py', f"{self.NAME} = 'adjust': the path of a Python script "
+                            f'(a name ending with .py), or "" for none, is expected') in found
+        assert [line for line in found if _ATTRIBUTES in line] == [
+            f'sre make-titles: {tmp_lab_dir / "titles.json"}: "@attributes", b.py: {self.NAME} = 3: '
+            f'the path of a Python script, or "" for none, is expected']
+        assert len(found) == 2
+
+    def test_a_module_that_is_no_lab(self, tmp_lab_dir, capsys):
+        """A helper module of the lab tree is asked nothing."""
+        _write(tmp_lab_dir / 'a.py', 'title = "A"\n')
+        _make(tmp_lab_dir)
+        assert self.warnings(capsys) == []

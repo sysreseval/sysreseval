@@ -566,6 +566,9 @@ msgstr "points_sans_indices"
 msgid "mark_without_hints"
 msgstr "note_sans_indices"
 
+msgid "adjusted_parameters"
+msgstr "paramètres_ajustés"
+
 msgid "name"
 msgstr "nom"
 
@@ -1013,3 +1016,6 @@ msgstr "L'état du lien de chaque machine : up, no carrier (l'autre extrémité 
 
 msgid "print the states again at each change, until the project is closed or the standard input is"
 msgstr "affiche à nouveau les états à chaque changement, jusqu'à la fermeture du projet ou de l'entrée standard"
+
+msgid "also tell what the script of the lab (adjust_parameters) gives a project this student starts (may be repeated)"
+msgstr "indiquer aussi ce que le script du lab (adjust_parameters) donne à un projet démarré par cet étudiant (peut être répété)"

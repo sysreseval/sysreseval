@@ -58,6 +58,13 @@ def _without_hints(archive: dict, total_key: str, mark_key: str) -> dict:
     return {total_key: archive.get(total_key), mark_key: archive.get(mark_key)}
 
 
+def _adjusted(archive: dict) -> dict:
+    """What the script of the lab adjusted when the evaluated project started, for an archive
+    that has the key; nothing for every other, whose fields are those of before."""
+    key = params.archive_adjusted_parameters_keyword
+    return {key: archive.get(key)} if key in archive else {}
+
+
 def _print_field(label: str, value):
     print(f"=== {label} ===")
     print(json.dumps(value, indent=2, ensure_ascii=False, default=str))
@@ -117,6 +124,7 @@ def _collect_fields(archive: dict, args) -> dict:
                              params.archive_mark_without_hints_exo_keyword),
             "maximum_mark": archive.get('maximum_mark'),
             params.exam_json_keyword: archive.get(params.exam_json_keyword),
+            **_adjusted(archive),
         }
 
     if hints or (show_all and params.archive_hints_keyword in archive):

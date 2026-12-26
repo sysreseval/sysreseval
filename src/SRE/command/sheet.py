@@ -7,7 +7,9 @@ from odf.style import Style, TextProperties, TableCellProperties
 from odf.table import Table, TableRow, TableCell
 from odf.text import P
 
+from .. import adjust_parameters
 from .. import archive_pack
+from .. import archive_summary
 from .. import hint_penalties
 from .. import hints as hints_log
 from .. import params
@@ -283,6 +285,9 @@ def _record_of_raw(archive: dict) -> dict:
         # (a lab whose hints cost points)
         'total_grade_without_hints': archive.get(params.archive_total_without_hints_exo_keyword),
         'mark_without_hints': archive.get(params.archive_mark_without_hints_exo_keyword),
+        # what the script of the lab adjusted when the project started, on one line; None for a
+        # project without it
+        'adjusted_parameters': adjust_parameters.as_text(archive_summary.adjusted_parameters(archive)) or None,
         'grade_list': grade_list,
         'language': answers.get(params.language_keyword, 'en'),
     }
@@ -313,6 +318,8 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
     hints taken (a lab with ``hint()`` texts) has a ``hints`` column after ``errors``: the
     levels taken when the evaluation ran; and a lab one of whose archives has a penalty rule for
     its hints a ``hint_penalty`` column after it: the points the hints removed from the grades.
+    A lab one of whose archives tells the parameters the script of the lab adjusted when its
+    project started has an ``adjusted_parameters`` column before the elements.
     The column of an element keeps the grade obtained, the totals and the mark count the
     penalties (so the ``sum of maxima`` of the Sessions sheet, which adds the element columns,
     may be above ``max score``)."""
@@ -333,6 +340,7 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
         with_hints = any(row.get('hints') is not None for row in rows)
         with_penalty = any(row.get('hint_penalty') is not None for row in rows)
         without_hints = any(row.get('total_grade_without_hints') is not None for row in rows)
+        adjusted = any(row.get('adjusted_parameters') is not None for row in rows)
 
         sheet = Table(name=_safe_sheet_name(lab_name))
         doc.spreadsheet.addElement(sheet)
@@ -344,6 +352,7 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
                     + (['hint_penalty'] if with_penalty else [])
                     + ['total_grade', 'total_max', _('mark'), _('maximum_mark')]
                     + (['total_grade_without_hints', _('mark_without_hints')] if without_hints else [])
+                    + ([params.archive_adjusted_parameters_keyword] if adjusted else [])
                     + [_title_header(t, bonus_titles, bonus_in_prefix) for t in grade_titles_list]):
             header_row.addElement(_header_cell(col, sname))
         sheet.addElement(header_row)
@@ -373,6 +382,8 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
                 tr.addElement(_num_cell(row.get('total_grade_without_hints')))
                 mark = row.get('mark_without_hints')
                 tr.addElement(_num_cell(mark) if isinstance(mark, (int, float)) else _str_cell(mark or ''))
+            if adjusted:
+                tr.addElement(_str_cell(row.get('adjusted_parameters') or ''))
             for title in grade_titles_list:
                 tr.addElement(_num_cell(grade_by_title.get(title)))
             sheet.addElement(tr)

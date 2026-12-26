@@ -4,12 +4,12 @@ import os
 import sys
 from pathlib import Path
 
-from .. import hint_penalties, params, periods, titles_settings
+from .. import adjust_parameters, hint_penalties, params, periods, titles_settings
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
                      normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled,
                      cables_required, link_states_shown, hints_ignored, set_hint_settings,
-                     lab_hint_transfer_period)
+                     lab_hint_transfer_period, lab_max_hint_level, lab_script, ask_lab_script, get_lab_list)
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
@@ -83,6 +83,8 @@ def _settings_of_its_directory(module, lab_cli_arg: str):
     except titles_settings.SettingsError as e:
         _fail(f"{titles_file}: {e}")
         error_quit("the titles.json of the directory of the lab has a faulty entry for it")
+    # (a script named there is relative to that directory)
+    attributes = adjust_parameters.anchored(attributes, directory)
     for name, (before, after) in titles_settings.apply(module, attributes).items():
         _ok(f"{name} = {after!r}: overwritten by {titles_file} (the lab file: {before!r})")
     if value is None:
@@ -96,6 +98,68 @@ def _settings_of_its_directory(module, lab_cli_arg: str):
     _ok(f"flavor: {told}, given by {titles_file}: the lab starts with it, without its form, and is checked "
         f"with it")
     return flavor
+
+
+def _listed_name(lab_cli_arg: str) -> str:
+    """The lab of the command line as a project of it is named: its path below the lab
+    directory when it is there (``sre@dhcp.py``, what a start from a picker gives), its
+    absolute path otherwise; links not resolved."""
+    path = os.path.abspath(lab_cli_arg)
+    top = os.path.abspath(params.lab_dir)
+    if os.path.commonpath([top, path]) == top and path != top:
+        path = os.path.relpath(path, top)
+    return params.get_lab_name_from_cli_arg(path, is_path=False)
+
+
+def _told_of(adjustment) -> str:
+    """What a script answered, on one line."""
+    told = adjust_parameters.as_text(adjustment.record())
+    return told if told else "nothing adjusted"
+
+
+def _listed_to_students(script: str) -> str | None:
+    """The name under which the students see the file *script* (its links resolved) in the list
+    of labs, ``None`` when they do not: every ``.py`` file of the lab tree is listed as a lab,
+    unless a component of its path holds one of ``params.exam_only_affix``."""
+    for name in get_lab_list():
+        if os.path.realpath(os.path.join(params.lab_dir, name)) == script:
+            return name
+    return None
+
+
+def _adjusted_by_its_script(module, lab_cli_arg: str, srelab_file: str, for_users) -> None:
+    """What the script the lab names (``adjust_parameters``) gives a project that starts: the
+    script is loaded and asked for the caller, then for each login of *for_users* as a student
+    who starts the lab at the host, one line each.  A script that cannot be used, or an answer
+    that cannot, fails the check: every start of the lab would be refused.  Nothing is set on
+    *module*: the lab is checked as its file and the ``titles.json`` of its directory give it."""
+    name = params.adjust_parameters_attribute
+    try:
+        loaded = lab_script(module, srelab_file)
+    except adjust_parameters.AdjustError as e:
+        _fail(f"{name}: {e}")
+        error_quit("the script that adjusts the parameters of the lab cannot be used")
+    if loaded is None:
+        if for_users:
+            print(f"  --  --for-user: this lab names no script ({name})")
+        return
+    script, _ = loaded
+    _ok(f"{name}: {script}, run when a project of the lab starts")
+    listed = _listed_to_students(script)
+    if listed is not None:
+        print(f"  --  {name}: the script is a file of the lab tree, and the students see it in the list of labs "
+              f"as {listed!r}: a directory or a file name holding one of {', '.join(params.exam_only_affix)} "
+              "keeps it out of that list")
+    lab_name = _listed_name(lab_cli_arg)
+    asked = [("the caller", {})] + [(f"the student {login!r}", {'user': login, 'privileged': False})
+                                    for login in dict.fromkeys(for_users)]
+    for who, told in asked:
+        try:
+            adjustment = ask_lab_script(loaded, module, lab_name, srelab_file, **told)
+        except adjust_parameters.AdjustError as e:
+            _fail(f"{name}, for {who}: {e}")
+            error_quit("the script that adjusts the parameters of the lab failed: no project of it would start")
+        _ok(f"{name}, for {who}: {_told_of(adjustment)}")
 
 
 def hint_findings(questions, *, informations='', hints_text=None, default_language: str = 'en',
@@ -394,6 +458,9 @@ def action_check():
         raise
     _ok("module imported")
     flavor = _settings_of_its_directory(module, lab_cli_arg)
+    for_users = getattr(SRE.args, 'for_user', None)
+    _adjusted_by_its_script(module, lab_cli_arg, srelab_file,
+                            for_users if isinstance(for_users, (list, tuple)) else ())
     try:
         engines = lab_engines(module)
     except ValueError as e:
@@ -434,6 +501,12 @@ def action_check():
             _fail(f"{params.no_hints_attribute} = "
                   f"{getattr(module, params.no_hints_attribute)!r}: True or False is expected")
             error_quit(f"the {params.no_hints_attribute} attribute of the lab is not a boolean")
+
+    # the highest level of the hints the lab offers and counts
+    max_hint_level, fault = lab_max_hint_level(module)
+    if fault is not None:
+        _fail(fault)
+        error_quit(f"the {params.max_hint_level_attribute} attribute of the lab is not a number of levels")
 
     # what the hints cost on the grade elements (SRE.hint_penalties)
     if hasattr(module, params.hint_penalties_by_order_attribute):
@@ -616,6 +689,17 @@ def action_check():
     elif with_hints:
         _ok(f"hints: {with_hints} question(s) with hints, {levels_in_all} level(s) in all"
             + ("" if grade._hints_text is None else ", with the text of the lab (set_hints_text())"))
+    if max_hint_level is not None and not no_hints:
+        name = params.max_hint_level_attribute
+        beyond = sum(1 for q in grade.get_questions_ordered()
+                     if max(hint_levels(q.description), default=0) > max_hint_level)
+        if not with_hints:
+            print(f"  --  {name} = {max_hint_level} in a lab without hint(): there is nothing to cap")
+        elif max_hint_level == 0:
+            _ok(f"{name} = 0: no level of the hints is offered to the students and none counts in the grading")
+        else:
+            _ok(f"{name} = {max_hint_level}: the hints of a question are offered up to that level "
+                f"({beyond} question(s) have more)")
     # what the hints cost (hint_penalties): the grade elements they count on
     failures, notes, lines = hint_penalty_findings(grade, declared=declared_penalties, no_hints=no_hints,
                                                    default_language=default_language)
