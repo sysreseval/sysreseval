@@ -437,10 +437,10 @@ Updates the installation (`params.main_sre_dir`, `/opt/sre`) from the GitHub rep
 What an update does, in order:
 
 1. Checks: no exam configured (`sre del-exam` first), a writable tree (on a read-only NFS mount, run it on the server), one update at a time.
-2. Downloads the source archive of the commit into a temporary directory of the tree and decides everything before touching anything: which files change, which are deleted, what `params.py` becomes, and that the new code compiles with the venv's Python.
+2. Downloads the source archive of the commit into a temporary directory of the tree and decides everything before touching anything: which files change, which are deleted, what `params.py` becomes, and that the new code compiles with the venv's Python. A link found in `lab/` or `lib/` where the new version has a directory ends the update here (see below).
 3. Prints a summary and asks for a confirmation (unless `--yes`).
 4. Runs `sre wipe`: every running project is stopped and removed, since the new code may not handle projects started by the old one. A host that can run no project skips the wipe with a warning (run `sre wipe` on the client hosts): with the Kathara engine a host without Docker daemon (`params.docker_socket_path` missing, e.g. an NFS server), with the Podman engine a host `scripts/podman-setup.sh` never prepared (`params.podman_dir` missing).
-5. Replaces the files and reapplies the ownership and modes of `scripts/install.sh` (root, world-readable; the entries of `lab/` and `lib/` to the `sre` user, not world-readable), removes the stale `__pycache__` directories, then runs `make fonts sre-wrapper` and makes `sbin/sre` and `bin/sysreseval` executable again.
+5. Replaces the files, each one coming with the owner and the mode `scripts/install.sh` gives it (root, world-readable; the entries of `lab/` and `lib/` to the `sre` user, not world-readable), removes the stale `__pycache__` directories, then runs `make fonts sre-wrapper` and makes `sbin/sre` and `bin/sysreseval` executable again.
 
 What is installed, kept and deleted:
 
@@ -449,6 +449,22 @@ What is installed, kept and deleted:
 - Files the repository dropped are deleted only when a previous update (or the git index of a cloned tree) installed them: the first update of a tree that was not cloned deletes nothing.
 - Never touched: `venv/`, `build/`, `graphics/fonts/`, `bin/sre-wrapper`, `bin/sre-vde-switch` and `bin/sre-cable` (the switch and the cable of the Podman engine, built by `make vde-switch` and `make sre-cable`), `.git/`, the `params.py` backups.
 - `src/SRE/params.py` is merged, not copied. The installed file is backed up as `params.py.bak.<timestamp>` first. A parameter the site never changed takes the new value; a parameter customised here that the new version does not change keeps its value; a parameter both customised here and changed upstream is asked about, the installed value being the default (kept with `--yes`). `sre_version`, `default_docker_image_version`, `docker_image_versions` and `legacy_docker_image_versions` always take the new value; new parameters are added, dropped ones removed. The pristine upstream values come from the state file (or `git show` on a cloned tree); without them, every difference is asked about. The merged file must compile and run before anything is replaced.
+
+**No link is followed in `lab/` and `lib/`.** Both trees belong to the `sre` user, whose rights the code of a lab has, and the update is root's: a link put there must never lead it outside the tree. Under `lab/` and `lib/`, the two directories themselves included, every directory is reached one component at a time without following a link; a file gets its owner and its mode before it is moved into place, through a descriptor of it and never through its name; the files to delete, the directories left empty and the `__pycache__` directories are removed through a descriptor of the directory that holds them. So:
+
+- a symbolic link (or a file) that is where the new version has a directory ends the update right after the download, before the summary, the question and `sre wipe`; nothing was stopped and nothing was changed:
+
+  ```
+  sre: sre update follows no link under lab/ and lib/, and these entries are where the new version has a directory:
+    lab/sre/routing: a symbolic link
+  remove them and run sre update again (nothing was stopped, nothing was changed)
+  ```
+
+  One that appears later, while the files are being replaced, ends the update with `cannot install <file>: <entry> is a symbolic link`: the files before it are installed, and the update is run again once the entry is removed;
+- a link that has the name of a *file* of the new version is replaced by that file, and what it named is left as it was;
+- a file to delete that is behind a link is not deleted, and a `__pycache__` that is a link is removed itself, never what it names.
+
+In the rest of the tree, which is root's, a link is followed as before (a `docs/` kept elsewhere, for instance).
 
 The state file `.sre-update.json` records the commit, the ref, the date, the previous commit, the manifest of the installed files and the pristine parameter values. Hints printed at the end: the command to go back (`sre update --ref <previous commit>`), `make venv` when the `venv` recipe of the Makefile changed, `make vde-switch FORCE=1` when the host has the switch of the Podman engine and its recipe changed, `make sre-cable` when it has that switch and the cable program is missing or its source changed, the `scripts/etc/` templates that changed (system files to reinstall by hand), and the reminder that replicated hosts need their own `sre update` and NFS clients their own `sre wipe`.
 

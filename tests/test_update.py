@@ -3,14 +3,20 @@
 `SRE.update` (GitHub answers, tarball, install plan, three-way merge of params.py, state file,
 permissions) and the sequence of `SRE.command.update.action_update()` (checks, prompts, wipe as a
 subprocess, files replaced, state written, make targets).  No network, no root: the HTTP opener,
-the privilege helpers, `subprocess.run`, `os.chown` and the prompts are replaced.
+the privilege helpers, `subprocess.run`, what gives a file its owner and the prompts are replaced.
+
+`lab/` and `lib/` of an installed tree belong to the sre user, whose rights the code of a lab has,
+and the update runs as root: `TestTheTreesOfTheAccount` plants what that user can plant there
+(links, fifos, a directory swapped) and looks at what is outside the tree afterwards.
 """
 import email.message
+import errno
 import io
 import json
 import os
 import re
 import stat
+import sys
 import tarfile
 import urllib.error
 from pathlib import Path
@@ -203,6 +209,31 @@ def installed(tmp_path):
     (root / '.git' / 'refs' / 'heads').mkdir(parents=True)
     (root / '.git' / 'refs' / 'heads' / 'main').write_text(OLD_SHA + '\n')
     return root
+
+
+class Given:
+    """In place of `upd._give`: the owner each file and directory was given, by inode (a plain
+    user gives nothing away); the mode is really set."""
+
+    def __init__(self):
+        self.owners = {}
+        self.modes = {}
+
+    def __call__(self, fd, owner, mode):
+        inode = os.fstat(fd).st_ino
+        self.owners[inode] = owner
+        self.modes[inode] = mode
+        os.fchmod(fd, mode)
+
+    def owner(self, path: Path):
+        """The owner given to what *path* names now (not followed), None when it was given none."""
+        return self.owners.get(os.lstat(path).st_ino)
+
+    def mode(self, path: Path):
+        return self.modes.get(os.lstat(path).st_ino)
+
+
+IDS = dict(sre_uid=1100, sre_gid=1101)
 
 
 def state_of(root: Path, **kwargs) -> upd.UpdateState:
@@ -670,7 +701,8 @@ class TestParams:
 class TestInstall:
     def test_apply_plan(self, upstream_tree, installed):
         plan = upd.plan_install(upstream_tree, installed, INSTALLED_MANIFEST)
-        written, created = upd.apply_plan(plan, upstream_tree, installed, 'merged = 1\n')
+        assert plan.blocked == []
+        written, created = upd.apply_plan(plan, upstream_tree, installed, 'merged = 1\n', give=Given(), **IDS)
         assert written[-1] == 'src/SRE/params.py' and set(written[:-1]) == set(plan.to_install)
         assert created == ['lab/sre/sub']
         assert (installed / 'src' / 'sre.py').read_text() == 'print("new")\n'
@@ -688,7 +720,7 @@ class TestInstall:
         (installed / 'README.md').mkdir()
         plan = upd.plan_install(upstream_tree, installed, None)
         with pytest.raises(upd.UpdateError, match='README.md: a directory is in the way'):
-            upd.apply_plan(plan, upstream_tree, installed, '')
+            upd.apply_plan(plan, upstream_tree, installed, '', give=Given(), **IDS)
 
     def test_delete_files_and_prune(self, installed):
         (installed / 'src' / 'SRE' / 'command' / 'deep' / 'er').mkdir(parents=True)
@@ -704,26 +736,55 @@ class TestInstall:
         assert not (installed / 'src' / 'SRE' / '__pycache__').exists()
         assert (installed / 'lab' / 'em' / '__pycache__').exists()   # not an upstream directory
 
-    def test_apply_permissions(self, installed):
-        calls = []
-        upd.apply_permissions(installed, ['sbin/sre', 'src/sre.py', 'lib/a.py', 'lab/sre/x.py', 'gone.py'],
-                              ['lab/sre/sub', 'src/new'], sre_uid=1100, sre_gid=1101,
-                              chown=lambda p, u, g: calls.append(('chown', p.relative_to(installed).as_posix(), u, g)),
-                              chmod=lambda p, m: calls.append(('chmod', p.relative_to(installed).as_posix(), m)))
-        (installed / 'src' / 'new').mkdir(exist_ok=True)
-        assert ('chown', 'sbin/sre', 0, 0) in calls and ('chmod', 'sbin/sre', 0o755) in calls
-        assert ('chmod', 'src/sre.py', 0o644) in calls
-        assert ('chown', 'lib/a.py', 1100, 1101) in calls and ('chmod', 'lib/a.py', 0o640) in calls
-        assert ('chmod', 'lab/sre/x.py', 0o640) in calls
-        assert not any(c[1] == 'gone.py' for c in calls)
-        assert not any(c[1] == 'src/new' for c in calls)   # did not exist at the time
+    @pytest.mark.parametrize('rel, is_dir, executable, expected', [
+        ('sbin/sre', False, True, ((0, 0), 0o755)),
+        ('src/sre.py', False, False, ((0, 0), 0o644)),
+        ('src/new', True, False, ((0, 0), 0o755)),
+        ('Makefile', False, False, ((0, 0), 0o644)),
+        ('lib/a.py', False, False, ((1100, 1101), 0o640)),
+        ('lib/tool', False, True, ((1100, 1101), 0o750)),
+        ('lab/sre/x.py', False, False, ((1100, 1101), 0o640)),
+        ('lab/sre/sub', True, False, ((1100, 1101), 0o750)),
+        ('lab', True, False, ((1100, 1101), 0o750)),
+        ('labs/x.py', False, False, ((0, 0), 0o644)),       # a name that only begins like one of the two
+        ('library/x.py', False, False, ((0, 0), 0o644)),
+    ])
+    def test_owner_and_mode(self, rel, is_dir, executable, expected):
+        """What `scripts/install.sh` gives: root and readable by all, but lab/ and lib/: the sre
+        user, nothing for the others."""
+        assert upd.owner_and_mode(rel, is_dir, executable, 1100, 1101) == expected
 
-    def test_apply_permissions_created_dir(self, installed):
-        calls = []
-        (installed / 'lab' / 'sre' / 'sub').mkdir()
-        upd.apply_permissions(installed, [], ['lab/sre/sub'], sre_uid=1100, sre_gid=1100,
-                              chown=lambda p, u, g: calls.append(('chown', u, g)), chmod=lambda p, m: calls.append(('chmod', m)))
-        assert calls == [('chown', 1100, 1100), ('chmod', 0o750)]
+    def test_what_is_installed_has_its_owner_and_its_mode(self, upstream_tree, installed):
+        given = Given()
+        plan = upd.plan_install(upstream_tree, installed, INSTALLED_MANIFEST)
+        written, created = upd.apply_plan(plan, upstream_tree, installed, 'merged = 1\n', give=given, **IDS)
+        for rel in written:
+            executable = rel in EXECUTABLE
+            owner, mode = upd.owner_and_mode(rel, False, executable, 1100, 1101)
+            assert (given.owner(installed / rel), given.mode(installed / rel)) == (owner, mode), rel
+            assert stat.S_IMODE(os.lstat(installed / rel).st_mode) == mode, rel
+        assert given.owner(installed / 'lib' / 'a.py') == (1100, 1101)
+        assert given.owner(installed / 'src' / 'SRE' / 'params.py') == (0, 0)
+        assert stat.S_IMODE(os.lstat(installed / 'lab' / 'sre' / 'x.py').st_mode) == 0o640
+        assert stat.S_IMODE(os.lstat(installed / 'sbin' / 'sre').st_mode) == 0o755
+        # the directory made for a new lab: the sre user's, closed to the others
+        assert created == ['lab/sre/sub']
+        assert given.owner(installed / 'lab' / 'sre' / 'sub') == (1100, 1101)
+        assert stat.S_IMODE(os.lstat(installed / 'lab' / 'sre' / 'sub').st_mode) == 0o750
+        # what was there and is not of the new version is given nothing
+        for rel in ('lab/em/mine.py', 'lib/local.py', 'lab/sre', 'lib', 'lab', 'src'):
+            assert given.owner(installed / rel) is None, rel
+
+    def test_a_directory_made_in_roots_own_trees(self, upstream_tree, installed):
+        (upstream_tree / 'scripts' / 'new' / 'deep').mkdir(parents=True)
+        (upstream_tree / 'scripts' / 'new' / 'deep' / 'tool.sh').write_text('#!/bin/sh\n')
+        given = Given()
+        plan = upd.plan_install(upstream_tree, installed, None)
+        _, created = upd.apply_plan(plan, upstream_tree, installed, '', give=given, **IDS)
+        assert created == ['lab/sre/sub', 'scripts/new', 'scripts/new/deep']
+        for rel in ('scripts/new', 'scripts/new/deep'):
+            assert given.owner(installed / rel) == (0, 0)
+            assert stat.S_IMODE(os.lstat(installed / rel).st_mode) == 0o755
 
     def test_backup_params(self, installed):
         from datetime import datetime
@@ -838,6 +899,19 @@ class TestInstall:
 
 # --- action_update -----------------------------------------------------------------------------
 
+class OsOfRoot:
+    """The `os` module as the command module sees it when root runs it.  The shared module is left
+    as it is: `os.geteuid` replaced there would be replaced for the code under the command too,
+    which asks who made a directory."""
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    @staticmethod
+    def geteuid():
+        return 0
+
+
 @pytest.fixture
 def update_env(monkeypatch, installed, tarball, tmp_pub_dir):
     """`action_update()` with every outside effect recorded: `env.events` (privilege transitions,
@@ -855,8 +929,18 @@ def update_env(monkeypatch, installed, tarball, tmp_pub_dir):
     monkeypatch.setattr(params.SRE, 'args', env.args)
     monkeypatch.setattr(update_cmd, 'gain_privileges', lambda: env.events.append('gain'))
     monkeypatch.setattr(update_cmd, 'drop_privileges_permanently', lambda: env.events.append('drop'))
-    monkeypatch.setattr(update_cmd.os, 'geteuid', lambda: 0)
-    monkeypatch.setattr(os, 'chown', lambda path, uid, gid: env.chowns.append((Path(path).name, uid, gid)))
+    monkeypatch.setattr(update_cmd, 'os', OsOfRoot())
+    monkeypatch.setattr(params, 'sre_uid', 1100)        # two numbers: which is the uid, which the gid
+    monkeypatch.setattr(params, 'sre_gid', 1101)
+    env.given = Given()
+    monkeypatch.setattr(upd, '_give', env.given)
+    # nothing of the installed tree is named to chown any more: what is, is recorded, and the tests
+    # say there is none.  (As root, tarfile gives each member it extracts its owner by its name:
+    # in the temporary tree, which is root's alone, and which is not recorded.)
+    def chown(path, uid, gid, **kw):
+        if f'/{params.update_tmp_prefix}' not in str(path):
+            env.chowns.append((str(path), uid, gid))
+    monkeypatch.setattr(os, 'chown', chown)
     monkeypatch.setattr(update_cmd.sys, 'stdin', SimpleNamespace(isatty=lambda: False))
 
     def run(command, **kwargs):
@@ -1066,7 +1150,13 @@ class TestActionUpdate:
         assert not (root / 'src' / 'SRE' / '__pycache__').exists()
         assert not list(root.glob(f'{params.update_tmp_prefix}*'))
         assert stat.S_IMODE((root / 'sbin' / 'sre').stat().st_mode) == 0o755
-        assert ('a.py', params.sre_uid, params.sre_gid) in update_env.chowns and ('sre.py', 0, 0) in update_env.chowns
+        assert update_env.given.owner(root / 'lib' / 'a.py') == (params.sre_uid, params.sre_gid) == (1100, 1101)
+        assert update_env.given.owner(root / 'lab' / 'sre' / 'sub') == (params.sre_uid, params.sre_gid)
+        assert update_env.given.owner(root / 'src' / 'sre.py') == (0, 0)
+        assert update_env.given.owner(root / 'src' / 'SRE' / 'params.py') == (0, 0)
+        assert stat.S_IMODE((root / 'lib' / 'a.py').stat().st_mode) == 0o640
+        assert stat.S_IMODE((root / 'src' / 'SRE' / 'params.py').stat().st_mode) == 0o644
+        assert update_env.chowns == []
         # params.py: three-way merge with --yes (conflicts kept)
         merged = (root / 'src' / 'SRE' / 'params.py').read_text()
         assert 'sre_uid = 1000' in merged and 'debug_mode = True' in merged      # customised here
@@ -1191,3 +1281,406 @@ class TestActionUpdate:
         update_env.args.check = False
         assert run_update(update_env) == 0
         assert f'removed {params.update_tmp_prefix}old' in capsys.readouterr().out
+
+
+# --- lab/ and lib/, the trees of the sre user ----------------------------------------------------
+
+def put_link(path: Path, target: Path) -> None:
+    """What the sre user can do in its trees: what *path* names is set aside, and a link to
+    *target* is put under the name."""
+    if os.path.lexists(path):
+        path.rename(path.with_name(path.name + '.aside'))
+    path.symlink_to(target)
+
+
+def open_descriptors() -> set:
+    return set(os.listdir('/dev/fd'))
+
+
+def content_of(directory: Path) -> list[str]:
+    return sorted(p.relative_to(directory).as_posix() for p in directory.rglob('*'))
+
+
+@pytest.fixture
+def outside(tmp_path):
+    """A directory that is not in the installed tree: what a link of that tree may name."""
+    directory = tmp_path / 'outside'
+    directory.mkdir()
+    return directory
+
+
+class TestTheTreesOfTheAccount:
+    """`lab/` and `lib/` are the sre user's, and the update is root's: no link is followed there,
+    and nothing outside the tree is read, written, given, deleted or emptied."""
+
+    @pytest.mark.parametrize('rel', ['lab/sre/sub', 'lab/sre', 'lab', 'lib'])
+    def test_a_link_where_the_new_version_has_a_directory_is_named(self, upstream_tree, installed, outside, rel):
+        # what following the link would find: the content of the new version, and files to delete
+        write_tree(outside, {'a.py': 'a = 2\n', 'dropped.py': 'd\n', 'old.py': 'o\n', 'x.py': 'x = 2\n',
+                             'sre/old.py': 'o\n', 'sre/x.py': 'x = 2\n'})
+        put_link(installed / rel, outside)
+        plan = upd.plan_install(upstream_tree, installed, INSTALLED_MANIFEST)
+        assert plan.blocked == [(rel, upd.A_LINK)]
+        below = [r for r in plan.to_install if r.startswith(rel + '/')]
+        assert below and all(r in plan.new for r in below)       # nothing is read through the link
+        assert not [r for r in plan.to_delete if r.startswith(rel + '/')]
+
+    def test_each_entry_in_the_way_is_named_once(self, upstream_tree, installed, outside):
+        (upstream_tree / 'lib' / 'pkg').mkdir()
+        for name in ('one.py', 'two.py', 'three.py'):
+            (upstream_tree / 'lib' / 'pkg' / name).write_text('')
+        put_link(installed / 'lib' / 'pkg', outside)
+        put_link(installed / 'lab' / 'sre' / 'sub', outside)
+        plan = upd.plan_install(upstream_tree, installed, None)
+        assert plan.blocked == [('lab/sre/sub', upd.A_LINK), ('lib/pkg', upd.A_LINK)]
+
+    @pytest.mark.parametrize('make, what', [
+        (lambda path: path.write_text('a file'), upd.A_FILE),
+        (lambda path: os.mkfifo(path), upd.SOMETHING_ELSE),
+        (lambda path: path.symlink_to('nowhere'), upd.A_LINK),      # a link that names nothing
+    ])
+    def test_what_is_no_directory_where_one_is_expected(self, upstream_tree, installed, make, what):
+        make(installed / 'lab' / 'sre' / 'sub')
+        assert upd.plan_install(upstream_tree, installed, None).blocked == [('lab/sre/sub', what)]
+
+    def test_a_tree_without_anything_in_the_way(self, upstream_tree, installed):
+        assert upd.plan_install(upstream_tree, installed, INSTALLED_MANIFEST).blocked == []
+
+    def test_the_words_of_a_refusal(self):
+        text = upd.blocked_message([('lab/sre/sub', upd.A_LINK), ('lib', upd.A_FILE)])
+        assert text.splitlines() == [upd.BLOCKED, '  lab/sre/sub: a symbolic link', '  lib: a file', upd.BLOCKED_END]
+        assert 'no link under lab/ and lib/' in upd.BLOCKED
+        assert 'nothing was stopped, nothing was changed' in upd.BLOCKED_END
+
+    def test_which_paths_are_the_accounts(self):
+        assert upd.is_private('lab/sre/x.py') and upd.is_private('lib/a.py') and upd.is_private('lab') and upd.is_private('lib')
+        assert not upd.is_private('src/sre.py') and not upd.is_private('labs/x.py') and not upd.is_private('')
+        assert not upd.is_private('src/lib/x.py')       # only the two at the top of the tree
+
+    @pytest.mark.parametrize('rel', ['lab/sre/sub', 'lab/sre', 'lab', 'lib'])
+    def test_the_command_refuses_before_anything_is_stopped_or_replaced(self, update_env, outside, capsys, rel):
+        root = update_env.root
+        state_of(root)
+        state = (root / params.update_state_file_name).read_text()
+        put_link(root / rel, outside)
+        names = content_of(root)
+        assert run_update(update_env) == 1
+        err = capsys.readouterr().err
+        assert upd.BLOCKED in err and f'  {rel}: a symbolic link' in err and upd.BLOCKED_END in err
+        assert update_env.events == ['gain', f'download https://codeload.github.com/{REPO}/tar.gz/{SHA}', 'drop']
+        assert update_env.prompts == []
+        assert content_of(outside) == []                         # nothing written where the link points
+        # no backup of params.py, no temporary directory, no new file: the lock of the update alone
+        assert sorted(set(content_of(root)) - set(names)) == [params.update_lock_file_name]
+        assert set(names) <= set(content_of(root))
+        assert (root / 'src' / 'sre.py').read_text() == 'print("old")\n'
+        assert (root / 'src' / 'SRE' / 'params.py').read_text() == OLD_PARAMS
+        assert (root / params.update_state_file_name).read_text() == state
+        assert update_env.given.owners == {} and update_env.chowns == []
+
+    def test_the_command_refuses_before_any_question(self, update_env, outside, monkeypatch, capsys):
+        update_env.args.yes = False
+        monkeypatch.setattr(update_cmd.sys, 'stdin', SimpleNamespace(isatty=lambda: True))
+        put_link(update_env.root / 'lab' / 'sre' / 'sub', outside)
+        assert run_update(update_env) == 1
+        assert upd.BLOCKED in capsys.readouterr().err
+        assert update_env.prompts == [] and 'wipe' not in update_env.events
+
+    @pytest.mark.parametrize('rel', ['lab/sre/sub', 'lab/sre', 'lab', 'lib'])
+    def test_a_link_put_after_the_plan_ends_the_install(self, upstream_tree, installed, outside, rel):
+        """The plan is what the tree was; the sre user may change it before the files move."""
+        plan = upd.plan_install(upstream_tree, installed, INSTALLED_MANIFEST)
+        assert plan.blocked == []
+        put_link(installed / rel, outside)
+        given = Given()
+        message = f'{rel} is a symbolic link (no link is followed under lab/ and lib/)'
+        with pytest.raises(upd.UpdateError, match=re.escape(message)):
+            upd.apply_plan(plan, upstream_tree, installed, '', give=given, **IDS)
+        assert content_of(outside) == [] and given.owner(outside) is None
+
+    def test_a_file_that_is_a_link_is_replaced_and_what_it_names_is_left(self, upstream_tree, installed, outside):
+        victim = outside / 'victim'
+        victim.write_text('of somebody else\n')
+        victim.chmod(0o600)
+        links = {'lib/a.py': 'a = 2\n', 'lab/sre/x.py': 'x = 2\n', 'lib/new.py': 'n = 1\n'}
+        sources = {rel: os.stat(upstream_tree / rel).st_ino for rel in links}
+        for rel in links:
+            # one of them names a directory: it is the link that is in the way of nothing
+            put_link(installed / rel, outside if rel == 'lib/new.py' else victim)
+        given = Given()
+        plan = upd.plan_install(upstream_tree, installed, None)
+        assert plan.blocked == [] and set(links) <= set(plan.new)
+        upd.apply_plan(plan, upstream_tree, installed, '', give=given, **IDS)
+        for rel, content in links.items():
+            assert not (installed / rel).is_symlink() and (installed / rel).read_text() == content
+            # what was given to the sre user is the file that came, and it is the one in place
+            assert os.lstat(installed / rel).st_ino == sources[rel] and given.owner(installed / rel) == (1100, 1101)
+        assert victim.read_text() == 'of somebody else\n' and stat.S_IMODE(victim.stat().st_mode) == 0o600
+        assert given.owner(victim) is None and given.mode(victim) is None
+        assert content_of(outside) == ['victim'] and given.owner(outside) is None
+
+    def test_nothing_is_named_to_be_given_or_to_get_a_mode(self, upstream_tree, installed, monkeypatch):
+        """Under lab/ and lib/ a name is the sre user's to change between two calls: owners and
+        modes go to descriptors."""
+        named = []
+        for function in ('chown', 'lchown', 'chmod', 'lchmod'):
+            if hasattr(os, function):
+                monkeypatch.setattr(os, function, lambda *args, _function=function, **kw: named.append((_function, args)))
+        (installed / 'lab' / 'sre' / '__pycache__').mkdir()
+        plan = upd.plan_install(upstream_tree, installed, INSTALLED_MANIFEST)
+        written, _ = upd.apply_plan(plan, upstream_tree, installed, 'merged = 1\n', give=Given(), **IDS)
+        deleted = upd.delete_files(installed, plan.to_delete)
+        cleaned = upd.clean_pycache(installed)
+        assert written and deleted and cleaned and named == []
+
+    def test_the_real_giving_goes_to_the_descriptor(self, tmp_path, monkeypatch):
+        calls = []
+        monkeypatch.setattr(os, 'fchown', lambda fd, uid, gid: calls.append(('fchown', os.fstat(fd).st_ino, uid, gid)))
+        path = tmp_path / 'file'
+        path.write_text('')
+        path.chmod(0o600)
+        with open(path) as f:
+            upd._give(f.fileno(), (1100, 1101), 0o640)
+        assert calls == [('fchown', path.stat().st_ino, 1100, 1101)] and stat.S_IMODE(path.stat().st_mode) == 0o640
+
+    def test_the_owner_and_the_mode_are_set_before_the_file_is_in_place(self, upstream_tree, installed):
+        """Once a file is under lab/ or lib/ its name is the sre user's: a file that cannot be given
+        its owner never gets there."""
+        coming = os.stat(upstream_tree / 'lib' / 'a.py').st_ino
+        seen = []
+
+        def give(fd, owner, mode):
+            if os.fstat(fd).st_ino == coming:
+                seen.append((installed / 'lib' / 'a.py').read_text())
+                raise PermissionError(errno.EPERM, 'not given')
+
+        plan = upd.plan_install(upstream_tree, installed, None)
+        with pytest.raises(upd.UpdateError, match='cannot install lib/a.py: .*not given'):
+            upd.apply_plan(plan, upstream_tree, installed, '', give=give, **IDS)
+        assert seen == ['a = 1\n']                                       # asked while the old file is in place
+        assert (installed / 'lib' / 'a.py').read_text() == 'a = 1\n'    # and the new one did not come
+        assert (upstream_tree / 'lib' / 'a.py').read_text() == 'a = 2\n'
+
+    def test_nothing_is_deleted_through_a_link(self, upstream_tree, installed, outside):
+        write_tree(outside, {'old.py': 'not of the tree\n', 'deep/f.py': ''})
+        put_link(installed / 'lab' / 'sre', outside)
+        (installed / 'lib' / 'pkg').symlink_to(outside / 'deep')
+        assert 'lab/sre/old.py' not in upd.plan_install(upstream_tree, installed, INSTALLED_MANIFEST).to_delete
+        removed = upd.delete_files(installed, ['lab/sre/old.py', 'lab/sre/deep/f.py', 'lib/pkg/f.py', 'lib/dropped.py'])
+        assert removed == ['lib/dropped.py']
+        assert content_of(outside) == ['deep', 'deep/f.py', 'old.py']
+
+    def test_a_link_is_no_file_to_delete(self, upstream_tree, installed, outside):
+        """The manifest of a cloned tree names the links of the repository (labs that are links to
+        the lab beside them), which no update installs: they are left, in every tree."""
+        (outside / 'target.py').write_text('t = 1\n')
+        for rel in ('lab/sre/linked.py', 'lib/linked.py', 'scripts/linked.sh'):
+            (installed / rel).symlink_to(outside / 'target.py')
+        os.mkfifo(installed / 'lib' / 'fifo.py')
+        (installed / 'lib' / 'folder.py').mkdir()
+        manifest = ['lab/sre/linked.py', 'lib/linked.py', 'scripts/linked.sh', 'lib/fifo.py', 'lib/folder.py',
+                    'lib/dropped.py']
+        assert upd.plan_install(upstream_tree, installed, manifest).to_delete == ['lib/dropped.py']
+
+    def test_a_name_that_cannot_be_looked_at_is_a_file_to_replace(self, upstream_tree, installed, monkeypatch):
+        real = os.stat
+
+        def refused(path, *args, **kw):
+            if path == 'a.py' and kw.get('dir_fd') is not None:
+                raise PermissionError(errno.EACCES, 'refused', path)
+            return real(path, *args, **kw)
+        monkeypatch.setattr(os, 'stat', refused)
+        plan = upd.plan_install(upstream_tree, installed, ['lib/a.py'])
+        assert 'lib/a.py' in plan.changed and plan.blocked == [] and plan.to_delete == []
+
+    def test_a_pycache_that_could_not_be_removed_is_not_told_as_removed(self, installed, monkeypatch):
+        def fails(parent_fd, name, shown, errors):
+            errors.append(f'{shown}: not removed')
+        monkeypatch.setattr(upd.project_files, 'remove_entry', fails)
+        assert upd.clean_pycache(installed) == []
+        assert (installed / 'src' / 'SRE' / '__pycache__').is_dir()
+
+    def test_a_link_is_no_empty_directory_to_remove(self, installed, outside):
+        (outside / 'empty').mkdir()
+        (outside / 'holder' / 'below').mkdir(parents=True)
+        (installed / 'lib' / 'gone').symlink_to(outside / 'empty')
+        (installed / 'lib' / 'held').symlink_to(outside / 'holder')
+        (installed / 'lib' / 'really' / 'empty').mkdir(parents=True)
+        with upd._tree(installed) as top:
+            assert upd._prune_empty_dirs(top, {'lib/gone', 'lib/really/empty'}) == ['lib/really/empty', 'lib/really']
+            assert upd._prune_empty_dirs(top, {'lib/held/below'}) == []
+        assert (outside / 'empty').is_dir() and (installed / 'lib' / 'gone').is_symlink()
+        assert (outside / 'holder' / 'below').is_dir()
+
+    def test_a_pycache_that_is_a_link_is_removed_and_what_it_names_is_left(self, installed, outside):
+        write_tree(outside, {'keep.pyc': 'bytecode of somebody else', 'tree/__pycache__/y.pyc': 'the same'})
+        (installed / 'lib' / '__pycache__').symlink_to(outside)
+        (installed / 'lab' / 'sre' / '__pycache__').mkdir()
+        (installed / 'lab' / 'sre' / '__pycache__' / 'x.cpython-313.pyc').write_text('bytecode')
+        (installed / 'lab' / 'sre' / 'linked').symlink_to(outside / 'tree')      # a directory link: not entered
+        (installed / 'lib' / 'odd').mkdir()
+        (installed / 'lib' / 'odd' / '__pycache__').write_text('a file of that name is nobody\'s cache')
+        assert sorted(upd.clean_pycache(installed)) == ['lab/sre/__pycache__', 'lib/__pycache__', 'src/SRE/__pycache__']
+        assert not os.path.lexists(installed / 'lib' / '__pycache__')
+        assert not (installed / 'lab' / 'sre' / '__pycache__').exists()
+        assert content_of(outside) == ['keep.pyc', 'tree', 'tree/__pycache__', 'tree/__pycache__/y.pyc']
+        assert (installed / 'lab' / 'sre' / 'linked').is_symlink()
+        assert (installed / 'lib' / 'odd' / '__pycache__').is_file()
+
+    def test_no_pycache_is_looked_for_behind_a_link(self, installed, outside):
+        write_tree(outside, {'__pycache__/y.pyc': 'bytecode of somebody else', 'sre/__pycache__/z.pyc': 'too'})
+        put_link(installed / 'lib', outside)
+        put_link(installed / 'lab', outside)
+        assert upd.clean_pycache(installed) == ['src/SRE/__pycache__']
+        assert content_of(outside) == ['__pycache__', '__pycache__/y.pyc', 'sre', 'sre/__pycache__', 'sre/__pycache__/z.pyc']
+
+    def test_a_fifo_under_the_name_of_a_file_is_replaced(self, upstream_tree, installed):
+        (installed / 'lib' / 'a.py').unlink()
+        os.mkfifo(installed / 'lib' / 'a.py')
+        plan = upd.plan_install(upstream_tree, installed, None)
+        assert 'lib/a.py' in plan.changed and plan.blocked == []
+        upd.apply_plan(plan, upstream_tree, installed, '', give=Given(), **IDS)
+        assert (installed / 'lib' / 'a.py').read_text() == 'a = 2\n'
+
+    def test_what_is_no_longer_a_file_when_it_is_opened_is_not_read(self, upstream_tree, installed, outside):
+        """Between the look at a name and its opening the sre user may put something else there:
+        a fifo is not waited for, a link is not followed."""
+        new = upstream_tree / 'lib' / 'a.py'
+        (outside / 'same.py').write_text(new.read_text())
+        os.mkfifo(installed / 'lib' / 'fifo.py')
+        (installed / 'lib' / 'link.py').symlink_to(outside / 'same.py')
+        (installed / 'lib' / 'same.py').write_text(new.read_text())
+        with upd._tree(installed / 'lib') as fd:
+            assert upd._same_content(fd, 'fifo.py', new) is False       # returns at once
+            assert upd._same_content(fd, 'link.py', new) is False
+            assert upd._same_content(fd, 'missing.py', new) is False
+            assert upd._same_content(fd, 'a.py', new) is False          # the installed one: another content
+            assert upd._same_content(fd, 'same.py', new) is True
+
+    def test_a_directory_that_is_not_the_one_just_made_is_refused(self, upstream_tree, installed, monkeypatch):
+        """The directory of a new lab is made in a directory the sre user writes in: what is then
+        opened under its name must be the empty directory that was made."""
+        plan = upd.plan_install(upstream_tree, installed, None)
+        real = os.mkdir
+
+        def mkdir(path, mode=0o777, *, dir_fd=None):
+            real(path, mode, dir_fd=dir_fd)
+            if path == 'sub':       # the sre user is quicker: something of its own is in it already
+                fd = os.open(path, os.O_RDONLY, dir_fd=dir_fd)
+                try:
+                    os.close(os.open('planted', os.O_CREAT | os.O_WRONLY, 0o600, dir_fd=fd))
+                finally:
+                    os.close(fd)
+        monkeypatch.setattr(os, 'mkdir', mkdir)
+        given = Given()
+        with pytest.raises(upd.UpdateError, match='cannot install lab/sre/sub/y.py: .*not the directory that was just made'):
+            upd.apply_plan(plan, upstream_tree, installed, '', give=given, **IDS)
+        assert not (installed / 'lab' / 'sre' / 'sub' / 'y.py').exists()
+        assert given.owner(installed / 'lab' / 'sre' / 'sub') is None
+
+    def test_a_link_of_roots_own_trees_is_followed_as_before(self, upstream_tree, installed, tmp_path):
+        """docs/, src/, scripts/… are root's: a link there is root's own, and the rule of lab/ and
+        lib/ is not theirs."""
+        elsewhere = tmp_path / 'docs-elsewhere'
+        (installed / 'docs' / 'html').rename(elsewhere)
+        (installed / 'docs' / 'html').symlink_to(elsewhere)
+        (elsewhere / 'gone.html').write_text('dropped upstream\n')
+        (upstream_tree / 'docs' / 'html' / 'index.html').write_text('<html>new</html>\n')
+        (upstream_tree / 'docs' / 'html' / 'more.html').write_text('more\n')
+        plan = upd.plan_install(upstream_tree, installed, ['docs/html/gone.html'])
+        assert plan.blocked == [] and 'docs/html/index.html' in plan.changed and 'docs/html/more.html' in plan.new
+        assert plan.to_delete == ['docs/html/gone.html']
+        upd.apply_plan(plan, upstream_tree, installed, '', give=Given(), **IDS)
+        assert upd.delete_files(installed, plan.to_delete) == ['docs/html/gone.html']
+        assert (installed / 'docs' / 'html').is_symlink()
+        assert content_of(elsewhere) == ['index.html', 'more.html']
+        assert (elsewhere / 'index.html').read_text() == '<html>new</html>\n'
+
+    def test_a_file_in_the_way_in_roots_own_trees_ends_the_install_as_before(self, upstream_tree, installed):
+        (upstream_tree / 'scripts' / 'new').mkdir()
+        (upstream_tree / 'scripts' / 'new' / 'tool.sh').write_text('#!/bin/sh\n')
+        (installed / 'scripts' / 'new').write_text('a file')
+        plan = upd.plan_install(upstream_tree, installed, None)
+        assert plan.blocked == [] and 'scripts/new/tool.sh' in plan.new
+        with pytest.raises(upd.UpdateError, match=r'cannot install scripts/new/tool.sh: scripts/new is a file$'):
+            upd.apply_plan(plan, upstream_tree, installed, '', give=Given(), **IDS)
+
+    def test_what_is_in_the_way_is_an_error_of_the_system_too(self, installed, outside):
+        (installed / 'lib' / 'pkg').symlink_to(outside)
+        with upd._tree(installed) as top:
+            with pytest.raises(upd.InTheWay) as caught:
+                upd._reach(top, 'lib/pkg/deeper')
+            assert (caught.value.rel, caught.value.what) == ('lib/pkg', upd.A_LINK)
+            assert isinstance(caught.value, OSError) and caught.value.errno == errno.ENOTDIR
+            assert 'a symbolic link is in the way' in str(caught.value) and 'lib/pkg' in str(caught.value)
+            with pytest.raises(FileNotFoundError):
+                upd._reach(top, 'lib/nothing/here')
+            os.close(upd._reach(top, 'lib'))
+            os.close(upd._reach(top, ''))
+            # a path is never followed out of the tree, whoever wrote it (a manifest, an archive)
+            for rel in ('..', 'lib/..', 'lib/../..', '/etc', 'src/../../outside', 'lab/sre/../../..'):
+                with pytest.raises(OSError) as refused:
+                    upd._reach(top, rel)
+                assert refused.value.errno == errno.EINVAL, rel
+
+    def test_a_directory_that_cannot_be_opened_is_not_told_as_something_in_the_way(self, upstream_tree, installed,
+                                                                                   monkeypatch):
+        """What is in the way is a link or a file: a directory that is not opened for another
+        reason keeps its own error, and stops no update at the plan."""
+        real = os.open
+
+        def refused(path, flags, *args, **kw):
+            if path == 'sre' and kw.get('dir_fd') is not None:
+                raise PermissionError(errno.EACCES, 'refused', path)
+            return real(path, flags, *args, **kw)
+        monkeypatch.setattr(os, 'open', refused)
+        with upd._tree(installed) as top:
+            with pytest.raises(PermissionError) as caught:
+                upd._reach(top, 'lab/sre/sub')
+            assert not isinstance(caught.value, upd.InTheWay)
+        plan = upd.plan_install(upstream_tree, installed, INSTALLED_MANIFEST)
+        assert plan.blocked == [] and 'lab/sre/x.py' in plan.new and 'lab/sre/old.py' not in plan.to_delete
+
+    def test_a_made_directory_that_cannot_be_given_is_closed(self, upstream_tree, installed):
+        def give(fd, owner, mode):
+            if stat.S_ISDIR(os.fstat(fd).st_mode):
+                raise PermissionError(errno.EPERM, 'not given')
+        plan = upd.plan_install(upstream_tree, installed, None)
+        before = open_descriptors()
+        with pytest.raises(upd.UpdateError, match='cannot install lab/sre/sub/y.py: .*not given'):
+            upd.apply_plan(plan, upstream_tree, installed, '', give=give, **IDS)
+        assert open_descriptors() == before
+        assert not (installed / 'lab' / 'sre' / 'sub' / 'y.py').exists()
+
+    def test_no_descriptor_is_left_open(self, upstream_tree, installed, outside):
+        """An update opens a directory per file: each is closed, also when the install stops."""
+        descriptors = open_descriptors
+        before = descriptors()
+        plan = upd.plan_install(upstream_tree, installed, INSTALLED_MANIFEST)
+        put_link(installed / 'lib', outside)
+        with pytest.raises(upd.UpdateError):
+            upd.apply_plan(plan, upstream_tree, installed, '', give=Given(), **IDS)
+        upd.delete_files(installed, plan.to_delete)
+        upd.clean_pycache(installed)
+        assert descriptors() == before
+
+    @pytest.mark.skipif(sys.platform != 'linux' or os.geteuid() != 0,
+                        reason="root on Linux: a file is really given to another user")
+    def test_as_root_the_files_are_really_given(self, upstream_tree, installed, outside):
+        victim = outside / 'victim'
+        victim.write_text('of root alone\n')
+        victim.chmod(0o600)
+        owner_before = (victim.stat().st_uid, victim.stat().st_gid)
+        put_link(installed / 'lab' / 'sre' / 'x.py', victim)
+        plan = upd.plan_install(upstream_tree, installed, None)
+        upd.apply_plan(plan, upstream_tree, installed, 'merged = 1\n', sre_uid=54321, sre_gid=54322)
+        for rel, mode in (('lib/a.py', 0o640), ('lib/new.py', 0o640), ('lab/sre/x.py', 0o640),
+                          ('lab/sre/sub/y.py', 0o640), ('lab/sre/sub', 0o750)):
+            st = os.lstat(installed / rel)
+            assert (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)) == (54321, 54322, mode), rel
+        for rel, mode in (('src/sre.py', 0o644), ('Makefile', 0o644), ('sbin/sre', 0o755), ('src/SRE/params.py', 0o644)):
+            st = os.lstat(installed / rel)
+            assert (st.st_uid, st.st_gid, stat.S_IMODE(st.st_mode)) == (0, 0, mode), rel
+        st = victim.stat()
+        assert (st.st_uid, st.st_gid) == owner_before and stat.S_IMODE(st.st_mode) == 0o600
+        assert victim.read_text() == 'of root alone\n'

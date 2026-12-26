@@ -237,6 +237,10 @@ def action_update():
 
         manifest, manifest_source = upd.installed_manifest(main_dir, state)
         plan = upd.plan_install(tree, main_dir, manifest)
+        if plan.blocked:
+            # lab/ and lib/ are the sre user's: a link there is never followed, and the update is
+            # refused while nothing is stopped nor replaced
+            raise upd.UpdateError(upd.blocked_message(plan.blocked))
         plan.skipped.extend(skipped_members)
         installed_params = main_dir / upd.PARAMS_REL_PATH
         old_params_text = installed_params.read_text(encoding='utf-8')
@@ -271,10 +275,10 @@ def action_update():
         installing = True
         now = datetime.now()
         backup = upd.backup_params(installed_params, now)
-        written, created = upd.apply_plan(plan, tree, main_dir, merged)
+        # each file comes with its owner and its mode (those of scripts/install.sh)
+        written, created = upd.apply_plan(plan, tree, main_dir, merged, sre_uid=params.sre_uid, sre_gid=params.sre_gid)
         deleted = upd.delete_files(main_dir, plan.to_delete)
         upd.clean_pycache(main_dir)
-        upd.apply_permissions(main_dir, written, created, sre_uid=params.sre_uid, sre_gid=params.sre_gid)
         upd.write_state(main_dir, upd.UpdateState(
             commit=target.commit, ref=target.ref, updated_at=now.isoformat(timespec='seconds'),
             previous_commit=installed_commit, files=plan.manifest,

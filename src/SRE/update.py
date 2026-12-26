@@ -10,11 +10,14 @@ process of the old one.
 """
 import ast
 import compileall
+import contextlib
+import errno
 import fcntl
 import hashlib
 import http.client
 import json
 import os
+import posixpath
 import re
 import shutil
 import stat
@@ -28,7 +31,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
-from . import params
+from . import params, project_files
 
 GITHUB_ACCEPT = "application/vnd.github+json"
 GITHUB_API_VERSION = "2022-11-28"
@@ -129,6 +132,9 @@ class InstallPlan:
     unchanged: list[str] = field(default_factory=list)
     to_delete: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)      # lab/ outside update_lab_subdirs, symlinks
+    # what is there under lab/ or lib/ where the new version has a directory, and is none the update
+    # may enter (a link, a file): (relative path, what it is); the command refuses to go on
+    blocked: list[tuple[str, str]] = field(default_factory=list)
     manifest: list[str] = field(default_factory=list)     # the files of the next state
     params_src: Path | None = None
 
@@ -405,52 +411,213 @@ def include_member(rel: str) -> bool:
     return True
 
 
-def file_digest(path: Path) -> str:
+def _digest(f) -> str:
     digest = hashlib.sha256()
-    with open(path, 'rb') as f:
-        for chunk in iter(lambda: f.read(DOWNLOAD_CHUNK), b''):
-            digest.update(chunk)
+    for chunk in iter(lambda: f.read(DOWNLOAD_CHUNK), b''):
+        digest.update(chunk)
     return digest.hexdigest()
+
+
+def file_digest(path: Path) -> str:
+    with open(path, 'rb') as f:
+        return _digest(f)
+
+
+# --- the installed tree, by descriptors --------------------------------------------------------
+#
+# `lab/` and `lib/` belong to the sre user, whose rights the code of a lab has, and `sre update`
+# runs as root: no name under them is a thing root can rely on, any of them may be a link, or
+# become one between two calls.  So the installed tree is reached from a descriptor of
+# `main_sre_dir` (root's), one component at a time; under `lab/` and `lib/` no link is followed,
+# and what is done to an entry is done through a descriptor: of the directory that holds it, or of
+# the entry itself.  In root's own trees a link is root's, and is followed as it always was.
+
+_NO_TTY = getattr(os, 'O_NOCTTY', 0)
+#: a directory of root's own trees
+_DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NONBLOCK | _NO_TTY
+#: a directory of `lab/` or `lib/`: never a link put in its place
+_DIRECTORY_OF_THE_ACCOUNT = _DIRECTORY | os.O_NOFOLLOW
+
+A_LINK = "a symbolic link"
+A_FILE = "a file"
+SOMETHING_ELSE = "neither a directory nor a file"
+BLOCKED = ("sre update follows no link under lab/ and lib/, and these entries are where the new "
+           "version has a directory:")
+BLOCKED_END = "remove them and run sre update again (nothing was stopped, nothing was changed)"
+
+
+class InTheWay(OSError):
+    """An entry of the installed tree that is there where a directory is needed, and is none the
+    update may enter: `rel` is its path in the tree, `what` says what it is."""
+
+    def __init__(self, rel: str, what: str):
+        super().__init__(errno.ENOTDIR, f"{what} is in the way", rel)
+        self.rel = rel
+        self.what = what
+
+
+def is_private(rel: str) -> bool:
+    """Whether the relative path *rel* is in `lab/` or `lib/`, the trees of the sre user."""
+    parts = PurePosixPath(rel).parts
+    return bool(parts) and parts[0] in PRIVATE_TOP_DIRS
+
+
+def blocked_message(blocked: list[tuple[str, str]]) -> str:
+    """What the command says when it refuses a tree with entries in the way."""
+    return '\n'.join([BLOCKED] + [f"  {rel}: {what}" for rel, what in blocked] + [BLOCKED_END])
+
+
+@contextlib.contextmanager
+def _tree(main_dir: Path):
+    """A descriptor of the top of a tree, whose own name is root's."""
+    try:
+        fd = os.open(main_dir, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError as e:
+        raise UpdateError(f"cannot open {main_dir}: {e}") from e
+    try:
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _what_is(dir_fd: int, name: str) -> str | None:
+    """What the entry *name* of the directory *dir_fd* is, in words; None for a directory and for
+    a name that is not there."""
+    try:
+        mode = os.stat(name, dir_fd=dir_fd, follow_symlinks=False).st_mode
+    except OSError:
+        return None
+    if stat.S_ISDIR(mode):
+        return None
+    if stat.S_ISLNK(mode):
+        return A_LINK
+    return A_FILE if stat.S_ISREG(mode) else SOMETHING_ELSE
+
+
+def _reach(top_fd: int, rel_dir: str, make=None) -> int:
+    """A descriptor of the directory *rel_dir* of the tree whose top is the directory *top_fd*
+    (`''`: the top itself), for the caller to close.  It is reached one component at a time;
+    under `lab/` and `lib/` no link is followed, `lab` and `lib` themselves included.
+
+    A component that is not there: `FileNotFoundError`, or what *make(parent_fd, name, relative
+    path)* returns, the descriptor of the directory it made.  A component that is there and is
+    no directory (under `lab/` and `lib/`: also a link to one): :class:`InTheWay`."""
+    parts = PurePosixPath(rel_dir).parts
+    if any(part in ('/', '.', '..') for part in parts):
+        raise OSError(errno.EINVAL, "not a path of the tree", rel_dir)
+    flags = _DIRECTORY_OF_THE_ACCOUNT if is_private(rel_dir) else _DIRECTORY
+    fd = os.dup(top_fd)
+    try:
+        for depth, part in enumerate(parts, 1):
+            try:
+                below = os.open(part, flags, dir_fd=fd)
+            except FileNotFoundError:
+                if make is None:
+                    raise
+                below = make(fd, part, '/'.join(parts[:depth]))
+            except OSError:
+                what = _what_is(fd, part)
+                if what is None:
+                    raise
+                raise InTheWay('/'.join(parts[:depth]), what) from None
+            os.close(fd)
+            fd = below
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _same_content(dir_fd: int, name: str, src: Path) -> bool:
+    """Whether the regular file *name* of the directory *dir_fd* has the content of *src*.  It is
+    opened without following a link and without waiting: what is no longer a regular file by
+    then (somebody put something else under the name) is no file with that content."""
+    try:
+        fd = project_files.open_file(name, dir_fd)
+    except OSError:
+        return False
+    with os.fdopen(fd, 'rb') as f:
+        return os.fstat(f.fileno()).st_size == src.stat().st_size and _digest(f) == file_digest(src)
+
+
+_NEW, _UNCHANGED, _CHANGED = 'new', 'unchanged', 'changed'
+
+
+def _state_of(top_fd: int, rel: str, src: Path, blocked: list[tuple[str, str]]) -> str:
+    """What installing *src* as *rel* does to the installed tree: `_NEW` (nothing there, or a
+    link, which the new file replaces), `_UNCHANGED` (the same content) or `_CHANGED`.  Under
+    `lab/` and `lib/`, what is in the way of one of its directories is added to *blocked*."""
+    parent_rel, name = posixpath.split(rel)
+    try:
+        parent = _reach(top_fd, parent_rel)
+    except InTheWay as e:
+        if is_private(rel) and (e.rel, e.what) not in blocked:
+            blocked.append((e.rel, e.what))
+        return _NEW
+    except OSError:
+        return _NEW
+    try:
+        mode = os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode
+        if stat.S_ISLNK(mode):
+            return _NEW
+        return _UNCHANGED if stat.S_ISREG(mode) and _same_content(parent, name, src) else _CHANGED
+    except FileNotFoundError:
+        return _NEW
+    except OSError:
+        return _CHANGED
+    finally:
+        os.close(parent)
+
+
+def _is_installed_file(top_fd: int, rel: str) -> bool:
+    """Whether *rel* is a regular file of the installed tree (under `lab/` and `lib/`: reached
+    without following a link; what a link names is no file of the tree)."""
+    parent_rel, name = posixpath.split(rel)
+    try:
+        parent = _reach(top_fd, parent_rel)
+    except OSError:
+        return False
+    try:
+        return stat.S_ISREG(os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode)
+    except OSError:
+        return False
+    finally:
+        os.close(parent)
 
 
 def plan_install(tree_root: Path, main_dir: Path, manifest: list[str] | None) -> InstallPlan:
     """What the files of the extracted tree *tree_root* do to the installed tree *main_dir*.
     *manifest* lists the files a previous update (or the git index) installed: those absent from
-    the new tree are deleted; None means no deletion."""
+    the new tree are deleted; None means no deletion.  `plan.blocked`: what the sre user's trees
+    hold in the way of a directory of the new version (the command then refuses to go on)."""
     plan = InstallPlan()
     tree_files: set[str] = set()
-    for dirpath, dirnames, filenames in os.walk(tree_root):
-        dirnames[:] = sorted(d for d in dirnames if d != PYCACHE_DIR)
-        for name in sorted(filenames):
-            src = Path(dirpath) / name
-            rel = src.relative_to(tree_root).as_posix()
-            if src.is_symlink() or not src.is_file():
-                plan.skipped.append(rel)
+    with _tree(main_dir) as top:
+        for dirpath, dirnames, filenames in os.walk(tree_root):
+            dirnames[:] = sorted(d for d in dirnames if d != PYCACHE_DIR)
+            for name in sorted(filenames):
+                src = Path(dirpath) / name
+                rel = src.relative_to(tree_root).as_posix()
+                if src.is_symlink() or not src.is_file():
+                    plan.skipped.append(rel)
+                    continue
+                if rel == PARAMS_REL_PATH:
+                    plan.params_src = src
+                    continue
+                if not include_member(rel):
+                    plan.skipped.append(rel)
+                    continue
+                tree_files.add(rel)
+                plan.to_install.append(rel)
+                state = _state_of(top, rel, src, plan.blocked)
+                (plan.new if state == _NEW else plan.unchanged if state == _UNCHANGED else plan.changed).append(rel)
+        if plan.params_src is None:
+            raise UpdateError(f"{PARAMS_REL_PATH} is missing from the downloaded tree")
+        for rel in sorted(set(manifest or [])):
+            if rel in tree_files or not include_member(rel):
                 continue
-            if rel == PARAMS_REL_PATH:
-                plan.params_src = src
-                continue
-            if not include_member(rel):
-                plan.skipped.append(rel)
-                continue
-            tree_files.add(rel)
-            plan.to_install.append(rel)
-            dst = main_dir / rel
-            if dst.is_symlink() or not dst.exists():
-                plan.new.append(rel)
-            elif (dst.is_file() and dst.stat().st_size == src.stat().st_size
-                  and file_digest(dst) == file_digest(src)):
-                plan.unchanged.append(rel)
-            else:
-                plan.changed.append(rel)
-    if plan.params_src is None:
-        raise UpdateError(f"{PARAMS_REL_PATH} is missing from the downloaded tree")
-    for rel in sorted(set(manifest or [])):
-        if rel in tree_files or not include_member(rel):
-            continue
-        path = main_dir / rel
-        if path.is_file() and not path.is_symlink():
-            plan.to_delete.append(rel)
+            if _is_installed_file(top, rel):
+                plan.to_delete.append(rel)
     plan.manifest = sorted(tree_files | {PARAMS_REL_PATH})
     return plan
 
@@ -643,116 +810,164 @@ def backup_params(installed: Path, now: datetime) -> Path:
     return backup
 
 
-def _ensure_parent(dst: Path, main_dir: Path, created: list[str]) -> None:
-    missing = []
-    parent = dst.parent
-    while parent != main_dir and not parent.exists():
-        missing.append(parent)
-        parent = parent.parent
-    for directory in reversed(missing):
-        directory.mkdir(mode=0o755)
-        created.append(directory.relative_to(main_dir).as_posix())
+def owner_and_mode(rel: str, is_dir: bool, executable: bool, sre_uid: int, sre_gid: int) -> tuple[tuple[int, int], int]:
+    """`((uid, gid), mode)` of the path *rel* of the tree, what `scripts/install.sh` gives it:
+    root, world-readable (`a+rX,go-w`), except under lab/ and lib/: the sre user, nothing for the
+    others."""
+    executable = is_dir or executable
+    if is_private(rel):
+        return (sre_uid, sre_gid), (0o750 if executable else 0o640)
+    return (0, 0), (0o755 if executable else 0o644)
 
 
-def apply_plan(plan: InstallPlan, tree_root: Path, main_dir: Path, merged_params: str) -> tuple[list[str], list[str]]:
-    """Move the files of the plan into place (`os.replace`, same filesystem) and write the merged
-    params.py last; returns `(written, created directories)` as relative paths."""
+def _give(fd: int, owner: tuple[int, int], mode: int) -> None:
+    """The owner and the mode of what the descriptor *fd* is open on: never of a name."""
+    os.fchown(fd, owner[0], owner[1])
+    os.fchmod(fd, mode)
+
+
+def _install(source_fd: int, top_fd: int, rel: str, ids: tuple[int, int], give, created: list[str]) -> None:
+    """Move the file *rel* of the extracted tree *source_fd* (a directory of root's alone) to the
+    same place of the installed tree *top_fd*.  It gets its owner and its mode before it moves,
+    through a descriptor of it: once it is under `lab/` or `lib/` its name is the sre user's to
+    change, and nothing is done to that name."""
+    def made(parent_fd: int, name: str, rel_dir: str) -> int:
+        owner, mode = owner_and_mode(rel_dir, True, True, *ids)
+        fd = project_files.make_directory(parent_fd, name, mode)
+        try:
+            give(fd, owner, mode)
+        except BaseException:
+            os.close(fd)
+            raise
+        created.append(rel_dir)
+        return fd
+
+    parent_rel, name = posixpath.split(rel)
+    with contextlib.ExitStack() as stack:
+        source_parent = _reach(source_fd, parent_rel)
+        stack.callback(os.close, source_parent)
+        fd = project_files.open_file(name, source_parent)
+        stack.callback(os.close, fd)
+        parent = _reach(top_fd, parent_rel, make=made)
+        stack.callback(os.close, parent)
+        try:
+            in_place = os.stat(name, dir_fd=parent, follow_symlinks=False).st_mode
+        except FileNotFoundError:
+            in_place = 0
+        if stat.S_ISDIR(in_place):
+            raise UpdateError(f"cannot install {rel}: a directory is in the way")
+        owner, mode = owner_and_mode(rel, False, bool(os.fstat(fd).st_mode & 0o111), *ids)
+        give(fd, owner, mode)
+        os.replace(name, name, src_dir_fd=source_parent, dst_dir_fd=parent)
+
+
+def apply_plan(plan: InstallPlan, tree_root: Path, main_dir: Path, merged_params: str, *,
+               sre_uid: int, sre_gid: int, give=None) -> tuple[list[str], list[str]]:
+    """Move the files of the plan into place (`os.replace`, same filesystem), the merged params.py
+    last, each with the owner and the mode of :func:`owner_and_mode`, like the directories made
+    for them; returns `(written, created directories)` as relative paths.
+
+    Everything is reached by descriptors, and under lab/ and lib/ no link is followed: a link
+    found there where a directory is needed ends the update.  *give(fd, (uid, gid), mode)* sets
+    an owner and a mode (the tests replace it: only root gives a file away)."""
+    give = give or _give
     written: list[str] = []
     created: list[str] = []
-    for rel in plan.to_install:
-        src = tree_root / rel
-        dst = main_dir / rel
-        try:
-            _ensure_parent(dst, main_dir, created)
-            if dst.is_dir() and not dst.is_symlink():
-                raise UpdateError(f"cannot install {rel}: a directory is in the way")
-            os.replace(src, dst)
-        except OSError as e:
-            raise UpdateError(f"cannot install {rel}: {e}") from e
-        written.append(rel)
-    dst = main_dir / PARAMS_REL_PATH
-    tmp = dst.with_name(dst.name + params.update_tmp_prefix.rstrip('-'))
     try:
-        tmp.write_text(merged_params, encoding='utf-8')
-        os.replace(tmp, dst)
+        (tree_root / PARAMS_REL_PATH).write_text(merged_params, encoding='utf-8')
     except OSError as e:
         raise UpdateError(f"cannot install {PARAMS_REL_PATH}: {e}") from e
-    written.append(PARAMS_REL_PATH)
+    with _tree(tree_root) as source, _tree(main_dir) as top:
+        for rel in list(plan.to_install) + [PARAMS_REL_PATH]:
+            try:
+                _install(source, top, rel, (sre_uid, sre_gid), give, created)
+            except InTheWay as e:
+                raise UpdateError(f"cannot install {rel}: {e.rel} is {e.what}"
+                                  + (" (no link is followed under lab/ and lib/)" if is_private(rel) else '')) from e
+            except OSError as e:
+                raise UpdateError(f"cannot install {rel}: {e}") from e
+            written.append(rel)
     return written, created
 
 
-def prune_empty_dirs(main_dir: Path, parents: set[Path]) -> list[str]:
-    """Remove the directories of *parents* (and their parents) that are empty, up to *main_dir*
-    excluded; returns their relative paths."""
+def _prune_empty_dirs(top_fd: int, parents: set[str]) -> list[str]:
+    """Remove the directories of *parents* (relative paths), and their parents, that are empty;
+    returns their relative paths.  A name that is no directory (a link) is left."""
     removed = []
-    for parent in sorted(parents, key=lambda p: len(p.parts), reverse=True):
-        path = parent
-        while path != main_dir and main_dir in path.parents:
+    for parent in sorted(parents, key=lambda p: len(PurePosixPath(p).parts), reverse=True):
+        parts = list(PurePosixPath(parent).parts)
+        while parts:
             try:
-                path.rmdir()
+                holder = _reach(top_fd, '/'.join(parts[:-1]))
             except OSError:
                 break
-            removed.append(path.relative_to(main_dir).as_posix())
-            path = path.parent
+            try:
+                os.rmdir(parts[-1], dir_fd=holder)
+            except OSError:
+                break
+            finally:
+                os.close(holder)
+            removed.append('/'.join(parts))
+            parts.pop()
     return removed
 
 
 def delete_files(main_dir: Path, rel_paths: list[str]) -> list[str]:
-    """Unlink the files (relative paths), prune the directories left empty; returns what was removed."""
+    """Unlink the files (relative paths), prune the directories left empty; returns what was
+    removed.  A file is reached like any other (:func:`_reach`): one whose directory is not there,
+    or is behind a link of lab/ or lib/, is no file of the tree and is left."""
     removed = []
-    parents: set[Path] = set()
-    for rel in rel_paths:
-        path = main_dir / rel
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            continue
-        except OSError as e:
-            raise UpdateError(f"cannot delete {rel}: {e}") from e
-        removed.append(rel)
-        parents.add(path.parent)
-    removed.extend(prune_empty_dirs(main_dir, parents))
+    parents: set[str] = set()
+    with _tree(main_dir) as top:
+        for rel in rel_paths:
+            parent_rel, name = posixpath.split(rel)
+            try:
+                parent = _reach(top, parent_rel)
+            except (FileNotFoundError, InTheWay):
+                continue
+            except OSError as e:
+                raise UpdateError(f"cannot delete {rel}: {e}") from e
+            try:
+                os.unlink(name, dir_fd=parent)
+            except FileNotFoundError:
+                continue
+            except OSError as e:
+                raise UpdateError(f"cannot delete {rel}: {e}") from e
+            finally:
+                os.close(parent)
+            removed.append(rel)
+            if parent_rel:
+                parents.add(parent_rel)
+        removed.extend(_prune_empty_dirs(top, parents))
     return removed
 
 
 def clean_pycache(main_dir: Path, subdirs: tuple[str, ...] = PYCACHE_SUBDIRS) -> list[str]:
+    """Remove every `__pycache__` of the directories *subdirs* of the tree; returns their relative
+    paths.  The trees are walked by descriptors (`project_files.walk`: no link entered), and a
+    `__pycache__` that is a link is removed itself, never what it names."""
     removed = []
-    for sub in subdirs:
-        base = main_dir / sub
-        if not base.is_dir():
-            continue
-        for dirpath, dirnames, _ in os.walk(base):
-            if PYCACHE_DIR in dirnames:
-                target = Path(dirpath) / PYCACHE_DIR
-                shutil.rmtree(target, ignore_errors=True)
-                removed.append(target.relative_to(main_dir).as_posix())
-                dirnames.remove(PYCACHE_DIR)
+    with _tree(main_dir) as top:
+        for sub in subdirs:
+            try:
+                base = _reach(top, sub)
+            except OSError:
+                continue
+            try:
+                for relative, directories, others, dir_fd in project_files.walk(base):
+                    for entries in (directories, others):
+                        for entry in [e for e in entries if e[0] == PYCACHE_DIR]:
+                            entries.remove(entry)
+                            if not (stat.S_ISDIR(entry[1].st_mode) or stat.S_ISLNK(entry[1].st_mode)):
+                                continue
+                            shown = posixpath.join(sub, relative, PYCACHE_DIR)
+                            errors: list[str] = []
+                            project_files.remove_entry(dir_fd, PYCACHE_DIR, shown, errors)
+                            if not errors:
+                                removed.append(shown)
+            finally:
+                os.close(base)
     return removed
-
-
-def apply_permissions(main_dir: Path, written: list[str], created_dirs: list[str], *,
-                      sre_uid: int, sre_gid: int, chown=None, chmod=None) -> None:
-    """What `scripts/install.sh` does, on the paths the update wrote only: root, world-readable
-    (`a+rX,go-w`), except under lab/ and lib/: the sre user, nothing for the others."""
-    chown = chown or os.chown
-    chmod = chmod or os.chmod
-    for rel in list(created_dirs) + list(written):
-        path = main_dir / rel
-        try:
-            st = path.lstat()
-        except OSError:
-            continue
-        is_dir = stat.S_ISDIR(st.st_mode)
-        executable = is_dir or bool(st.st_mode & 0o111)
-        if PurePosixPath(rel).parts[0] in PRIVATE_TOP_DIRS:
-            uid, gid, mode = sre_uid, sre_gid, (0o750 if executable else 0o640)
-        else:
-            uid, gid, mode = 0, 0, (0o755 if executable else 0o644)
-        try:
-            chown(path, uid, gid)
-            chmod(path, mode)
-        except OSError as e:
-            raise UpdateError(f"cannot set the permissions of {rel}: {e}") from e
 
 
 def compile_check(src_dir: Path) -> None:
