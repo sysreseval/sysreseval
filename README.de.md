@@ -39,6 +39,7 @@ Es wird am **IUT d'Orsay, Université Paris-Saclay** entwickelt.
     - ein Markdown-Text, der eine auf den Maschinen auszuführende Aufgabe beschreibt (z. B. *das Netzwerk auf m1 konfigurieren*),
     - ein Formular, dessen Felder bestimmte Fakten erfassen (z. B. *wie groß ist die MTU von `eth0` auf m1?*); Felder können freier Text sein, der durch einen regulären Ausdruck geprüft wird (z. B. eine IPv4-Adresse), eine Auswahlliste oder ein Kontrollkästchen,
     - eine freie mehrzeilige Textantwort.
+    - Zu jeder Frage kann es **Hinweise** geben, die die Studierenden einzeln nacheinander abrufen, wenn sie nicht weiterkommen. Sie sind kostenlos oder kosten einen Teil der Punkte der Frage, je nachdem, was das Labor festlegt (siehe [Hinweise und Abzüge](https://sysreseval.github.io/sysreseval/html/main/features.html#hints-and-penalty-hints)).
   - **Terminals** — eine eingebettete Shell für jede Maschine, mit der sich die Studierenden verbinden dürfen. Ein Labor kann sie als einfache Root-Shells anbieten oder zum Beispiel als `login`-Eingabeaufforderung, die die Studierenden auf ein bestimmtes Benutzerkonto beschränkt.
   - **Maschinen** — eine Statustabelle für jede Maschine: Zustand, NAT-Netzwerk, freigegebene Ports. Die Studierenden können damit separate Terminalsitzungen zu
   einer Maschine öffnen (nützlich, wenn mehrere Terminalsitzungen auf einer Maschine nötig sind)

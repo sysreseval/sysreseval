@@ -40,6 +40,7 @@ Il a été développé à l'**IUT d'Orsay, Université Paris-Saclay**.
     - soit un texte Markdown décrivant une tâche à effectuer sur les machines (par ex. *configurer le réseau sur m1*),
     - soit un formulaire dont les champs capturent des faits précis (par ex. *quel est le MTU de `eth0` sur m1 ?*) ; les champs peuvent être du texte libre validé par une regex (par ex. une adresse IPv4), une liste déroulante ou une case à cocher,
     - soit une réponse libre multi-lignes.
+    - Chacune peut être accompagnée d'**indices**, que l'étudiant prend un par un lorsqu'il est bloqué. Ils sont gratuits ou coûtent une partie des points de la question, selon ce que prévoit le projet (voir [Indices et pénalités](https://sysreseval.github.io/sysreseval/html/main/features.html#hints-and-penalty-hints)).
   - **Terminaux** — un terminal pour chaque machine à laquelle l'étudiant a le droit de se connecter. Ce peut être de simples shells root ou
 par exemple une invite `login` qui restreint l'étudiant à un compte utilisateur particulier.
   - **Machines** — un tableau d'état pour chaque machine : état, réseau NAT, ports exposés. Les étudiants peuvent l'utiliser
