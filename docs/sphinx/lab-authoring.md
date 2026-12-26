@@ -2471,6 +2471,44 @@ requests themselves reuse `http_proxy.http_request()` / `HttpReply`.
 
 Example: `lab/sre/_DRAFT_misc/web-attacks.py`.
 
+### Web access-control helpers (from `/opt/sre/lib/web_access.py`, `web_access_probe.py` and `support_desk.py`)
+
+```python
+import web_access as wa
+from web_access import AppSpec, site_php, fixed_files, schema_sql, site_vhost, photos_vhost
+from web_access import covers_egress_nft, stock_server, partner_server, probe_cmd, parse_probe
+from web_access import idor_alert_reference, sample_access_log, IDOR_ALERT_REFERENCE
+import support_desk as sd
+```
+
+The helpers of the web access-control lab (`lab/sre/_DRAFT_misc/web-attacks2.py`): the flaws a web
+application firewall cannot see (broken access control, CSRF, SSRF, an unrestricted upload, session
+fixation), each part *attack then repair*.  HTTP requests reuse `http_proxy`.
+
+- **The application.** One *site* per part (`wa.SITES`: `orders`, `backoffice`, `account`, `covers`,
+  `photos`, `members`), each its own virtual host, document root, PHP files and database tables, so a
+  mistake in one never changes another.  `AppSpec` holds everything an instance draws (the passwords,
+  and the per-part secret each attack reveals).  `site_php(part, spec, dev=, desk_ip=)` returns the
+  **vulnerable** PHP of a site keyed by its path under the docroot; `fixed_files(part, spec)` the
+  **repaired** files the student writes (shared by the solve states, the solutions and the last hints).
+  `schema_sql(entries)` the database of a machine (one schema and account per site); `secret_file(part)`
+  a per-site secret outside every docroot (part 5's isolation, with `photos_fpm_pool`'s `open_basedir`).
+- **The topology helpers.** `site_vhost(part, dev)` a mod_php virtual host; `photos_vhost(dev, noexec=)`
+  the photos host (PHP through its own FPM pool, `noexec` = the part-5 repair of the upload directory);
+  `covers_egress_nft(partner_ip)` the nftables egress rule of part 4; `stock_server(code)` /
+  `partner_server()` the internal service and the partner CDN (with its open redirect).
+- **The grader.** `probe_cmd(part, spec)` + `parse_probe(out)` run `web_access_probe.py` on the hidden
+  `probe` machine (a stdlib HTTP client that signs in, keeps cookies, reads `Set-Cookie` attributes and
+  submits forms / uploads) and read its JSON facts.  `invoice_ref`, `csrf_page_html`, `fixation_link`
+  build the attack artefacts; `idor_alert_reference(log, threshold)` + `sample_access_log(...)` are the
+  bonus detector's reference and sample log, `IDOR_ALERT_REFERENCE` the detector the solution writes.
+- **The victim's browser.** `support_desk.install_desk(ns, machine, login_urls)` runs a help desk on a
+  hidden machine: a page queues a link, and a worker drives `firefox-esr --headless` as a signed-in
+  support agent to open it — the real logged-in victim of the CSRF and session-fixation parts.  The
+  browser runs only while a ticket is waiting; the grading never depends on it.
+
+Example: `lab/sre/_DRAFT_misc/web-attacks2.py`.
+
 ### Zeek and Cowrie helpers (from `/opt/sre/lib/zeek.py`, `/opt/sre/lib/cowrie.py` and `/opt/sre/lib/incident_pcap.py`)
 
 ```python
