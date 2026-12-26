@@ -129,6 +129,7 @@
   },
   "_HIDDEN_no_hints": null,
   "_HIDDEN_with_numerical_grades": null,
+  "_HIDDEN_with_numerical_grades_and_hints_level_1": null,
   "_HIDDEN_with_numerical_grades_and_penalty_hints": null,
   "@subtitle linux-admin": {
     "en": "Linux system administration",
