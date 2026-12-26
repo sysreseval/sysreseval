@@ -468,7 +468,12 @@ def lab_module():
 # return module, lab_name, running_lab_name, current_srelab_file
 #
 def set_lab_dir_and_import_module(start_projet=False, lab_cli_arg=None, path=None, running_lab_name=None,
-                                  lab_settings=True):
+                                  lab_settings=True, for_a_student_at_the_host=False):
+    """*for_a_student_at_the_host* (a new project named by *lab_cli_arg*): the project is asked
+    by a student at the host itself (`student_at_the_host`), who starts the labs of their list
+    alone (``sre list``): a hidden lab (a component of its name holding one of
+    ``params.exam_only_affix``) is for them a lab that does not exist, told by the same line,
+    so that a name cannot be tested.  Everybody else names any lab of the lab directory."""
     if start_projet:
         if (lab_cli_arg is None and path is None) or (lab_cli_arg is not None and path is not None) or (
                 running_lab_name is not None):
@@ -484,8 +489,9 @@ def set_lab_dir_and_import_module(start_projet=False, lab_cli_arg=None, path=Non
             if not os.path.isfile(current_srelab_file):
                 error_quit(f"the file '{current_srelab_file}' does not exist")
         else:
-            # we use lab_name
-            lab_list = get_lab_list(include_exam_only_labs=True)
+            # we use lab_name: a lab of the list of the caller, the hidden labs being in the
+            # list of everybody but a student at the host
+            lab_list = get_lab_list(include_exam_only_labs=not for_a_student_at_the_host)
             if lab_cli_arg not in lab_list:
                 error_quit(f"lab '{lab_cli_arg}' does not exist")
             lab_name = params.get_lab_name_from_cli_arg(lab_cli_arg, is_path=False)

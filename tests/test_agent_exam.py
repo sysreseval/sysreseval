@@ -465,11 +465,15 @@ async def terminal_gone(ws, timeout=5.0):
 
 
 def start_by_hand(h: Harness, lab: str = 'sre/dhcp.py', login: str = 'alice') -> str:
-    """A project started outside the agent (the Qt GUI of the student): not managed."""
-    env = {'PATH': '/usr/bin:/bin', 'SRE_PUB_DIR': str(h.pub), 'LOGNAME': 'root', 'SUDO_USER': login,
-           'USER_USERNAME': login}
-    completed = subprocess.run([sys.executable, '-W', 'ignore', str(A.MOCK), '--user', 'start', lab],
-                               capture_output=True, env=env, timeout=60)
+    """A project started outside the agent (the Qt GUI of the student): not managed.  A hidden
+    lab (an exam-only one) is not started by a student by its name: its project is the one
+    `sre pre-start-exam` makes for them, which the fake sre does not know, so it is started
+    by a privileged call in the name of the student (their project, a local one)."""
+    hidden = any(affix in part for part in lab.split('/') for affix in params.exam_only_affix)
+    env = {'PATH': '/usr/bin:/bin', 'SRE_PUB_DIR': str(h.pub)}
+    env.update({'LOGNAME': login} if hidden else {'LOGNAME': 'root', 'SUDO_USER': login, 'USER_USERNAME': login})
+    completed = subprocess.run([sys.executable, '-W', 'ignore', str(A.MOCK)] + ([] if hidden else ['--user'])
+                               + ['start', lab], capture_output=True, env=env, timeout=60)
     assert completed.returncode == 0, completed.stderr.decode()
     for line in completed.stderr.decode().splitlines():
         event = json.loads(line)

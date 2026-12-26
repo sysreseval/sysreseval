@@ -225,8 +225,9 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
     the project gets the first engine of the host that its lab accepts.
     *by_a_student_at_the_host*: the start is asked by a student at the host itself
     (`utils.student_at_the_host`, what `sre start` passes), for whom a lab that sets
-    ``disable_local_run`` is refused.  The labs of an exam are started without it
-    (`sre pre-start-exam`): whoever set the exam chose them.
+    ``disable_local_run`` is refused, and a hidden lab (``params.exam_only_affix``) is a lab
+    that does not exist.  The labs of an exam are started without it (`sre pre-start-exam`):
+    whoever set the exam chose them.
     *data_file*: the ``data.json`` of a project, or an archive of an evaluation (`sre start
     -d`): the new project gets those data, with their flavor, in place of drawn ones."""
     # read first: root may be given up for good when the lab is imported
@@ -236,9 +237,9 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
                                                                                        lab_cli_arg=None,
                                                                                        path=Path(lab_cli_arg).resolve())
     else:
-        module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(start_projet=True,
-                                                                                       lab_cli_arg=lab_cli_arg,
-                                                                                       path=None)
+        module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(
+            start_projet=True, lab_cli_arg=lab_cli_arg, path=None,
+            for_a_student_at_the_host=by_a_student_at_the_host)
     debug_project = bool(getattr(SRE.args, 'debug_project', False)
                          or getattr(SRE.args, 'debug_web_project', False))
     # What the script of the lab adjusts for this project (its attribute adjust_parameters), set

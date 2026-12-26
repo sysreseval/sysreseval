@@ -552,11 +552,41 @@ class TestStart:
         assert info['instructor_mode'] is True and info['debug_project'] is False
         assert [m['name'] for m in info['machines']] == ['m1', 'm2']   # hidden machines stay hidden
 
-    def test_exam_only_lab_starts_in_user_mode(self, pub):
-        """`sre start` checks the name against every lab, the exam-only ones included (an exam
-        project is started by its exact name)."""
-        running_lab_name = start_project(pub, 'sre/_EXAM_/exam1.py')
+    def test_a_hidden_lab_does_not_exist_for_a_student_at_the_host(self, pub):
+        """Like the real CLI: `start` and `restore` take a hidden lab (an exam-only one) from
+        everybody but a student at the host (user mode, not run by the web agent), who reads the
+        line of a name that names nothing; the web agent, which checks the lab itself, and a
+        privileged caller start it."""
+        hidden, web = 'sre/_EXAM_/exam1.py', {'SRE_ORIGIN': 'web'}
+
+        def said(completed):
+            return completed.returncode, completed.stderr.decode(), events(completed)
+
+        assert said(run_mock(pub, 'start', hidden)) == (1, f"sre: lab '{hidden}' does not exist\n", [])
+        # ... which is what a name that names nothing gives, to that student and to anybody else
+        for user in (True, False):
+            assert said(run_mock(pub, 'start', 'sre/_EXAM_/none.py', user=user)) == (
+                1, "sre: lab 'sre/_EXAM_/none.py' does not exist\n", [])
+        # sudo ran the command: what the environment says of the origin is the student's
+        claimed = {**web, 'SUDO_COMMAND': f'{params.sre_exe} --user start {hidden}'}
+        assert said(run_mock(pub, 'start', hidden, extra_env=claimed)) == (
+            1, f"sre: lab '{hidden}' does not exist\n", [])
+        assert not (pub / 'projects').exists()
+        # the web agent for a browser user, and a privileged caller
+        running_lab_name = start_project(pub, hidden, extra_env=web)
         assert params.get_lab_name_from_running_lab_name(running_lab_name) == 'sre@_EXAM_@exam1.py'
+        start_project(pub, hidden, user=False)
+        # a save of such a project: restored by the web agent and by a privileged caller, not by
+        # a student at the host
+        saved = run_mock(pub, 'save', running_lab_name, extra_env=web).stdout
+        assert saved.startswith(params.save_file_magic)
+        assert said(run_mock(pub, 'restore', params.save_stdio_arg, input=saved)) == (
+            1, f"sre: lab '{hidden}' does not exist\n", [])
+        assert said(run_mock(pub, 'restore', params.save_stdio_arg, input=saved, extra_env=claimed))[0] == 1
+        assert len(list((pub / 'projects').iterdir())) == 2
+        assert run_mock(pub, 'restore', params.save_stdio_arg, input=saved, extra_env=web).returncode == 0
+        assert run_mock(pub, 'restore', params.save_stdio_arg, input=saved, user=False).returncode == 0
+        assert len(list((pub / 'projects').iterdir())) == 4
 
     def test_set_flavor_name_in_privileged_mode(self, pub):
         running_lab_name = start_project(pub, '--set-flavor-name', 'hard', FIRST_LAB, user=False,

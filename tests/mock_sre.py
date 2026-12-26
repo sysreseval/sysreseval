@@ -20,7 +20,9 @@ Environment variables (all optional but the first):
   MOCK_LAB_LIST       JSON list of the lab names `list` prints (default DEFAULT_LAB_LIST); the
                       exam-only ones (a component holding one of params.exam_only_affix, like
                       `sre/_EXAM_/exam1.py` of the default) only with `--include-exam-only`
-                      (privileged only, like the real CLI; `start` accepts them in user mode too);
+                      (privileged only, like the real CLI); `start` and `restore` take them from
+                      everybody but a student at the host (user mode, not run by the web agent),
+                      for whom they do not exist, like the real CLI;
                       `list --with-titles` prints their tree in display order like the real CLI
                       (the directory entries included, every entry in the "name" mode)
   MOCK_LAB_READMES    JSON {directory: {language: markdown}} of the README texts
@@ -964,7 +966,8 @@ class Mock:
         is_path = bool(args.path) or bool(args.debug_project)
         if is_path and self.user_mode:
             error_quit("--user and --path options are mutually exclusive")
-        if not is_path and args.lab not in self.lab_list(include_exam_only=True):
+        # as the real command: a hidden lab does not exist for a student at the host
+        if not is_path and args.lab not in self.lab_list(include_exam_only=not self.student_at_the_host()):
             error_quit(f"lab '{args.lab}' does not exist")
         self.refuse_local_run(args.lab)
         engine = self.engine_of_new_project(args.lab, args.engine)
@@ -1404,8 +1407,8 @@ class Mock:
         if is_path and self.user_mode:
             error_quit("this save file refers to a lab outside the lab directory; restoring it requires privileges")
         # as the real command: the exam-only labs too, in user mode as well (what the web agent
-        # checks itself before a restore)
-        if not is_path and lab_cli_arg not in self.lab_list(include_exam_only=True):
+        # checks itself before a restore), but for a student at the host
+        if not is_path and lab_cli_arg not in self.lab_list(include_exam_only=not self.student_at_the_host()):
             error_quit(f"lab '{lab_cli_arg}' does not exist")
         if self.env.get(ENV_NO_SAVE_RESTORE):
             error_quit(NO_SAVE_RESTORE_MESSAGE)

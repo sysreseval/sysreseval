@@ -290,12 +290,15 @@ why the lab is hidden. The capitals and both underscores count: `ssh_EXAM_final.
 - **A Python file that is no lab**, such as the script of *Other rules for some students* above, would
   be listed like one: put it in a hidden directory.
 
-Root starts and checks a hidden lab by its name (`sre start`, `sre check`). On the portal, the
-instructors find the hidden labs on the Open page once *Debug mode* is chosen.
+**A student does not start a hidden lab, even with its exact name.** The portal refuses it outside an
+exam. At a workstation, `sre start` answers that the lab does not exist, in the words it has for a
+name that names nothing, so a name cannot be tested; `sre restore` answers the same to a save file of
+a hidden lab. The one project of a hidden lab a student gets is the one of an exam that names it.
 
-**Hidden is not locked.** The portal refuses a hidden lab to a student outside an exam, but at a
-workstation a student who knows its exact name can start it from the command line. Give an exam a
-name that cannot be guessed, or copy its file to the hosts shortly before.
+Root starts and checks a hidden lab by its name (`sre start`, `sre check`). So do the instructors of
+the host, the users of `admin_uids` and the members of the groups of `admin_gids` in `params.py`,
+from a terminal (`sre-wrapper start <name>`): the *Open project* dialog lists no hidden lab. On the
+portal, the instructors find the hidden labs on the Open page once *Debug mode* is chosen.
 
 ### Titles, order and groups: `titles.json`
 

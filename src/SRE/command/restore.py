@@ -286,8 +286,9 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
     *from_a_file_of_the_user*: the stream is a file a student gives (a user-mode restore from
     stdin that is not the web agent's), which a lab may refuse (``allow_local_save_restore =
     False``).  *by_a_student_at_the_host*: the restore is asked by a student at the host itself
-    (`utils.student_at_the_host`), for whom a lab that sets ``disable_local_run`` is refused:
-    the new project would be one started here.  *full_images*: a privileged caller accepts a
+    (`utils.student_at_the_host`), for whom a lab that sets ``disable_local_run`` is refused,
+    and a hidden lab (``params.exam_only_affix``) is a lab that does not exist: the new project
+    would be one started here.  *full_images*: a privileged caller accepts a
     file that holds whole images (``--full-images``).  A *source* with a ``drain()`` (a saved
     project of the store) is read to its end and checked before anything is started.
 
@@ -318,7 +319,8 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
                     start_projet=True, lab_cli_arg=None, path=lab_path)
             else:
                 module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(
-                    start_projet=True, lab_cli_arg=lab_cli_arg, path=None)
+                    start_projet=True, lab_cli_arg=lab_cli_arg, path=None,
+                    for_a_student_at_the_host=by_a_student_at_the_host)
             if not getattr(module_rvlab, 'allow_save_restore', False):
                 error_quit("save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)")
             if from_a_file_of_the_user and not local_save_restore_allowed(module_rvlab):

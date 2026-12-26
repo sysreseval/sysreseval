@@ -187,6 +187,8 @@ This is how you keep an exam lab invisible until it appears in `exam.json`:
 
 `sre set-exam --labs ...` and all the commands from privileged users (`sre start...`) accept hidden labs of course.
 
+A student does not start a hidden lab outside an exam, even with its exact name: at a workstation `sre start` (and `sre restore`, for a save file of such a lab) answers `lab '<name>' does not exist`, the line of a name that names nothing, so that the name of an exam cannot be tested beforehand; the portal refuses it too. During the exam the project is the one `sre pre-start-exam` starts (the GUI runs it for the student), and every later command on that project works as for any lab. The instructors of the host (`admin_uids` / `admin_gids` of `params.py`) start a hidden lab by its name, as root does.
+
 ---
 
 ## Post-exam workflow

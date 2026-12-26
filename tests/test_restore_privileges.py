@@ -455,6 +455,40 @@ class TestWhereRootIsGivenUpBeforeALab:
         assert apart.made == []
         _nothing_is_left(apart)
 
+    # -- a hidden lab: for a student at the host, a lab that does not exist --
+
+    def naming_a_hidden_lab(self, here, monkeypatch, mock_sre_args) -> str:
+        """The save file, naming a twin of its lab that the lab directory hides, to restore in
+        user mode; the name of that lab."""
+        labs = here.file.parent / 'labs'
+        (labs / '_HIDDEN_').mkdir()
+        (labs / '_HIDDEN_' / 'shared.py').write_text((labs / 'shared.py').read_text())
+        monkeypatch.setattr(params, 'lab_dir', str(labs))
+        magic, header, payload = here.file.read_bytes().split(b'\n', 2)
+        meta = {**json.loads(header), params.save_meta_lab_name: '_HIDDEN_@shared.py'}
+        here.file.write_bytes(magic + b'\n' + json.dumps(meta).encode() + b'\n' + payload)
+        mock_sre_args.user = True
+        return '_HIDDEN_/shared.py'
+
+    def test_a_hidden_lab_does_not_exist_for_a_student_at_the_host(self, apart, monkeypatch, mock_sre_args, capfd):
+        """Said where the file of the lab would have been read, by the child that gave root up,
+        and before the command made anything."""
+        name = self.naming_a_hidden_lab(apart, monkeypatch, mock_sre_args)
+        with pytest.raises(SystemExit) as ended:
+            self.restore(apart, by_a_student_at_the_host=True)
+        assert (ended.value.code, capfd.readouterr().err) == (1, f"sre: lab '{name}' does not exist\n")
+        assert apart.trace().splitlines() == ['root given up for good: a child', 'import: a child']
+        assert apart.made == [] and apart.undeployed == []
+        _nothing_is_left(apart)
+
+    def test_a_hidden_lab_is_restored_for_anybody_else(self, apart, monkeypatch, mock_sre_args):
+        """In user mode too: the web agent, an instructor of the host."""
+        self.naming_a_hidden_lab(apart, monkeypatch, mock_sre_args)
+        new = self.restore(apart)
+        assert params.get_lab_name_from_running_lab_name(new) == '_HIDDEN_@shared.py'
+        assert _project_dirs() == sorted([apart.saved, new])
+        assert apart.steps() == ['root given up for good', 'import', 'deploy']
+
     # -- the archive of the machines: read, and written again for the engine, where the lab runs --
 
     def noting(self, tmp_path):
