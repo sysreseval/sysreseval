@@ -463,7 +463,8 @@
       "fr"
     ],
     "web-attacks2.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "web-hosting.py": [
       "en",
@@ -714,7 +715,8 @@
     "fr": "Sécurité des applications web : attaques et WAF"
   },
   "web-attacks2.py": {
-    "en": "Web application security 2: access control and sessions"
+    "en": "Web application security 2: access control and sessions",
+    "fr": "Sécurité des applications web 2 : contrôle d'accès et sessions"
   },
   "dos.py": {
     "en": "Denial of service: capped attacks and their mitigations",
