@@ -1173,7 +1173,12 @@ an instructor sees every save. Off by default.
 gives the Qt GUI its *Save Project* menu (see [Lab Authoring](lab-authoring.md)); a lab with a
 `save_key` is saved encrypted, as there. What is saved is what `sre save` saves: the files the
 machines changed since their image, the answers, the shared directory and the data of the lab,
-not the running processes (the lab's `restore` state starts its daemons again).
+not the running processes (the lab's `restore` state starts its daemons again). A saved project
+is restored on any host of the pool: each machine comes back on the image it was saved from,
+fetched when that host lacks it, as long as it is an image of the repository the lab gives the
+machine today (`sysreseval/base13`, whatever the version). A save made before a lab moved to an
+image of another repository is no longer restored from the web site; `sre restore --store <id>
+--owner <login>` as root restores it.
 
 **Where.** In a directory every pool host mounts at the same place, usually an NFS volume. The
 portal holds no file and mounts nothing: it asks one of the hosts for the list, and a restore is
@@ -3450,6 +3455,21 @@ What an instructor gets:
   hints with the button like a student. In such a project of a lab that ignores its hints
   (`no_hints = True`), the *Instructor mode* button still shows their texts, and there is no
   button to take one; the projects of that lab count for nothing in the Hints column.
+- **The parameters a script adjusted for a project.** A lab may name a script that decides,
+  when a project starts, some of its parameters for that project alone (numerical grades or
+  letters, the levels of the hints offered, the flavor…: `adjust_parameters`, see
+  [Parameters adjusted at the start of a project](lab-authoring.md#parameters-adjusted-at-the-start-of-a-project-adjust_parameters)).
+  The evaluation detail of the Watch page and the detail of an evaluation of the Archives
+  page then end with a table **Parameters adjusted at the start of the project**: one row per
+  parameter with its value, the flavor when the project started with the one of the script,
+  and the path of the script under it. The view of an archive file shows the same record with
+  the grades, and the spreadsheets of the Archives page have the column of `sre sheet` and
+  `sre outline`. An evaluation of a project nothing was adjusted for shows nothing there.
+  This is for the instructors alone: a student sees what the parameters do, never that a
+  script chose them (*Security* below). The script is told the login of the user, that the
+  project is one of the web site (`origin`), whether an instructor starts it (instructor
+  mode, debug mode, a chosen engine) and whether it is the project of an exam; it is not
+  told the role nor the groups the portal knows for the user.
 - **Focus student on project**: the toggle button of a student's project page (off by default)
   brings the student to what the instructor is looking at. While it is on, every page of the
   student that does not show the project goes to it (now, and any page they open later: the
@@ -4021,6 +4041,19 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   machine) is private whatever the page asks, since a shared session is joined without the
   device check. The operations log of an instructor-mode
   project goes to the subscribers allowed to read it only.
+- **What a script adjusted for a project is never sent to a student.** The record of a project
+  whose lab adjusts its parameters by a script (`.private/adjusted_parameters.json`: the
+  parameters, the flavor, the path of the script) says which conditions a student was given,
+  and by which rule. It reaches the web site in the archives alone: the agent sends it with
+  the summary of an archive in the three answers only instructors get (`last_eval` of the
+  rows of `GET /v1/projects?all=1`, `GET /v1/projects/{rln}/evaluation`,
+  `GET /v1/evaluations`: each *instructors only*, 403 for anybody else) and in the records
+  the portal collects with its own token. The description of a project, its events, the result
+  of a self-evaluation, the answers of the hints and the lists a student gets hold nothing of
+  it, for the owner, a participant of a shared project and a student watching a presentation
+  alike; the detail of an evaluation of the Archives page and the archive files are behind
+  the portal's *instructors only* too.
+
 - **The `Data` of a lab is never sent to a student.** `data.json` holds the secrets of a lab
   (passwords, keys, expected values). One route sends it, `GET /v1/projects/{rln}/data` of the
   agent, for the Data tab of a debug project, and nothing else carries it: the description of

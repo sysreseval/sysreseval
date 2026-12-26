@@ -227,6 +227,7 @@
 <li class="toctree-l3"><a class="reference internal" href="#what-the-student-sees">What the student sees</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#hints-that-cost-points">Hints that cost points</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#the-same-labs-with-other-rules">The same labs with other rules</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#other-rules-for-some-students">Other rules for some students</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#a-lab-started-twice">A lab started twice</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#what-the-instructor-sees">What the instructor sees</a></li>
 </ul>
@@ -236,6 +237,13 @@
 <li class="toctree-l3"><a class="reference internal" href="#two-browsers-on-the-same-project">Two browsers on the same project</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#one-student-saves-another-restores">One student saves, another restores</a></li>
 <li class="toctree-l3"><a class="reference internal" href="#what-the-instructor-sets-up">What the instructor sets up</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#organising-the-list-of-labs">Organising the list of labs</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#hidden-labs-and-directories">Hidden labs and directories</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#titles-order-and-groups-titles-json">Titles, order and groups: <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#other-rules-for-the-labs-of-a-directory-attributes">Other rules for the labs of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
 </ul>
 </li>
 </ul>
@@ -422,6 +430,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-details-of-a-lab-its-languages-save-and-restore">The details of a lab: its languages, save and restore</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#a-lab-started-from-the-web-site-only">A lab started from the web site only</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes">The flavor and the attributes of a lab in its directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;flavors&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#parameters-adjusted-at-the-start-of-a-project-adjust-parameters">Parameters adjusted at the start of a project: <code class="docutils literal notranslate"><span class="pre">adjust_parameters</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-order-of-a-directory-sort">The order of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;sort&quot;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#groups-of-a-manual-order-subtitles">Groups of a manual order: subtitles</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
@@ -540,7 +549,7 @@
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-stop-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">stop</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-stop-all"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">stop-all</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-save-o-file-full-images-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">save</span> <span class="pre">[-o</span> <span class="pre">&lt;file&gt;]</span> <span class="pre">[--full-images]</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-restore-instructor-mode-engine-engine-save-file"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">restore</span> <span class="pre">[--instructor-mode]</span> <span class="pre">[--engine</span> <span class="pre">&lt;engine&gt;]</span> <span class="pre">&lt;save_file</span> <span class="pre">|</span> <span class="pre">-&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-restore-instructor-mode-engine-engine-full-images-save-file"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">restore</span> <span class="pre">[--instructor-mode]</span> <span class="pre">[--engine</span> <span class="pre">&lt;engine&gt;]</span> <span class="pre">[--full-images]</span> <span class="pre">&lt;save_file</span> <span class="pre">|</span> <span class="pre">-&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-saves-list-delete-id"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">saves</span> <span class="pre">list</span> <span class="pre">|</span> <span class="pre">delete</span> <span class="pre">&lt;id&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-wipe"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">wipe</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-wipe-local"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">wipe-local</span></code></a></li>
@@ -558,7 +567,7 @@
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-status"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">status</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-set-drain-and-sre-remove-drain"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">set-drain</span></code> and <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">remove-drain</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-eval-all-display-grades-no-display-grades"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">eval-all</span> <span class="pre">[--display-grades</span> <span class="pre">/</span> <span class="pre">--no-display-grades]</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-check-p-lab-state"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span> <span class="pre">[-p]</span> <span class="pre">&lt;lab&gt;</span> <span class="pre">[&lt;state&gt;]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-check-p-lab-state-for-user-login"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span> <span class="pre">[-p]</span> <span class="pre">&lt;lab&gt;</span> <span class="pre">[&lt;state&gt;]</span> <span class="pre">[--for-user</span> <span class="pre">&lt;login&gt;]…</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-watch-timeout-sec-interval-sec-h-regexp-s-time-l-dir"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span> <span class="pre">[--timeout</span> <span class="pre">&lt;sec&gt;]</span> <span class="pre">[--interval</span> <span class="pre">&lt;sec&gt;]</span> <span class="pre">[-H</span> <span class="pre">&lt;regexp&gt;]</span> <span class="pre">[-S</span> <span class="pre">&lt;time&gt;]</span> <span class="pre">[-L]</span> <span class="pre">&lt;dir…&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-preload-images-random-delay-sec-progress-engine-engine-from-other-stores-uid-ranges-n-min-free-space-size-file-or-dir"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">preload-images</span> <span class="pre">[--random-delay</span> <span class="pre">&lt;sec&gt;]</span> <span class="pre">[--progress]</span> <span class="pre">[--engine</span> <span class="pre">&lt;engine&gt;]…</span> <span class="pre">[--from-other-stores]</span> <span class="pre">[--uid-ranges</span> <span class="pre">&lt;N&gt;]</span> <span class="pre">[--min-free-space</span> <span class="pre">&lt;size&gt;]</span> <span class="pre">&lt;file_or_dir…&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-make-titles-o-file-r-d-k-directory"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span> <span class="pre">[-o</span> <span class="pre">&lt;file&gt;</span> <span class="pre">|</span> <span class="pre">-r]</span> <span class="pre">[-d]</span> <span class="pre">[-k]</span> <span class="pre">&lt;directory&gt;</span></code></a></li>
@@ -616,6 +625,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="internals.html#dynamic-module-loading">Dynamic module loading</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="internals.html#what-the-directory-of-a-lab-gives-it">What the directory of a lab gives it</a></li>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#what-the-script-of-a-lab-adjusts-for-a-project">What the script of a lab adjusts for a project</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="internals.html#data-serialization">Data serialization</a></li>
@@ -673,8 +683,9 @@
           <section id="features">
 <h1>Features<a class="headerlink" href="#features" title="Link to this heading">¶</a></h1>
 <p>This page presents, use by use, what the labs offer beyond their questions and their evaluation:
-the hints and what they may cost, and the ways several students can work on one project. It says
-what each feature does and when to choose it; the details are in the reference pages it links to.</p>
+the hints and what they may cost, the ways several students can work on one project, and how an
+instructor organises the list of labs. It says what each feature does and when to choose it; the
+details are in the reference pages it links to.</p>
 <section id="hints-and-penalty-hints">
 <h2>Hints and penalty hints<a class="headerlink" href="#hints-and-penalty-hints" title="Link to this heading">¶</a></h2>
 <p>A question may come with <strong>hints</strong>, which the student asks for one at a time when stuck. The author
@@ -767,8 +778,29 @@ directory with hints that cost points:</p>
 <p><code class="docutils literal notranslate"><span class="pre">hint_penalties_by_order</span></code> links each graded element to the questions written just before it, for labs
 whose elements do not name their question. To turn the hints off, for an exam built on a lab that has
 some for instance, write <code class="docutils literal notranslate"><span class="pre">&quot;no_hints&quot;:</span> <span class="pre">true</span></code> there, or <code class="docutils literal notranslate"><span class="pre">no_hints</span> <span class="pre">=</span> <span class="pre">True</span></code> in the lab file. During an exam
-the hints otherwise work as they do outside one. See
-<a class="reference internal" href="lab-authoring.html#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes"><span class="std std-ref">the attributes a directory gives its labs</span></a>.</p>
+the hints otherwise work as they do outside one. What else a directory can change is in
+<a class="reference internal" href="#other-rules-for-the-labs-of-a-directory-attributes">Other rules for the labs of a directory</a> below.</p>
+</section>
+<section id="other-rules-for-some-students">
+<h3>Other rules for some students<a class="headerlink" href="#other-rules-for-some-students" title="Link to this heading">¶</a></h3>
+<p>A directory of labs gives everybody the same rules. A lab, or a whole directory through its
+<code class="docutils literal notranslate"><span class="pre">titles.json</span></code>, may also name a small Python script that is run when a project starts and decides the
+rules of that project alone, from the login of its user, the place it is started from, the date, or
+anything else the script looks at:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="k">def</span><span class="w"> </span><span class="nf">adjust_parameters</span><span class="p">(</span><span class="n">context</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">context</span><span class="o">.</span><span class="n">user</span> <span class="ow">in</span> <span class="n">FIRST_GROUP</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;no_mark_on_self_grade&quot;</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span> <span class="s2">&quot;max_hint_level&quot;</span><span class="p">:</span> <span class="mi">1</span><span class="p">}</span>   <span class="c1"># points, and the first hint only</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;no_hints&quot;</span><span class="p">:</span> <span class="kc">True</span><span class="p">}</span>                                           <span class="c1"># letters, no hint</span>
+</pre></div>
+</div>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">&quot;@attributes&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;*&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;adjust_parameters&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;../_HIDDEN_tools/conditions.py&quot;</span><span class="p">}}}</span>
+</pre></div>
+</div>
+<p>What the script answers holds for the whole life of the project and is recorded in each of its
+archives, so every grade can be read with the conditions it was obtained under; the students are not
+told. <code class="docutils literal notranslate"><span class="pre">max_hint_level</span></code> is also an attribute of its own: <code class="docutils literal notranslate"><span class="pre">max_hint_level</span> <span class="pre">=</span> <span class="pre">1</span></code> in a lab file or a
+<code class="docutils literal notranslate"><span class="pre">titles.json</span></code> offers the first level of each question and no other. See
+<a class="reference internal" href="lab-authoring.html#parameters-adjusted-at-the-start-of-a-project-adjust-parameters"><span class="std std-ref">Parameters adjusted at the start of a project</span></a>.</p>
 </section>
 <section id="a-lab-started-twice">
 <h3>A lab started twice<a class="headerlink" href="#a-lab-started-twice" title="Link to this heading">¶</a></h3>
@@ -789,6 +821,9 @@ hint taken and when.</p></li>
 <li><p>The spreadsheets of <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">sheet</span></code> and <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">outline</span></code> have columns for the hints, the points they removed
 and the grade without them. The PDF reports, which are given to the students, show the hints taken
 and their penalties, never the grade without hints.</p></li>
+<li><p>For a project whose rules a script adjusted, the detail of an evaluation on both pages, <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">cat</span></code>, the
+grades screen of <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span></code> and a column of the spreadsheets tell what was adjusted. The PDF reports
+do not.</p></li>
 </ul>
 </section>
 </section>
@@ -952,6 +987,148 @@ and <a class="reference internal" href="web.html#user-groups"><span class="std s
 <a class="reference internal" href="lab-authoring.html#module-level-attributes"><span class="std std-ref">Module-level Attributes</span></a> for the lab files.</p>
 </section>
 </section>
+<section id="organising-the-list-of-labs">
+<h2>Organising the list of labs<a class="headerlink" href="#organising-the-list-of-labs" title="Link to this heading">¶</a></h2>
+<p>The students choose a lab in a tree, the same in the <em>Open project</em> dialog of the GUI and on the Open
+page of the web portal: the directories and files of <code class="docutils literal notranslate"><span class="pre">/opt/sre/lab/</span></code>. Every <code class="docutils literal notranslate"><span class="pre">.py</span></code> file put there is
+listed. Three things, all in the tree itself, decide what the students see of it:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>To</p></th>
+<th class="head"><p>Use</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p>Keep a lab, or a whole directory, out of the list</p></td>
+<td><p>a word such as <code class="docutils literal notranslate"><span class="pre">_HIDDEN_</span></code> in its name</p></td>
+</tr>
+<tr class="row-odd"><td><p>Choose the titles and the order, or give the labs of a directory other rules</p></td>
+<td><p>a <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> in the directory</p></td>
+</tr>
+<tr class="row-even"><td><p>Say a few words about a directory</p></td>
+<td><p>a <code class="docutils literal notranslate"><span class="pre">README.md</span></code> in the directory</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span>/opt/sre/lab/
+├── README.md                shown when the list opens
+├── titles.json              the titles of s4 and sre, the order of the tree
+├── s4/                      a course
+│   ├── README.md            shown when s4 is opened
+│   ├── titles.json          the titles, the order and the rules of the labs of s4
+│   ├── dhcp.py              a link to ../sre/dhcp.py
+│   ├── static_routing.py    a link to ../sre/static_routing.py
+│   └── _EXAM_routing.py     not listed
+├── _HIDDEN_tools/           not listed, nor anything in it
+└── sre/                     the shipped labs
+</pre></div>
+</div>
+<p>Make your own directories beside <code class="docutils literal notranslate"><span class="pre">sre/</span></code>, not in it: <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">update</span></code> replaces that one, its <code class="docutils literal notranslate"><span class="pre">titles.json</span></code>
+included.</p>
+<section id="hidden-labs-and-directories">
+<h3>Hidden labs and directories<a class="headerlink" href="#hidden-labs-and-directories" title="Link to this heading">¶</a></h3>
+<p>A lab is left out of the list when its name, or the name of a directory above it, contains <code class="docutils literal notranslate"><span class="pre">_HIDDEN_</span></code>,
+<code class="docutils literal notranslate"><span class="pre">_DRAFT_</span></code>, <code class="docutils literal notranslate"><span class="pre">_EXAM_</span></code>, <code class="docutils literal notranslate"><span class="pre">_OLD_</span></code> or <code class="docutils literal notranslate"><span class="pre">_TESTS_</span></code>. The five words do the same thing; they only tell the reader
+why the lab is hidden. The capitals and both underscores count: <code class="docutils literal notranslate"><span class="pre">ssh_EXAM_final.py</span></code> is hidden,
+<code class="docutils literal notranslate"><span class="pre">ssh_EXAM.py</span></code> is not.</p>
+<ul class="simple">
+<li><p><strong>An exam</strong> stays out of sight until it starts: <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">set-exam</span></code> and the Exams page of the portal
+accept hidden labs.</p></li>
+<li><p><strong>A lab being written</strong> can sit in the tree, to be tried on the real hosts.</p></li>
+<li><p><strong>A Python file that is no lab</strong>, such as the script of <em>Other rules for some students</em> above, would
+be listed like one: put it in a hidden directory.</p></li>
+</ul>
+<p>Root starts and checks a hidden lab by its name (<code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">start</span></code>, <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span></code>). On the portal, the
+instructors find the hidden labs on the Open page once <em>Debug mode</em> is chosen.</p>
+<p><strong>Hidden is not locked.</strong> The portal refuses a hidden lab to a student outside an exam, but at a
+workstation a student who knows its exact name can start it from the command line. Give an exam a
+name that cannot be guessed, or copy its file to the hosts shortly before.</p>
+</section>
+<section id="titles-order-and-groups-titles-json">
+<h3>Titles, order and groups: <code class="docutils literal notranslate"><span class="pre">titles.json</span></code><a class="headerlink" href="#titles-order-and-groups-titles-json" title="Link to this heading">¶</a></h3>
+<p>Without a <code class="docutils literal notranslate"><span class="pre">titles.json</span></code>, a lab is shown by its file name. The file of a directory gives a title to its
+labs and to its sub-directories, and sets their order:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;@sort&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;manual&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;@subtitle services&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;en&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Network services&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;fr&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Services réseau&quot;</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">&quot;dhcp.py&quot;</span><span class="p">:</span><span class="w">            </span><span class="s2">&quot;DHCP&quot;</span><span class="p">,</span>
+<span class="w">  </span><span class="nt">&quot;@subtitle routing&quot;</span><span class="p">:</span><span class="w">  </span><span class="p">{</span><span class="nt">&quot;en&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Routing&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;fr&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Routage&quot;</span><span class="p">},</span>
+<span class="w">  </span><span class="nt">&quot;static_routing.py&quot;</span><span class="p">:</span><span class="w">  </span><span class="p">{</span><span class="nt">&quot;en&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Static routing&quot;</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;fr&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;Routage statique&quot;</span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<ul class="simple">
+<li><p>A <strong>title</strong> is one text, or one per language: each user reads their own.</p></li>
+<li><p><strong><code class="docutils literal notranslate"><span class="pre">&quot;&#64;sort&quot;</span></code></strong> is <code class="docutils literal notranslate"><span class="pre">&quot;name&quot;</span></code> (by file name, the default), <code class="docutils literal notranslate"><span class="pre">&quot;title&quot;</span></code> (by title, in the language of the
+user) or <code class="docutils literal notranslate"><span class="pre">&quot;manual&quot;</span></code> (the order of the file). The sub-directories come first, and those that set no
+order take this one: a single <code class="docutils literal notranslate"><span class="pre">&quot;&#64;sort&quot;</span></code> at the top is enough for the whole tree.</p></li>
+<li><p>A key starting with <strong><code class="docutils literal notranslate"><span class="pre">&quot;&#64;subtitle&quot;</span></code></strong> is a line of text above the labs that follow it, in a manual
+order only. What comes after <code class="docutils literal notranslate"><span class="pre">&#64;subtitle</span></code> is never shown, but must differ from one to the next.</p></li>
+</ul>
+<p>There is no need to start from an empty file:</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>sudo<span class="w"> </span>/opt/sre/sbin/sre<span class="w"> </span>make-titles<span class="w"> </span>-r<span class="w"> </span>-d<span class="w"> </span>/opt/sre/lab
+</pre></div>
+</div>
+<p>writes one <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> per directory, with the title each lab gives itself, and <code class="docutils literal notranslate"><span class="pre">null</span></code> for each
+sub-directory until you write its title. Run it again when labs are added or renamed: the order, the
+subtitles and the options written by hand are kept; add <code class="docutils literal notranslate"><span class="pre">-k</span></code> to also keep the titles of labs you
+changed by hand. It also computes what the list tells of each lab (<code class="docutils literal notranslate"><span class="pre">&quot;&#64;languages&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;&#64;save_restore&quot;</span></code>,
+<code class="docutils literal notranslate"><span class="pre">&quot;&#64;weights&quot;</span></code>…): never edit those, every run replaces them.</p>
+</section>
+<section id="other-rules-for-the-labs-of-a-directory-attributes">
+<h3>Other rules for the labs of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code><a class="headerlink" href="#other-rules-for-the-labs-of-a-directory-attributes" title="Link to this heading">¶</a></h3>
+<p>The same file can change how the labs of its directory behave, without editing the lab files:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;@attributes&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;*&quot;</span><span class="p">:</span><span class="w">                 </span><span class="p">{</span><span class="nt">&quot;no_mark_on_self_grade&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">},</span>
+<span class="w">    </span><span class="nt">&quot;static_routing.py&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;no_hints&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;delay_between_self_grade&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">120</span><span class="p">}</span>
+<span class="w">  </span><span class="p">},</span>
+<span class="w">  </span><span class="nt">&quot;@flavors&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;static_routing.py&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;network_size&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;medium&quot;</span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">&quot;*&quot;</span></code> stands for every lab of the directory; what is written for one lab wins over it, and both win
+over the lab file. Here all the self-evaluations show points, and <em>Static routing</em> has no hints and
+two minutes between two self-evaluations. <code class="docutils literal notranslate"><span class="pre">&quot;&#64;flavors&quot;</span></code> chooses the variant a lab starts with: the
+students are no longer asked its form.</p>
+<p><strong>One lab, several sets of rules.</strong> The rules are those of the directory the lab is listed in. Link
+the same labs in two directories, each with its <code class="docutils literal notranslate"><span class="pre">titles.json</span></code>: one to practise with free hints, one
+graded with hints that cost points. There is still one lab file, so a correction reaches both.</p>
+<ul class="simple">
+<li><p>Unlike <code class="docutils literal notranslate"><span class="pre">&quot;&#64;sort&quot;</span></code>, these rules are not passed on to the sub-directories.</p></li>
+<li><p>A running project follows a change of <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code> from its next evaluation on; <code class="docutils literal notranslate"><span class="pre">&quot;&#64;flavors&quot;</span></code> is
+read when a project starts.</p></li>
+<li><p>A mistake in an entry stops the labs it is about. A file that is no valid JSON is ignored as a
+whole, titles and rules alike. <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span> <span class="pre">/opt/sre/lab/s4/static_routing.py</span></code> tells both, and lists
+what the directory changes for that lab.</p></li>
+</ul>
+<p>Four examples are in the source repository, under
+<code class="docutils literal notranslate"><span class="pre">lab/sre/_HIDDEN_same_labs_with_different_attributes/</span></code>: the shipped labs without hints, with points,
+with points and hints that cost, and with points and the first hint only, which costs too.</p>
+</section>
+<section id="a-text-for-a-directory-readme-md">
+<h3>A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code><a class="headerlink" href="#a-text-for-a-directory-readme-md" title="Link to this heading">¶</a></h3>
+<p>A few lines of markdown telling the students what a directory is for: which lab for which session,
+what to read before, where the handout is. The text is shown under the tree while the student browses
+that directory; the <code class="docutils literal notranslate"><span class="pre">README.md</span></code> at the top of the tree is shown when the list opens.</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">README.fr.md</span></code> beside it is for the users whose language is French, <code class="docutils literal notranslate"><span class="pre">README.de.md</span></code> for German;
+<code class="docutils literal notranslate"><span class="pre">README.md</span></code> is for everybody else.</p></li>
+<li><p>Write the names exactly so (<code class="docutils literal notranslate"><span class="pre">readme.md</span></code> is ignored) and the links in full (<code class="docutils literal notranslate"><span class="pre">https://…</span></code>). A picture
+that is a file of the directory is not shown.</p></li>
+<li><p>Nothing has to be restarted; on the portal a new text appears after a minute or two.</p></li>
+</ul>
+<p>All the rules: <a class="reference internal" href="lab-authoring.html#the-list-of-labs"><span class="std std-ref">The list of labs</span></a>, with
+<a class="reference internal" href="lab-authoring.html#the-order-of-a-directory-sort"><span class="std std-ref">the order</span></a>,
+<a class="reference internal" href="lab-authoring.html#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes"><span class="std std-ref">the attributes that can be changed</span></a>
+and <a class="reference internal" href="lab-authoring.html#a-text-for-a-directory-readme-md"><span class="std std-ref">the README files</span></a>; the command is in the
+<a class="reference internal" href="cli.html"><span class="std std-doc">CLI reference</span></a>.</p>
+</section>
+</section>
 </section>
 
         </article>
@@ -1014,6 +1191,7 @@ and <a class="reference internal" href="web.html#user-groups"><span class="std s
 <li><a class="reference internal" href="#what-the-student-sees">What the student sees</a></li>
 <li><a class="reference internal" href="#hints-that-cost-points">Hints that cost points</a></li>
 <li><a class="reference internal" href="#the-same-labs-with-other-rules">The same labs with other rules</a></li>
+<li><a class="reference internal" href="#other-rules-for-some-students">Other rules for some students</a></li>
 <li><a class="reference internal" href="#a-lab-started-twice">A lab started twice</a></li>
 <li><a class="reference internal" href="#what-the-instructor-sees">What the instructor sees</a></li>
 </ul>
@@ -1023,6 +1201,13 @@ and <a class="reference internal" href="web.html#user-groups"><span class="std s
 <li><a class="reference internal" href="#two-browsers-on-the-same-project">Two browsers on the same project</a></li>
 <li><a class="reference internal" href="#one-student-saves-another-restores">One student saves, another restores</a></li>
 <li><a class="reference internal" href="#what-the-instructor-sets-up">What the instructor sets up</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#organising-the-list-of-labs">Organising the list of labs</a><ul>
+<li><a class="reference internal" href="#hidden-labs-and-directories">Hidden labs and directories</a></li>
+<li><a class="reference internal" href="#titles-order-and-groups-titles-json">Titles, order and groups: <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></a></li>
+<li><a class="reference internal" href="#other-rules-for-the-labs-of-a-directory-attributes">Other rules for the labs of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></a></li>
+<li><a class="reference internal" href="#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
 </ul>
 </li>
 </ul>

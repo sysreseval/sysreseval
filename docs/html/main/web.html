@@ -227,6 +227,7 @@
 <li class="toctree-l3"><a class="reference internal" href="features.html#what-the-student-sees">What the student sees</a></li>
 <li class="toctree-l3"><a class="reference internal" href="features.html#hints-that-cost-points">Hints that cost points</a></li>
 <li class="toctree-l3"><a class="reference internal" href="features.html#the-same-labs-with-other-rules">The same labs with other rules</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#other-rules-for-some-students">Other rules for some students</a></li>
 <li class="toctree-l3"><a class="reference internal" href="features.html#a-lab-started-twice">A lab started twice</a></li>
 <li class="toctree-l3"><a class="reference internal" href="features.html#what-the-instructor-sees">What the instructor sees</a></li>
 </ul>
@@ -236,6 +237,13 @@
 <li class="toctree-l3"><a class="reference internal" href="features.html#two-browsers-on-the-same-project">Two browsers on the same project</a></li>
 <li class="toctree-l3"><a class="reference internal" href="features.html#one-student-saves-another-restores">One student saves, another restores</a></li>
 <li class="toctree-l3"><a class="reference internal" href="features.html#what-the-instructor-sets-up">What the instructor sets up</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="features.html#organising-the-list-of-labs">Organising the list of labs</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="features.html#hidden-labs-and-directories">Hidden labs and directories</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#titles-order-and-groups-titles-json">Titles, order and groups: <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#other-rules-for-the-labs-of-a-directory-attributes">Other rules for the labs of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
 </ul>
 </li>
 </ul>
@@ -422,6 +430,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-details-of-a-lab-its-languages-save-and-restore">The details of a lab: its languages, save and restore</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#a-lab-started-from-the-web-site-only">A lab started from the web site only</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes">The flavor and the attributes of a lab in its directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;flavors&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#parameters-adjusted-at-the-start-of-a-project-adjust-parameters">Parameters adjusted at the start of a project: <code class="docutils literal notranslate"><span class="pre">adjust_parameters</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-order-of-a-directory-sort">The order of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;sort&quot;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#groups-of-a-manual-order-subtitles">Groups of a manual order: subtitles</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
@@ -540,7 +549,7 @@
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-stop-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">stop</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-stop-all"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">stop-all</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-save-o-file-full-images-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">save</span> <span class="pre">[-o</span> <span class="pre">&lt;file&gt;]</span> <span class="pre">[--full-images]</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-restore-instructor-mode-engine-engine-save-file"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">restore</span> <span class="pre">[--instructor-mode]</span> <span class="pre">[--engine</span> <span class="pre">&lt;engine&gt;]</span> <span class="pre">&lt;save_file</span> <span class="pre">|</span> <span class="pre">-&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-restore-instructor-mode-engine-engine-full-images-save-file"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">restore</span> <span class="pre">[--instructor-mode]</span> <span class="pre">[--engine</span> <span class="pre">&lt;engine&gt;]</span> <span class="pre">[--full-images]</span> <span class="pre">&lt;save_file</span> <span class="pre">|</span> <span class="pre">-&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-saves-list-delete-id"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">saves</span> <span class="pre">list</span> <span class="pre">|</span> <span class="pre">delete</span> <span class="pre">&lt;id&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-wipe"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">wipe</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-wipe-local"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">wipe-local</span></code></a></li>
@@ -558,7 +567,7 @@
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-status"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">status</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-set-drain-and-sre-remove-drain"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">set-drain</span></code> and <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">remove-drain</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-eval-all-display-grades-no-display-grades"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">eval-all</span> <span class="pre">[--display-grades</span> <span class="pre">/</span> <span class="pre">--no-display-grades]</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-check-p-lab-state"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span> <span class="pre">[-p]</span> <span class="pre">&lt;lab&gt;</span> <span class="pre">[&lt;state&gt;]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-check-p-lab-state-for-user-login"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span> <span class="pre">[-p]</span> <span class="pre">&lt;lab&gt;</span> <span class="pre">[&lt;state&gt;]</span> <span class="pre">[--for-user</span> <span class="pre">&lt;login&gt;]…</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-watch-timeout-sec-interval-sec-h-regexp-s-time-l-dir"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span> <span class="pre">[--timeout</span> <span class="pre">&lt;sec&gt;]</span> <span class="pre">[--interval</span> <span class="pre">&lt;sec&gt;]</span> <span class="pre">[-H</span> <span class="pre">&lt;regexp&gt;]</span> <span class="pre">[-S</span> <span class="pre">&lt;time&gt;]</span> <span class="pre">[-L]</span> <span class="pre">&lt;dir…&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-preload-images-random-delay-sec-progress-engine-engine-from-other-stores-uid-ranges-n-min-free-space-size-file-or-dir"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">preload-images</span> <span class="pre">[--random-delay</span> <span class="pre">&lt;sec&gt;]</span> <span class="pre">[--progress]</span> <span class="pre">[--engine</span> <span class="pre">&lt;engine&gt;]…</span> <span class="pre">[--from-other-stores]</span> <span class="pre">[--uid-ranges</span> <span class="pre">&lt;N&gt;]</span> <span class="pre">[--min-free-space</span> <span class="pre">&lt;size&gt;]</span> <span class="pre">&lt;file_or_dir…&gt;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="cli.html#sre-make-titles-o-file-r-d-k-directory"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span> <span class="pre">[-o</span> <span class="pre">&lt;file&gt;</span> <span class="pre">|</span> <span class="pre">-r]</span> <span class="pre">[-d]</span> <span class="pre">[-k]</span> <span class="pre">&lt;directory&gt;</span></code></a></li>
@@ -616,6 +625,7 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="internals.html#dynamic-module-loading">Dynamic module loading</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="internals.html#what-the-directory-of-a-lab-gives-it">What the directory of a lab gives it</a></li>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#what-the-script-of-a-lab-adjusts-for-a-project">What the script of a lab adjusts for a project</a></li>
 </ul>
 </li>
 <li class="toctree-l2"><a class="reference internal" href="internals.html#data-serialization">Data serialization</a></li>
@@ -1974,7 +1984,11 @@ an instructor sees every save. Off by default.</p>
 gives the Qt GUI its <em>Save Project</em> menu (see <a class="reference internal" href="lab-authoring.html"><span class="std std-doc">Lab Authoring</span></a>); a lab with a
 <code class="docutils literal notranslate"><span class="pre">save_key</span></code> is saved encrypted, as there. What is saved is what <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">save</span></code> saves: the files the
 machines changed since their image, the answers, the shared directory and the data of the lab,
-not the running processes (the lab’s <code class="docutils literal notranslate"><span class="pre">restore</span></code> state starts its daemons again).</p>
+not the running processes (the lab’s <code class="docutils literal notranslate"><span class="pre">restore</span></code> state starts its daemons again). A saved project
+is restored on any host of the pool: each machine comes back on the image it was saved from,
+fetched when that host lacks it, as long as it is an image of the repository the lab gives the
+machine today (<code class="docutils literal notranslate"><span class="pre">sysreseval/base13</span></code>, whatever the version). A save made before a lab moved to an
+image of another repository is no longer restored from the web site; <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">restore</span> <span class="pre">--store</span> <span class="pre">&lt;id&gt;</span> <span class="pre">--owner</span> <span class="pre">&lt;login&gt;</span></code> as root restores it.</p>
 <p><strong>Where.</strong> In a directory every pool host mounts at the same place, usually an NFS volume. The
 portal holds no file and mounts nothing: it asks one of the hosts for the list, and a restore is
 placed on a host that has the directory. Prepare the volume once:</p>
@@ -4174,6 +4188,21 @@ of a presentation of it then does too), the levels taken while it is off, and ta
 hints with the button like a student. In such a project of a lab that ignores its hints
 (<code class="docutils literal notranslate"><span class="pre">no_hints</span> <span class="pre">=</span> <span class="pre">True</span></code>), the <em>Instructor mode</em> button still shows their texts, and there is no
 button to take one; the projects of that lab count for nothing in the Hints column.</p></li>
+<li><p><strong>The parameters a script adjusted for a project.</strong> A lab may name a script that decides,
+when a project starts, some of its parameters for that project alone (numerical grades or
+letters, the levels of the hints offered, the flavor…: <code class="docutils literal notranslate"><span class="pre">adjust_parameters</span></code>, see
+<a class="reference internal" href="lab-authoring.html#parameters-adjusted-at-the-start-of-a-project-adjust-parameters"><span class="std std-ref">Parameters adjusted at the start of a project</span></a>).
+The evaluation detail of the Watch page and the detail of an evaluation of the Archives
+page then end with a table <strong>Parameters adjusted at the start of the project</strong>: one row per
+parameter with its value, the flavor when the project started with the one of the script,
+and the path of the script under it. The view of an archive file shows the same record with
+the grades, and the spreadsheets of the Archives page have the column of <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">sheet</span></code> and
+<code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">outline</span></code>. An evaluation of a project nothing was adjusted for shows nothing there.
+This is for the instructors alone: a student sees what the parameters do, never that a
+script chose them (<em>Security</em> below). The script is told the login of the user, that the
+project is one of the web site (<code class="docutils literal notranslate"><span class="pre">origin</span></code>), whether an instructor starts it (instructor
+mode, debug mode, a chosen engine) and whether it is the project of an exam; it is not
+told the role nor the groups the portal knows for the user.</p></li>
 <li><p><strong>Focus student on project</strong>: the toggle button of a student’s project page (off by default)
 brings the student to what the instructor is looking at. While it is on, every page of the
 student that does not show the project goes to it (now, and any page they open later: the
@@ -4731,6 +4760,18 @@ opens on a device the student may not open themself (a closed machine or switch,
 machine) is private whatever the page asks, since a shared session is joined without the
 device check. The operations log of an instructor-mode
 project goes to the subscribers allowed to read it only.</p></li>
+<li><p><strong>What a script adjusted for a project is never sent to a student.</strong> The record of a project
+whose lab adjusts its parameters by a script (<code class="docutils literal notranslate"><span class="pre">.private/adjusted_parameters.json</span></code>: the
+parameters, the flavor, the path of the script) says which conditions a student was given,
+and by which rule. It reaches the web site in the archives alone: the agent sends it with
+the summary of an archive in the three answers only instructors get (<code class="docutils literal notranslate"><span class="pre">last_eval</span></code> of the
+rows of <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/v1/projects?all=1</span></code>, <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/v1/projects/{rln}/evaluation</span></code>,
+<code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/v1/evaluations</span></code>: each <em>instructors only</em>, 403 for anybody else) and in the records
+the portal collects with its own token. The description of a project, its events, the result
+of a self-evaluation, the answers of the hints and the lists a student gets hold nothing of
+it, for the owner, a participant of a shared project and a student watching a presentation
+alike; the detail of an evaluation of the Archives page and the archive files are behind
+the portal’s <em>instructors only</em> too.</p></li>
 <li><p><strong>The <code class="docutils literal notranslate"><span class="pre">Data</span></code> of a lab is never sent to a student.</strong> <code class="docutils literal notranslate"><span class="pre">data.json</span></code> holds the secrets of a lab
 (passwords, keys, expected values). One route sends it, <code class="docutils literal notranslate"><span class="pre">GET</span> <span class="pre">/v1/projects/{rln}/data</span></code> of the
 agent, for the Data tab of a debug project, and nothing else carries it: the description of
