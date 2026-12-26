@@ -1,8 +1,9 @@
 # Features
 
 This page presents, use by use, what the labs offer beyond their questions and their evaluation:
-the hints and what they may cost, and the ways several students can work on one project. It says
-what each feature does and when to choose it; the details are in the reference pages it links to.
+the hints and what they may cost, the ways several students can work on one project, and how an
+instructor organises the list of labs. It says what each feature does and when to choose it; the
+details are in the reference pages it links to.
 
 ## Hints and penalty hints
 
@@ -75,8 +76,8 @@ directory with hints that cost points:
 `hint_penalties_by_order` links each graded element to the questions written just before it, for labs
 whose elements do not name their question. To turn the hints off, for an exam built on a lab that has
 some for instance, write `"no_hints": true` there, or `no_hints = True` in the lab file. During an exam
-the hints otherwise work as they do outside one. See
-[the attributes a directory gives its labs](lab-authoring.md#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes).
+the hints otherwise work as they do outside one. What else a directory can change is in
+[Other rules for the labs of a directory](#other-rules-for-the-labs-of-a-directory-attributes) below.
 
 ### Other rules for some students
 
@@ -246,3 +247,140 @@ The details are in [Shared projects](web.md#shared-projects), [Saved projects](w
 and [User groups](web.md#user-groups) for the web portal, in
 [Saving and restoring a project](gui.md#saving-and-restoring-a-project) for the GUI, and in
 [Module-level Attributes](lab-authoring.md#module-level-attributes) for the lab files.
+
+## Organising the list of labs
+
+The students choose a lab in a tree, the same in the *Open project* dialog of the GUI and on the Open
+page of the web portal: the directories and files of `/opt/sre/lab/`. Every `.py` file put there is
+listed. Three things, all in the tree itself, decide what the students see of it:
+
+| To | Use |
+|---|---|
+| Keep a lab, or a whole directory, out of the list | a word such as `_HIDDEN_` in its name |
+| Choose the titles and the order, or give the labs of a directory other rules | a `titles.json` in the directory |
+| Say a few words about a directory | a `README.md` in the directory |
+
+```
+/opt/sre/lab/
+├── README.md                shown when the list opens
+├── titles.json              the titles of s4 and sre, the order of the tree
+├── s4/                      a course
+│   ├── README.md            shown when s4 is opened
+│   ├── titles.json          the titles, the order and the rules of the labs of s4
+│   ├── dhcp.py              a link to ../sre/dhcp.py
+│   ├── static_routing.py    a link to ../sre/static_routing.py
+│   └── _EXAM_routing.py     not listed
+├── _HIDDEN_tools/           not listed, nor anything in it
+└── sre/                     the shipped labs
+```
+
+Make your own directories beside `sre/`, not in it: `sre update` replaces that one, its `titles.json`
+included.
+
+### Hidden labs and directories
+
+A lab is left out of the list when its name, or the name of a directory above it, contains `_HIDDEN_`,
+`_DRAFT_`, `_EXAM_`, `_OLD_` or `_TESTS_`. The five words do the same thing; they only tell the reader
+why the lab is hidden. The capitals and both underscores count: `ssh_EXAM_final.py` is hidden,
+`ssh_EXAM.py` is not.
+
+- **An exam** stays out of sight until it starts: `sre set-exam` and the Exams page of the portal
+  accept hidden labs.
+- **A lab being written** can sit in the tree, to be tried on the real hosts.
+- **A Python file that is no lab**, such as the script of *Other rules for some students* above, would
+  be listed like one: put it in a hidden directory.
+
+Root starts and checks a hidden lab by its name (`sre start`, `sre check`). On the portal, the
+instructors find the hidden labs on the Open page once *Debug mode* is chosen.
+
+**Hidden is not locked.** The portal refuses a hidden lab to a student outside an exam, but at a
+workstation a student who knows its exact name can start it from the command line. Give an exam a
+name that cannot be guessed, or copy its file to the hosts shortly before.
+
+### Titles, order and groups: `titles.json`
+
+Without a `titles.json`, a lab is shown by its file name. The file of a directory gives a title to its
+labs and to its sub-directories, and sets their order:
+
+```json
+{
+  "@sort": "manual",
+  "@subtitle services": {"en": "Network services", "fr": "Services réseau"},
+  "dhcp.py":            "DHCP",
+  "@subtitle routing":  {"en": "Routing", "fr": "Routage"},
+  "static_routing.py":  {"en": "Static routing", "fr": "Routage statique"}
+}
+```
+
+- A **title** is one text, or one per language: each user reads their own.
+- **`"@sort"`** is `"name"` (by file name, the default), `"title"` (by title, in the language of the
+  user) or `"manual"` (the order of the file). The sub-directories come first, and those that set no
+  order take this one: a single `"@sort"` at the top is enough for the whole tree.
+- A key starting with **`"@subtitle"`** is a line of text above the labs that follow it, in a manual
+  order only. What comes after `@subtitle` is never shown, but must differ from one to the next.
+
+There is no need to start from an empty file:
+
+```bash
+sudo /opt/sre/sbin/sre make-titles -r -d /opt/sre/lab
+```
+
+writes one `titles.json` per directory, with the title each lab gives itself, and `null` for each
+sub-directory until you write its title. Run it again when labs are added or renamed: the order, the
+subtitles and the options written by hand are kept; add `-k` to also keep the titles of labs you
+changed by hand. It also computes what the list tells of each lab (`"@languages"`, `"@save_restore"`,
+`"@weights"`…): never edit those, every run replaces them.
+
+### Other rules for the labs of a directory: `"@attributes"`
+
+The same file can change how the labs of its directory behave, without editing the lab files:
+
+```json
+{
+  "@attributes": {
+    "*":                 {"no_mark_on_self_grade": false},
+    "static_routing.py": {"no_hints": true, "delay_between_self_grade": 120}
+  },
+  "@flavors": {
+    "static_routing.py": {"network_size": "medium"}
+  }
+}
+```
+
+`"*"` stands for every lab of the directory; what is written for one lab wins over it, and both win
+over the lab file. Here all the self-evaluations show points, and *Static routing* has no hints and
+two minutes between two self-evaluations. `"@flavors"` chooses the variant a lab starts with: the
+students are no longer asked its form.
+
+**One lab, several sets of rules.** The rules are those of the directory the lab is listed in. Link
+the same labs in two directories, each with its `titles.json`: one to practise with free hints, one
+graded with hints that cost points. There is still one lab file, so a correction reaches both.
+
+- Unlike `"@sort"`, these rules are not passed on to the sub-directories.
+- A running project follows a change of `"@attributes"` from its next evaluation on; `"@flavors"` is
+  read when a project starts.
+- A mistake in an entry stops the labs it is about. A file that is no valid JSON is ignored as a
+  whole, titles and rules alike. `sre check /opt/sre/lab/s4/static_routing.py` tells both, and lists
+  what the directory changes for that lab.
+
+Four examples are in the source repository, under
+`lab/sre/_HIDDEN_same_labs_with_different_attributes/`: the shipped labs without hints, with points,
+with points and hints that cost, and with points and the first hint only, which costs too.
+
+### A text for a directory: `README.md`
+
+A few lines of markdown telling the students what a directory is for: which lab for which session,
+what to read before, where the handout is. The text is shown under the tree while the student browses
+that directory; the `README.md` at the top of the tree is shown when the list opens.
+
+- `README.fr.md` beside it is for the users whose language is French, `README.de.md` for German;
+  `README.md` is for everybody else.
+- Write the names exactly so (`readme.md` is ignored) and the links in full (`https://…`). A picture
+  that is a file of the directory is not shown.
+- Nothing has to be restarted; on the portal a new text appears after a minute or two.
+
+All the rules: [The list of labs](lab-authoring.md#the-list-of-labs), with
+[the order](lab-authoring.md#the-order-of-a-directory-sort),
+[the attributes that can be changed](lab-authoring.md#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)
+and [the README files](lab-authoring.md#a-text-for-a-directory-readmemd); the command is in the
+[CLI reference](cli.md).
