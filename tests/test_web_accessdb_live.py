@@ -377,6 +377,97 @@ class TestLiveArchives:
         assert db.cursors_sync() == {'a01': max(names)}
 
 
+    def test_the_grade_without_hints_of_a_page(self, cfg, archives_cfg):
+        """The page of the Archives table on a real server: the grade and the mark without
+        hints of a row are read out of its details by the server (``JSON_VALUE``, which answers
+        a text): numbers for the rows that tell them, nothing for the others, the same under
+        every filter and beside large details; a re-evaluation replaces them."""
+        from sreweb.portal.archives import (ArchiveDatabase, row_of_record, table_spec, parse_archive_filters,
+                                            UPDATE_REPLACED)
+        from test_web_archives import record, RLN
+        bob = '20261025100000@@@sre@dhcp.py@@@bob'
+        carol = '20261025100000@@@other.py@@@carol'
+        names = [f'20261025100102_{RLN}.zst', f'20261025100500_{RLN}.zst', f'20261025100300_{bob}.zst',
+                 f'20261025100400_{carol}.zst', f'20261025100600_{carol}.zst', f'20261025100700_{bob}.zst']
+        large = [{'key': f'element {i}', 'title': {'en': 'x' * 400, 'fr': 'y' * 400}, 'description': 'z' * 400,
+                  'grade': 1.0, 'max_grade': 2.0, 'grade_letter': None, 'part': None, 'bonus': False, 'scope': 3}
+                 for i in range(500)]
+        records = [
+            # both scopes told
+            record(archive=names[0], grade=1.0, grade_without_hints=2.0, mark_without_hints=13.4,
+                   self_grade_without_hints=2.5, self_mark_without_hints=16.7),
+            # a lab whose hints are free: no key
+            record(archive=names[1], eval_date='2026-10-25T10:05:00+02:00', grade=2.0),
+            # nothing obtained: zero is a value; details of 600 kB
+            record(archive=names[2], running_lab_name=bob, login='bob', fullname='Bob B', group='INFO2',
+                   eval_date='2026-10-25T10:03:00+02:00', grade=0.0, grade_without_hints=0, mark_without_hints=0.0,
+                   elements=large),
+            # a lab graded in letters, then one that has no mark
+            record(archive=names[3], running_lab_name=carol, lab='other.py', login='carol', fullname='Carol C', group='',
+                   eval_date='2026-10-25T10:04:00+02:00', grade=3.0, grade_without_hints=3, mark_without_hints='A'),
+            record(archive=names[4], running_lab_name=carol, lab='other.py', login='carol', fullname='Carol C', group='',
+                   eval_date='2026-10-25T10:06:00+02:00', grade=3.0, grade_without_hints=3.5, mark_without_hints=None),
+            # the hints cost in the self-evaluations alone: nothing for the page
+            record(archive=names[5], running_lab_name=bob, login='bob', fullname='Bob B', group='INFO2',
+                   eval_date='2026-10-25T10:07:00+02:00', grade=0.5, self_grade_without_hints=2.5,
+                   self_mark_without_hints=16.7),
+        ]
+        expected = {names[0]: (2.0, 13.4), names[1]: (None, None), names[2]: (0.0, 0.0), names[3]: (3.0, None),
+                    names[4]: (3.5, None), names[5]: (None, None)}
+        connect, transient = connector(cfg)
+        sink = DatabaseSink(cfg, connect=connect, transient=transient, spec=table_spec(archives_cfg))
+        sink.start()
+        for r in records:
+            sink.put_row(row_of_record('a01', r))
+        assert sink.flush(10), sink.status()
+        db = ArchiveDatabase(archives_cfg.table, connect=connect)
+
+        def page(**query) -> list:
+            return db.query_sync(parse_archive_filters({k: str(v) for k, v in query.items()}))['rows']
+
+        def told(rows) -> dict:
+            return {r['archive']: (r['grade_without_hints'], r['mark_without_hints']) for r in rows}
+
+        every = page(show='all')
+        assert told(every) == expected
+        assert [r['id'] for r in every] == sorted((r['id'] for r in every), reverse=True)      # newest first, as before
+        assert all(isinstance(value, float) for pair in told(every).values() for value in pair if value is not None)
+        assert all('details' not in r and 'self_grade_without_hints' not in r for r in every)
+        # the same under every filter of the page, and in its cursor pages
+        for query in ({}, {'show': 'student'}, {'lab': 'dhcp', 'show': 'all'}, {'student': 'ali', 'show': 'all'},
+                      {'group': 'INFO2', 'show': 'all'}, {'host': 'a01', 'exam': 0, 'show': 'all'}):
+            rows = page(**query)
+            assert rows and told(rows) == {name: expected[name] for name in told(rows)}, query
+        assert told(page()) == {names[1]: expected[names[1]], names[4]: expected[names[4]], names[5]: expected[names[5]]}
+        seen, order, before = {}, [], None
+        while True:
+            answer = db.query_sync(parse_archive_filters({'show': 'all', 'limit': '2',
+                                                          **({'before': str(before)} if before else {})}))
+            seen.update(told(answer['rows']))
+            order.append([r['id'] for r in answer['rows']])
+            if not answer['more']:
+                break
+            before = answer['rows'][-1]['id']
+        assert seen == expected
+        # three pages of two rows, the rows of the table from the newest to the oldest
+        assert [len(ids) for ids in order] == [2, 2, 2] and sum(order, []) == [r['id'] for r in every]
+        # the other readers are those of before: the two values are details of the row
+        ids = {r['archive']: r['id'] for r in every}
+        full = db.get_sync(ids[names[0]])
+        assert 'grade_without_hints' not in full
+        assert {key: value for key, value in full['details'].items() if 'without_hints' in key} == {
+            'grade_without_hints': 2.0, 'mark_without_hints': 13.4, 'self_grade_without_hints': 2.5,
+            'self_mark_without_hints': 16.7}
+        assert len(db.get_sync(ids[names[2]])['details']['elements']) == 500
+        # a re-evaluation: the values of the lab as it grades now; then a lab whose hints became free
+        again = record(archive=names[0], grade=1.5, grade_without_hints=2.5, mark_without_hints=16.7)
+        assert db.apply_updates_sync([again]) == {names[0]: UPDATE_REPLACED}
+        assert told(page(show='all')) == {**expected, names[0]: (2.5, 16.7)}
+        free = record(archive=names[0], grade=2.5)
+        assert db.apply_updates_sync([free]) == {names[0]: UPDATE_REPLACED}
+        assert told(page(show='all')) == {**expected, names[0]: (None, None)}
+        sink.close()
+
     def test_upgrade_of_a_table_created_before_canonical_lab(self, cfg, archives_cfg, caplog):
         """A table of a release before the canonical_lab column, with a row of that release: the
         sink probes the columns, keeps its row and warns once (nothing dropped); the ALTER TABLE

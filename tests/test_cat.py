@@ -72,6 +72,72 @@ class TestCat:
             assert grades[params.archive_sre_version_keyword] == version
             assert list(grades)[3] == params.archive_sre_version_keyword
 
+    #: the names of the grades of an archive of before, in the order `sre cat` prints them
+    GRADES = [params.running_lab_name_keyword, params.eval_date_keyword, params.archive_engine_keyword,
+              params.archive_sre_version_keyword, params.login_keyword, params.hostname_keyword, 'grade_list',
+              'grade_parts', 'total_grade_self_eval', 'total_max_self_eval', 'mark_self_eval',
+              'total_grade_exo_eval', 'total_max_exo_eval', 'mark_exo_eval', 'maximum_mark',
+              params.exam_json_keyword]
+
+    def grades_of(self, path, monkeypatch, capsys, **flags) -> dict:
+        monkeypatch.setattr(params.SRE, 'args', args_for([path], json=True, grades=True, **flags))
+        cat.action_cat()
+        return json.loads(capsys.readouterr().out)['grades']
+
+    def test_the_grades_of_an_archive_of_before(self, tmp_path, monkeypatch, capsys):
+        """An archive that tells nothing of an evaluation without hints: the grades of before,
+        no key more."""
+        assert list(self.grades_of(write_archive(tmp_path / 'a.zst'), monkeypatch, capsys)) == self.GRADES
+
+    def test_what_the_evaluation_would_have_given_without_hints(self, tmp_path, monkeypatch, capsys):
+        """The archive of a lab whose hints cost points: the total and the mark without any
+        hint, each pair right after the mark of its scope."""
+        told = {'total_grade_without_hints_self_eval': 11.5, 'mark_without_hints_self_eval': 16.5,
+                'total_grade_without_hints_exo_eval': 13.5, 'mark_without_hints_exo_eval': 16.9}
+        grades = self.grades_of(write_archive(tmp_path / 'a.zst', **told), monkeypatch, capsys)
+        assert {key: grades[key] for key in told} == told
+        expected = list(self.GRADES)
+        expected[expected.index('mark_self_eval') + 1:0] = list(told)[:2]
+        expected[expected.index('mark_exo_eval') + 1:0] = list(told)[2:]
+        assert list(grades) == expected
+        assert (params.archive_total_without_hints_self_keyword, params.archive_mark_without_hints_self_keyword,
+                params.archive_total_without_hints_exo_keyword,
+                params.archive_mark_without_hints_exo_keyword) == tuple(told)
+
+    @pytest.mark.parametrize('scope', ['self', 'exo'])
+    def test_the_scope_whose_hints_cost_alone(self, tmp_path, monkeypatch, capsys, scope):
+        told = {f'total_grade_without_hints_{scope}_eval': 13.5, f'mark_without_hints_{scope}_eval': 16.9}
+        grades = self.grades_of(write_archive(tmp_path / 'a.zst', **told), monkeypatch, capsys)
+        assert {key: value for key, value in grades.items() if 'without_hints' in key} == told
+        assert len(grades) == len(self.GRADES) + 2
+        assert list(grades)[list(grades).index(f'mark_{scope}_eval') + 1:][:2] == list(told)
+
+    @pytest.mark.parametrize('mark', ['B', None])
+    def test_a_mark_without_hints_that_is_a_letter_or_none(self, tmp_path, monkeypatch, capsys, mark):
+        """The two names go together: the mark is printed as the archive has it, null when the
+        archive has the total alone."""
+        told = {'total_grade_without_hints_exo_eval': 3}
+        if mark is not None:
+            told['mark_without_hints_exo_eval'] = mark
+        grades = self.grades_of(write_archive(tmp_path / 'a.zst', **told), monkeypatch, capsys)
+        assert (grades['total_grade_without_hints_exo_eval'], grades['mark_without_hints_exo_eval']) == (3, mark)
+
+    def test_a_mark_without_its_total_is_not_printed(self, tmp_path, monkeypatch, capsys):
+        path = write_archive(tmp_path / 'a.zst', mark_without_hints_exo_eval=16.9)
+        assert list(self.grades_of(path, monkeypatch, capsys)) == self.GRADES
+
+    def test_the_text_output_has_them_too(self, tmp_path, monkeypatch, capsys):
+        told = {'total_grade_without_hints_exo_eval': 13.5, 'mark_without_hints_exo_eval': 16.9}
+        for path, there in ((write_archive(tmp_path / 'a.zst', **told), True),
+                            (write_archive(tmp_path / 'b.zst'), False)):
+            for flags in ({'grades': True}, {}):                    # the grades alone, and every field
+                monkeypatch.setattr(params.SRE, 'args', args_for([path], **flags))
+                cat.action_cat()
+                out = capsys.readouterr().out
+                assert ('"total_grade_without_hints_exo_eval": 13.5,\n  "mark_without_hints_exo_eval": 16.9,' in out) \
+                    is there
+                assert ('without_hints' in out) is there
+
     def test_extract_files(self, tmp_path, monkeypatch, capsys):
         """--extract-files writes the saved files of the archive into the current directory
         (it raised a NameError: `os` was not imported)."""

@@ -436,7 +436,8 @@ class TestTemplates:
         assert 'id="archives-older"' in html and 'id="archives-newer"' in html and 'id="archives-reset"' in html
         assert 'data-view="evaluations" aria-pressed="true"' in html and 'data-view="summary" aria-pressed="false"' in html
         assert '<div id="archives-summary" class="archives-summary" hidden>' in html
-        assert len(re.findall(r'<th[ >]', html)) == 13 and 'colspan="13"' in html
+        # (the Grade without hints header is there hidden: the page shows it when a row has the value)
+        assert len(re.findall(r'<th[ >]', html)) == 14 and 'colspan="13"' in html
         assert '<th hidden>Group</th>' in html and '<label hidden>Group' in html
         assert 'id="archives-notice" class="muted">' in html and 'not stored in a database' in html
         # the selection and its reports: the checkbox column, the bar (hidden without a database)
@@ -4343,7 +4344,8 @@ globalThis.fetch = async () => ({ok: true, json: async () => input.catalog});
 const {init, resolveText} = await import('./i18n.js');
 await init();
 const {hintsOf, hintsOfProject, hintButtonText, hintsNote, watchHintsText, watchHintsRank, hintEntries,
-       hintsElsewhere, hintsElsewhereNote} = await import('./hints_model.js');
+       hintsElsewhere, hintsElsewhereNote, gradeWithoutHints, withoutHintsText, withoutHintsTitle,
+       withoutHintsRank} = await import('./hints_model.js');
 
 const questions = [{hints: 2, hints_used: 1}, {hints: 1, hints_used: 0}, {}, {hints: 3, hints_used: 3}];
 const taken = [
@@ -4358,7 +4360,25 @@ const given = [{hints: 3, hints_used: 3, hints_transferred: 2}, {hints: 2, hints
                {hints: 2, hints_used: 2}, {hints: 1, hints_used: 1, hints_transferred: 0},
                {hints: 1, hints_used: 1, hints_transferred: '1'}, {hints: 1, hints_used: 1, hints_transferred: true},
                {hints: 1, hints_used: 1, hints_transferred: 0.5}, {hints_transferred: 4}, null, 'q'];
+// what an evaluation tells of its grade without hints (the last evaluation of a Watch row, a row
+// of the archives): a number, with the maximum and the marks beside it, or nothing
+const evaluations = [
+  {grade: 5.1, max_grade: 10, mark: 10.2, maximum_mark: 20, grade_without_hints: 7.5, mark_without_hints: 15},
+  {max_grade: 20, grade_without_hints: 15.64},                       // no mark: no tooltip
+  {grade_without_hints: 0, max_grade: 4, mark_without_hints: 0, maximum_mark: 20},     // zero is a value
+  {grade_without_hints: 3, mark_without_hints: 12.5},                // neither maximum
+  {grade_without_hints: 6, max_grade: 0, mark_without_hints: 20, maximum_mark: 0},
+  {grade_without_hints: 2, max_grade: 4, mark_without_hints: 'A', maximum_mark: 20},   // a letter: no tooltip
+  {grade: 5, max_grade: 10, mark: 10, maximum_mark: 20},             // the hints of the lab are free
+  {grade_without_hints: null, mark_without_hints: 12}, {grade_without_hints: '7.5', max_grade: 10},
+  {grade_without_hints: NaN}, {grade_without_hints: Infinity}, {grade_without_hints: true}, {}, null, undefined, 'x', 7,
+];
+const number = (value) => String(Math.round(value * 10) / 10);
 process.stdout.write(JSON.stringify({
+  without: evaluations.map(gradeWithoutHints),
+  withoutText: evaluations.map((evaluation) => withoutHintsText(evaluation, number)),
+  withoutTitle: evaluations.map((evaluation) => withoutHintsTitle(evaluation, number)),
+  withoutRank: evaluations.map(withoutHintsRank).map((rank) => (rank === -Infinity ? 'last' : rank)),
   of: [{hints: 2, hints_used: 1}, {hints: 2, hints_used: 5}, {hints: 2}, {hints: 2, hints_used: -1},
        {hints: 2, hints_used: 1.5}, {hints: '2', hints_used: 1}, {hints: 0, hints_used: 1}, {hints: true, hints_used: true},
        {hints: 2.5, hints_used: 1}, {}, null, undefined, 'q', 4].map(hintsOf),
@@ -4386,7 +4406,18 @@ class TestHints:
     runtime, the words (those of the Qt GUI), and what the modules and templates rely on."""
 
     MESSAGES = ('Show hint {level} of {total}', 'All hints shown', 'Hints taken: {taken} of {total}',
-                'Taken in another project of this lab: {count}')
+                'Taken in another project of this lab: {count}', 'Mark without hints: {mark} / {maximum}',
+                'Mark without hints: {mark}')
+    #: what the pages say of the grade an evaluation would have given without any hint
+    WITHOUT_HINTS = {
+        'Grade without hints': ('Points sans indices', 'Punkte ohne Hinweise'),
+        'Total without hints': ('Total sans indices', 'Summe ohne Hinweise'),
+        'Mark without hints: {mark} / {maximum}': ('Note sans indices : {mark} / {maximum}',
+                                                   'Note ohne Hinweise: {mark} / {maximum}'),
+        'Mark without hints: {mark}': ('Note sans indices : {mark}', 'Note ohne Hinweise: {mark}'),
+        'What the last evaluation would have given if the student had taken no hint (a lab whose hints cost points)': None,
+        'What the evaluation would have given if the student had taken no hint (a lab whose hints cost points)': None,
+    }
     SHARED_WITH_THE_GUI = ('Show hint {level} of {total}', 'All hints shown', 'Hints taken: {taken} of {total}',
                            'Show hint {level} of {total}?', 'Show the hint', 'The hint could not be shown: {error}',
                            'Taken in another project of this lab: {count}')
@@ -4428,6 +4459,34 @@ class TestHints:
         assert out['elsewhere'] == [2 + 1, 0, 0, 0, 0, 0]
         assert out['elsewhereNote'] == ['', 'Taken in another project of this lab: 1',
                                         'Taken in another project of this lab: 3', '', '', '', '', '', '']
+
+    def test_the_grade_without_hints_of_an_evaluation(self, tmp_path, js):
+        """The grade an evaluation would have given without any hint: a number the evaluation
+        tells (a lab whose hints cost points), else nothing; never computed by the page."""
+        out = self.run(tmp_path, js, 'en')
+        nothing = [None] * 11
+        assert out['without'] == [7.5, 15.64, 0, 3, 6, 2, *nothing]
+        # the cell: the grade of the maximum of the evaluation; blank when it tells none
+        assert out['withoutText'] == ['7.5 / 10', '15.6 / 20', '0 / 4', '3', '6 / 0', '2 / 4', *[''] * 11]
+        # its tooltip: the mark, of the maximum mark when the evaluation has one; none for a letter
+        assert out['withoutTitle'] == ['Mark without hints: 15 / 20', None, 'Mark without hints: 0 / 20',
+                                       'Mark without hints: 12.5', 'Mark without hints: 20 / 0', None, *nothing]
+        # the column sorts on the share of the maximum; an evaluation that tells none comes last
+        assert out['withoutRank'] == [0.75, 0.782, 0, 3, 6, 0.5, *['last'] * 11]
+
+    @pytest.mark.parametrize('lang, index', [('fr', 0), ('de', 1)])
+    def test_the_grade_without_hints_in_the_language_of_the_page(self, tmp_path, js, lang, index):
+        import gettext
+        out = self.run(tmp_path, js, lang)
+        whole, alone = (self.WITHOUT_HINTS[msgid][index] for msgid in self.MESSAGES[-2:])
+        assert out['withoutTitle'][0] == whole.format(mark='15', maximum='20')
+        assert out['withoutTitle'][3] == alone.format(mark='12.5')
+        assert out['withoutText'][0] == '7.5 / 10'
+        translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+        for msgid, texts in self.WITHOUT_HINTS.items():
+            text = translation.gettext(msgid)
+            assert text != msgid, msgid
+            assert texts is None or text == texts[index], msgid
 
     @pytest.mark.parametrize('lang, button, note, title, elsewhere', [
         ('fr', ["Afficher l'indice 1 sur 2", "Afficher l'indice 2 sur 2", 'Tous les indices sont affichés',
@@ -4474,12 +4533,73 @@ class TestHints:
         heads = re.findall(r'data-sort="(\w+)"', html[:html.index('</thead>')])
         assert heads[heads.index('auto_eval_count') + 1] == 'hints' and heads[heads.index('hints') + 1] == 'terminals'
         watch = (JS / 'watch.js').read_text(encoding='utf-8')
-        assert "import {watchHintsRank, watchHintsText} from './hints_model.js';" in watch
+        assert re.search(r"import \{watchHintsRank, watchHintsText,[^}]*\} from './hints_model.js';", watch)
         assert "const hintsHeader = table.querySelector('th[data-sort=\"hints\"]');" in watch
         # shown as soon as one row has hints; a template of before has no such header and no cell
         assert 'hintsHeader.hidden = !state.rows.some((row) => watchHintsText(row.hints));' in watch
         assert re.search(r"hintsHeader\s*\? el\('td', \{class: 'num hints', hidden: hintsHeader\.hidden,", watch)
         assert "case 'hints': return watchHintsRank(row.hints);" in watch
+
+    def test_the_pages_have_the_grade_without_hints_only_when_an_evaluation_tells_it(self):
+        """The Watch and Archives tables have a *Grade without hints* column after the mark,
+        hidden in the template and shown by the page while a row has the value; the summary of
+        a lab a *Total without hints* column on the same condition.  The pages of an instructor
+        only: no template nor module of a student's page names it."""
+        watch_html = render('watch.html', role='instructor')
+        header = re.search(r'<th class="sortable" data-sort="grade_without_hints"[^>]*>([^<]*)</th>', watch_html)
+        assert header.group(0).endswith(' hidden>Grade without hints</th>')
+        assert 'title="What the last evaluation would have given if the student had taken no hint' in header.group(0)
+        heads = re.findall(r'data-sort="(\w+)"', watch_html[:watch_html.index('</thead>')])
+        at = heads.index('grade_without_hints')
+        assert heads[at - 1] == 'mark' and heads[at + 1] == 'errors'
+        archives_html = render('archives.html', instructor=True, archives_database=True)
+        heads = re.findall(r'<th[^>]*>(.*?)</th>', archives_html[:archives_html.index('</thead>')], re.S)
+        at = heads.index('Grade without hints')
+        assert heads[at - 1] == 'Mark' and heads[at + 1] == 'Errors'
+        header = re.search(r'<th id="archives-without-hints"[^>]*>', archives_html).group(0)
+        assert header.endswith(' hidden>')
+        assert 'title="What the evaluation would have given if the student had taken no hint' in header
+
+        watch = (JS / 'watch.js').read_text(encoding='utf-8')
+        assert "const withoutHintsHeader = table.querySelector('th[data-sort=\"grade_without_hints\"]');" in watch
+        assert ('withoutHintsHeader.hidden = !state.rows.some((row) => gradeWithoutHints(row.last_eval) !== null);'
+                in watch)
+        assert re.search(r"withoutHintsHeader\s*\? el\('td', \{class: 'num without-hints', "
+                         r"hidden: withoutHintsHeader\.hidden,\s*title: withoutHintsTitle\(last, formatNumber\)\},\s*"
+                         r"withoutHintsText\(last, formatNumber\)\)\s*: null,", watch)
+        assert "case 'grade_without_hints': return withoutHintsRank(last);" in watch
+        # the cell follows the one of the mark, as its header does; the best ones first at the first click
+        assert watch.index('formatNumber(last.maximum_mark)}` : \'\'),') < watch.index("class: 'num without-hints'") \
+            < watch.index("el('td', {class: 'num'}, errorsText),")
+        assert re.search(r"state\.sortAsc = !\[[^\]]*'mark', 'grade_without_hints',", watch)
+
+        archives = (JS / 'archives.js').read_text(encoding='utf-8')
+        assert "const withoutHintsHeader = document.getElementById('archives-without-hints');" in archives
+        assert 'withoutHintsHeader.hidden = !state.rows.some((row) => gradeWithoutHints(row) !== null);' in archives
+        assert re.search(r"withoutHintsHeader\s*\? el\('td', \{class: 'num without-hints', "
+                         r"hidden: withoutHintsHeader\.hidden,\s*title: withoutHintsTitle\(row, formatNumber\)\},\s*"
+                         r"withoutHintsText\(row, formatNumber\)\)\s*: null,", archives)
+        # the summary of a lab gets the two values of each row from its details
+        assert ('grade_without_hints: details.grade_without_hints, mark_without_hints: details.mark_without_hints,'
+                in archives)
+
+        summary = (JS / 'watch_summary.js').read_text(encoding='utf-8')
+        assert ('const withoutHints = entries.some((entry) => gradeWithoutHints(entry.last_eval) !== null);'
+                in summary)
+        assert summary.count('if (withoutHints) {') == 3 and "_('Total without hints')" in summary
+        assert "withoutHintsText(last, formatNumber)" in summary and "withoutHintsTitle(last, formatNumber)" in summary
+        assert 'const without = totals.map(gradeWithoutHints).filter((value) => value !== null);' in summary
+
+        # one definition of the value, in hints_model.js: no page reads the key by itself, and the
+        # pages of a student (the project page and its tabs, the Projects and Open pages) not at all
+        users = {path.relative_to(JS).as_posix() for path in JS.rglob('*.js') if 'vendor' not in path.parts
+                 and re.search(r'[wW]ithout_?[hH]ints', path.read_text(encoding='utf-8'))}
+        assert users == {'hints_model.js', 'watch.js', 'archives.js', 'watch_summary.js'}
+        for name in ('watch.js', 'watch_summary.js'):
+            assert 'grade_without_hints' not in (JS / name).read_text(encoding='utf-8').replace(
+                '"grade_without_hints"', '').replace("'grade_without_hints'", ''), name
+        templates = {path.name for path in TEMPLATES.glob('*.html') if 'without hints' in path.read_text(encoding='utf-8')}
+        assert templates == {'watch.html', 'archives.html'}
 
     def test_wiring(self):
         questions = (JS / 'tabs' / 'questions.js').read_text(encoding='utf-8')

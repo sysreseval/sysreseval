@@ -1120,6 +1120,19 @@ hint_penalty_points_keyword = "points"
 hint_penalty_percent = "percent"      # the kinds: a share of the grade obtained
 hint_penalty_points = "points"        # or points
 info_hint_costs_keyword = "hint_costs"
+# What an evaluation would have given had the student taken no hint: the total of the grades obtained and
+# the mark computed from it, per scope.  Keys of an archive, the two of a scope only when a grade element has
+# a penalty rule in that scope (also while no hint is taken: they then equal the usual total and mark)
+archive_total_without_hints_self_keyword = "total_grade_without_hints_self_eval"
+archive_mark_without_hints_self_keyword = "mark_without_hints_self_eval"
+archive_total_without_hints_exo_keyword = "total_grade_without_hints_exo_eval"
+archive_mark_without_hints_exo_keyword = "mark_without_hints_exo_eval"
+# the same in the summary of an archive and in its record for the web site (SRE/archive_summary.py): the
+# scope of the other evaluations (exo), then the self-evaluations
+summary_grade_without_hints_keyword = "grade_without_hints"
+summary_mark_without_hints_keyword = "mark_without_hints"
+summary_self_grade_without_hints_keyword = "self_grade_without_hints"
+summary_self_mark_without_hints_keyword = "self_mark_without_hints"
 info_json_name = "info.json"
 
 answer_dir_name = "answers"

@@ -50,6 +50,7 @@ import {renderSummaryTables} from './watch_summary.js';
 import {labKey} from './lab_key.js';
 import {createArchiveDialog, startOf} from './archive_detail.js';
 import {inExoScope} from './evaluation_rows.js';
+import {gradeWithoutHints, withoutHintsText, withoutHintsTitle} from './hints_model.js';
 import {attachmentName, saveBlob} from './download.js';
 import {createMoodleDialog} from './moodle_dialog.js';
 
@@ -72,6 +73,10 @@ const pageElement = document.getElementById('archives-page');
 const pager = document.querySelector('.history-pager');
 const databaseConfigured = table.dataset.database === 'true';
 const groupsEnabled = table.dataset.groups === 'true';   // a group source is configured: Group column shown
+// The Grade without hints column: shown while an evaluation of the page tells what it would have
+// given without any hint (a lab whose hints cost points), so that the table of a site without
+// such a lab is the one of before.  null under a template without it.
+const withoutHintsHeader = document.getElementById('archives-without-hints');
 // the portal has the archive files themselves ([archives] directory of web.toml): the dialog of
 // an evaluation offers their content
 const detail = createArchiveDialog({files: table.dataset.files === 'true'});
@@ -330,6 +335,13 @@ function renderRow(row) {
     el('td', {class: 'ts', title: row.rln || ''}, startOf(row.rln)),
     el('td', {class: 'num'}, gradeText(row)),
     el('td', {class: 'num'}, markText(row)),
+    // what the evaluation would have given without any hint; blank unless the hints of the lab
+    // cost points
+    withoutHintsHeader
+      ? el('td', {class: 'num without-hints', hidden: withoutHintsHeader.hidden,
+                  title: withoutHintsTitle(row, formatNumber)},
+           withoutHintsText(row, formatNumber))
+      : null,
     el('td', {class: 'num', title: _('errors / warnings')}, errorsText(row)),
     el('td', {class: 'num'}, row.auto_eval_count === null || row.auto_eval_count === undefined ? '' : String(row.auto_eval_count)),
     el('td', {}, row.exam ? _('Yes') : ''));
@@ -357,6 +369,7 @@ function entryOf(row) {
   return {id: row.id, owner: row.login, fullname: row.fullname, group: row.group, host: row.host,
           running_lab_name: row.rln, elements, parts, row,
           last_eval: {grade: row.grade, max_grade: row.max_grade, mark: row.mark, maximum_mark: row.maximum_mark,
+                      grade_without_hints: details.grade_without_hints, mark_without_hints: details.mark_without_hints,
                       archive: row.archive}};
 }
 
@@ -429,6 +442,9 @@ function render() {
   }
   const tbody = body();
   clear(tbody);
+  if (withoutHintsHeader) {
+    withoutHintsHeader.hidden = !state.rows.some((row) => gradeWithoutHints(row) !== null);
+  }
   if (!state.rows.length) {
     tbody.append(el('tr', {}, el('td', {colspan: columnCount(), class: 'muted'}, _('No evaluation matches the filters.'))));
   } else {

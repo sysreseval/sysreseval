@@ -22,9 +22,10 @@ def archive_name(running_lab_name: str, eval_date: str) -> str:
 
 def write_archive(path, *, hostname, login, running_lab_name,
                   eval_date='20260516120000', grade=10.0, max_grade=10.0,
-                  errors=(), grade_list=(), grade_parts=(), mtime=None) -> str:
+                  errors=(), grade_list=(), grade_parts=(), mtime=None, extra=None) -> str:
     """Write a real zstd+msgpack archive laid out like Grade0.save_tests_on_file.
-    Returns the path as a string."""
+    *extra*: more keys of the archive, as they are (the optional ones: the marks, the hints
+    taken, the totals without hints...).  Returns the path as a string."""
     archive = {
         params.running_lab_name_keyword: running_lab_name,
         params.eval_date_keyword: eval_date,
@@ -34,6 +35,7 @@ def write_archive(path, *, hostname, login, running_lab_name,
         'grade_parts': list(grade_parts),
         'total_grade_exo_eval': grade,
         'total_max_exo_eval': max_grade,
+        **(extra or {}),
     }
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)

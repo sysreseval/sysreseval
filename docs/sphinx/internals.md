@@ -436,6 +436,10 @@ archive = {
     ],
     "total_grade":  14.0,                       # after the hints
     "total_max":    20.0,
+    "total_grade_without_hints_self_eval": 16.0,  # a lab whose hints cost points only: the total and
+    "mark_without_hints_self_eval":        16.0,  # the mark of each kind of evaluation had no hint
+    "total_grade_without_hints_exo_eval":  16.0,  # been taken (the sum of the grades obtained)
+    "mark_without_hints_exo_eval":         16.0,
     "hints": [                                  # a lab with hints only: those taken when the evaluation ran, oldest first
         {"question": "<question_hash>", "level": 1, "at": "2026-06-15T10:41:07",
          "title": {"en": "Gateway", "fr": "Passerelle"}, "levels": 3},
@@ -445,6 +449,8 @@ archive = {
 ```
 
 `hint_penalty` is written for a grade element that a penalty rule of the lab applies to (see *Hints* above), with the kinds of evaluation the element is graded in; `kind` is `percent` or `points`. No other element has the key. An sre older than this key cannot read an archive that has it.
+
+`total_grade_without_hints_self_eval` / `mark_without_hints_self_eval` and `total_grade_without_hints_exo_eval` / `mark_without_hints_exo_eval` tell what the evaluation would have given had the student taken no hint: the sum of the grades obtained by the elements of that kind of evaluation, and the mark computed from it as the other mark is (out of `maximum_mark`, rounded up to the tenth, capped when the lab has bonus elements; a letter for a lab that marks with letters, `None` for a lab whose elements give no point). The two keys of a kind of evaluation are written when a grade element has a penalty rule in it, also when no hint was taken (they then equal the total and the mark), and never otherwise: the archive of a lab whose hints are free is what it was, and a lab whose hints cost in the self-evaluations alone has the two `self` keys only. `Grade0.compute_total()` keeps the sums (`_total_grade_without_hints_self_eval` / `_exo_eval`, `None` without a rule), `mark_without_hints_self_eval()` / `mark_without_hints_exo_eval()` give the marks and `save_tests_on_file()` writes the keys, so every command that writes an archive does, `sre re-eval` with the lab as it is now. A reader that finds no key shows nothing: nothing is computed from the elements in its place. The values of the `exo` keys are what `sre watch`, `sre sheet`, the summary of `sre outline` and the Watch and Archives pages of the web site show (`ArchiveSummary.grade_without_hints` / `mark_without_hints`, the keys `grade_without_hints` / `mark_without_hints` / `self_grade_without_hints` / `self_mark_without_hints` of `archive_record()`); the result `sre eval` prints, `info.json`, the evaluation tables and the PDF reports do not have them. An older sre ignores the four keys.
 
 `hints` is written for a lab one of whose questions has hints (`[]` when none was taken) and is absent otherwise, so the archives of the other labs are what they were. Each entry is a line of the log of the project with the title of its question, as the lab gives it (a string, or a dict of translations), and the number of levels that question has: a report needs no lab file. An entry has the key `from` (the running lab name of another project) when the hint was taken in another project of the lab and given to this one; the entries of a project that took all its hints itself are what they were. `sre re-eval` and `sre check-eval` give `Grade0.hints_used()` the hints of the archive, and `re-eval` writes the list back as it was. With a lab that ignores its hints (`no_hints = True`) an evaluation writes no `hints` key, and an archive graded again counts none of its hints while its list is still written back as it was.
 

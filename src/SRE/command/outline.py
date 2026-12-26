@@ -122,6 +122,11 @@ def _record_of_raw(archive: dict) -> dict:
         'total_max': archive.get('total_max_exo_eval', archive.get('total_max')) or 0,
         'mark': archive.get('mark_exo_eval', archive.get('mark')),
         'maximum_mark': archive.get('maximum_mark'),
+        # what the evaluation would have given without any hint; None unless the archive tells it
+        # (a lab whose hints cost points).  For the summary sheet alone: never in a PDF report,
+        # which is given to the student
+        'grade_without_hints': archive.get(params.archive_total_without_hints_exo_keyword),
+        'mark_without_hints': archive.get(params.archive_mark_without_hints_exo_keyword),
         'grade_list': [dict(e) for e in archive.get('grade_list', [])
                        if e.get('scope', params.BOTH_EVAL_SCOPE) & params.EXO_EVAL_SCOPE],
         'grade_parts': [dict(p) for p in archive.get('grade_parts', [])],
@@ -755,6 +760,11 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
     has_any_email = any(r['email']    for r in records) or user_info is not None
     has_any_hints = any(r.get('hints') is not None for r in records)
     has_any_penalty = any(hint_penalties.has_rule(r['grade_list'], params.EXO_EVAL_SCOPE) for r in records)
+    # the grade without hints of the best evaluation of a group: asked of the rows the sheet
+    # shows, so the light records of a report of the web site (the best ones alone are whole)
+    # give the same columns as every record
+    has_any_without_hints = any(_best_record(recs).get('grade_without_hints') is not None
+                                for _key, recs in sorted_groups)
 
     # ODS setup (only with a summary)
     doc = sheet = sname = None
@@ -774,6 +784,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
             ods_cols.append(_('hints'))
         if has_any_penalty:
             ods_cols.append(_('hint_penalty'))
+        if has_any_without_hints:
+            ods_cols += [_('grade_without_hints'), _('mark_without_hints')]
         if has_any_name:
             ods_cols.append(_('name'))
         if has_any_email:
@@ -843,6 +855,11 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
                 tr.addElement(_num_cell(None if best.get('hints') is None else len(best['hints'])))
             if has_any_penalty:
                 tr.addElement(_num_cell(hint_penalties.removed_in(best['grade_list'], params.EXO_EVAL_SCOPE)))
+            if has_any_without_hints:
+                tr.addElement(_num_cell(best.get('grade_without_hints')))
+                mark = best.get('mark_without_hints')
+                tr.addElement(_num_cell(mark) if isinstance(mark, (int, float))
+                              else _str_cell(str(mark) if mark is not None else ''))
             if has_any_name:
                 name_val = info['name'] if info else recs[0]['fullname']
                 tr.addElement(_str_cell(name_val))

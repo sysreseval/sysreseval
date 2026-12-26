@@ -595,6 +595,30 @@ ROLES_OF = """((label) => { const row = [...document.querySelectorAll('table.eva
     .find((tr) => tr.children[0].textContent === label);
   return [...row.children].map((td) => [...td.classList].filter((c) => c.startsWith('ev-')).join(' ')); })"""
 
+# the Grade without hints column of the Watch page: null under a template without it; else whether
+# it is shown, its header and the one before it, its sort, and per project the owner, the grade and
+# the mark of the last evaluation, the cell of the column and its tooltip
+WATCH_WITHOUT_HINTS = """(() => { const heads = [...document.querySelectorAll('#watch thead th')];
+  const at = heads.findIndex((th) => th.dataset.sort === 'grade_without_hints');
+  if (at < 0) { return null; }
+  const seen = (e) => !e.hidden && getComputedStyle(e).display !== 'none';
+  return {shown: seen(heads[at]), title: heads[at].textContent, after: heads[at - 1].textContent,
+          sorted: heads[at].getAttribute('aria-sort'),
+          aligned: [...document.querySelectorAll('#watch tbody tr[data-rln]')].every((tr) => tr.children.length === heads.length),
+          rows: [...document.querySelectorAll('#watch tbody tr[data-rln]')]
+            .map((tr) => ({owner: tr.children[2].textContent, grade: tr.children[at - 2].textContent,
+                           mark: tr.children[at - 1].textContent, text: tr.children[at].textContent,
+                           tip: tr.children[at].title, shown: seen(tr.children[at])}))}; })()"""
+WITHOUT_HINTS_HEADER = '#watch th[data-sort="grade_without_hints"]'
+# the matrix of the summary of a lab (the dialog of the Watch page): null until it is drawn
+SUMMARY = """(() => { const table = document.querySelector('dialog.watch-summary[open] table.matrix');
+  if (!table || !table.querySelector('tfoot tr')) { return null; }
+  const cells = (tr) => [...tr.children].map((td) => td.textContent);
+  return {head: cells(table.querySelector('thead tr')), rows: [...table.querySelectorAll('tbody tr')].map(cells),
+          stats: [...table.querySelectorAll('tfoot tr')].map(cells),
+          tips: [...table.querySelectorAll('tbody td.without-hints')].map((td) => td.title)}; })()"""
+BOB = P.who('bob', 'Bob B', group='INFO1')
+EVALUATED_AT_WILL = {'limits': {'start_interval': 0, 'eval_interval': 0}}
 OWN_AND_THEIRS = ("-{own}% of the points of this question in a self-evaluation, "
                   "-{theirs}% of the points of this question in an evaluation by the instructor")
 FIRST_COST = "Penalty with this hint: " + OWN_AND_THEIRS.format(own=10, theirs=20)
@@ -652,6 +676,102 @@ class TestHintsThatCostPoints:
                 roles = await page.evaluate(f"{ROLES_OF}('Default route of m1')")
                 assert (roles[1], roles[3]) == ('ev-ok', 'ev-meh')
                 assert page.errors == []
+        run(go())
+
+    def test_the_watch_page_tells_the_grade_without_hints(self, tmp_path):
+        """What the last evaluation of a project would have given without any hint: a column of
+        the Watch page after the mark, there as soon as an evaluation tells it, the mark as its
+        tooltip, sorted by its header; and a column of the summary of the lab."""
+        async def go():
+            async with browsing(tmp_path, ALICE, BOB, PROF, mock_env=COSTLY, web=EVALUATED_AT_WILL,
+                                host_over={'max_projects': 6}) as (h, browser, proxies):
+                rln = await T.start_project(h, ALICE)
+                base = f'/api/projects/a01/{quote(rln, safe="")}'
+                watch = await browser.page(f"{proxies['prof'].url}/watch")
+                found = await watch.wait_for(f"(({WATCH_WITHOUT_HINTS}) || {{rows: []}}).rows.length === 1 && {WATCH_WITHOUT_HINTS}",
+                                             what="the project on the Watch page")
+                # no evaluation yet: nothing tells the value, the table is the one of before
+                assert found == {'shown': False, 'title': 'Grade without hints', 'after': 'Mark', 'sorted': 'none',
+                                 'aligned': True,
+                                 'rows': [{'owner': 'alice', 'grade': '', 'mark': '', 'text': '', 'tip': '', 'shown': False}]}
+                # an evaluation with no hint taken: the lab has hints that cost, the evaluation
+                # tells the value, equal to the grade
+                assert (await h.client.post(f'{base}/eval', headers={**PROF, **P.CSRF})).status == 200
+                found = await watch.wait_for(f"({WATCH_WITHOUT_HINTS}).shown && {WATCH_WITHOUT_HINTS}", timeout=20,
+                                             what="the column of the grade without hints")
+                assert found['rows'] == [{'owner': 'alice', 'grade': '4.5 / 5', 'mark': '18 / 20', 'text': '4.5 / 5',
+                                          'tip': 'Mark without hints: 18 / 20', 'shown': True}]
+                assert await watch.evaluate(f"document.querySelector({WITHOUT_HINTS_HEADER!r}).title") == \
+                    ('What the last evaluation would have given if the student had taken no hint '
+                     '(a lab whose hints cost points)')
+                # the two hints of the text question, then an evaluation: half of the two points of
+                # its element is removed from the grade; the grade without hints stays
+                for level in (1, 2):
+                    resp = await h.client.post(f'{base}/hints', json={'question': P.TEXT_HASH, 'level': level},
+                                               headers={**ALICE, **P.CSRF})
+                    assert resp.status == 200, await resp.text()
+                await asyncio.sleep(1.1)                       # one archive name per second
+                assert (await h.client.post(f'{base}/eval', headers={**PROF, **P.CSRF})).status == 200
+                found = await watch.wait_for(f"({WATCH_WITHOUT_HINTS}).rows[0].grade === '3.5 / 5' && {WATCH_WITHOUT_HINTS}",
+                                             timeout=20, what="the evaluation after the hints")
+                assert found['rows'] == [{'owner': 'alice', 'grade': '3.5 / 5', 'mark': '14 / 20', 'text': '4.5 / 5',
+                                          'tip': 'Mark without hints: 18 / 20', 'shown': True}]
+                # a second student, never evaluated: a blank cell; the header sorts, the best first
+                # and a project that tells nothing last, then the other way
+                await another_second(rln)
+                await T.start_project(h, BOB)
+                await watch.wait_for(f"({WATCH_WITHOUT_HINTS}).rows.length === 2", timeout=20, what="the second project")
+                await watch.click(WITHOUT_HINTS_HEADER)
+                found = await watch.evaluate(WATCH_WITHOUT_HINTS)
+                assert found['sorted'] == 'descending' and found['aligned'] is True
+                assert [(row['owner'], row['text'], row['tip']) for row in found['rows']] == [
+                    ('alice', '4.5 / 5', 'Mark without hints: 18 / 20'), ('bob', '', '')]
+                await watch.click(WITHOUT_HINTS_HEADER)
+                found = await watch.evaluate(WATCH_WITHOUT_HINTS)
+                assert found['sorted'] == 'ascending' and [row['owner'] for row in found['rows']] == ['bob', 'alice']
+                # the column is there while a project of the pool tells the value, whatever the
+                # filter leaves in the table (as the Hints column): it does not come and go while
+                # the instructor types
+                for text, owners in (('bob', ['bob']), ('', ['bob', 'alice'])):
+                    await watch.evaluate(f"(() => {{ const input = document.getElementById('watch-filter'); "
+                                         f"input.value = {text!r}; input.dispatchEvent(new Event('input')); return true; }})()")
+                    found = await watch.evaluate(WATCH_WITHOUT_HINTS)
+                    assert found['shown'] is True and found['aligned'] is True
+                    assert [(row['owner'], row['shown']) for row in found['rows']] == [(owner, True) for owner in owners]
+                # the summary of the lab: one more column after the mark
+                await watch.click('#watch tbody tr[data-rln] td.lab')
+                summary = await watch.wait_for(SUMMARY, timeout=20, what="the summary of the lab")
+                assert summary['head'][:2] == ['Owner', 'Name'] and summary['head'][-3:] == ['Total', 'Mark', 'Total without hints']
+                rows = {row[0]: row for row in summary['rows']}
+                assert rows['alice'][-3:] == ['3.5 / 5', '14 / 20', '4.5 / 5'] and rows['bob'][-3:] == ['', '', '']
+                assert sorted(summary['tips']) == ['', 'Mark without hints: 18 / 20']
+                assert [row[-3:] for row in summary['stats']] == [['5', '20', '5'], ['3.5', '14', '4.5'], ['', '', '']]
+                assert watch.errors == []
+        run(go())
+
+    def test_no_such_column_for_a_lab_whose_hints_are_free(self, tmp_path):
+        """A lab with hints that cost nothing: its evaluations tell no grade without hints, the
+        Watch page and the summary of the lab are those of before, hints taken or not."""
+        async def go():
+            async with browsing(tmp_path, ALICE, PROF, web=EVALUATED_AT_WILL) as (h, browser, proxies):
+                rln = await T.start_project(h, ALICE)
+                base = f'/api/projects/a01/{quote(rln, safe="")}'
+                resp = await h.client.post(f'{base}/hints', json={'question': P.TEXT_HASH, 'level': 1},
+                                           headers={**ALICE, **P.CSRF})
+                assert resp.status == 200, await resp.text()
+                assert (await h.client.post(f'{base}/eval', headers={**PROF, **P.CSRF})).status == 200
+                watch = await browser.page(f"{proxies['prof'].url}/watch")
+                found = await watch.wait_for(f"((({WATCH_WITHOUT_HINTS}) || {{rows: []}}).rows[0] || {{}}).grade === '4.5 / 5'"
+                                             f" && {WATCH_WITHOUT_HINTS}", timeout=20, what="the evaluated project")
+                assert found == {'shown': False, 'title': 'Grade without hints', 'after': 'Mark', 'sorted': 'none',
+                                 'aligned': True,
+                                 'rows': [{'owner': 'alice', 'grade': '4.5 / 5', 'mark': '18 / 20', 'text': '', 'tip': '',
+                                           'shown': False}]}
+                await watch.click('#watch tbody tr[data-rln] td.lab')
+                summary = await watch.wait_for(SUMMARY, timeout=20, what="the summary of the lab")
+                assert summary['head'][-2:] == ['Total', 'Mark'] and summary['tips'] == []
+                assert summary['rows'][0][-2:] == ['4.5 / 5', '18 / 20'] and len(summary['stats'][0]) == len(summary['rows'][0]) - 1
+                assert watch.errors == []
         run(go())
 
     def test_a_lab_whose_hints_are_free_tells_no_cost(self, tmp_path):

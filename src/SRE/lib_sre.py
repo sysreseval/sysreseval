@@ -1847,6 +1847,10 @@ class Grade0:
         self._total_max_exo_eval = 0
         self._bonus_in_self_eval = False  # a bonus element is in the scope: the mark is capped
         self._bonus_in_exo_eval = False
+        # the total of the grades obtained, before the penalties of the hints: None for a scope in
+        # which no grade element has a penalty rule (compute_total())
+        self._total_grade_without_hints_self_eval = None
+        self._total_grade_without_hints_exo_eval = None
         self._maximum_mark = params.default_maximum_mark
         self._use_numerical_marks = params.use_numerical_marks_by_default
         self._display_marks_in_auto_evaluations = params.display_marks_in_auto_evaluations_by_default
@@ -1973,6 +1977,35 @@ class Grade0:
         """Final mark over elements visible in non-auto eval / outline / sheet."""
         return self._compute_mark(self._total_grade_exo_eval, self._total_max_exo_eval,
                                   cap=self._bonus_in_exo_eval)
+
+    def mark_without_hints_self_eval(self):
+        """The mark of the self-evaluations had no hint been taken: computed like
+        :meth:`mark_self_eval` from the total of the grades obtained; ``None`` when no grade
+        element has a penalty rule in that scope (and when there is nothing to grade)."""
+        if self._total_grade_without_hints_self_eval is None:
+            return None
+        return self._compute_mark(self._total_grade_without_hints_self_eval, self._total_max_self_eval,
+                                  cap=self._bonus_in_self_eval)
+
+    def mark_without_hints_exo_eval(self):
+        """The same for the other evaluations (:meth:`mark_exo_eval`)."""
+        if self._total_grade_without_hints_exo_eval is None:
+            return None
+        return self._compute_mark(self._total_grade_without_hints_exo_eval, self._total_max_exo_eval,
+                                  cap=self._bonus_in_exo_eval)
+
+    def _without_hints_for_archive(self) -> dict:
+        """The keys of an archive that tell what the evaluation would have given without any
+        hint: the total and the mark of each scope in which a grade element has a penalty rule
+        (:meth:`compute_total`); nothing for a lab whose hints are free."""
+        keys = {}
+        if self._total_grade_without_hints_self_eval is not None:
+            keys[params.archive_total_without_hints_self_keyword] = self._total_grade_without_hints_self_eval
+            keys[params.archive_mark_without_hints_self_keyword] = self.mark_without_hints_self_eval()
+        if self._total_grade_without_hints_exo_eval is not None:
+            keys[params.archive_total_without_hints_exo_keyword] = self._total_grade_without_hints_exo_eval
+            keys[params.archive_mark_without_hints_exo_keyword] = self.mark_without_hints_exo_eval()
+        return keys
 
     def get_data(self):
         return self.net_scheme.get_data()
@@ -2336,8 +2369,14 @@ class Grade0:
         maximum = self._maximum_mark if self._use_numerical_marks else None
         lines.append(format_total("self-eval", self._total_grade_self_eval, self._total_max_self_eval,
                                   self._mark_self_eval, maximum))
+        if self._total_grade_without_hints_self_eval is not None:
+            lines.append(format_total("self-eval without hints", self._total_grade_without_hints_self_eval,
+                                      self._total_max_self_eval, self.mark_without_hints_self_eval(), maximum))
         lines.append(format_total("exo-eval", self._total_grade_exo_eval, self._total_max_exo_eval,
                                   self._mark_exo_eval, maximum))
+        if self._total_grade_without_hints_exo_eval is not None:
+            lines.append(format_total("exo-eval without hints", self._total_grade_without_hints_exo_eval,
+                                      self._total_max_exo_eval, self.mark_without_hints_exo_eval(), maximum))
         ops_log.lines(lines)
 
     def test(self, machine_name, command, step=1, timeout: int = params.default_timeout, default_value='',
@@ -3015,7 +3054,11 @@ class Grade0:
         less those penalties (so are the marks, computed from the totals).  The grade of an
         element stays the grade obtained.  A total from which a penalty was removed is rounded
         (a sum of hundredths: 3.6, not 3.5999999999999996); any other total is the sum of
-        before."""
+        before.
+
+        The total without hints of a scope is the sum of the grades obtained there, what the
+        total would be had no hint been taken: kept only for a scope in which a grade element
+        has a penalty rule (``None`` otherwise, and for every lab whose hints are free)."""
         for g in self._grade_list:
             g.hint_penalty = self._hint_penalty_of(g)
         self._total_grade_self_eval = 0
@@ -3025,11 +3068,15 @@ class Grade0:
         self._bonus_in_self_eval = False
         self._bonus_in_exo_eval = False
         removed_self = removed_exo = False
+        obtained_self = obtained_exo = 0
+        rule_self = rule_exo = False
         for g in self._grade_list:
             if g.scope & params.SELF_EVAL_SCOPE:
                 removed = hint_penalties.removed(g.hint_penalty, params.SELF_EVAL_SCOPE)
                 removed_self = removed_self or bool(removed)
                 self._total_grade_self_eval += hint_penalties.after(g.grade, removed)
+                obtained_self += g.grade
+                rule_self = rule_self or hint_penalties.entry_of(g.hint_penalty, params.SELF_EVAL_SCOPE) is not None
                 if g.bonus:
                     self._bonus_in_self_eval = True
                 else:
@@ -3038,6 +3085,8 @@ class Grade0:
                 removed = hint_penalties.removed(g.hint_penalty, params.EXO_EVAL_SCOPE)
                 removed_exo = removed_exo or bool(removed)
                 self._total_grade_exo_eval += hint_penalties.after(g.grade, removed)
+                obtained_exo += g.grade
+                rule_exo = rule_exo or hint_penalties.entry_of(g.hint_penalty, params.EXO_EVAL_SCOPE) is not None
                 if g.bonus:
                     self._bonus_in_exo_eval = True
                 else:
@@ -3046,6 +3095,8 @@ class Grade0:
             self._total_grade_self_eval = round(self._total_grade_self_eval, 6)
         if removed_exo:
             self._total_grade_exo_eval = round(self._total_grade_exo_eval, 6)
+        self._total_grade_without_hints_self_eval = obtained_self if rule_self else None
+        self._total_grade_without_hints_exo_eval = obtained_exo if rule_exo else None
 
     def save_tests(self):
         now = datetime.datetime.now()
@@ -3169,6 +3220,7 @@ class Grade0:
         hints = self._hints_for_archive()
         if hints is not None:
             archive[params.archive_hints_keyword] = hints
+        archive.update(self._without_hints_for_archive())
         cctx = zstd.ZstdCompressor(level=6)
         with tempfile.NamedTemporaryFile(
                 mode="wb",

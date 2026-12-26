@@ -279,6 +279,10 @@ def _record_of_raw(archive: dict) -> dict:
         'total_max': archive.get('total_max_exo_eval', archive.get('total_max', 0)) or 0,
         'mark': archive.get('mark_exo_eval', archive.get('mark')),
         'maximum_mark': archive.get('maximum_mark'),
+        # what the evaluation would have given without any hint; None unless the archive tells it
+        # (a lab whose hints cost points)
+        'total_grade_without_hints': archive.get(params.archive_total_without_hints_exo_keyword),
+        'mark_without_hints': archive.get(params.archive_mark_without_hints_exo_keyword),
         'grade_list': grade_list,
         'language': answers.get(params.language_keyword, 'en'),
     }
@@ -328,6 +332,7 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
         bonus_titles = _bonus_titles_for(rows)
         with_hints = any(row.get('hints') is not None for row in rows)
         with_penalty = any(row.get('hint_penalty') is not None for row in rows)
+        without_hints = any(row.get('total_grade_without_hints') is not None for row in rows)
 
         sheet = Table(name=_safe_sheet_name(lab_name))
         doc.spreadsheet.addElement(sheet)
@@ -338,6 +343,7 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
                     + (['hints'] if with_hints else [])
                     + (['hint_penalty'] if with_penalty else [])
                     + ['total_grade', 'total_max', _('mark'), _('maximum_mark')]
+                    + (['total_grade_without_hints', _('mark_without_hints')] if without_hints else [])
                     + [_title_header(t, bonus_titles, bonus_in_prefix) for t in grade_titles_list]):
             header_row.addElement(_header_cell(col, sname))
         sheet.addElement(header_row)
@@ -363,6 +369,10 @@ def build_sheet(records: list, output, *, separate_instances: bool = False, bonu
             mark = row.get('mark')
             tr.addElement(_num_cell(mark) if isinstance(mark, (int, float)) else _str_cell(mark or ''))
             tr.addElement(_num_cell(row.get('maximum_mark')))
+            if without_hints:
+                tr.addElement(_num_cell(row.get('total_grade_without_hints')))
+                mark = row.get('mark_without_hints')
+                tr.addElement(_num_cell(mark) if isinstance(mark, (int, float)) else _str_cell(mark or ''))
             for title in grade_titles_list:
                 tr.addElement(_num_cell(grade_by_title.get(title)))
             sheet.addElement(tr)

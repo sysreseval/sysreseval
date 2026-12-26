@@ -499,6 +499,18 @@ def stub_totals(elements, scope: int) -> tuple:
     return total, total_max, mark
 
 
+def stub_without_hints(elements, scope: int):
+    """``(total, mark)`` of the grade elements in the scope *scope* had no hint been taken: the
+    sum of the grades obtained and its mark; ``None`` unless an element has a penalty rule in
+    that scope, as ``Grade0.compute_total()`` keeps it (a lab whose hints are free tells
+    nothing)."""
+    if not any(hint_penalties.entry_of(e.hint_penalty, scope) is not None for e in elements):
+        return None
+    total = sum(e.grade for e in elements)
+    total_max = sum(e.max_grade for e in elements if not e.bonus)
+    return total, min(params.default_maximum_mark, params.default_maximum_mark * total / total_max)
+
+
 def stub_grades(hints_taken=None) -> tuple:
     """``(grade_parts, grade_elements, mark)``: two elements in a part plus one bonus element;
     the mark of a self-evaluation.  *hints_taken*: the log of the hints of the project of a lab
@@ -1066,7 +1078,8 @@ class Mock:
         """The archive of an evaluation, as ``Grade0.save_tests_on_file()`` writes it (zstandard +
         msgpack, same keys): the answers of the project with the metadata ``sre eval`` adds, the
         errors of MOCK_EVAL_ERRORS, the grade list, the totals and mark of each scope (the same
-        for both unless the hints cost points)."""
+        for both unless the hints cost points), and then also what each scope would have given
+        without any hint."""
         # the directory the suffixes of the entry ask for (of the day, of the project), made as
         # Grade0.save_tests() makes it
         base, levels = params.archive_write_levels(params.archive_dirs[0], now, running_lab_name)
@@ -1099,6 +1112,16 @@ class Mock:
         hints = self.hints_for_archive(running_lab_name)
         if hints is not None:
             archive[params.archive_hints_keyword] = hints
+        # what the evaluation would have given without any hint: the two keys of a scope in
+        # which the hints cost points, and no other (Grade0._without_hints_for_archive())
+        for scope, total_key, mark_key in (
+                (params.SELF_EVAL_SCOPE, params.archive_total_without_hints_self_keyword,
+                 params.archive_mark_without_hints_self_keyword),
+                (params.EXO_EVAL_SCOPE, params.archive_total_without_hints_exo_keyword,
+                 params.archive_mark_without_hints_exo_keyword)):
+            without = stub_without_hints(elements, scope)
+            if without is not None:
+                archive[total_key], archive[mark_key] = without
         packed = msgpack.packb(archive, use_bin_type=True)
         (archive_dir / params.get_archive_name(running_lab_name, now)).write_bytes(
             zstd.ZstdCompressor(level=6).compress(packed))

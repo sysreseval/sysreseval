@@ -85,6 +85,52 @@ export function watchHintsRank(hints) {
   return watchHintsText(hints) ? Math.min(count(hints.used), hints.levels) : -1;
 }
 
+// What an evaluation would have given without any hint: `grade_without_hints` and
+// `mark_without_hints` beside its `max_grade` and `maximum_mark` (the last evaluation of a row of
+// the Watch page, a row of the Archives page).  An evaluation tells them only when the hints of
+// its lab cost points; they are for instructors, no page of a student gets them.
+function finite(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+// the grade without hints of *evaluation*, or null when it tells none
+export function gradeWithoutHints(evaluation) {
+  return evaluation && typeof evaluation === 'object' ? finite(evaluation.grade_without_hints) : null;
+}
+
+// the text of its cell ("15.6 / 20"), '' when the evaluation tells none; number(value): how a
+// grade is written (formatNumber of ui.js)
+export function withoutHintsText(evaluation, number) {
+  const grade = gradeWithoutHints(evaluation);
+  if (grade === null) {
+    return '';
+  }
+  const max = finite(evaluation.max_grade);
+  return max === null ? number(grade) : `${number(grade)} / ${number(max)}`;
+}
+
+// the tooltip of that cell: the mark without hints, null when the evaluation tells none
+export function withoutHintsTitle(evaluation, number) {
+  const mark = gradeWithoutHints(evaluation) === null ? null : finite(evaluation.mark_without_hints);
+  if (mark === null) {
+    return null;
+  }
+  const maximum = finite(evaluation.maximum_mark);
+  return maximum === null
+    ? format(_('Mark without hints: {mark}'), {mark: number(mark)})
+    : format(_('Mark without hints: {mark} / {maximum}'), {mark: number(mark), maximum: number(maximum)});
+}
+
+// the value its column sorts on: the share of the maximum, below everything when it tells none
+export function withoutHintsRank(evaluation) {
+  const grade = gradeWithoutHints(evaluation);
+  if (grade === null) {
+    return -Infinity;
+  }
+  const max = finite(evaluation.max_grade);
+  return max ? grade / max : grade;
+}
+
 // The hints taken as a list tells them (an archive, or the agent for the last evaluation of a
 // project): [{question, title, level, of, at, elsewhere}] in the order taken, `title` through
 // resolve() (a text or a table of translations; the hash of the question when the list names

@@ -5,7 +5,8 @@ archives table a fake database answering by statement, ``[archives] directory`` 
 real archive files): the button of the dialog of an evaluation, the dialog of the file with its
 six tabs (the commands and their outputs, the answers, the data, the errors, the grades, the
 saved files), a download, a file moved or removed while the page is open, and the page of a
-portal without the files; the dialog of an evaluation whose hints cost points."""
+portal without the files; the dialog of an evaluation whose hints cost points; the column of
+what an evaluation would have given without any hint, in the table and in the summary of a lab."""
 import contextlib
 import json
 from pathlib import Path
@@ -17,6 +18,7 @@ aiohttp = pytest.importorskip('aiohttp', reason="aiohttp is not installed: the w
 import test_web_portal as P                                          # noqa: E402  (the harness of the portal)
 from test_web_accessdb import FakeServer, Down                       # noqa: E402  (the fake database)
 from test_web_archive_files import archive, write, NAME, RLN         # noqa: E402  (a real archive file)
+from test_web_archives import page_of                                # noqa: E402  (what JSON_VALUE answers)
 from web_browser import Browser, IdentityProxy, find_chrome         # noqa: E402
 from SRE.archive_summary import archive_record, read_archive         # noqa: E402
 from sreweb.portal.archives import COLUMNS, row_of_record            # noqa: E402
@@ -34,11 +36,15 @@ DETAIL, FILE = 'dialog.archive-detail', 'dialog.archive-file'
 
 class ArchivesServer(FakeServer):
     """The archives table as far as the page reads it: one row (``row``: its columns, without
-    the id), listed without its details, read whole by its id; its lab for the suggestions."""
+    the id; *more*: other rows, older, whose ids follow), listed without their details (what
+    the statement of a page reads out of them through ``JSON_VALUE`` answered as the server
+    does), read whole by its id, all read whole for the summary of a lab; its lab for the
+    suggestions."""
 
-    def __init__(self, row: tuple):
+    def __init__(self, row: tuple, more=()):
         super().__init__(table_exists=True)
         self.row = row
+        self.rows = [(ROW_ID, *row), *((ROW_ID - 1 - i, *other) for i, other in enumerate(more))]
 
     def dispatch(self, cursor, sql, args) -> bool:
         if not sql.startswith('SELECT'):
@@ -46,12 +52,14 @@ class ArchivesServer(FakeServer):
         if sql.startswith('SELECT DISTINCT'):
             cursor.description = [('value',)]
             cursor._rows = [('sre/dhcp.py',)] if 'canonical_lab' in sql else []
-        elif 't.details' in sql:
+        elif ', t.details FROM' in sql:
             cursor.description = [(name,) for name in ('id', *COLUMNS)]
-            cursor._rows = [(ROW_ID, *self.row)] if args and args[0] == ROW_ID else []
+            by_id = 'WHERE t.id = %s' in sql
+            cursor._rows = [row for row in self.rows if not by_id or (args and args[0] == row[0])]
         elif sql.startswith('SELECT t.id'):
-            cursor.description = [(name,) for name in ('id', *COLUMNS[:-1])]
-            cursor._rows = [(ROW_ID, *self.row[:-1])]
+            names, rows = page_of(self.rows, sql)
+            cursor.description = [(name,) for name in names]
+            cursor._rows = rows
         else:
             return False
         return True
@@ -86,14 +94,17 @@ async def open_file(page):
 
 
 @contextlib.asynccontextmanager
-async def browser_of(tmp_path, *, files: bool = True, raw=None):
+async def browser_of(tmp_path, *, files: bool = True, raw=None, more=()):
     """The harness (proxy mode, the real web directory, the archives table of one row whose file
     (the archive *raw*, else the one of ``archive()``) is in the directory given to the portal
     when *files*), the identity proxy making the browser an instructor, and the browser:
-    ``(the path of the archive file, browser, url)``."""
+    ``(the path of the archive file, browser, url)``.  *more*: the archives of other rows of
+    the table, older (each with its own ``running_lab_name``; no file)."""
     directory = tmp_path / 'archive-files'
     path = write(directory / 'current' / 'a12' / NAME, raw)
-    server = ArchivesServer(row_of_record('a01', archive_record(read_archive(str(path)), str(path))))
+    others = [row_of_record('a01', archive_record(other, f"20261122143015_{other['running_lab_name']}.zst"))
+              for other in more]
+    server = ArchivesServer(row_of_record('a01', archive_record(read_archive(str(path)), str(path))), others)
     over = {**P.PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': DB},
             'archives': {'poll_interval': '1h', **({'directory': str(directory)} if files else {})}}
     h = P.Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=(server.connect, (Down,)))
@@ -209,6 +220,113 @@ class TestThePenaltiesOfTheHints:
         found = P.run(self.table(tmp_path, own))
         assert found['header'] == ['Element', 'Grade', 'Max grade']
         assert found['rows'][1] == ['Gateway', '4', '4']
+
+
+#: the Grade without hints column of the table: its header (shown or not, its text, the header
+#: before it), the cell of each row with its tooltip, and whether every row has a cell per header
+WITHOUT_HINTS = """(() => { const th = document.getElementById('archives-without-hints');
+  const heads = [...document.querySelectorAll('#archives thead th')], at = heads.indexOf(th);
+  const rows = [...document.querySelectorAll('#archives tbody tr')];
+  return {shown: !th.hidden && getComputedStyle(th).display !== 'none', header: th.textContent,
+          after: heads[at - 1].textContent, before: heads[at + 1].textContent,
+          cells: rows.map((tr) => [tr.children[at].textContent, tr.children[at].title,
+                                   getComputedStyle(tr.children[at]).display !== 'none']),
+          aligned: rows.every((tr) => tr.children.length === heads.length),
+          logins: rows.map((tr) => tr.children[2].textContent)}; })()"""
+#: the matrix of the summary of a lab: its first header row, its rows and its statistics rows
+MATRIX = """(() => { const table = document.querySelector('#archives-summary table.matrix');
+  const cells = (tr) => [...tr.children].map((td) => td.textContent);
+  return {head: cells(table.querySelector('thead tr')), rows: [...table.querySelectorAll('tbody tr')].map(cells),
+          stats: [...table.querySelectorAll('tfoot tr')].map(cells),
+          titles: [...table.querySelectorAll('tbody td.without-hints')].map((td) => td.title)}; })()"""
+BOB_FREE = '20261122140000@@@sre@dhcp.py@@@carol'
+
+
+class TestTheGradeWithoutHints:
+    """An evaluation of a lab whose hints cost points tells what it would have given without any
+    hint: a column of the table, there only while a row of the page has the value, and a column
+    of the summary of a lab."""
+
+    #: bob's evaluation: 7.5 obtained of 10, 5.1 left by the hints (the elements of the class above)
+    COSTLY = {'grade_list': TestThePenaltiesOfTheHints.GRADES, **TestThePenaltiesOfTheHints.TOTALS,
+              'total_grade_without_hints_self_eval': 7.5, 'mark_without_hints_self_eval': 15.0,
+              'total_grade_without_hints_exo_eval': 7.5, 'mark_without_hints_exo_eval': 15.0}
+
+    @staticmethod
+    def free(login: str, **over) -> dict:
+        """An evaluation of the same lab by another student, which tells nothing of hints."""
+        raw = archive(running_lab_name=f'20261122140000@@@sre@dhcp.py@@@{login}', **over)
+        raw['answers'] = {**raw['answers'], 'login': login, 'fullname': login.capitalize()}
+        return raw
+
+    def test_the_column_of_the_table(self, tmp_path):
+        async def go():
+            costs = self.free('dave', **{**self.COSTLY, 'total_grade_without_hints_exo_eval': 10,
+                                         'mark_without_hints_exo_eval': 20.0})
+            async with browser_of(tmp_path, raw=archive(**self.COSTLY), more=[self.free('carol'), costs]) as (_p, browser, url):
+                page = await browser.page(f'{url}/archives')
+                await page.wait_for(f"{count('#archives tbody tr')} === 3", what="the three rows")
+                found = await page.evaluate(WITHOUT_HINTS)
+                assert found == {
+                    'shown': True, 'header': 'Grade without hints', 'after': 'Mark', 'before': 'Errors',
+                    # the grade obtained of the maximum, the mark as the tooltip; nothing for an
+                    # evaluation that tells none
+                    'cells': [['7.5 / 10', 'Mark without hints: 15 / 20', True], ['', '', True],
+                              ['10 / 10', 'Mark without hints: 20 / 20', True]],
+                    'aligned': True, 'logins': ['bob', 'carol', 'dave']}
+                # the grade and the mark of the row are those after the hints, as before
+                assert await page.evaluate(texts('#archives tbody tr:first-child td.num')) == \
+                    ['5.1 / 10', '10.2 / 20', '7.5 / 10', '2 / 1', '']
+                # a row still opens its evaluation, whose table tells nothing more than before
+                await page.click('#archives tbody tr td.without-hints')
+                await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
+                assert (await page.evaluate(EVALUATION))['header'] == ['Element', 'Grade', 'Hints', 'Final grade', 'Max grade']
+                assert page.errors == []
+        P.run(go())
+
+    def test_no_column_while_no_evaluation_of_the_page_tells_it(self, tmp_path):
+        """The table of a site whose hints are free is the one of before; so is the page of
+        evaluations whose hints cost points in the self-evaluations alone."""
+        async def go():
+            own = self.free('carol', total_grade_without_hints_self_eval=7.5, mark_without_hints_self_eval=15.0)
+            async with browser_of(tmp_path, more=[own]) as (_path, browser, url):
+                page = await browser.page(f'{url}/archives')
+                await page.wait_for(f"{count('#archives tbody tr')} === 2", what="the two rows")
+                found = await page.evaluate(WITHOUT_HINTS)
+                assert found['shown'] is False and found['aligned'] is True
+                assert found['cells'] == [['', '', False], ['', '', False]]
+                shown = "[...document.querySelectorAll('#archives thead th')].filter((th) => getComputedStyle(th).display !== 'none')"
+                assert await page.evaluate(f"{shown}.map((th) => th.textContent.trim())") == [
+                    '', 'Time', 'Login', 'Name', 'Group', 'Lab', 'Host', 'Project start', 'Grade', 'Mark', 'Errors',
+                    'Self-evaluations', 'Exam']
+                assert page.errors == []
+        P.run(go())
+
+    def test_the_summary_of_the_lab(self, tmp_path):
+        async def go():
+            async with browser_of(tmp_path, raw=archive(**self.COSTLY), more=[self.free('carol')]) as (_p, browser, url):
+                page = await browser.page(f'{url}/archives?view=summary&lab=sre%2Fdhcp.py')
+                await page.wait_for(count('#archives-summary table.matrix tfoot tr'), what="the matrix of the lab")
+                found = await page.evaluate(MATRIX)
+                assert found['head'] == ['Owner', 'Name', 'Part 1', 'Total', 'Mark', 'Total without hints']
+                assert [row[0] for row in found['rows']] == ['bob', 'carol']
+                assert [row[-3:] for row in found['rows']] == [['5.1 / 10', '10.2 / 20', '7.5 / 10'], ['1 / 2', '10 / 20', '']]
+                assert found['titles'] == ['Mark without hints: 15 / 20', '']
+                # the maximum, and the average over the evaluations that tell it; no success count
+                assert [row[-3:] for row in found['stats']] == [['10', '20', '10'], ['3.1', '10.1', '7.5'], ['', '', '']]
+                assert page.errors == []
+        P.run(go())
+
+    def test_no_column_in_the_summary_of_a_lab_whose_hints_are_free(self, tmp_path):
+        async def go():
+            async with browser_of(tmp_path, more=[self.free('carol')]) as (_path, browser, url):
+                page = await browser.page(f'{url}/archives?view=summary&lab=sre%2Fdhcp.py')
+                await page.wait_for(count('#archives-summary table.matrix tfoot tr'), what="the matrix of the lab")
+                found = await page.evaluate(MATRIX)
+                assert found['head'] == ['Owner', 'Name', 'Part 1', 'Total', 'Mark'] and found['titles'] == []
+                assert all(len(row) == 5 for row in found['rows']) and [len(row) for row in found['stats']] == [4, 4, 4]
+                assert page.errors == []
+        P.run(go())
 
 
 class TestArchiveFile:

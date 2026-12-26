@@ -1,3 +1,4 @@
+import math
 import os
 import re
 import readline
@@ -41,6 +42,9 @@ class Record:
     # the name is malformed).
     running_lab_name: str = ''
     instance_start: str = ''
+    # The total the evaluation would have given had the student taken no hint (the scope of
+    # `grade`); None unless the archive tells it: a lab whose hints cost points.
+    grade_without_hints: float | None = None
 
     @property
     def key(self) -> tuple[str, str, str]:
@@ -184,6 +188,10 @@ _HELP = """\
   dismissed (P), hidden (S) or collapsed (L).  Lab counts and statistics
   are per instance too.
 
+  W/O HINTS (the table of a lab whose hints cost points): the grade the
+  evaluation would have given had the student taken no hint; GRADE is
+  the grade after the hints.
+
   In Alerts zone:
     ↑ / ↓     move selection
     d         dismiss selected alert
@@ -204,6 +212,34 @@ def _read_archive(path) -> dict:
     packed, the member of the pack beside it (archive_pack.load, the one reader of archives:
     arrays as tuples, the keys of the tests being tuples)."""
     return archive_pack.load(path)
+
+
+def _grade_without_hints(raw: dict) -> float | None:
+    """The total of the archive *raw* without any hint, in the scope of the dashboard; ``None``
+    for an archive that does not tell it (and for a value that is no number)."""
+    value = raw.get(params.archive_total_without_hints_exo_keyword)
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+#: the header of the column of the dashboard for the grade without hints
+WITHOUT_HINTS_HEADER = "W/O HINTS"
+GRADE_WIDTH = 8
+
+
+def _points(value: float, decimal: bool = False) -> str:
+    """*value* as the dashboard prints points: a whole number, or with *decimal* the number to
+    the hundredth without its final zeros (``16``, ``13.5``, ``8.25``: a penalty of the hints
+    leaves hundredths, as in the grades screen)."""
+    if not decimal:
+        return f"{value:.0f}"
+    return f"{value:.2f}".rstrip('0').rstrip('.')
+
+
+def _grade_text(grade: float, max_grade: float, decimal: bool = False) -> str:
+    """``<grade>/<maximum>`` of a row of the dashboard (``/?`` without a maximum)."""
+    return f"{_points(grade, decimal)}/{_points(max_grade, decimal) if max_grade else '?'}"
 
 
 def _parse_archive(path: str) -> Record | None:
@@ -265,7 +301,8 @@ def _parse_archive(path: str) -> Record | None:
 
         return Record(hostname, login, lab_name, total_grade, total_max, errors, warnings, eval_time, mtime,
                       time_remaining, auto_eval_count,
-                      running_lab_name=rln, instance_start=instance_start)
+                      running_lab_name=rln, instance_start=instance_start,
+                      grade_without_hints=_grade_without_hints(raw))
     except Exception:
         return None
 
@@ -494,18 +531,27 @@ def _render(best: dict, dirs: list[str], timeout: int, read_errors: list[str],
             rows = sorted(recs, key=lambda x: (x.hostname, x.instance_start))
             started = [_instance_start_label(r.instance_start, now) for r in rows]
             w_started = max([len('STARTED')] + [len(s) for s in started])
+            # The grade without hints: a column of the table of a lab one of whose evaluations
+            # tells it (the hints of the lab cost points).  The grades of such a table keep their
+            # decimals: 8.25 and 8 would both read 8.  Every other table is the one of before.
+            with_hints_column = any(r.grade_without_hints is not None for r in rows)
+            grades = [_grade_text(r.grade, r.max_grade, with_hints_column) for r in rows]
+            without = [_grade_text(r.grade_without_hints, r.max_grade, True)
+                       if r.grade_without_hints is not None else '' for r in rows]
+            w_grade = max([GRADE_WIDTH] + [len(g) for g in grades]) if with_hints_column else GRADE_WIDTH
+            w_without = max([len(WITHOUT_HINTS_HEADER)] + [len(w) for w in without])
+            without_header = f"  {WITHOUT_HINTS_HEADER:>{w_without}}" if with_hints_column else ""
             buf.append(_bold(f"{lab_marker}Lab: {lab_name}  |  n={n}  {stats}"))
-            buf.append(f"   {'HOSTNAME':<12} {'LOGIN':<14} {'LAB NAME':<24} {'STARTED':<{w_started}} {'GRADE':>8}  {'ERR':>4}  {'WARN':>5}  {'AUTO-EVAL':>9}  LAST EVAL  TIME REMAINING")
+            buf.append(f"   {'HOSTNAME':<12} {'LOGIN':<14} {'LAB NAME':<24} {'STARTED':<{w_started}} {'GRADE':>{w_grade}}{without_header}  {'ERR':>4}  {'WARN':>5}  {'AUTO-EVAL':>9}  LAST EVAL  TIME REMAINING")
 
-            for r, started_str in zip(rows, started):
+            for r, started_str, grade_str, without_str in zip(rows, started, grades, without):
                 idx = len(selectable_rows)
                 selectable_rows.append(('project', r))
                 is_cursor = focus == 'projects' and idx == proj_cursor
                 if is_cursor:
                     cursor_line = len(buf)
                 marker = " ► " if is_cursor else "   "
-                grade_str = (f"{r.grade:.0f}/{r.max_grade:.0f}" if r.max_grade
-                             else f"{r.grade:.0f}/?")
+                without_cell = f"  {without_str:>{w_without}}" if with_hints_column else ""
                 err_str  = f"{r.errors}!"  if r.errors  else "-"
                 warn_str = f"{r.warnings}~" if r.warnings else "-"
                 time_str = r.eval_time.strftime('%H:%M:%S')
@@ -517,7 +563,7 @@ def _render(best: dict, dirs: list[str], timeout: int, read_errors: list[str],
                     rem_str = f"{h:02d}:{m:02d}:{s:02d}"
                 lab_str = r.lab_name[:24]
                 aec_str = str(r.auto_eval_count) if r.auto_eval_count is not None else "-"
-                buf.append(f"{marker}{r.hostname:<12} {r.login:<14} {lab_str:<24} {started_str:<{w_started}} {grade_str:>8}  {err_str:>4}  {warn_str:>5}  {aec_str:>9}  {time_str}  {rem_str}")
+                buf.append(f"{marker}{r.hostname:<12} {r.login:<14} {lab_str:<24} {started_str:<{w_started}} {grade_str:>{w_grade}}{without_cell}  {err_str:>4}  {warn_str:>5}  {aec_str:>9}  {time_str}  {rem_str}")
             buf.append("")
 
     if focus == 'projects':

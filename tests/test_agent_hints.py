@@ -8,7 +8,10 @@ being ``HINT_SECRET``, one on the form).
 
 TestTheCostOfAHint: a lab whose hints cost points (``MOCK_HINT_PENALTIES``): the text beside the
 button of a question, made by the agent in the language of who reads, and the two columns of the
-evaluation table (four in a debug project)."""
+evaluation table (four in a debug project).
+
+TestTheGradeWithoutHints: what the last evaluation of such a lab would have given without any
+hint, told to the instructors with the summary of that evaluation, and to no student."""
 import asyncio
 import json
 import subprocess
@@ -29,7 +32,7 @@ from sreweb.config import DEFAULT_TIMEOUTS                          # noqa: E402
 from sreweb.projectview import sanitise                             # noqa: E402
 
 from test_agent_api import (Harness, headers, ALICE, BOB, PROF, PROF_NOVIEW, TEXT_HASH, FORM_HASH,   # noqa: E402
-                            receive_event, run, command_of, recently_active, MOCK)
+                            receive_event, events_of, run, command_of, recently_active, MOCK)
 from test_agent_exam import exam_body                               # noqa: E402
 
 HINTS = {'MOCK_HINTS': '1'}
@@ -729,4 +732,159 @@ class TestTheCostOfAHint:
                 assert not any(params.hint_penalty_keyword in e for e in data['result']['grades'])
                 data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))).json()
                 assert data['header'] == ['Element', 'Grade', 'Max grade']
+        run(go())
+
+
+# -- what the last evaluation would have given without any hint ------------------------------------
+
+#: the two keys of the summary of an evaluation (the instructor's scope)
+WITHOUT_HINTS = {'grade_without_hints': 4.5, 'mark_without_hints': 18.0}
+#: ... and the four of the record the portal collects
+RECORD_WITHOUT_HINTS = {**WITHOUT_HINTS, 'self_grade_without_hints': 4.5, 'self_mark_without_hints': 18.0}
+LAB_OF_THE_STUB = 'sre@dhcp.py'
+
+
+def without(mapping) -> dict:
+    return {key: value for key, value in (mapping or {}).items() if 'without_hints' in key}
+
+
+async def text_of(response) -> str:
+    return f"{response.status} {await response.text()}"
+
+
+class TestTheGradeWithoutHints:
+    """The stub lab with ``MOCK_HINT_PENALTIES``: 4.5 of 5 obtained, of which the hints remove
+    points.  The archive of an evaluation tells the total and the mark without any hint (4.5,
+    18 of 20); the agent passes them on with the summary of the evaluation, which it sends to
+    instructors alone."""
+
+    async def watch_row(self, h, rln) -> dict:
+        rows = await (await h.client.get('/v1/projects?all=1', headers=headers(PROF))).json()
+        return next(r for r in rows if r['running_lab_name'] == rln)
+
+    def test_the_three_answers_the_instructors_get(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = await h.started()
+                # no evaluation yet: no summary, nothing to tell
+                assert (await self.watch_row(h, rln))['last_eval'] is None
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                # no hint taken: told all the same (the lab has hints that cost), equal to the grade
+                last = (await self.watch_row(h, rln))['last_eval']
+                assert without(last) == WITHOUT_HINTS and (last['grade'], last['mark']) == (4.5, 18.0)
+                for level, question_hash in ((1, TEXT_HASH), (2, TEXT_HASH), (1, FORM_HASH)):
+                    assert (await take(h, rln, level=level, question_hash=question_hash))[0] == 200
+                await asyncio.sleep(1.1)                    # another second: another archive name
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                # the rows of the Watch page: the grade after the hints, and the one without them
+                last = (await self.watch_row(h, rln))['last_eval']
+                assert (last['grade'], last['max_grade'], last['mark'], last['maximum_mark']) == (3.0, 5.0, 12.0, 20.0)
+                assert without(last) == WITHOUT_HINTS
+                # the last archived evaluation of the project
+                data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))).json()
+                assert without(data) == WITHOUT_HINTS and (data['grade'], data['mark']) == (3.0, 12.0)
+                assert texts_of(data['rows'], 'total') == [['Total', '4.5', '-1.5', '3', '5']]
+                # the evaluations of the lab (the lab summary)
+                rows = await (await h.client.get(f'/v1/evaluations?lab={LAB_OF_THE_STUB}', headers=headers(PROF))).json()
+                (row,) = [r for r in rows if r['running_lab_name'] == rln]
+                assert without(row['last_eval']) == WITHOUT_HINTS and row['last_eval']['grade'] == 3.0
+                assert without(row) == {} and not any(without(e) for e in row['elements'])
+        run(go())
+
+    def test_the_record_the_portal_collects(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = await h.started()
+                assert (await take(h, rln))[0] == 200
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                records = (await (await h.client.get('/v1/archives', headers=headers(None))).json())['archives']
+                assert without(records[-1]) == RECORD_WITHOUT_HINTS
+                assert (records[-1]['grade'], records[-1]['self_grade']) == (4.1, 4.3)
+        run(go())
+
+    def test_a_lab_whose_hints_are_free_tells_nothing(self, tmp_path):
+        """Free hints, and no hints at all: the answers of before, without any of the keys."""
+        async def go():
+            for name, env in (('free', HINTS), ('plain', None)):
+                async with Harness(tmp_path / name, mock_env=env) as h:
+                    rln = await h.started()
+                    if env:
+                        assert (await take(h, rln))[0] == 200
+                    assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                    last = (await self.watch_row(h, rln))['last_eval']
+                    assert last['grade'] == 4.5 and without(last) == {}
+                    assert list(last) == ['eval_date', 'age_s', 'grade', 'max_grade', 'mark', 'maximum_mark',
+                                          'errors', 'warnings', 'auto_eval_count', 'answers_updated_at', 'archive']
+                    seen = [await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF)),
+                            await h.client.get(f'/v1/evaluations?lab={LAB_OF_THE_STUB}', headers=headers(PROF)),
+                            await h.client.get('/v1/archives', headers=headers(None))]
+                    for response in seen:
+                        assert response.status == 200 and 'without_hints' not in await response.text()
+        run(go())
+
+    def test_nothing_a_student_is_sent_tells_it(self, tmp_path):
+        """The owner of the project: its list, its page, the answer of its self-evaluations and
+        every event of its socket hold none of the keys nor their names; the answers that hold
+        them are refused."""
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY, poll_interval=0.05) as h:
+                rln = await h.started()
+                ws = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers())
+                sent = []
+                for level, question_hash in ((1, TEXT_HASH), (2, TEXT_HASH), (1, FORM_HASH)):
+                    response = await h.client.post(f'/v1/projects/{rln}/hints', headers=headers(),
+                                                   json={'question': question_hash, 'level': level})
+                    sent.append(await text_of(response))
+                response = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())
+                assert response.status == 200
+                sent.append(await text_of(response))
+                # the archive of that evaluation does tell it: the instructors' row has the keys
+                assert without((await self.watch_row(h, rln))['last_eval']) == WITHOUT_HINTS
+                for path in ('/v1/projects', f'/v1/projects/{rln}', f'/v1/projects/{rln}/answers'):
+                    response = await h.client.get(path, headers=headers())
+                    assert response.status in (200, 404, 405), path
+                    sent.append(await text_of(response))
+                sent.extend(json.dumps(event) for event in await events_of(ws, 1.0))
+                await ws.close()
+                assert len(sent) > 8 and any('"evaluated"' in text for text in sent)
+                for text in sent:
+                    assert 'without_hints' not in text and 'without hints' not in text.lower(), text[:300]
+                # what holds them is the instructors'
+                for path in (f'/v1/projects/{rln}/evaluation', '/v1/projects?all=1',
+                             f'/v1/evaluations?lab={LAB_OF_THE_STUB}'):
+                    response = await h.client.get(path, headers=headers())
+                    assert response.status == 403, path
+                    assert 'without_hints' not in await response.text()
+                # ... and the collector's, which goes by the token of the portal alone: a browser
+                # has none, and the portal relays that route to nobody
+                response = await h.client.get('/v1/archives')
+                assert response.status == 401 and 'without_hints' not in await response.text()
+        run(go())
+
+    def test_a_participant_of_a_shared_project_is_sent_none_either(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY, poll_interval=0.05) as h:
+                rln = await h.started()
+                ws = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers(PARTNER))
+                assert (await take(h, rln, identity=PARTNER))[0] == 200
+                response = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers(PARTNER))
+                assert response.status == 200
+                sent = [await text_of(response), await text_of(await h.client.get(f'/v1/projects/{rln}',
+                                                                                 headers=headers(PARTNER)))]
+                sent.extend(json.dumps(event) for event in await events_of(ws, 1.0))
+                await ws.close()
+                assert all('without_hints' not in text for text in sent) and len(sent) > 3
+                assert (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PARTNER))).status == 403
+        run(go())
+
+    def test_the_self_evaluation_of_an_instructor_in_their_own_project(self, tmp_path):
+        """The answer of an evaluation is the result `sre eval` prints and the table: it never
+        holds the keys, for an instructor either (they read them on the Watch page)."""
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = await h.started(PROF_NOVIEW)
+                assert (await take(h, rln, identity=PROF_NOVIEW))[0] == 200
+                response = await h.client.post(f'/v1/projects/{rln}/eval', headers=headers(PROF_NOVIEW))
+                assert response.status == 200 and 'without_hints' not in await response.text()
+                assert without((await self.watch_row(h, rln))['last_eval']) == WITHOUT_HINTS
         run(go())

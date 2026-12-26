@@ -45,7 +45,8 @@ import {_, format, resolveText} from './i18n.js';
 import {el, clear, toast, formatTimestamp, formatNumber} from './ui.js';
 import {projectUrl} from './creation.js';
 import {createDetailDialog} from './watch_detail.js';
-import {watchHintsRank, watchHintsText} from './hints_model.js';
+import {watchHintsRank, watchHintsText, gradeWithoutHints, withoutHintsText, withoutHintsTitle,
+        withoutHintsRank} from './hints_model.js';
 import {createSummaryDialog} from './watch_summary.js';
 import {createClientsView} from './watch_clients.js';
 import {labKey} from './lab_key.js';
@@ -93,6 +94,10 @@ const clientsColumn = Boolean(table.querySelector('th[data-sort="clients"]'));
 // The Hints column: shown while a project of the pool is of a lab that has hints, so that the
 // table of a site whose labs have none is the one of before.  null under a template without it.
 const hintsHeader = table.querySelector('th[data-sort="hints"]');
+// The Grade without hints column: shown while the last evaluation of a project of the pool tells
+// what it would have given without any hint (a lab whose hints cost points), so that the table of
+// a site without such a lab is the one of before.  null under a template without it.
+const withoutHintsHeader = table.querySelector('th[data-sort="grade_without_hints"]');
 const clients = hasViews
   ? createClientsView(sections.clients, {groupsEnabled})
   : {render: () => ({shown: 0, total: 0}), setData: () => {}, showError: () => {}, rows: () => []};
@@ -165,6 +170,7 @@ function sortValue(row, key) {
     case 'last_eval': return last ? -last.age_s : -Infinity;
     case 'grade': return last && last.max_grade ? last.grade / last.max_grade : -Infinity;
     case 'mark': return last && last.mark !== null && last.mark !== undefined ? last.mark : -Infinity;
+    case 'grade_without_hints': return withoutHintsRank(last);
     case 'errors': return last ? last.errors * 1000 + last.warnings : -1;
     case 'auto_eval_count': return typeof row.auto_eval_count === 'number' ? row.auto_eval_count : -1;
     case 'hints': return watchHintsRank(row.hints);
@@ -383,6 +389,9 @@ function render() {
   if (hintsHeader) {
     hintsHeader.hidden = !state.rows.some((row) => watchHintsText(row.hints));
   }
+  if (withoutHintsHeader) {
+    withoutHintsHeader.hidden = !state.rows.some((row) => gradeWithoutHints(row.last_eval) !== null);
+  }
   countElement.textContent = state.rows.length === rows.length
     ? format(_('{n} project(s)'), {n: rows.length})
     : format(_('{n} of {total} project(s)'), {n: rows.length, total: state.rows.length});
@@ -563,6 +572,13 @@ function renderRow(row) {
     el('td', {class: 'num'}, last ? `${formatNumber(last.grade)} / ${formatNumber(last.max_grade)}` : ''),
     el('td', {class: 'num'}, last && last.mark !== null && last.mark !== undefined
       ? `${formatNumber(last.mark)} / ${formatNumber(last.maximum_mark)}` : ''),
+    // what the evaluation would have given without any hint; blank unless the hints of the lab
+    // cost points
+    withoutHintsHeader
+      ? el('td', {class: 'num without-hints', hidden: withoutHintsHeader.hidden,
+                  title: withoutHintsTitle(last, formatNumber)},
+           withoutHintsText(last, formatNumber))
+      : null,
     el('td', {class: 'num'}, errorsText),
     // blank for the row of an agent older than the count
     el('td', {class: 'num'}, typeof row.auto_eval_count === 'number' ? String(row.auto_eval_count) : ''),
@@ -652,8 +668,8 @@ function setupControls() {
         state.sortAsc = !state.sortAsc;
       } else {
         state.sortKey = key;
-        state.sortAsc = !['last_action', 'last_eval', 'grade', 'mark', 'errors', 'auto_eval_count', 'hints', 'terminals',
-                          'clients', 'sharing', 'started_at'].includes(key);
+        state.sortAsc = !['last_action', 'last_eval', 'grade', 'mark', 'grade_without_hints', 'errors',
+                          'auto_eval_count', 'hints', 'terminals', 'clients', 'sharing', 'started_at'].includes(key);
       }
       render();
     });

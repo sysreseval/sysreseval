@@ -16,6 +16,7 @@ Note on ``eval_date``: ``sre watch`` feeds the ISO string to ``params.string_to_
 14-digit form), which always fails, and silently falls back on the file's mtime;
 :func:`archive_eval_date` parses the ISO form first.
 """
+import math
 import os
 import re
 from dataclasses import dataclass
@@ -50,11 +51,22 @@ class ArchiveSummary:
     login: str
     hostname: str
     fullname: str
+    #: what the evaluation would have given without any hint: only for the archive of a lab
+    #: whose hints cost points in that scope (:func:`without_hints`), ``None`` for every other
+    grade_without_hints: float | None = None
+    mark_without_hints: float | None = None
 
     def to_json(self, now: datetime | None = None) -> dict:
-        """A JSON-friendly dict, ``age_s`` being the age of the evaluation at *now*."""
+        """A JSON-friendly dict, ``age_s`` being the age of the evaluation at *now*.  The grade
+        and the mark without hints are two more keys for an archive that has them, and no key
+        at all for any other: its dict is the one of before."""
         now = now or datetime.now()
+        without = {}
+        if self.grade_without_hints is not None:
+            without = {params.summary_grade_without_hints_keyword: self.grade_without_hints,
+                       params.summary_mark_without_hints_keyword: self.mark_without_hints}
         return {
+            **without,
             'eval_date': self.eval_date.isoformat(timespec='seconds'),
             'age_s': max(0, int((now - self.eval_date).total_seconds())),
             'grade': self.grade,
@@ -135,6 +147,51 @@ def _float_or_none(value):
         return None
 
 
+#: The keys an archive has for what its evaluation would have given without any hint (total,
+#: mark) and the names they take in a summary and in a record: the scope of the summary (the
+#: evaluations that are no self-evaluation) first, then the self-evaluations.
+_WITHOUT_HINTS = (
+    (params.archive_total_without_hints_exo_keyword, params.archive_mark_without_hints_exo_keyword,
+     params.summary_grade_without_hints_keyword, params.summary_mark_without_hints_keyword),
+    (params.archive_total_without_hints_self_keyword, params.archive_mark_without_hints_self_keyword,
+     params.summary_self_grade_without_hints_keyword, params.summary_self_mark_without_hints_keyword),
+)
+
+
+def _is_number(value) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def without_hints(raw: dict) -> dict:
+    """What the archive dict *raw* tells of its evaluation without any hint, under the names of
+    a record: per scope the total of the grades obtained and the mark computed from it
+    (``grade_without_hints`` / ``mark_without_hints`` for the scope of :func:`summarize`,
+    ``self_grade_without_hints`` / ``self_mark_without_hints`` for the self-evaluations).  The
+    two keys of a scope are there only when the archive has that total, which an evaluation
+    writes for a lab whose hints cost points in the scope: nothing for every other archive.  A
+    mark that is no number (a letter, nothing to grade) is ``None``."""
+    found = {}
+    for total_key, mark_key, grade_name, mark_name in _WITHOUT_HINTS:
+        total = raw.get(total_key)
+        if _is_number(total):
+            mark = raw.get(mark_key)
+            found[grade_name] = float(total)
+            found[mark_name] = float(mark) if _is_number(mark) else None
+    return found
+
+
+def _without_hints_of_record(record: dict) -> dict:
+    """The inverse of :func:`without_hints`: the keys of an archive from those of a record."""
+    found = {}
+    for total_key, mark_key, grade_name, mark_name in _WITHOUT_HINTS:
+        total = record.get(grade_name)
+        if _is_number(total):
+            mark = record.get(mark_name)
+            found[total_key] = _whole(total)
+            found[mark_key] = _whole(mark) if _is_number(mark) else None
+    return found
+
+
 def summarize(raw: dict, path: str) -> ArchiveSummary:
     """The summary of an archive dict (exo-eval totals, like ``sre watch``)."""
     answers = raw.get('answers') or {}
@@ -146,6 +203,7 @@ def summarize(raw: dict, path: str) -> ArchiveSummary:
         auto_eval_count = None if auto_eval_count is None else int(auto_eval_count)
     except (TypeError, ValueError):
         auto_eval_count = None
+    without = without_hints(raw)
     return ArchiveSummary(
         path=path,
         running_lab_name=str(raw.get(params.running_lab_name_keyword, '') or ''),
@@ -161,6 +219,8 @@ def summarize(raw: dict, path: str) -> ArchiveSummary:
         login=str(answers.get(params.login_keyword, '') or ''),
         hostname=str(answers.get(params.hostname_keyword, '') or ''),
         fullname=str(answers.get(params.fullname_keyword, '') or ''),
+        grade_without_hints=without.get(params.summary_grade_without_hints_keyword),
+        mark_without_hints=without.get(params.summary_mark_without_hints_keyword),
     )
 
 
@@ -400,7 +460,9 @@ def archive_record(raw: dict, path: str) -> dict:
     **raw**, dict or string, the grade, maximum, letter, part, bonus flag and scope) with the
     parts.  For the archive of a lab that has hints, ``hints``: the hints the student had taken
     (``[{'question', 'level', 'at', 'title', 'levels'}]``, the entries of ``SRE.hints``); the key
-    is absent for every other archive.  No answer of the student."""
+    is absent for every other archive.  For the archive of a lab whose hints cost points, the
+    totals and marks without any hint (:func:`without_hints`), absent as well for every other.
+    No answer of the student."""
     summary = summarize(raw, path)
     answers = raw.get('answers') or {}
     if not isinstance(answers, dict):
@@ -431,6 +493,7 @@ def archive_record(raw: dict, path: str) -> dict:
     hints = hints_log.of_archive(raw)
     return {
         **({} if hints is None else {params.archive_hints_keyword: hints}),
+        **without_hints(raw),
         params.archive_keyword: os.path.basename(path),
         params.running_lab_name_keyword: summary.running_lab_name,
         'lab': lab_name_of_rln(summary.running_lab_name),
@@ -486,7 +549,8 @@ def raw_from_record(record: dict) -> dict:
     take their default), ``errors`` (the entries, else one placeholder per counted error and
     warning), ``grade_list`` (``part`` back to ``grade_part``) and ``grade_parts``, the exo-eval
     totals and mark, ``maximum_mark``, the self-eval totals; the numbers whole again
-    (:func:`_whole`), and the ``hints`` list of a record that has one.  What ``sre report``
+    (:func:`_whole`), the ``hints`` list of a record that has one, and the totals and marks
+    without hints of a record that has them.  What ``sre report``
     feeds the builders of the two commands with.  Neither the tests nor the answers of the
     student: the record never had them."""
     eval_date = ''
@@ -535,6 +599,7 @@ def raw_from_record(record: dict) -> dict:
     hints = hints_log.of_archive(record)
     return {
         **({} if hints is None else {params.archive_hints_keyword: hints}),
+        **_without_hints_of_record(record),
         params.running_lab_name_keyword: str(record.get('running_lab_name') or ''),
         params.eval_date_keyword: eval_date,
         params.re_eval_date_keyword: record.get('re_eval_date'),

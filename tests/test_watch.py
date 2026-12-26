@@ -16,6 +16,7 @@ Covers:
   their own grades and alerts; `_last_instances` / -L/--only-last-instances
   collapse to the most recently started instance per hostname and lab.
 """
+import dataclasses
 import os
 import re
 import types
@@ -1381,3 +1382,204 @@ class TestGradesScreen:
         _, lines = screen(self.hinted()[5:], total=0.5, maximum=0.0, bonus_in_prefix=True)
         assert lines[2] == '  1.0/1.0  -0.5   0.5      1. Bonus: Extra'
         assert lines[-1] == '  1.0/?    -0.5   0.5    Total'
+
+
+# ---------------------------------------------------------------------------
+# The grade without hints: a column of the table of a lab whose hints cost points
+# ---------------------------------------------------------------------------
+
+_WITHOUT = params.archive_total_without_hints_exo_keyword
+_HEADER = ('   HOSTNAME     LOGIN          LAB NAME                 STARTED                GRADE'
+           '   ERR   WARN  AUTO-EVAL  LAST EVAL  TIME REMAINING')
+
+
+def _table(records, lab='lab/x', **options) -> list:
+    """The lines the dashboard draws for the table of *lab*: its header, then its rows."""
+    watch._BOLD_ENABLED = False
+    options = {'dirs': ['/tmp'], 'timeout': 60, 'read_errors': [], 'focus': 'projects', 'proj_cursor': -1,
+               'alert_cursor': 0, 'show_help': False, **options}
+    _rows, _alerts, buf, _cursor = _render(best={r.key: r for r in records}, **options)
+    start = next(i for i, line in enumerate(buf) if line.strip().startswith(f"Lab: {lab} "))
+    end = buf.index('', start)
+    return buf[start + 1:end]
+
+
+def _of(hostname, grade, without=None, max_grade=16.0, lab_name='lab/x', **over) -> Record:
+    """A record of *hostname* whose archive tells *without* (``None``: it tells nothing)."""
+    record = _rec(hostname=hostname, login=f"u{hostname}", lab_name=lab_name, grade=grade, max_grade=max_grade,
+                  path=f"/{lab_name}/{hostname}.zst")
+    return dataclasses.replace(record, grade_without_hints=without, **over)
+
+
+class TestTheGradeWithoutHints:
+    """`sre watch`: the grade an evaluation would have given without any hint, read in the
+    archive (the key of the instructor's evaluations) and shown in a column of its own, in
+    the table of a lab one of whose evaluations tells it."""
+
+    @pytest.fixture(autouse=True)
+    def bold_as_it_was(self, monkeypatch):
+        monkeypatch.setattr(watch, '_BOLD_ENABLED', False)
+
+    # -- read from the archive ---------------------------------------------------------------
+
+    def record(self, tmp_path, **extra) -> Record:
+        rln = _rln()
+        path = _write_archive(tmp_path / _archive_name(rln, '20260516101000'), hostname='h1', login='alice',
+                              running_lab_name=rln, grade=8.25, max_grade=16.0, extra=extra)
+        return watch._parse_archive(path)
+
+    def test_the_key_of_the_archive(self, tmp_path):
+        record = self.record(tmp_path, **{_WITHOUT: 13.5, params.archive_mark_without_hints_exo_keyword: 16.9})
+        assert (record.grade, record.max_grade, record.grade_without_hints) == (8.25, 16.0, 13.5)
+        assert type(record.grade_without_hints) is float
+
+    def test_an_archive_that_does_not_tell_it(self, tmp_path):
+        assert self.record(tmp_path).grade_without_hints is None
+        assert Record.__dataclass_fields__['grade_without_hints'].default is None
+
+    def test_the_key_of_the_self_evaluations_is_not_the_one_of_the_dashboard(self, tmp_path):
+        record = self.record(tmp_path, **{params.archive_total_without_hints_self_keyword: 11.5,
+                                          params.archive_mark_without_hints_self_keyword: 16.5})
+        assert record.grade_without_hints is None
+
+    @pytest.mark.parametrize('value, expected', [
+        (13, 13.0), (0, 0.0), (0.0, 0.0), (-1.5, -1.5),
+        (None, None), (True, None), (False, None), ('13.5', None), ([13.5], None), ({'a': 1}, None),
+        (float('nan'), None), (float('inf'), None), (float('-inf'), None),
+    ])
+    def test_a_value_that_is_no_number_is_no_value(self, tmp_path, value, expected):
+        record = self.record(tmp_path, **{_WITHOUT: value})
+        assert record is not None and record.grade_without_hints == expected
+        assert (record.grade, record.max_grade) == (8.25, 16.0)          # the row is there all the same
+
+    def test_scanned_with_the_rest(self, tmp_path):
+        costly, free = _rln(start_ts='20260516100000'), _rln(start_ts='20260516103000')
+        _write_archive(tmp_path / _archive_name(costly, '20260516101000'), hostname='h1', login='alice',
+                       running_lab_name=costly, grade=8.25, max_grade=16.0, extra={_WITHOUT: 13.5})
+        _write_archive(tmp_path / _archive_name(free, '20260516103100'), hostname='h2', login='bob',
+                       running_lab_name=free, grade=12.0, max_grade=16.0)
+        best, errors = _scan([str(tmp_path)])
+        assert errors == []
+        assert {key[0]: record.grade_without_hints for key, record in best.items()} == {'h1': 13.5, 'h2': None}
+
+    # -- the table of a lab ------------------------------------------------------------------
+
+    def test_a_table_without_the_value_is_the_table_of_before(self):
+        """No evaluation of the lab tells it: the header and the rows of before, a whole
+        number in GRADE, whatever the other labs of the dashboard have."""
+        plain = [_of('h1', 7.6, max_grade=10.0), _of('h2', 10.0, max_grade=10.0, errors=2, warnings=1,
+                                                      auto_eval_count=3),
+                 _of('h3', 3.0, max_grade=0.0, time_remaining=3723)]
+        expected = [
+            _HEADER,
+            '   h1           uh1            lab/x                    2026-05-16 10:00:00     8/10     -      -          -  12:00:00  NO EXAM',
+            '   h2           uh2            lab/x                    2026-05-16 10:00:00    10/10    2!     1~          3  12:00:00  NO EXAM',
+            '   h3           uh3            lab/x                    2026-05-16 10:00:00      3/?     -      -          -  12:00:00  01:02:03',
+        ]
+        assert _table(plain) == expected
+        # ... beside a lab that has the column
+        assert _table(plain + [_of('h1', 8.25, 13.5, lab_name='lab/y')]) == expected
+        assert watch.WITHOUT_HINTS_HEADER not in '\n'.join(expected)
+
+    def test_the_column_of_a_lab_whose_hints_cost_points(self):
+        lines = _table([_of('h1', 8.25, 13.5), _of('h2', 16.0, 16.0), _of('h3', 12.0)])
+        assert lines == [
+            '   HOSTNAME     LOGIN          LAB NAME                 STARTED                GRADE  W/O HINTS   ERR   WARN  AUTO-EVAL  LAST EVAL  TIME REMAINING',
+            '   h1           uh1            lab/x                    2026-05-16 10:00:00  8.25/16    13.5/16     -      -          -  12:00:00  NO EXAM',
+            '   h2           uh2            lab/x                    2026-05-16 10:00:00    16/16      16/16     -      -          -  12:00:00  NO EXAM',
+            # an evaluation that does not tell it (an archive of before): its grade, and nothing
+            '   h3           uh3            lab/x                    2026-05-16 10:00:00    12/16                -      -          -  12:00:00  NO EXAM',
+        ]
+        assert watch.WITHOUT_HINTS_HEADER == 'W/O HINTS'
+
+    def test_the_column_is_right_after_the_grade(self):
+        header = _table([_of('h1', 8.25, 13.5)])[0].split()
+        assert header[header.index('GRADE') + 1:][:3] == ['W/O', 'HINTS', 'ERR']
+        assert header.count('HINTS') == 1
+
+    def test_one_evaluation_that_tells_it_is_enough(self):
+        with_one = _table([_of('h1', 12.0), _of('h2', 12.0), _of('h3', 0.0, 0.0)])
+        assert watch.WITHOUT_HINTS_HEADER in with_one[0]
+        # after the host, the login, the lab, the day and the time: the grade, then the cells up to ERR
+        assert [line.split()[5:-6] for line in with_one[1:]] == [['12/16'], ['12/16'], ['0/16', '0/16']]
+        assert watch.WITHOUT_HINTS_HEADER not in _table([_of('h1', 12.0), _of('h2', 12.0)])[0]
+
+    def test_each_lab_has_its_own_table(self):
+        records = [_of('h1', 8.25, 13.5, lab_name='lab/a'), _of('h1', 7.6, lab_name='lab/b'),
+                   _of('h1', 4.0, 4.0, lab_name='lab/c', max_grade=4.0)]
+        assert [watch.WITHOUT_HINTS_HEADER in _table(records, lab=lab)[0] for lab in ('lab/a', 'lab/b', 'lab/c')] == [
+            True, False, True]
+        assert _table(records, lab='lab/b')[0] == _HEADER
+
+    def test_the_decimals_of_such_a_table(self):
+        """A penalty leaves hundredths: the grades of a table that has the column keep them,
+        without final zeros; the grades of every other table are whole numbers, as before."""
+        cells = {}
+        for grade, without, maximum in ((8.25, 13.5, 16.0), (16.0, 16.0, 16.0), (0.0, 0.0, 16.0), (8.3, 11.5, 14.0),
+                                        (9.999, 10.004, 10.0), (0.125, 0.5, 2.5), (3.0, 5.0, 0.0), (-1.0, -0.5, 4.0)):
+            line = _table([_of('h1', grade, without, max_grade=maximum)])[1]
+            cells[(grade, without, maximum)] = line.split()[5:7]
+        assert cells == {
+            (8.25, 13.5, 16.0): ['8.25/16', '13.5/16'], (16.0, 16.0, 16.0): ['16/16', '16/16'],
+            (0.0, 0.0, 16.0): ['0/16', '0/16'], (8.3, 11.5, 14.0): ['8.3/14', '11.5/14'],
+            (9.999, 10.004, 10.0): ['10/10', '10/10'], (0.125, 0.5, 2.5): ['0.12/2.5', '0.5/2.5'],
+            (3.0, 5.0, 0.0): ['3/?', '5/?'], (-1.0, -0.5, 4.0): ['-1/4', '-0.5/4'],
+        }
+        assert _table([_of('h1', 8.25, max_grade=16.0)])[1].split()[5] == '8/16'
+
+    def test_a_wide_grade_in_a_table_that_has_no_such_column(self):
+        """The table of a lab that does not tell the value is the one of before, a grade wider
+        than its column included: its row alone is longer, the header does not move."""
+        header, wide, plain = _table([_of('h1', 12345.0, max_grade=10000.0), _of('h2', 5.0, max_grade=10000.0)])
+        assert header == _HEADER
+        assert (wide.split()[5], plain.split()[5]) == ('12345/10000', '5/10000')
+        assert len(wide) == len(plain) + len('12345/10000') - watch.GRADE_WIDTH
+        # ... the grade of the other row still ends under the header
+        assert plain[:header.index('GRADE') + len('GRADE')].endswith(' 5/10000')
+
+    def test_the_columns_stay_aligned_whatever_the_width_of_a_cell(self):
+        records = [_of('h1', 8.25, 13.5), _of('h2', 123.25, 1234.75, max_grade=2000.0), _of('h3', 5.0)]
+        header, *rows = _table(records)
+        assert len({len(line) for line in rows}) == 1
+        places = {name: header.index(name) + len(name) for name in ('GRADE', watch.WITHOUT_HINTS_HEADER, 'ERR')}
+        grades = ['8.25/16', '123.25/2000', '5/16']
+        without = ['13.5/16', '1234.75/2000', '']
+        for row, grade, other in zip(rows, grades, without):
+            assert row[:places['GRADE']].endswith(' ' + grade)
+            assert row[places['GRADE']:places[watch.WITHOUT_HINTS_HEADER]].strip() == other
+            assert row[:places[watch.WITHOUT_HINTS_HEADER]].endswith(other or ' ')
+            assert row[places[watch.WITHOUT_HINTS_HEADER]:places['ERR']].strip() == '-'
+        assert watch.GRADE_WIDTH == 8 and places['GRADE'] - header.index('GRADE') == len('GRADE')
+
+    def test_the_row_under_the_cursor(self):
+        records = [_of('h1', 8.25, 13.5), _of('h2', 16.0, 16.0)]
+        lines = _table(records, proj_cursor=2)
+        assert [line[:3] for line in lines] == ['   ', '   ', ' ► ']
+        assert lines[2][3:] == _table(records)[2][3:]
+
+    def test_the_statistics_of_the_lab_are_those_of_the_grades(self):
+        watch._BOLD_ENABLED = False
+        records = [_of('h1', 8.25, 13.5), _of('h2', 16.0, 16.0)]
+        _rows, _alerts, buf, _cursor = _render(best={r.key: r for r in records}, dirs=['/tmp'], timeout=60,
+                                               read_errors=[], focus='projects', proj_cursor=-1, alert_cursor=0,
+                                               show_help=False)
+        (lab_line,) = [line for line in buf if 'Lab: lab/x' in line]
+        assert lab_line.strip() == 'Lab: lab/x  |  n=2  avg=12.1/16  min=8.2  max=16.0'
+
+    def test_the_help_names_the_column(self):
+        text = ' '.join(watch._HELP.split())
+        assert ('W/O HINTS (the table of a lab whose hints cost points): the grade the evaluation would have given '
+                'had the student taken no hint; GRADE is the grade after the hints.') in text
+
+    @pytest.mark.parametrize('value, whole, decimal', [
+        (16.0, '16', '16'), (13.5, '14', '13.5'), (8.25, '8', '8.25'), (0.0, '0', '0'), (0.004, '0', '0'),
+        (0.005001, '0', '0.01'), (11.999, '12', '12'), (100.10, '100', '100.1'), (-0.25, '-0', '-0.25'),
+    ])
+    def test_points_as_the_dashboard_prints_them(self, value, whole, decimal):
+        assert (watch._points(value), watch._points(value, True)) == (whole, decimal)
+        assert watch._points(value, decimal=False) == whole
+
+    def test_the_text_of_a_grade(self):
+        assert watch._grade_text(8.25, 16.0) == '8/16' and watch._grade_text(8.25, 16.0, True) == '8.25/16'
+        assert watch._grade_text(3.0, 0.0) == '3/?' and watch._grade_text(3.5, 0.0, True) == '3.5/?'
+        assert watch._grade_text(7.5, 12.5, True) == '7.5/12.5' and watch._grade_text(7.5, 12.5) == '8/12'

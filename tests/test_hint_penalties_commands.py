@@ -18,6 +18,9 @@ and, with two levels of `gateway` and the level of `mask` taken:
     extra        1       50 %  -> -0.5        50 %  -> -0.5          (bonus, its own list)
     zero         0       20 %  -> 0           35 %  -> 0
     total        11.5 / 14 -> 8.3             13.5 / 16 -> 8.25
+
+Without any hint the evaluation would give 11.5 / 14 (a mark of 16.5) in a self-evaluation and
+13.5 / 16 (16.9) to the instructor: what its archive tells beside the totals and the marks.
 """
 import io
 import json
@@ -27,7 +30,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+import msgpack
 import pytest
+import zstandard
 
 from SRE import hints as hints_log
 from SRE import params
@@ -74,6 +79,17 @@ NONE_TAKEN = {
     'extra': {'self': stored('percent', 0, 0), 'exo': stored('percent', 0, 0)},
     'zero': {'self': stored('percent', 0, 0), 'exo': stored('percent', 0, 0)},
 }
+
+
+#: the keys of an archive that tell what the evaluation would have given without any hint, and
+#: what they hold for the lab of the tests, whatever the hints taken
+WITHOUT_HINTS = {'total_grade_without_hints_self_eval': 11.5, 'mark_without_hints_self_eval': 16.5,
+                 'total_grade_without_hints_exo_eval': 13.5, 'mark_without_hints_exo_eval': 16.9}
+
+
+def without_hints(archive) -> dict:
+    """The keys of *archive* (or of any dict) that tell something of an evaluation without hints."""
+    return {key: value for key, value in archive.items() if 'without_hints' in key}
 
 
 def start(lab=LAB, **kwargs) -> str:
@@ -178,6 +194,8 @@ class TestEvaluation:
         assert (archive['total_grade_self_eval'], archive['total_max_self_eval']) == (11.5, 14)
         assert (archive['total_grade_exo_eval'], archive['total_max_exo_eval']) == (13.5, 16)
         assert (archive['mark_self_eval'], archive['mark_exo_eval']) == (16.5, 16.9)
+        # the lab has hints that cost: the archive tells what it gives without them, the same here
+        assert without_hints(archive) == WITHOUT_HINTS
 
     def test_the_penalties_of_the_hints_taken(self, env):
         rln = start()
@@ -193,6 +211,26 @@ class TestEvaluation:
         assert archive['mark_exo_eval'] == math.ceil(10 * 20 * 8.25 / 16) / 10 == 10.4
         assert [(e['question'], e['level']) for e in archive[params.archive_hints_keyword]] == [
             ('gateway', 1), ('gateway', 2), ('mask', 1)]
+
+    def test_what_the_evaluation_would_have_given_without_hints(self, env):
+        """The archive of a lab whose hints cost points keeps, beside its totals and marks, the
+        totals and marks of the grades obtained: what the student would have without any hint."""
+        rln = start()
+        take_three(rln)
+        archive = evaluate(rln)[1]
+        assert without_hints(archive) == WITHOUT_HINTS
+        assert WITHOUT_HINTS['mark_without_hints_self_eval'] == math.ceil(10 * 20 * 11.5 / 14) / 10
+        assert WITHOUT_HINTS['mark_without_hints_exo_eval'] == math.ceil(10 * 20 * 13.5 / 16) / 10
+        # ... which are the sums of the grades of each scope, and not the totals of the archive
+        elements = plain(archive['grade_list'])
+        assert sum(e['grade'] for e in elements if e['scope'] & SELF) == 11.5 != archive['total_grade_self_eval']
+        assert sum(e['grade'] for e in elements if e['scope'] & EXO) == 13.5 != archive['total_grade_exo_eval']
+        # one more level changes the totals, not these
+        take(rln, 'gateway', 3)
+        later = evaluate(rln)[1]
+        assert later['total_grade_exo_eval'] == 6.9 and without_hints(later) == WITHOUT_HINTS
+        # a self-evaluation of the student writes the same archive keys
+        assert without_hints(evaluate(rln, user=True, auto_eval=True)[1]) == WITHOUT_HINTS
 
     def test_the_key_only_where_a_rule_applies(self, env):
         rln = start()
@@ -237,6 +275,8 @@ class TestEvaluation:
             'first a': stored('points', 1, 1), 'first b': stored('points', 1, 1),
             'second and third': stored('points', 0.5, 0.5), 'named': stored('points', 1, 1)}
         assert archive['total_grade_exo_eval'] == archive['total_grade_self_eval'] == 15 - 3.5
+        assert without_hints(archive) == {'total_grade_without_hints_self_eval': 15, 'mark_without_hints_self_eval': 20,
+                                          'total_grade_without_hints_exo_eval': 15, 'mark_without_hints_exo_eval': 20}
 
     def test_a_lab_without_penalties_writes_the_archive_of_before(self, env):
         for lab in (HINTS_LAB, _LAB_PATH):
@@ -249,6 +289,8 @@ class TestEvaluation:
             for element in printed['grades']:
                 assert list(element) == ELEMENT_KEYS
             assert type(archive['total_grade_exo_eval']) is int
+            # nothing of an evaluation without hints: the hints of these labs cost nothing
+            assert without_hints(archive) == {} and 'without' not in json.dumps(printed)
 
     def test_an_attribute_that_cannot_be_read_makes_the_hints_free(self, env, tmp_path, monkeypatch, capsys):
         lab = lab_copy(tmp_path, monkeypatch, 'broken.py', lambda text: text + '\nhint_penalties = ["20%", 1]\n')
@@ -261,6 +303,8 @@ class TestEvaluation:
         assert "the hints are counted as free" in said
         # the elements with their own penalties still have them
         assert sorted(penalties(plain(archive['grade_list']))) == ['extra', 'mask']
+        assert (archive['total_grade_self_eval'], archive['total_grade_exo_eval']) == (10, 12)
+        assert without_hints(archive) == WITHOUT_HINTS
         assert 'hint_costs' not in questions(rln)['gateway'] and 'hint_costs' in questions(rln)['mask']
 
 
@@ -275,6 +319,8 @@ class TestWhatIsPrinted:
         assert [e['title'] for e in printed['grades']] == list(GRADES)
         assert penalties(printed['grades']) == TAKEN
         assert (printed['mark'], printed['maximum_mark']) == (10.4, 20)
+        # what the evaluation would have given without hints is kept in the archive, not printed
+        assert 'without' not in json.dumps(printed)
 
     def test_the_self_evaluation_of_the_student(self, env):
         rln = start()
@@ -286,6 +332,8 @@ class TestWhatIsPrinted:
         assert {e['title']: e['grade'] for e in printed['grades']}['gateway'] == 4
         # a self-evaluation prints no mark unless the lab says so
         assert (printed['mark'], printed['maximum_mark']) == (None, None)
+        # nor anything of what the student would have without the hints
+        assert 'without' not in json.dumps(printed)
 
     def test_the_mark_of_a_self_evaluation_counts_the_penalties_of_its_scope(self, env, tmp_path, monkeypatch):
         lab = lab_copy(tmp_path, monkeypatch, 'marks.py',
@@ -295,6 +343,7 @@ class TestWhatIsPrinted:
         take_three(rln)
         printed = evaluate(rln, user=True, auto_eval=True)[0]
         assert (printed['mark'], printed['maximum_mark']) == (11.9, 20)
+        assert 'without' not in json.dumps(printed)
 
     def test_letters_carry_no_penalty_and_the_archive_keeps_them(self, env, tmp_path, monkeypatch):
         lab = lab_copy(tmp_path, monkeypatch, 'letters.py', lambda text: text + '\nno_mark_on_self_grade = True\n')
@@ -309,6 +358,7 @@ class TestWhatIsPrinted:
         assert all(e['grade'] is None for e in printed['grades']) and printed['mark'] is None
         assert penalties(plain(archive['grade_list'])) == TAKEN
         assert (archive['total_grade_self_eval'], archive['mark_self_eval']) == (8.3, 11.9)
+        assert without_hints(archive) == WITHOUT_HINTS and 'without' not in json.dumps(printed)
 
     def test_a_debug_project_prints_every_element_and_logs_the_penalties(self, env, mock_sre_args):
         mock_sre_args.debug_project = True
@@ -325,8 +375,12 @@ class TestWhatIsPrinted:
         assert "grade - zero : 0 / 2 (hints: self -20% = -0, exo -35% = -0)\n" in log
         # no rule: the line of before
         assert "grade - free : 1 / 1\n" in log and "grade - penalty : -1 / 0\n" in log
-        assert "total - self-eval : 8.3 / 14, mark 11.9 / 20\n" in log
-        assert "total - exo-eval : 8.25 / 16, mark 10.4 / 20\n" in log
+        # each total, then what it would be without the hints
+        assert ("total - self-eval : 8.3 / 14, mark 11.9 / 20\n"
+                "total - self-eval without hints : 11.5 / 14, mark 16.5 / 20\n") in log
+        assert ("total - exo-eval : 8.25 / 16, mark 10.4 / 20\n"
+                "total - exo-eval without hints : 13.5 / 16, mark 16.9 / 20\n") in log
+        assert log.count('without hints') == 2 and 'without' not in json.dumps(printed)
 
     def test_the_log_of_a_debug_project_while_no_hint_is_taken(self, env, mock_sre_args):
         mock_sre_args.debug_project = True
@@ -334,6 +388,56 @@ class TestWhatIsPrinted:
         evaluate(rln)
         log = Path(params.operations_log_filename(rln)).read_text()
         assert "grade - [routing] gateway : 4 / 4\n" in log and 'hints:' not in log
+        # the lab has hints that cost: both lines are there, equal while none is taken
+        assert ("total - self-eval : 11.5 / 14, mark 16.5 / 20\n"
+                "total - self-eval without hints : 11.5 / 14, mark 16.5 / 20\n") in log
+        assert ("total - exo-eval : 13.5 / 16, mark 16.9 / 20\n"
+                "total - exo-eval without hints : 13.5 / 16, mark 16.9 / 20\n") in log
+
+    def test_the_log_of_a_debug_project_of_a_lab_whose_hints_are_free(self, env, mock_sre_args):
+        mock_sre_args.debug_project = True
+        rln = start(lab=HINTS_LAB)
+        take(rln, 'gateway', 1)
+        evaluate(rln)
+        log = Path(params.operations_log_filename(rln)).read_text()
+        assert "total - exo-eval : " in log and 'without hints' not in log
+
+    def test_a_lab_whose_marks_are_letters(self, env, mock_sre_args, tmp_path, monkeypatch):
+        """The mark without hints is a letter like the mark: in the archive and in the log."""
+        lab = lab_copy(tmp_path, monkeypatch, 'lettered.py',
+                       lambda text: text.replace("        super().grade()\n",
+                                                 "        super().grade()\n        self._use_numerical_marks = False\n"))
+        assert '_use_numerical_marks = False' in lab.read_text()
+        mock_sre_args.debug_project = True
+        rln = start(lab=lab)
+        take_three(rln)
+        archive = evaluate(rln)[1]
+        assert (archive['mark_self_eval'], archive['mark_exo_eval']) == ('D', 'D')
+        assert without_hints(archive) == {**WITHOUT_HINTS, 'mark_without_hints_self_eval': 'A',
+                                          'mark_without_hints_exo_eval': 'A'}
+        log = Path(params.operations_log_filename(rln)).read_text()
+        assert ("total - self-eval : 8.3 / 14, mark D\n"
+                "total - self-eval without hints : 11.5 / 14, mark A\n") in log
+        assert ("total - exo-eval : 8.25 / 16, mark D\n"
+                "total - exo-eval without hints : 13.5 / 16, mark A\n") in log
+
+    def test_the_log_tells_the_scope_whose_hints_cost_alone(self, env, mock_sre_args, tmp_path, monkeypatch):
+        """Hints that cost in the instructor's evaluations only: one more line, after their total."""
+        lab = lab_copy(tmp_path, monkeypatch, 'exo.py',
+                       lambda text: text.replace('"self": ["10%", "20%"], ', '')
+                       .replace('hint_penalties=[1, 2]', 'hint_penalties={"exo": [1, 2]}')
+                       .replace('hint_penalties=["50%"]', 'hint_penalties={"exo": ["50%"]}'))
+        assert lab.read_text().count('"self"') == 0
+        mock_sre_args.debug_project = True
+        rln = start(lab=lab)
+        take_three(rln)
+        archive = evaluate(rln)[1]
+        assert without_hints(archive) == {key: value for key, value in WITHOUT_HINTS.items() if 'exo' in key}
+        assert list(archive).index('total_grade_without_hints_exo_eval') > list(archive).index('mark_exo_eval')
+        log = Path(params.operations_log_filename(rln)).read_text()
+        assert "total - self-eval : 11.5 / 14, mark 16.5 / 20\ntotal - exo-eval : 8.25 / 16, mark 10.4 / 20\n" in log
+        assert "total - exo-eval without hints : 13.5 / 16, mark 16.9 / 20\n" in log
+        assert log.count('without hints') == 1
 
 
 # -- the commands that read an archive -------------------------------------------------------------
@@ -381,6 +485,35 @@ class TestArchiveCommands:
         found = json.loads(capsys.readouterr().out)['grades']
         assert penalties(found['grade_list']) == TAKEN
         assert (found['total_grade_self_eval'], found['total_grade_exo_eval']) == (8.3, 8.25)
+        # what the evaluation would have given without hints, each pair after the mark of its scope
+        assert without_hints(found) == WITHOUT_HINTS
+        names = list(found)
+        assert names[names.index('mark_self_eval') + 1:][:3] == [
+            'total_grade_without_hints_self_eval', 'mark_without_hints_self_eval', 'total_grade_exo_eval']
+        assert names[names.index('mark_exo_eval') + 1:][:2] == [
+            'total_grade_without_hints_exo_eval', 'mark_without_hints_exo_eval']
+
+    def test_cat_says_nothing_of_it_for_a_lab_whose_hints_are_free(self, env, capsys):
+        rln = start(lab=HINTS_LAB)
+        take(rln, 'gateway', 1)
+        evaluate(rln)
+        capsys.readouterr()
+        for as_json in (True, False):
+            SRE.args = SimpleNamespace(user=False, debug=False, files=[str(archives(rln)[-1])], data=False, tests=False,
+                                       errors=False, answers=False, grades=True, show_files=False,
+                                       extract_files=False, hints=False, json=as_json)
+            cat.action_cat()
+            assert 'without_hints' not in capsys.readouterr().out
+
+    def test_cat_prints_it_as_text_too(self, evaluated, capsys):
+        capsys.readouterr()
+        SRE.args = SimpleNamespace(user=False, debug=False, files=[str(evaluated)], data=False, tests=False,
+                                   errors=False, answers=False, grades=True, show_files=False,
+                                   extract_files=False, hints=False, json=False)
+        cat.action_cat()
+        out = capsys.readouterr().out
+        for key, value in WITHOUT_HINTS.items():
+            assert f'"{key}": {value},' in out, key
 
     def test_check_eval_with_the_lab_as_it_was(self, evaluated, mock_sre_args, capsys):
         assert 'identical' in compared(evaluated, LAB, mock_sre_args, capsys)
@@ -410,8 +543,9 @@ class TestArchiveCommands:
         assert plain(after['grade_list']) == plain(before['grade_list'])
         assert penalties(plain(after['grade_list'])) == TAKEN
         for key in ('total_grade_self_eval', 'total_grade_exo_eval', 'total_max_self_eval', 'total_max_exo_eval',
-                    'mark_self_eval', 'mark_exo_eval'):
+                    'mark_self_eval', 'mark_exo_eval', *WITHOUT_HINTS):
             assert after[key] == before[key], key
+        assert without_hints(after) == WITHOUT_HINTS
         # the hints of the archive, not those of the project now
         assert len(after[params.archive_hints_keyword]) == 3
 
@@ -424,6 +558,21 @@ class TestArchiveCommands:
         assert {title: penalty for title, penalty in found.items() if title != 'mask'} == {
             title: penalty for title, penalty in TAKEN.items() if title != 'mask'}
         assert (after['total_grade_self_eval'], after['total_grade_exo_eval']) == (9.15, 9.1)
+        assert without_hints(after) == WITHOUT_HINTS            # other penalties, the same grades obtained
+
+    def test_re_eval_gives_them_to_an_archive_written_before_they_existed(self, evaluated, mock_sre_args, tmp_path):
+        """An archive of a lab whose hints cost points, written by an sre that did not tell what
+        the evaluation gives without them: graded again, it does."""
+        raw = _read_archive(evaluated)
+        for key in WITHOUT_HINTS:
+            del raw[key]
+        older = tmp_path / 'older' / evaluated.name
+        older.parent.mkdir()
+        older.write_bytes(zstandard.ZstdCompressor().compress(msgpack.packb(raw, use_bin_type=True)))
+        assert without_hints(_read_archive(older)) == {}
+        after = graded_again(older, LAB, mock_sre_args, tmp_path)
+        assert without_hints(after) == WITHOUT_HINTS
+        assert (after['total_grade_self_eval'], after['total_grade_exo_eval']) == (8.3, 8.25)
 
     def test_re_eval_with_a_lab_that_has_no_penalties_any_more(self, evaluated, mock_sre_args, tmp_path):
         lab = tmp_path / 'free.py'
@@ -435,6 +584,8 @@ class TestArchiveCommands:
             assert list(element) == ELEMENT_KEYS
         assert (after['total_grade_self_eval'], after['total_grade_exo_eval']) == (11.5, 13.5)
         assert len(after[params.archive_hints_keyword]) == 3
+        # the hints are free now: the new archive tells nothing of an evaluation without them
+        assert without_hints(_read_archive(evaluated)) == WITHOUT_HINTS and without_hints(after) == {}
 
     def test_re_eval_by_a_lab_that_ignores_its_hints_now(self, evaluated, mock_sre_args, tmp_path):
         lab = tmp_path / 'ignoring.py'
@@ -443,6 +594,7 @@ class TestArchiveCommands:
         assert penalties(plain(after['grade_list'])) == {}
         assert (after['total_grade_self_eval'], after['total_grade_exo_eval']) == (11.5, 13.5)
         assert len(after[params.archive_hints_keyword]) == 3
+        assert without_hints(after) == {}
 
     def test_an_archive_of_before_graded_by_a_lab_that_declares_penalties_now(self, env, mock_sre_args, tmp_path):
         """The hints lab counts its hints itself; graded again with penalties linked by order,
@@ -461,6 +613,13 @@ class TestArchiveCommands:
         assert penalties(plain(after['grade_list'])) == {
             'gateway': {'self': stored('percent', 25, 0.5), 'exo': stored('percent', 25, 0.5)}, 'all': nothing}
         assert after['total_grade_exo_eval'] == before['total_grade_exo_eval'] - 0.5
+        # ... and tells what it gives without the hints: the totals of before, which had none
+        assert without_hints(before) == {}
+        assert without_hints(after) == {
+            'total_grade_without_hints_self_eval': before['total_grade_self_eval'],
+            'mark_without_hints_self_eval': before['mark_self_eval'],
+            'total_grade_without_hints_exo_eval': before['total_grade_exo_eval'],
+            'mark_without_hints_exo_eval': before['mark_exo_eval']}
 
 
 class TestTheLogOfTheHints:

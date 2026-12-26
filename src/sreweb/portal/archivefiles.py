@@ -128,6 +128,11 @@ LOGIN = 'login'
 HOSTNAME = 'hostname'
 EXAM_JSON = 'exam_json'
 HINTS = 'hints'                            # the hints the student had taken; missing for a lab without hints
+# the total and the mark of each scope without any hint; missing unless the hints of the lab cost points there
+TOTAL_WITHOUT_HINTS_SELF = 'total_grade_without_hints_self_eval'
+MARK_WITHOUT_HINTS_SELF = 'mark_without_hints_self_eval'
+TOTAL_WITHOUT_HINTS_EXO = 'total_grade_without_hints_exo_eval'
+MARK_WITHOUT_HINTS_EXO = 'mark_without_hints_exo_eval'
 
 
 class ArchiveFileError(Exception):
@@ -800,6 +805,14 @@ def _file_size(content) -> int:
     return len(str(content).encode('utf-8', errors='replace'))
 
 
+def _without_hints(raw: dict, total_key: str, mark_key: str) -> dict:
+    """The total and the mark of a scope without any hint, for an archive that has them; nothing
+    for every other (as ``sre cat``)."""
+    if total_key not in raw:
+        return {}
+    return {total_key: _plain(raw.get(total_key)), mark_key: _plain(raw.get(mark_key))}
+
+
 def archive_view(raw: dict, *, max_output: int = MAX_OUTPUT_CHARS, max_outputs: int = MAX_OUTPUTS_CHARS) -> dict:
     """What ``sre cat --json`` prints of an archive (its ``data``, ``tests``, ``errors``,
     ``answers`` and ``grades`` sections, key for key, and ``hints`` for an archive that has the
@@ -838,9 +851,11 @@ def archive_view(raw: dict, *, max_output: int = MAX_OUTPUT_CHARS, max_outputs: 
             'total_grade_self_eval': _plain(raw.get('total_grade_self_eval', total)),
             'total_max_self_eval': _plain(raw.get('total_max_self_eval', raw.get('total_max', 0))),
             'mark_self_eval': _plain(raw.get('mark_self_eval', raw.get('mark'))),
+            **_without_hints(raw, TOTAL_WITHOUT_HINTS_SELF, MARK_WITHOUT_HINTS_SELF),
             'total_grade_exo_eval': _plain(raw.get('total_grade_exo_eval', total)),
             'total_max_exo_eval': _plain(raw.get('total_max_exo_eval', raw.get('total_max', 0))),
             'mark_exo_eval': _plain(raw.get('mark_exo_eval', raw.get('mark'))),
+            **_without_hints(raw, TOTAL_WITHOUT_HINTS_EXO, MARK_WITHOUT_HINTS_EXO),
             'maximum_mark': _plain(raw.get('maximum_mark')),
             EXAM_JSON: _plain(raw.get(EXAM_JSON)),
         },

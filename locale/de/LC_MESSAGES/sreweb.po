@@ -3946,3 +3946,22 @@ msgstr "nichts"
 
 msgid "{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor"
 msgstr "{self_cost} bei einer Selbstbewertung, {exo_cost} bei einer Bewertung durch die Lehrkraft"
+
+# What an evaluation would have given without any hint (Watch and Archives pages, lab summary)
+msgid "Grade without hints"
+msgstr "Punkte ohne Hinweise"
+
+msgid "What the last evaluation would have given if the student had taken no hint (a lab whose hints cost points)"
+msgstr "Was die letzte Bewertung ergeben hätte, wenn die oder der Studierende keinen Hinweis genutzt hätte (ein Labor, dessen Hinweise Punkte kosten)"
+
+msgid "What the evaluation would have given if the student had taken no hint (a lab whose hints cost points)"
+msgstr "Was die Bewertung ergeben hätte, wenn die oder der Studierende keinen Hinweis genutzt hätte (ein Labor, dessen Hinweise Punkte kosten)"
+
+msgid "Mark without hints: {mark} / {maximum}"
+msgstr "Note ohne Hinweise: {mark} / {maximum}"
+
+msgid "Mark without hints: {mark}"
+msgstr "Note ohne Hinweise: {mark}"
+
+msgid "Total without hints"
+msgstr "Summe ohne Hinweise"

@@ -99,6 +99,163 @@ class TestSummary:
         assert abs(A.archive_eval_date({}, str(other)) - mtime) < timedelta(seconds=1)
 
 
+#: what an archive of a lab whose hints cost points tells of its evaluation without any hint
+WITHOUT_HINTS = {'total_grade_without_hints_self_eval': 2.5, 'mark_without_hints_self_eval': 16.7,
+                 'total_grade_without_hints_exo_eval': 2, 'mark_without_hints_exo_eval': 13.4}
+#: ... and the names these four take in a record
+RECORD_WITHOUT_HINTS = {'self_grade_without_hints': 2.5, 'self_mark_without_hints': 16.7,
+                        'grade_without_hints': 2.0, 'mark_without_hints': 13.4}
+
+
+def without(mapping) -> dict:
+    """The entries of *mapping* that tell something of an evaluation without hints."""
+    return {key: value for key, value in mapping.items() if 'without_hints' in key}
+
+
+class TestWithoutHints:
+    """What an evaluation would have given without any hint: read from the four keys of an
+    archive, and absent from everything built from an archive that does not have them."""
+
+    def test_the_names(self):
+        assert (params.archive_total_without_hints_self_keyword, params.archive_mark_without_hints_self_keyword,
+                params.archive_total_without_hints_exo_keyword,
+                params.archive_mark_without_hints_exo_keyword) == tuple(WITHOUT_HINTS)
+        assert (params.summary_self_grade_without_hints_keyword, params.summary_self_mark_without_hints_keyword,
+                params.summary_grade_without_hints_keyword,
+                params.summary_mark_without_hints_keyword) == tuple(RECORD_WITHOUT_HINTS)
+
+    def test_an_archive_of_before_tells_nothing(self, tmp_path):
+        raw = archive_dict()
+        assert A.without_hints(raw) == {} and A.without_hints({}) == {}
+        summary = A.summarize(raw, str(tmp_path / 'x.zst'))
+        assert (summary.grade_without_hints, summary.mark_without_hints) == (None, None)
+        # the dict the Watch page gets is the one of before: no key, not a key that is null
+        assert without(summary.to_json()) == {}
+        assert list(summary.to_json()) == ['eval_date', 'age_s', 'grade', 'max_grade', 'mark', 'maximum_mark',
+                                           'errors', 'warnings', 'auto_eval_count', 'answers_updated_at', 'archive']
+        record = A.archive_record(raw, str(tmp_path / f'20261025100102_{RLN}.zst'))
+        assert without(record) == {} and without(A.raw_from_record(record)) == {}
+
+    def test_the_summary_of_an_archive_that_tells_it(self, tmp_path):
+        """The scope of the summary is the one of its grade: the evaluations that are no
+        self-evaluation."""
+        summary = A.summarize(archive_dict(**WITHOUT_HINTS), str(tmp_path / 'x.zst'))
+        assert (summary.grade, summary.mark) == (1.0, 6.7)
+        assert (summary.grade_without_hints, summary.mark_without_hints) == (2.0, 13.4)
+        assert type(summary.grade_without_hints) is float
+        js = summary.to_json(now=datetime(2026, 10, 25, 10, 11, 2, 345678))
+        assert without(js) == {'grade_without_hints': 2.0, 'mark_without_hints': 13.4}
+        assert (js['grade'], js['mark'], js['max_grade'], js['maximum_mark']) == (1.0, 6.7, 3.0, 20.0)
+        json.dumps(js)
+
+    def test_each_scope_by_itself(self, tmp_path):
+        exo = {key: value for key, value in WITHOUT_HINTS.items() if 'exo' in key}
+        own = {key: value for key, value in WITHOUT_HINTS.items() if 'self' in key}
+        assert A.without_hints(archive_dict(**exo)) == {'grade_without_hints': 2.0, 'mark_without_hints': 13.4}
+        assert A.without_hints(archive_dict(**own)) == {'self_grade_without_hints': 2.5,
+                                                        'self_mark_without_hints': 16.7}
+        # hints that cost in the self-evaluations only: nothing for the Watch page
+        summary = A.summarize(archive_dict(**own), str(tmp_path / 'x.zst'))
+        assert (summary.grade_without_hints, summary.mark_without_hints) == (None, None)
+        assert without(summary.to_json()) == {}
+        record = A.archive_record(archive_dict(**own), str(tmp_path / f'20261025100102_{RLN}.zst'))
+        assert without(record) == {'self_grade_without_hints': 2.5, 'self_mark_without_hints': 16.7}
+
+    @pytest.mark.parametrize('mark, told', [('B', None), (None, None), (True, None), ('13.4', None),
+                                            (float('nan'), None), (float('inf'), None), (13, 13.0), (0, 0.0)])
+    def test_a_mark_that_is_no_number(self, tmp_path, mark, told):
+        """A lab graded in letters, a lab with nothing to grade: the total is told, the mark is
+        none; the two keys are there together."""
+        raw = archive_dict(total_grade_without_hints_exo_eval=2, mark_without_hints_exo_eval=mark)
+        assert A.without_hints(raw) == {'grade_without_hints': 2.0, 'mark_without_hints': told}
+        summary = A.summarize(raw, str(tmp_path / 'x.zst'))
+        assert (summary.grade_without_hints, summary.mark_without_hints) == (2.0, told)
+        assert without(summary.to_json()) == {'grade_without_hints': 2.0, 'mark_without_hints': told}
+
+    def test_a_total_without_its_mark(self):
+        assert A.without_hints({'total_grade_without_hints_exo_eval': 2}) == {
+            'grade_without_hints': 2.0, 'mark_without_hints': None}
+
+    @pytest.mark.parametrize('total', [None, True, False, '2', [2], {'a': 2}, float('nan'), float('inf'),
+                                       float('-inf')])
+    def test_a_total_that_is_no_number_is_no_total(self, tmp_path, total):
+        """... and its mark is not told alone."""
+        raw = archive_dict(total_grade_without_hints_exo_eval=total, mark_without_hints_exo_eval=13.4,
+                           total_grade_without_hints_self_eval=total, mark_without_hints_self_eval=16.7)
+        assert A.without_hints(raw) == {}
+        summary = A.summarize(raw, str(tmp_path / 'x.zst'))
+        assert without(summary.to_json()) == {} and summary.grade == 1.0
+        assert without(A.archive_record(raw, str(tmp_path / f'20261025100102_{RLN}.zst'))) == {}
+
+    def test_zero_is_a_total(self, tmp_path):
+        raw = archive_dict(total_grade_without_hints_exo_eval=0, mark_without_hints_exo_eval=0)
+        summary = A.summarize(raw, str(tmp_path / 'x.zst'))
+        assert (summary.grade_without_hints, summary.mark_without_hints) == (0.0, 0.0)
+        assert without(summary.to_json()) == {'grade_without_hints': 0.0, 'mark_without_hints': 0.0}
+        assert without(A.raw_from_record(A.archive_record(raw, str(tmp_path / 'x.zst')))) == {
+            'total_grade_without_hints_exo_eval': 0, 'mark_without_hints_exo_eval': 0}
+
+    def test_a_summary_made_without_them(self):
+        """The two fields are optional: a summary built as before has none."""
+        fields = A.ArchiveSummary.__dataclass_fields__
+        assert (fields['grade_without_hints'].default, fields['mark_without_hints'].default) == (None, None)
+        assert list(fields)[-2:] == ['grade_without_hints', 'mark_without_hints']
+
+    def test_a_mark_alone_in_a_summary_is_not_told(self, tmp_path):
+        summary = A.summarize(archive_dict(), str(tmp_path / 'x.zst'))
+        summary.mark_without_hints = 13.4
+        assert without(summary.to_json()) == {}
+
+    def test_the_record_and_back(self, tmp_path):
+        """archive_record() keeps the four under the names of a record, raw_from_record()
+        gives the keys of the archive back, a whole number whole again: what `sre report`
+        builds the spreadsheets of the web site from."""
+        raw = archive_dict(**WITHOUT_HINTS)
+        path = write_archive(tmp_path, f'20261025100102_{RLN}.zst', raw)
+        record = A.archive_record(A.read_archive(path), path)
+        assert without(record) == RECORD_WITHOUT_HINTS
+        assert all(type(value) is float for value in without(record).values())
+        # the totals and marks of the record are still those after the hints
+        assert (record['grade'], record['mark'], record['self_grade'], record['self_mark']) == (1.0, 6.7, 2.0, 13.3)
+        rebuilt = A.raw_from_record(json.loads(json.dumps(record)))
+        assert without(rebuilt) == WITHOUT_HINTS
+        assert type(rebuilt['total_grade_without_hints_exo_eval']) is int
+        assert (rebuilt['total_grade_exo_eval'], rebuilt['mark_exo_eval']) == (1, 6.7)
+        # ... and a record made of that pseudo archive is the record again
+        assert without(A.archive_record(rebuilt, path)) == RECORD_WITHOUT_HINTS
+
+    @pytest.mark.parametrize('scope', ['exo', 'self'])
+    def test_the_record_of_one_scope(self, tmp_path, scope):
+        told = {key: value for key, value in WITHOUT_HINTS.items() if scope in key}
+        record = A.archive_record(archive_dict(**told), str(tmp_path / f'20261025100102_{RLN}.zst'))
+        assert len(without(record)) == 2
+        assert without(A.raw_from_record(record)) == told
+
+    def test_a_record_with_a_letter_as_its_mark(self):
+        record = {'running_lab_name': RLN, 'grade_without_hints': 3.0, 'mark_without_hints': None,
+                  'self_grade_without_hints': 'x', 'self_mark_without_hints': 12.0}
+        assert without(A.raw_from_record(record)) == {
+            'total_grade_without_hints_exo_eval': 3, 'mark_without_hints_exo_eval': None}
+
+    @pytest.mark.parametrize('mark, told', [(15.0, 15), (15, 15), (13.4, 13.4), ('A', None), ('15', None), (True, None),
+                                            ([15.0], None), (float('nan'), None), (float('inf'), None)])
+    def test_the_mark_of_a_record(self, mark, told):
+        """The mark of a record goes back as its total does: a whole number whole again, and
+        what is no number (a record comes from the database of the portal) as no mark."""
+        record = {'running_lab_name': RLN, 'grade_without_hints': 3.0, 'mark_without_hints': mark}
+        rebuilt = A.raw_from_record(record)
+        assert without(rebuilt) == {'total_grade_without_hints_exo_eval': 3, 'mark_without_hints_exo_eval': told}
+        assert type(rebuilt['mark_without_hints_exo_eval']) is type(told)
+
+    @pytest.mark.parametrize('value', [None, True, 'x', '2.0', [2.0], float('nan'), float('inf')])
+    def test_a_record_whose_value_is_no_number(self, value):
+        """A record comes from the database of the portal: what is no number there gives no
+        key of the pseudo archive."""
+        record = {'running_lab_name': RLN, 'grade_without_hints': value, 'mark_without_hints': 13.4,
+                  'self_grade_without_hints': value, 'self_mark_without_hints': 16.7}
+        assert without(A.raw_from_record(record)) == {}
+
+
 class TestSizeCap:
     def test_oversized_archive_refused(self, tmp_path, monkeypatch):
         """A zstd bomb in an archive directory cannot exhaust the agent's memory (security

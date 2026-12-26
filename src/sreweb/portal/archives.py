@@ -91,7 +91,13 @@ DETAIL_KEYS = ('elements', 'parts', 'errors', 'self_grade', 'self_max_grade', 's
                'managed',
                # the hints the student had taken (``[{question, level, at, title, levels}]``; absent for a
                # lab without hints): the detail dialog of the Archives page and the reports
-               'hints')
+               'hints',
+               # what the evaluation would have given without any hint, the total and the mark of each
+               # scope (absent unless the hints of the lab cost points there): a column of the Archives
+               # page, the lab summary, the spreadsheets of the reports
+               'grade_without_hints', 'mark_without_hints', 'self_grade_without_hints', 'self_mark_without_hints')
+#: Those of them a page of the table shows: read out of the details by the statement of the page.
+WITHOUT_HINTS_KEYS = ('grade_without_hints', 'mark_without_hints')
 #: The lab summary (the matrix of the students): the rows with their details, at most.
 MAX_SUMMARY_ROWS = 500
 #: ``GET /v1/archives``: archives asked per call, and calls per host and tick.
@@ -182,8 +188,24 @@ _SUMMARY_COLUMNS = ('id',) + COLUMNS[:-1]
 SELECT_ROWS = "SELECT " + ', '.join(f"t.{c}" for c in _SUMMARY_COLUMNS) + " FROM `{table}` t"
 SELECT_FULL = "SELECT " + ', '.join(f"t.{c}" for c in _SUMMARY_COLUMNS + ('details',)) + " FROM `{table}` t"
 #: The remaining exam time of a row out of its details (the history table of a PDF report with
-#: its "Time Remaining" column): the one statement that makes the server read the details.
+#: its "Time Remaining" column): the server reads the details of the rows of the chosen projects.
 REMAINING_COLUMN = "JSON_VALUE(t.details, '$.exam_time_remaining') AS exam_time_remaining"
+#: The grade and the mark without hints of a row out of its details, for a page of the table;
+#: NULL for a row whose details have no such key.
+WITHOUT_HINTS_COLUMNS = ', '.join(f"JSON_VALUE(t.details, '$.{key}') AS {key}" for key in WITHOUT_HINTS_KEYS)
+#: The ids of the rows of a page, chosen from the columns alone (the filters and the order are
+#: added by ``build_archives_select``).
+SELECT_PAGE_IDS = "SELECT t.id FROM `{table}` t"
+#: A page of the table: its rows are chosen first (``{page}``, a ``SELECT_PAGE_IDS`` statement
+#: with its filters and its limit), then read with the two values of their details, ``limit +
+#: 1`` rows at most.  One statement that both filters and names the details has the server read
+#: the details of every row it examines to find the page, not of the page alone: measured on
+#: MariaDB 11.8 with 15 000 rows whose details have 14 KiB, the 20 evaluations of one student
+#: (a filter no index serves) took 7 ms without the two values and 890 ms with them, 6 ms this
+#: way.  ``STRAIGHT_JOIN``: the page first, whatever the optimizer makes of the sizes; ``t``
+#: inside the parentheses is the table as the filters name it, another ``t`` than outside.
+SELECT_PAGE = (SELECT_ROWS.replace(" FROM `{table}` t", ", " + WITHOUT_HINTS_COLUMNS, 1)
+               + " FROM ({page}) p STRAIGHT_JOIN `{table}` t ON t.id = p.id ORDER BY t.id DESC")
 CURSORS = "SELECT host, MAX(archive) AS archive FROM `{table}` GROUP BY host"
 #: A re-evaluation (``sre re-eval --update-web``) replaces the results of the row of its archive
 #: and leaves what the first collection alone knows: when and on which host the evaluation ran,
@@ -306,6 +328,13 @@ def updated_row(stored: dict, record: dict) -> tuple:
     return (stored['id'], *row)
 
 
+def _json_number(value):
+    """The number of a column read with ``JSON_VALUE`` (the server gives its text, as a string
+    or as bytes: ``float()`` reads both): ``None`` for no key, a JSON null, and anything that is
+    no finite number."""
+    return None if isinstance(value, bool) else _float(value)
+
+
 def row_to_dict(names: list, row: tuple) -> dict:
     """A JSON-able row: ``ts`` as seconds since the epoch, ``group`` for the ``grp`` column,
     ``exam`` a bool, ``details`` a dict when selected (``{}`` when unreadable)."""
@@ -319,6 +348,9 @@ def row_to_dict(names: list, row: tuple) -> dict:
     for key in ('grade', 'max_grade', 'mark', 'maximum_mark'):
         if data.get(key) is not None:
             data[key] = float(data[key])
+    for key in WITHOUT_HINTS_KEYS:
+        if key in data:
+            data[key] = _json_number(data[key])
     if 'details' in data:
         details = data['details']
         if isinstance(details, (bytes, bytearray)):
@@ -598,14 +630,16 @@ def build_archives_where(table: str, filters: dict) -> tuple:
 
 def build_archives_select(table: str, filters: dict) -> tuple:
     """``(sql, params)`` of a page of the table: the rows of *filters* without their details,
-    newest first, ``limit + 1`` of them (the extra one tells there are older rows)."""
+    newest first, ``limit + 1`` of them (the extra one tells there are older rows), each with
+    its grade and mark without hints read out of the details (``WITHOUT_HINTS_COLUMNS``), which
+    the server reads for the rows of the page alone (``SELECT_PAGE``)."""
     parts, params = build_archives_where(table, filters)
-    sql = SELECT_ROWS.format(table=table)
+    page = SELECT_PAGE_IDS.format(table=table)
     if parts:
-        sql += " WHERE " + " AND ".join(parts)
-    sql += " ORDER BY t.id DESC LIMIT %s"
+        page += " WHERE " + " AND ".join(parts)
+    page += " ORDER BY t.id DESC LIMIT %s"
     params.append(int(filters.get('limit', DEFAULT_LIMIT)) + 1)
-    return sql, params
+    return SELECT_PAGE.format(table=table, page=page), params
 
 
 def build_summary_select(table: str, filters: dict, limit: int = MAX_SUMMARY_ROWS) -> tuple:

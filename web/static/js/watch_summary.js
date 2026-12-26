@@ -6,7 +6,8 @@
 // the elements of its last archived evaluation; the elements are matched across the projects by
 // their key (the title, whatever the language) in the order of first appearance, and drawn as a
 // matrix (one row per project, one column per element coloured OK / MEH / FAIL under a header
-// row of the parts, then Total and Mark; the rows Max / Average / Success below), followed by
+// row of the parts, then Total and Mark, and Total without hints when an evaluation tells what
+// it would have given without any hint; the rows Max / Average / Success below), followed by
 // the table of the elements with their statistics (max, min, average, distribution, a subtotal
 // row per part) as `sre watch` shows them.  update() reloads the content when the rows of the
 // lab (and of the group) or their archives change.
@@ -16,6 +17,7 @@ import {el, clear, formatNumber} from './ui.js';
 import {_, format} from './i18n.js';
 import {parseKey, rowMatchesGroup} from './groups_model.js';
 import {labKey} from './lab_key.js';
+import {gradeWithoutHints, withoutHintsText, withoutHintsTitle} from './hints_model.js';
 
 const LETTER_ORDER = ['OK', 'MEH', 'FAIL'];
 const LETTER_CLASSES = {OK: 'g-ok', MEH: 'g-meh', FAIL: 'g-fail'};
@@ -201,6 +203,13 @@ function renderMatrix(entries, groups, onRow) {
     head1.append(el('th', {class: 'part', colspan: group.columns.length}, group.label));
   }
   head1.append(el('th', {rowspan: 2}, _('Total')), el('th', {rowspan: 2}, _('Mark')));
+  // one more column when an evaluation tells its total without hints (a lab whose hints cost points)
+  const withoutHints = entries.some((entry) => gradeWithoutHints(entry.last_eval) !== null);
+  if (withoutHints) {
+    head1.append(el('th', {rowspan: 2, class: 'without-hints',
+                           title: _('What the evaluation would have given if the student had taken no hint (a lab whose hints cost points)')},
+                    _('Total without hints')));
+  }
   const head2 = el('tr');
   columns.forEach((column, index) => head2.append(el('th', {class: 'element', title: column.label}, String(index + 1))));
   table.append(el('thead', {}, head1, head2));
@@ -221,6 +230,10 @@ function renderMatrix(entries, groups, onRow) {
     tr.append(el('td', {class: 'num'}, last ? `${formatNumber(last.grade)} / ${formatNumber(last.max_grade)}` : ''),
               el('td', {class: 'num'}, last && isNumber(last.mark)
                 ? `${formatNumber(last.mark)} / ${formatNumber(last.maximum_mark)}` : ''));
+    if (withoutHints) {
+      tr.append(el('td', {class: 'num without-hints', title: withoutHintsTitle(last, formatNumber)},
+                   withoutHintsText(last, formatNumber)));
+    }
     body.append(tr);
   }
   table.append(body);
@@ -243,6 +256,12 @@ function renderMatrix(entries, groups, onRow) {
   avgRow.append(el('td', {class: 'num'}, grades.length ? avgText(mean(grades)) : ''),
                 el('td', {class: 'num'}, marks.length ? avgText(mean(marks)) : ''));
   okRow.append(el('td'), el('td'));
+  if (withoutHints) {
+    const without = totals.map(gradeWithoutHints).filter((value) => value !== null);
+    maxRow.append(el('td', {class: 'num'}, first ? formatNumber(first.max_grade) : ''));
+    avgRow.append(el('td', {class: 'num'}, without.length ? avgText(mean(without)) : ''));
+    okRow.append(el('td'));
+  }
   table.append(el('tfoot', {}, maxRow, avgRow, okRow));
   return table;
 }

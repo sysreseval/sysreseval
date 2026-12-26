@@ -1667,6 +1667,8 @@ class TestHintPenalties:
         assert result['mark'] == 18.0
         raw = read_archive(str(next((pub / 'archives').iterdir())))
         assert all(set(element) == ELEMENT_KEYS for element in raw['grade_list'])
+        # ... and the archive tells no total without hints
+        assert self.told(raw) == {}
 
     def test_no_hint_taken(self, pub):
         """The two elements that name a question have a rule, which removes nothing yet."""
@@ -1726,3 +1728,112 @@ class TestHintPenalties:
         raw = read_archive(str(next((pub / 'archives').iterdir())))
         assert penalties_of(raw['grade_list'])[0] == {
             'self': penalty(self.PERCENT, 10, 0.2), 'exo': penalty(self.PERCENT, 20, 0.4)}
+
+    # -- what the evaluation would have given without any hint ---------------------------------
+
+    #: the four keys of the archive of the stub lab whose hints cost points: 4.5 of 5 obtained
+    TOLD = {'total_grade_without_hints_self_eval': 4.5, 'mark_without_hints_self_eval': 18.0,
+            'total_grade_without_hints_exo_eval': 4.5, 'mark_without_hints_exo_eval': 18.0}
+
+    @staticmethod
+    def told(raw) -> dict:
+        return {key: value for key, value in raw.items() if 'without_hints' in key}
+
+    @staticmethod
+    def keys_of(value) -> set:
+        """Every key of a JSON value, at any depth."""
+        if isinstance(value, dict):
+            return set(value).union(*(TestHintPenalties.keys_of(v) for v in value.values()))
+        if isinstance(value, list):
+            return set().union(*(TestHintPenalties.keys_of(v) for v in value))
+        return set()
+
+    def test_the_archive_tells_the_evaluation_with_no_hint(self, pub):
+        """Both scopes of the stub lab have a rule: the archive tells, for each, the sum of the
+        grades obtained and its mark, whatever was taken; what `eval` prints tells nothing."""
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
+        printed = evaluation(pub, project, '--auto-eval')
+        (archive,) = (pub / 'archives').iterdir()
+        raw = read_archive(str(archive))
+        assert self.told(raw) == self.TOLD
+        assert (raw['total_grade_self_eval'], raw['mark_self_eval']) == (4.5, 18.0)    # no hint taken: the same
+        assert not any('without' in key for key in self.keys_of(printed))
+        archive.unlink()
+        for level in (1, 2):
+            assert hint(pub, project, TEXT_QUESTION, level, env=COSTLY).returncode == 0
+        assert hint(pub, project, FORM_QUESTION, 1, env=COSTLY).returncode == 0
+        printed = evaluation(pub, project, user=False)
+        (archive,) = (pub / 'archives').iterdir()
+        raw = read_archive(str(archive))
+        assert self.told(raw) == self.TOLD
+        assert (raw['total_grade_self_eval'], raw['total_grade_exo_eval']) == (3.6, 3.0)
+        assert (raw['mark_self_eval'], raw['mark_exo_eval']) == (14.4, 12.0)
+        assert not any('without' in key for key in self.keys_of(printed))
+
+    def test_the_names_of_the_keys_are_those_of_sre(self):
+        assert tuple(self.TOLD) == (
+            params.archive_total_without_hints_self_keyword, params.archive_mark_without_hints_self_keyword,
+            params.archive_total_without_hints_exo_keyword, params.archive_mark_without_hints_exo_keyword)
+
+    def test_the_keys_are_those_of_a_real_evaluation(self, pub, tmp_path, monkeypatch):
+        """The three elements of the stub lab, with its rules and the same hints taken, graded
+        by the real ``Grade0``: the keys it gives an archive are the ones the fake wrote, and
+        so are the totals after the hints."""
+        from types import SimpleNamespace
+        import mock_sre
+        from SRE import hints as hints_log, utils
+        from SRE.instructor_text import hint as hint_text
+        from SRE.lib_sre import Grade0
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
+        taken = ((TEXT_QUESTION, 1), (TEXT_QUESTION, 2), (FORM_QUESTION, 1))
+        for question, level in taken:
+            assert hint(pub, project, question, level, env=COSTLY).returncode == 0
+        evaluation(pub, project, user=False)
+        (archive,) = (pub / 'archives').iterdir()
+        raw = read_archive(str(archive))
+
+        class Lab(Grade0):
+            def grade(self):
+                super().grade()
+                self.question_text(title="Gateway of m1", hash=TEXT_QUESTION,
+                                   description="Which?" + hint_text(" a") + hint_text(" b", 2))
+                self.add_grade_element(title=mock_sre.ELEMENT_OF_TEXT, max_grade=2, grade=2, hints=TEXT_QUESTION)
+                self.question_text(title="Addressing plan", hash=FORM_QUESTION, description="Where?" + hint_text(" c"))
+                self.add_grade_element(title=mock_sre.ELEMENT_OF_FORM, max_grade=3, grade=1.5, hints=FORM_QUESTION,
+                                       hint_penalties=mock_sre.HINT_PENALTY_OF_FORM)
+                self.add_grade_element(title="IPv6 route of m1", max_grade=1, grade=1, bonus=True)
+
+        running_lab_name = '20261220100000@@@lab@@@alice'
+        monkeypatch.setattr(params, 'sre_projects_dir', str(tmp_path / 'real'))
+        os.makedirs(params.private_lab_dir(running_lab_name))
+        Path(params.hints_log_filename(running_lab_name)).write_text(
+            ''.join(json.dumps(hints_log.entry(question, level, 'T')) + '\n' for question, level in taken))
+        grade = Lab(net_scheme=SimpleNamespace(running_lab_name=running_lab_name, instructor_texts=False))
+        utils.set_hint_settings(grade, SimpleNamespace(no_hints=False, hint_penalties_by_order=False,
+                                                       hint_penalties=mock_sre.HINT_PENALTIES))
+        grade.load_hints()
+        grade.reset_before_grade()
+        grade.grade()
+        grade.compute_total()
+        real = grade._without_hints_for_archive()
+        assert real == self.TOLD == self.told(raw)
+        assert [type(real[key]) for key in real] == [type(raw[key]) for key in real]
+        assert (grade._total_grade_self_eval, grade._total_grade_exo_eval) == (
+            raw['total_grade_self_eval'], raw['total_grade_exo_eval']) == (3.6, 3.0)
+        assert [g.to_dict().get(params.hint_penalty_keyword) for g in grade.get_grade_list()] == \
+            penalties_of(raw['grade_list'])
+
+    @pytest.mark.parametrize('names, expected', [
+        (('self', 'exo'), ((4.5, 18.0), (4.5, 18.0))),
+        (('self',), ((4.5, 18.0), None)),
+        (('exo',), (None, (4.5, 18.0))),
+        ((), (None, None)),
+    ])
+    def test_the_fake_tells_a_scope_whose_hints_cost_alone(self, names, expected):
+        """``stub_without_hints()``: the rule of ``Grade0.compute_total()``, a total for the
+        scope in which an element has a penalty rule and for no other."""
+        import mock_sre
+        _, elements, _ = mock_sre.stub_grades()
+        elements[0].hint_penalty = {name: penalty(self.PERCENT, 20, 0.4) for name in names} or None
+        assert (mock_sre.stub_without_hints(elements, params.SELF_EVAL_SCOPE),
+                mock_sre.stub_without_hints(elements, params.EXO_EVAL_SCOPE)) == expected

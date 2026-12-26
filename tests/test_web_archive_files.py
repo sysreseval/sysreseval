@@ -1007,7 +1007,16 @@ class TestReading:
         {'running_lab_name': RLN, 'eval_date': '20240101120000', 'data_json': 'not json', 'tests': {},
          'errors': [], 'answers': {}, 'grade_list': [], 'total_grade': 3, 'total_max': 5, 'mark': 12.0},
         {'running_lab_name': RLN},
-    ], ids=['full', 'exam', 'hints', 'no hint taken', 'broken hints', 'old', 'bare'])
+        # what the evaluation would have given without any hint: both scopes, one, a letter, a total alone
+        archive(total_grade_without_hints_self_eval=1.5, mark_without_hints_self_eval=15.0,
+                total_grade_without_hints_exo_eval=2, mark_without_hints_exo_eval=20.0),
+        archive(total_grade_without_hints_exo_eval=1.5, mark_without_hints_exo_eval=15.0),
+        archive(total_grade_without_hints_self_eval=1.5, mark_without_hints_self_eval='B'),
+        archive(total_grade_without_hints_exo_eval=1.5),
+        archive(mark_without_hints_exo_eval=15.0),
+    ], ids=['full', 'exam', 'hints', 'no hint taken', 'broken hints', 'old', 'bare', 'without hints',
+            'without hints, the instructor alone', 'without hints, a letter', 'without hints, no mark',
+            'a mark without hints alone'])
     def test_the_view_is_what_sre_cat_prints(self, tmp_path, raw):
         """The sections of ``sre cat --json`` key for key (the portal cannot import the command:
         the fields are written again in archivefiles.py), the files with their size."""
@@ -1029,6 +1038,30 @@ class TestReading:
         assert view == expected
         from SRE import params
         assert ('hints' in view) is ('hints' in raw) and F.HINTS == params.archive_hints_keyword
+        # the totals and marks without hints: among the grades of an archive that has the total
+        told = [key for key in view['grades'] if 'without_hints' in key]
+        assert told == [key for scope in ('self', 'exo') if f'total_grade_without_hints_{scope}_eval' in raw
+                        for key in (f'total_grade_without_hints_{scope}_eval', f'mark_without_hints_{scope}_eval')]
+        for key in told:
+            assert view['grades'][key] == raw.get(key)
+
+    def test_the_names_of_the_totals_without_hints_are_those_of_sre(self):
+        """The portal imports nothing from SRE: its four names are written again."""
+        from SRE import params
+        assert (F.TOTAL_WITHOUT_HINTS_SELF, F.MARK_WITHOUT_HINTS_SELF, F.TOTAL_WITHOUT_HINTS_EXO,
+                F.MARK_WITHOUT_HINTS_EXO) == (
+            params.archive_total_without_hints_self_keyword, params.archive_mark_without_hints_self_keyword,
+            params.archive_total_without_hints_exo_keyword, params.archive_mark_without_hints_exo_keyword)
+
+    def test_the_grades_of_the_view_in_the_order_of_sre_cat(self):
+        view = F.archive_view(archive(total_grade_without_hints_self_eval=1.5, mark_without_hints_self_eval=15.0,
+                                      total_grade_without_hints_exo_eval=2, mark_without_hints_exo_eval=20.0))
+        names = list(view['grades'])
+        assert names[names.index('mark_self_eval') + 1:][:3] == [
+            'total_grade_without_hints_self_eval', 'mark_without_hints_self_eval', 'total_grade_exo_eval']
+        assert names[names.index('mark_exo_eval') + 1:][:3] == [
+            'total_grade_without_hints_exo_eval', 'mark_without_hints_exo_eval', 'maximum_mark']
+        assert list(F.archive_view(archive())['grades']) == [name for name in names if 'without_hints' not in name]
 
     def test_tests_and_files_of_the_view(self):
         view = F.archive_view(archive())

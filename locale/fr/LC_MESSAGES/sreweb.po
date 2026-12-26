@@ -3761,3 +3761,22 @@ msgstr "rien"
 
 msgid "{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor"
 msgstr "{self_cost} en auto-évaluation, {exo_cost} lors d'une évaluation par l'enseignant"
+
+# What an evaluation would have given without any hint (Watch and Archives pages, lab summary)
+msgid "Grade without hints"
+msgstr "Points sans indices"
+
+msgid "What the last evaluation would have given if the student had taken no hint (a lab whose hints cost points)"
+msgstr "Ce que la dernière évaluation aurait donné si l'étudiant n'avait pris aucun indice (un projet dont les indices coûtent des points)"
+
+msgid "What the evaluation would have given if the student had taken no hint (a lab whose hints cost points)"
+msgstr "Ce que l'évaluation aurait donné si l'étudiant n'avait pris aucun indice (un projet dont les indices coûtent des points)"
+
+msgid "Mark without hints: {mark} / {maximum}"
+msgstr "Note sans indices : {mark} / {maximum}"
+
+msgid "Mark without hints: {mark}"
+msgstr "Note sans indices : {mark}"
+
+msgid "Total without hints"
+msgstr "Total sans indices"

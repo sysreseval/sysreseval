@@ -799,6 +799,170 @@ class TestGrade:
         assert graded(body, by_order=True).hint_penalty_links()[1]['questions'] == ('one',)
 
 
+# -- what the evaluation would have given without any hint -----------------------------------------
+
+WITHOUT_HINTS_KEYS = ('total_grade_without_hints_self_eval', 'mark_without_hints_self_eval',
+                      'total_grade_without_hints_exo_eval', 'mark_without_hints_exo_eval')
+
+
+def without_hints(grade) -> tuple:
+    """The total and the mark of the self-evaluations, then those of the other evaluations, had
+    no hint been taken."""
+    return (grade._total_grade_without_hints_self_eval, grade.mark_without_hints_self_eval(),
+            grade._total_grade_without_hints_exo_eval, grade.mark_without_hints_exo_eval())
+
+
+class TestTheTotalsWithoutHints:
+    """Beside its totals and marks, which count the penalties of the hints, a grade keeps the
+    totals and the marks of the grades obtained: per scope, and only for a scope in which a
+    grade element has a penalty rule."""
+
+    def test_the_names_of_the_archive_keys(self):
+        assert (params.archive_total_without_hints_self_keyword, params.archive_mark_without_hints_self_keyword,
+                params.archive_total_without_hints_exo_keyword,
+                params.archive_mark_without_hints_exo_keyword) == WITHOUT_HINTS_KEYS
+
+    def test_nothing_before_the_totals(self, graded):
+        fresh = Grade0(net_scheme=SimpleNamespace(running_lab_name='x', instructor_texts=False))
+        assert without_hints(fresh) == (None, None, None, None) and fresh._without_hints_for_archive() == {}
+        grade = graded(one_question(hints="gateway"), {'gateway': 1}, penalties=["50%"], total=False)
+        assert without_hints(grade) == (None, None, None, None)
+
+    def test_a_lab_whose_hints_are_free_has_none(self, graded):
+        grade = graded(one_question(hints="gateway"), {'gateway': 2})
+        assert without_hints(grade) == (None, None, None, None)
+        assert grade._without_hints_for_archive() == {}
+
+    def test_the_sum_of_the_grades_obtained(self, graded):
+        grade = graded(one_question(hints="gateway"), {'gateway': 2}, penalties=["20%", "35%"])
+        # 3 of 4 obtained, of which the hints leave 1.95
+        assert (grade._total_grade_exo_eval, grade.mark_exo_eval()) == (1.95, 9.8)
+        assert without_hints(grade) == (3, 15, 3, 15)
+        assert type(grade._total_grade_without_hints_exo_eval) is int       # a plain sum, not a rounded one
+        assert grade._without_hints_for_archive() == dict(zip(WITHOUT_HINTS_KEYS, (3, 15, 3, 15)))
+        assert list(grade._without_hints_for_archive()) == list(WITHOUT_HINTS_KEYS)
+
+    def test_no_hint_taken_they_are_the_totals(self, graded):
+        grade = graded(one_question(hints="gateway"), penalties=["20%", "35%"])
+        assert without_hints(grade) == (3, 15, 3, 15) == (
+            grade._total_grade_self_eval, grade.mark_self_eval(), grade._total_grade_exo_eval, grade.mark_exo_eval())
+
+    @pytest.mark.parametrize('penalties, expected', [
+        ({"exo": ["50%"]}, (None, None, 3, 15)),
+        ({"self": ["50%"]}, (3, 15, None, None)),
+        ({"self": [], "exo": [1]}, (None, None, 3, 15)),
+    ])
+    def test_each_scope_by_itself(self, graded, penalties, expected):
+        """Hints that cost in one kind of evaluation only: nothing is told of the other."""
+        grade = graded(one_question(hints="gateway"), {'gateway': 1}, penalties=penalties)
+        assert without_hints(grade) == expected
+        told = grade._without_hints_for_archive()
+        assert told == {key: value for key, value in zip(WITHOUT_HINTS_KEYS, expected) if value is not None}
+        assert len(told) == 2
+
+    def test_an_element_graded_in_one_scope_gives_the_rule_to_that_scope_alone(self, graded):
+        def body(self):
+            self.question_text(title="Gateway", description=two_levels(), hash="gateway")
+            self.add_grade_element(title='a', max_grade=4, grade=3, hints="gateway", scope=EXO)
+            self.add_grade_element(title='b', max_grade=2, grade=2)
+        grade = graded(body, {'gateway': 1}, penalties=["50%"])
+        # 5 of 6 for the instructor, 16.7 once rounded up to the tenth; 'b' alone in a self-evaluation
+        assert without_hints(grade) == (None, None, 5, 16.7)
+        assert (grade._total_grade_self_eval, grade._total_grade_exo_eval) == (2, 3.5)
+
+    def test_every_element_of_the_scope_counts(self, graded):
+        """The total is the one of the whole scope: the elements without a rule, those that only
+        take points off and those nothing was obtained for are in it."""
+        def body(self):
+            self.question_text(title="Gateway", description=two_levels(), hash="gateway")
+            self.add_grade_element(title='a', max_grade=4, grade=3, hints="gateway")
+            self.add_grade_element(title='plain', max_grade=2, grade=2)
+            self.add_grade_element(title='penalty', max_grade=0, grade=-1)
+            self.add_grade_element(title='nothing', max_grade=2, grade=0, hints="gateway")
+        grade = graded(body, {'gateway': 2}, penalties=["20%", "50%"])
+        assert (grade._total_grade_exo_eval, grade._total_max_exo_eval) == (2.5, 8)
+        assert without_hints(grade) == (4, 10, 4, 10)
+
+    def test_penalties_in_points_and_a_link_by_order(self, graded):
+        grade = graded(by_order_body, EVERY_LEVEL, penalties=[0.5, 1], by_order=True)
+        assert (grade._total_grade_exo_eval, grade._total_max_exo_eval) == (11, 15)
+        assert without_hints(grade) == (15, 20, 15, 20)
+        # the same lab without the link: one element names a question, which is enough
+        assert without_hints(graded(by_order_body, EVERY_LEVEL, penalties=[0.5, 1])) == (15, 20, 15, 20)
+
+    def test_the_penalties_of_one_element_are_a_rule(self, graded):
+        grade = graded(one_question(hints="gateway", hint_penalties=[1, 2]), {'gateway': 2})
+        assert grade._total_grade_exo_eval == 1 and without_hints(grade) == (3, 15, 3, 15)
+
+    @pytest.mark.parametrize('element', [{}, {'hints': "gateway", 'hint_penalties': []}, {'hints': ()},
+                                         {'hints': "gateway", 'max_grade': 0, 'grade': -1}])
+    def test_no_element_with_a_rule(self, graded, element):
+        """The lab declares penalties and no element takes them: nothing to tell."""
+        grade = graded(one_question(**element), {'gateway': 2}, penalties=["20%", "35%"])
+        assert penalties_of(grade) == {'a': None}
+        assert without_hints(grade) == (None, None, None, None) and grade._without_hints_for_archive() == {}
+
+    def test_a_lab_that_ignores_its_hints(self, graded):
+        grade = graded(one_question(hints="gateway", hint_penalties=[1]), {'gateway': 2}, penalties=["50%"],
+                       no_hints=True)
+        assert without_hints(grade) == (None, None, None, None) and grade._without_hints_for_archive() == {}
+
+    def test_a_bonus_counts_and_the_mark_is_capped(self, graded):
+        def body(self):
+            self.question_text(title="Gateway", description=two_levels(), hash="gateway")
+            self.add_grade_element(title='a', max_grade=4, grade=4, hints="gateway")
+            self.add_grade_element(title='extra', max_grade=1, grade=1, bonus=True)
+        grade = graded(body, {'gateway': 2}, penalties=[1, 2])
+        assert (grade._total_grade_exo_eval, grade.mark_exo_eval()) == (3, 15)
+        # 5 of 4 obtained: the total as it is, the mark never above the maximum
+        assert without_hints(grade) == (5, 20, 5, 20)
+
+    def test_a_scope_with_bonus_elements_alone_has_a_total_and_no_mark(self, graded):
+        grade = graded(one_question(hints="gateway", bonus=True, grade=1, max_grade=1), {'gateway': 1},
+                       penalties=["50%"])
+        assert (grade._total_grade_exo_eval, grade._total_max_exo_eval, grade.mark_exo_eval()) == (0.5, 0, None)
+        assert without_hints(grade) == (1, None, 1, None)
+        assert grade._without_hints_for_archive() == dict(zip(WITHOUT_HINTS_KEYS, (1, None, 1, None)))
+
+    def test_the_mark_is_rounded_up_to_the_tenth_like_the_other_marks(self, graded):
+        def body(self):
+            self.question_text(title="Gateway", description=two_levels(), hash="gateway")
+            self.add_grade_element(title='a', max_grade=14, grade=8.3, hints="gateway")
+        grade = graded(body, {'gateway': 1}, penalties=["50%"])
+        assert without_hints(grade)[2:] == (8.3, 11.9) and math.ceil(10 * 20 * 8.3 / 14) / 10 == 11.9
+
+    def test_the_marks_of_a_lab_graded_in_letters(self, graded):
+        grade = graded(one_question(hints="gateway"), {'gateway': 2}, penalties=["20%", "35%"])
+        grade._use_numerical_marks = False
+        assert (grade.mark_exo_eval(), grade.mark_self_eval()) == ('F', 'F')            # 1.95 of 4
+        assert without_hints(grade) == (3, 'B', 3, 'B')                                 # 3 of 4
+
+    def test_the_maximum_mark_of_the_lab(self, graded):
+        grade = graded(one_question(hints="gateway"), {'gateway': 2}, penalties=["20%", "35%"])
+        grade._maximum_mark = 10
+        assert without_hints(grade) == (3, 7.5, 3, 7.5)
+
+    def test_computed_again_with_the_totals(self, graded):
+        def body(self):
+            self.question_text(title="Gateway", description=two_levels(), hash="gateway")
+            self.add_grade_element(title='a', max_grade=4, hints="gateway")
+            self.set_grade('a', 2)
+        grade = graded(body, {'gateway': 1}, penalties=["50%"])
+        assert without_hints(grade) == (2, 10, 2, 10)
+        grade.set_grade('a', 4)
+        assert without_hints(grade)[0] == 2                    # until the totals are computed again
+        grade.compute_total()
+        assert without_hints(grade) == (4, 20, 4, 20) and grade._total_grade_exo_eval == 2
+
+    def test_a_rule_that_goes_takes_the_totals_with_it(self, graded):
+        """The totals of an evaluation say nothing of the one before it."""
+        grade = graded(one_question(hints="gateway"), {'gateway': 1}, penalties=["50%"])
+        assert without_hints(grade) == (3, 15, 3, 15)
+        grade._hint_penalties = None
+        grade.compute_total()
+        assert without_hints(grade) == (None, None, None, None) and grade._total_grade_exo_eval == 3
+
+
 def by_order_body(self):
     self.add_grade_element(title='before', max_grade=1, grade=1)
     self.question_text(title="First", description=two_levels(), hash="first")

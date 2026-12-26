@@ -6,6 +6,7 @@ test_web_portal.py (TestArchives), a real MariaDB / MySQL by test_web_accessdb_l
 import asyncio
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -46,6 +47,48 @@ def record(**over) -> dict:
 #: The hints a student had taken, as an archive (and so a record of the agent) lists them.
 HINTS_TAKEN = [{'question': 'q1', 'level': 1, 'at': '2026-10-25T09:40:00+02:00', 'title': {'en': 'Gateway'}, 'levels': 2},
                {'question': 'q1', 'level': 2, 'at': '2026-10-25T09:55:00+02:00', 'title': {'en': 'Gateway'}, 'levels': 2}]
+#: What an evaluation would have given without any hint, as the record of a lab whose hints cost
+#: points tells it: the total and the mark of each scope.
+WITHOUT_HINTS = {'grade_without_hints': 2.0, 'mark_without_hints': 13.4,
+                 'self_grade_without_hints': 2.5, 'self_mark_without_hints': 16.7}
+#: The details a record has only when its lab gives them.
+OPTIONAL_DETAILS = {'hints', *WITHOUT_HINTS}
+
+
+def json_value(details: str, key: str):
+    """What ``JSON_VALUE(details, '$.key')`` answers on the server: the text of a scalar, NULL
+    without the key, for a JSON null and for a list or an object."""
+    value = json.loads(details).get(key)
+    if value is None or isinstance(value, (dict, list)):
+        return None
+    if isinstance(value, bool):
+        return '1' if value else '0'
+    return value if isinstance(value, str) else json.dumps(value)
+
+
+def json_values(sql: str) -> list:
+    """The keys a statement reads out of the details with ``JSON_VALUE``, in its order."""
+    return re.findall(r"JSON_VALUE\(t\.details, '\$\.(\w+)'\) AS \1", sql)
+
+
+#: how the statement of a page ends, after the statement that chooses its rows
+PAGE_TAIL = ') p STRAIGHT_JOIN `archives` t ON t.id = p.id ORDER BY t.id DESC'
+
+
+def page_choice(sql: str) -> str:
+    """The statement, inside the statement of a page, that chooses the rows of the page."""
+    head, opening, rest = sql.partition(' FROM (')
+    assert opening and 'FROM' not in head and rest.endswith(PAGE_TAIL), sql
+    return rest[:-len(PAGE_TAIL)]
+
+
+def page_of(rows, sql: str = None) -> tuple:
+    """``(names, rows)`` the server answers a statement that reads no details but through
+    ``JSON_VALUE`` (*sql*; the statement of a page of the table by default), for the full
+    *rows* (``(id, *COLUMNS)``)."""
+    keys = list(R.WITHOUT_HINTS_KEYS) if sql is None else json_values(sql)
+    return (['id', *R.COLUMNS[:-1], *keys],
+            [(*row[:-1], *(json_value(row[-1], key) for key in keys)) for row in rows])
 
 
 class TestRows:
@@ -56,8 +99,9 @@ class TestRows:
         assert row[1:10] == ('a01', NAME, RLN, 'sre/dhcp.py', 'sre/dhcp.py', 'alice', 'Alice A', 'INFO1', 'pool1')
         assert row[10:18] == (1.0, 3.0, 6.7, 20.0, 1, 1, 0, 3)
         details = json.loads(row[18])
-        # (no `hints` key: the record of a lab without hints has none)
-        assert set(details) == set(R.DETAIL_KEYS) - {'hints'}
+        # (no `hints` key: the record of a lab without hints has none; nor what the evaluation
+        # would have given without hints: the record of a lab whose hints are free tells none)
+        assert set(details) == set(R.DETAIL_KEYS) - OPTIONAL_DETAILS
         assert details['elements'][0]['title'] == {'en': 'both', 'fr': 'les deux'}
         assert details['self_mark'] == 13.3 and details['managed'] is True and details['errors'][1]['category'] == 'WARNING'
         # the lab file really run next to the path started (an agent older than the key sends
@@ -145,7 +189,7 @@ class TestSelect:
                                      'limit': '2'})
         sql, params = R.build_archives_select('archives', f)
         assert sql.startswith('SELECT t.id, t.ts, t.host, t.archive, t.rln, t.lab, t.canonical_lab, t.login, t.fullname, t.grp') \
-            and 't.details' not in sql
+            and ', t.details' not in sql
         assert "(t.login LIKE %s ESCAPE '!' OR t.fullname LIKE %s ESCAPE '!')" in sql and 't.grp = %s' in sql
         # the lab filter matches the path started and the file really run
         assert "(t.lab LIKE %s ESCAPE '!' OR t.canonical_lab LIKE %s ESCAPE '!')" in sql
@@ -154,16 +198,20 @@ class TestSelect:
         # the newest of each project among the rows of the window, the host and the exam flag
         assert ("NOT EXISTS (SELECT 1 FROM `archives` t2 WHERE t2.rln = t.rln AND t2.id > t.id AND t2.ts >= %s "
                 "AND t2.ts < %s AND t2.host = %s AND t2.exam = %s)") in sql
-        assert sql.endswith(' ORDER BY t.id DESC LIMIT %s')
+        # the rows of the page are chosen with every filter, newest first, and so given
+        choice = page_choice(sql)
+        assert choice.startswith('SELECT t.id FROM `archives` t WHERE ') and choice.endswith(' ORDER BY t.id DESC LIMIT %s')
+        assert sql.endswith(' ORDER BY t.id DESC')
         since, until = utc_datetime(1761400000), utc_datetime(1761500000)
         assert params == ['al!_i%', '%al!_i%', 'INFO1', '%dhcp!%%', '%dhcp!%%', since, until, 'a01', 1, since, until, 'a01',
                           1, 42, 3]
         # the newest of each student and lab: the lab file really run (a symlinked copy is the same lab)
         student = R.build_archives_select('archives', R.parse_archive_filters({'show': 'student'}))
-        assert student[0].endswith("WHERE NOT EXISTS (SELECT 1 FROM `archives` t2 WHERE t2.login = t.login "
-                                   "AND t2.canonical_lab = t.canonical_lab AND t2.id > t.id) ORDER BY t.id DESC LIMIT %s") \
-            and student[1] == [101]
+        assert page_choice(student[0]).endswith(
+            "WHERE NOT EXISTS (SELECT 1 FROM `archives` t2 WHERE t2.login = t.login "
+            "AND t2.canonical_lab = t.canonical_lab AND t2.id > t.id) ORDER BY t.id DESC LIMIT %s") and student[1] == [101]
         every = R.build_archives_select('archives', R.parse_archive_filters({'show': 'all', 'limit': '500'}))
+        assert json_values(every[0]) == list(R.WITHOUT_HINTS_KEYS) == ['grade_without_hints', 'mark_without_hints']
         assert 'WHERE' not in every[0] and every[1] == [501]
 
     def test_summary_and_fixed_statements(self):
@@ -213,13 +261,109 @@ class TestReports:
             row = R.row_of_record('a01', rec)
             assert len(row) == len(R.COLUMNS)                              # a detail, not a column
             details = json.loads(row[18])
-            assert set(details) == set(R.DETAIL_KEYS) and details['hints'] == taken
+            assert set(details) == set(R.DETAIL_KEYS) - set(WITHOUT_HINTS) and details['hints'] == taken
             back = R.record_of_row(R.row_to_dict(names, (7, *row)))
             assert back['hints'] == taken
         assert 'hints' not in R.record_of_row(R.row_to_dict(names, (7, *R.row_of_record('a01', record()))))
         big = record(hints=HINTS_TAKEN, elements=[dict(record()['elements'][0], description='x' * (R.MAX_DETAILS + 1))])
         back = R.record_of_row(R.row_to_dict(names, (8, *R.row_of_record('a01', big))))
         assert back['truncated'] is True and 'elements' not in back and back['hints'] == HINTS_TAKEN
+
+    def test_the_grade_without_hints_of_a_record(self):
+        """What the evaluation would have given without any hint is a detail of the row (no
+        column), each scope by itself: kept as the agent gives it, given back to ``sre report``,
+        and still there when the elements were too large to keep; a record that tells none
+        (the hints of its lab are free) has no such detail."""
+        names = ['id', *R.COLUMNS]
+        row = R.row_of_record('a01', record(**WITHOUT_HINTS))
+        assert len(row) == len(R.COLUMNS)                                  # details, not columns
+        details = json.loads(row[18])
+        assert set(details) == set(R.DETAIL_KEYS) - {'hints'}
+        assert {key: details[key] for key in WITHOUT_HINTS} == WITHOUT_HINTS
+        back = R.record_of_row(R.row_to_dict(names, (7, *row)))
+        assert {key: back[key] for key in WITHOUT_HINTS} == WITHOUT_HINTS
+        # the hints cost points in one scope only: the two values of that scope, nothing of the other
+        for scope in ('self_', ''):
+            own = {key: value for key, value in WITHOUT_HINTS.items() if key.startswith('self_') is bool(scope)}
+            assert len(own) == 2
+            back = R.record_of_row(R.row_to_dict(names, (7, *R.row_of_record('a01', record(**own)))))
+            assert {key: back[key] for key in WITHOUT_HINTS if key in back} == own
+        plain = R.record_of_row(R.row_to_dict(names, (7, *R.row_of_record('a01', record()))))
+        assert not set(WITHOUT_HINTS) & set(plain)
+        big = record(**WITHOUT_HINTS, elements=[dict(record()['elements'][0], description='x' * (R.MAX_DETAILS + 1))])
+        back = R.record_of_row(R.row_to_dict(names, (8, *R.row_of_record('a01', big))))
+        assert back['truncated'] is True and 'elements' not in back
+        assert {key: back[key] for key in WITHOUT_HINTS} == WITHOUT_HINTS
+
+    def test_a_page_of_the_table_reads_the_grade_without_hints_out_of_the_details(self):
+        """The page of the Archives table shows the grade and the mark without hints of its
+        rows: its statement, the only one, has the server read the two values out of the
+        details (which it does not send); they come back as texts and are given as numbers."""
+        sql, params = R.build_archives_select('archives', R.parse_archive_filters({}))
+        assert sql == ("SELECT " + ', '.join(f't.{column}' for column in ('id', *R.COLUMNS[:-1]))
+                       + ", JSON_VALUE(t.details, '$.grade_without_hints') AS grade_without_hints, "
+                       "JSON_VALUE(t.details, '$.mark_without_hints') AS mark_without_hints "
+                       "FROM (SELECT t.id FROM `archives` t "
+                       "WHERE NOT EXISTS (SELECT 1 FROM `archives` t2 WHERE t2.rln = t.rln AND t2.id > t.id) "
+                       "ORDER BY t.id DESC LIMIT %s) p STRAIGHT_JOIN `archives` t ON t.id = p.id ORDER BY t.id DESC")
+        assert ', t.details' not in sql and sql.count('JSON_VALUE') == 2 and params == [R.DEFAULT_LIMIT + 1]
+        assert not any(c == '%' and sql[i + 1] != 's' for i, c in enumerate(sql[:-1]))
+        others = [R.SELECT_ROWS, R.SELECT_FULL, R.build_summary_select('archives', R.parse_archive_filters({'lab': 'x'}))[0],
+                  R.build_report_select('archives', [5], all_evaluations=True, limit=10)[0],
+                  R.build_light_report_select('archives', [5], limit=10, remaining_time=True)[0],
+                  R.build_details_select('archives', [5])[0]]
+        assert not any('without_hints' in other for other in others)
+        # through the reader, on a server that answers as the real one: texts, NULL without the key
+        rows = [(5, *R.row_of_record('a01', record(**WITHOUT_HINTS))), (6, *R.row_of_record('a01', record(archive='b'))),
+                (7, *R.row_of_record('a01', record(archive='c', self_grade_without_hints=2.5, self_mark_without_hints=16.7))),
+                (8, *R.row_of_record('a01', record(archive='d', grade_without_hints=3, mark_without_hints='A')))]
+        statements = []
+        page = R.ArchiveDatabase('archives', connect=lambda: _Rows(rows, statements)).query_sync(R.parse_archive_filters({}))
+        assert len(statements) == 1 and statements[0][0] == sql and page['more'] is False
+        assert [(r['id'], r['grade_without_hints'], r['mark_without_hints']) for r in page['rows']] == [
+            (5, 2.0, 13.4), (6, None, None), (7, None, None), (8, 3.0, None)]      # a letter is no number
+        assert all('details' not in r and 'self_grade_without_hints' not in r for r in page['rows'])
+        assert all(isinstance(r['grade_without_hints'], float) for r in page['rows'] if r['grade_without_hints'] is not None)
+        # what the server may answer for such a column
+        for answered, number in (('15.6', 15.6), ('4', 4.0), (b'4.5', 4.5), (7, 7.0), (None, None), ('A', None),
+                                 ('', None), ('nan', None), ('inf', None), ('-inf', None), ('1e999', None),
+                                 (True, None), (b'\xff', None)):
+            row = R.row_to_dict(['grade_without_hints', 'mark_without_hints'], (answered, answered))
+            assert (row['grade_without_hints'], row['mark_without_hints']) == (number, number), answered
+        # the rows of the other statements have no such key
+        assert not set(WITHOUT_HINTS) & set(R.row_to_dict(['id', *R.COLUMNS[:-1]], rows[0][:-1]))
+
+    @pytest.mark.parametrize('query', [
+        {}, {'show': 'all'}, {'show': 'student'}, {'student': 'al'}, {'lab': 'dhcp', 'show': 'all'},
+        {'student': 'al', 'group': 'INFO1', 'lab': 'dhcp', 'host': 'a01', 'since': '1761400000', 'until': '1761500000',
+         'exam': '0', 'before': '9', 'limit': '7'}])
+    def test_the_details_are_read_for_the_rows_of_the_page_alone(self, query):
+        """The rows of a page are chosen first, by a statement inside the page's that names no
+        details and holds every filter, and the two values are read from the rows it chose.
+        A statement that filters and names the details at once has the server read the details
+        of every row it examines to find the page: on a MariaDB 11.8 with 15 000 rows whose
+        details have 14 KiB, the 20 evaluations of one student took 7 ms without the two
+        values, 890 ms with them beside the filter, 6 ms chosen first."""
+        filters = R.parse_archive_filters(query)
+        sql, params = R.build_archives_select('archives', filters)
+        parts, where = R.build_archives_where('archives', filters)
+        choice = page_choice(sql)
+        assert choice == ('SELECT t.id FROM `archives` t' + (' WHERE ' + ' AND '.join(parts) if parts else '')
+                          + ' ORDER BY t.id DESC LIMIT %s')
+        assert 'details' not in choice and params == where + [filters['limit'] + 1]
+        # every value of the request is one of the choice: nothing filters, nor limits, outside it
+        outside = sql.replace(choice, '')
+        assert sql.count('%s') == choice.count('%s') == len(params)
+        assert 'WHERE' not in outside and 'LIMIT' not in outside and outside.count('JSON_VALUE(t.details, ') == 2
+        assert outside.endswith(' FROM () p STRAIGHT_JOIN `archives` t ON t.id = p.id ORDER BY t.id DESC')
+        # through the reader: the limit of the choice is the one of the page
+        rows = [(9 - i, *R.row_of_record('a01', record(archive=f'archive {i}', grade_without_hints=float(i))))
+                for i in range(4)]
+        statements = []
+        page = R.ArchiveDatabase('archives', connect=lambda: _Rows(rows, statements)).query_sync(
+            R.parse_archive_filters({**query, 'limit': '3'}))
+        assert len(statements) == 1 and statements[0][1][-1] == 4
+        assert [r['grade_without_hints'] for r in page['rows']] == [0.0, 1.0, 2.0] and page['more'] is True
 
     def test_parse_report_request(self):
         kind, ids, options = R.parse_report_request({'kind': 'sheet', 'ids': [3, 1, 3], 'options': {'no_parts': True}})
@@ -342,15 +486,14 @@ class _Rows:
             self.description = [(n,) for n in names]
             self.result = [r for r in self.rows if 's.id IN' in sql or r[0] in params]
         elif 'JSON_VALUE' in sql:
-            self.description = [(n,) for n in names[:-1] + ['exam_time_remaining']]
-            self.result = []
-            for r in self.rows:
-                value = json.loads(r[-1]).get('exam_time_remaining')
-                self.result.append(r[:-1] + (None if value is None else str(value),))
+            description, self.result = page_of(self.rows, sql)
+            self.description = [(n,) for n in description]
         else:
             self.description = [(n,) for n in names[:-1]]
             self.result = [r[:-1] for r in self.rows]
-        self.result = self.result[:params[-1]] if sql.endswith('LIMIT %s') else self.result
+        # the limit of a statement is its last value; the one of a page is in the choice of its rows
+        limited = sql.endswith('LIMIT %s') or ' LIMIT %s) p ' in sql
+        self.result = self.result[:params[-1]] if limited else self.result
 
     def fetchall(self):
         return self.result
@@ -578,7 +721,14 @@ class TestUpdates:
                        'errors': 0, 'warnings': 0, 'exam': 0, 'auto_eval_count': 3}
         assert details['managed'] is True and details['re_eval_date'] == '2026-11-10T09:00:00'
         assert details['elements'] == [{'key': 'new', 'grade': 3.0}] and details['errors'] == []
-        assert set(details) == set(R.DETAIL_KEYS) - {'hints'}
+        assert set(details) == set(R.DETAIL_KEYS) - OPTIONAL_DETAILS
+        # what the evaluation would have given without hints is the re-evaluation's too: written by
+        # it for an archive of before the keys, gone when the lab graded again has free hints
+        first = stored(details=json.dumps({'managed': True, 'elements': []}))
+        written = json.loads(R.updated_row(dict(zip(R._STORED_COLUMNS, first)), re_evaluation(**WITHOUT_HINTS))[-1])
+        assert {key: written[key] for key in WITHOUT_HINTS} == WITHOUT_HINTS
+        first = stored(details=json.dumps({'managed': True, 'elements': [], **WITHOUT_HINTS}))
+        assert not set(WITHOUT_HINTS) & set(json.loads(R.updated_row(dict(zip(R._STORED_COLUMNS, first)), re_evaluation())[-1]))
         # the hints are those of the archive the re-evaluation read, as its record gives them
         again = dict(zip(('id',) + R.COLUMNS, R.updated_row(dict(zip(R._STORED_COLUMNS, stored())),
                                                             re_evaluation(hints=HINTS_TAKEN))))

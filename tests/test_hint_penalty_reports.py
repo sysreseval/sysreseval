@@ -14,7 +14,12 @@ The evaluation written below, with the penalties of an evaluation by the instruc
     extra      1                1       1       (a bonus; a rule, no hint taken)
     own        3                                (graded in the self-evaluations alone)
     total      8.5     -2.4     6.1     8
+
+The last class is about what such an archive tells of its evaluation without any hint (four
+keys: a total and a mark per scope): two columns of the two spreadsheets, and nothing in the
+PDF reports, which are given to the students.
 """
+import datetime
 import gettext
 import io
 import json
@@ -67,9 +72,10 @@ def elements(gateway=35, mask=1, *, rules=True) -> list:
 
 
 def write(root: Path, at: str, hints=NO_KEY, *, gateway=35, mask=1, rules=True, login='bob', lab=LAB,
-          start='20260910100000', parts=PARTS, mark=True) -> str:
+          start='20260910100000', parts=PARTS, mark=True, without=None) -> str:
     """One archive of *login* evaluated at *at*, with the totals an evaluation computes: the
-    grades less what the hints removed."""
+    grades less what the hints removed.  *without*: the keys that tell what the evaluation
+    would have given without any hint, as they are."""
     listed = elements(gateway, mask, rules=rules)
     removed = (round(4 * gateway / 100, 2) + min(mask, 1.5)) if rules else 0
     total = round(8.5 - removed, 6)
@@ -83,6 +89,7 @@ def write(root: Path, at: str, hints=NO_KEY, *, gateway=35, mask=1, rules=True, 
         raw.update({'mark_exo_eval': round(20 * total / 8, 1), 'maximum_mark': 20})
     if hints is not NO_KEY:
         raw[params.archive_hints_keyword] = hints
+    raw.update(without or {})
     path = Path(root) / archive_name(running, at.replace('-', '').replace(':', '').replace('T', ''))
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(zstd.ZstdCompressor().compress(msgpack.packb(raw, use_bin_type=True)))
@@ -467,3 +474,323 @@ class TestWebReports:
         assert grade_table(cells, 5)[0] == ['Element', 'Score', 'Hints', 'Final', 'Max']
         got = tables(report.generate_report('sheet', records))
         assert [row[8] for row in got[LAB][1:]] == ['0', '', '']
+
+
+# -- what the evaluation would have given without any hint -----------------------------------------
+
+def told(exo_total=8.5, exo_mark=19.9, self_total=11.5, self_mark=18.7) -> dict:
+    """The four keys of an archive; figures that are nowhere else in the reports of this file,
+    the total of the instructor's evaluations apart (8.5, the sum of the grades obtained)."""
+    return {'total_grade_without_hints_self_eval': self_total, 'mark_without_hints_self_eval': self_mark,
+            'total_grade_without_hints_exo_eval': exo_total, 'mark_without_hints_exo_eval': exo_mark}
+
+
+SHEET_COLUMNS = ['total_grade_without_hints', 'mark_without_hints']
+SUMMARY_COLUMNS = ['grade_without_hints', 'mark_without_hints']
+#: the header of the main sheet of a lab whose hints cost points, up to the columns of the elements
+COSTLY_SHEET_HEADER = SHEET_HEADER[:7] + ['hints', 'hint_penalty'] + SHEET_HEADER[7:]
+
+
+def four(root: Path, telling=True) -> Path:
+    """bob's three evaluations of the fixture ``three`` and alice's one evaluation of the same
+    lab; with *telling*, each tells what it would have given without hints (another figure
+    each time, to know which one a report shows)."""
+    def keys(*figures):
+        return told(*figures) if telling else None
+    write(root, '2026-09-10T10:01:00', [], gateway=0, mask=0, without=keys(7.5, 17.9))
+    write(root, '2026-09-10T10:20:00', [FIRST, SECOND, MASK], gateway=35, mask=1, without=keys(8.5, 19.9))
+    write(root, '2026-09-10T10:30:00', [FIRST, SECOND, MASK], gateway=50, mask=1, without=keys(8.25, 19.4))
+    write(root, '2026-09-10T10:40:00', [FIRST, SECOND, MASK], login='alice', without=keys(8, 18.8))
+    return root
+
+
+@pytest.fixture
+def telling(tmp_path):
+    """The four evaluations, each telling it."""
+    return four(tmp_path / 'telling')
+
+
+@pytest.fixture
+def pdf_text(monkeypatch):
+    """Every piece of text a report draws, in order (fpdf hands each one to normalize_text),
+    and a creation date that makes two reports of the same content the same bytes."""
+    pieces: list[str] = []
+
+    class Recording(outline.SrePDF):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.set_creation_date(datetime.datetime(2026, 9, 10, 12, 0, tzinfo=datetime.timezone.utc))
+
+        def normalize_text(self, text):
+            pieces.append(str(text))
+            return super().normalize_text(text)
+
+    monkeypatch.setattr(outline, 'SrePDF', Recording)
+    return pieces
+
+
+class TestTheGradeWithoutHints:
+    """`sre sheet` and `sre outline -o` show, for a lab one of whose archives tells it, the total
+    and the mark the evaluation would have given without any hint (the instructor's scope, as
+    their other totals).  The PDF reports show nothing of it."""
+
+    def sheet_of(self, root, **options) -> dict:
+        out = io.BytesIO()
+        sheet.build_sheet(sheet._collect_archives(args(root, recursive=True)), out, **options)
+        return tables(out.getvalue())
+
+    def summary_of(self, root, tmp_path, **options) -> list:
+        out = tmp_path / 'summary.ods'
+        outline.build_outline(outline._collect_archives(args(root, recursive=True)), pdf_dir=None,
+                              summary_path=out, lang='en', **options)
+        (rows,) = tables(out).values()
+        return rows
+
+    # -- sre sheet -----------------------------------------------------------------------------
+
+    def test_two_columns_of_the_sheet_after_the_marks(self, telling):
+        main = self.sheet_of(telling)[LAB]
+        assert main[0] == COSTLY_SHEET_HEADER + SHEET_COLUMNS + ['gateway', 'mask', 'plain', 'extra']
+        at = len(COSTLY_SHEET_HEADER)
+        assert [(row[0], row[5], row[9], row[11], row[at], row[at + 1]) for row in main[1:]] == [
+            ('alice', '2026-09-10T10:40:00', '6.1', '15.2', '8', '18.8'),
+            ('bob', '2026-09-10T10:01:00', '8.5', '21.2', '7.5', '17.9'),
+            ('bob', '2026-09-10T10:20:00', '6.1', '15.2', '8.5', '19.9'),
+            ('bob', '2026-09-10T10:30:00', '5.5', '13.8', '8.25', '19.4')]
+        # the columns of the elements are where the header says
+        assert [row[at + 2:] for row in main[1:]] == [['4', '1.5', '2', '1']] * 4
+
+    def test_the_other_sheets_of_the_lab_are_those_of_before(self, telling, tmp_path):
+        """The same evaluations without the four keys: the same Sessions and Questions sheets,
+        and a main sheet that differs by the two columns alone."""
+        with_them, before = self.sheet_of(telling), self.sheet_of(four(tmp_path / 'before', telling=False))
+        assert sorted(with_them) == sorted(before) == sorted([LAB, f'Questions {LAB}', f'Sessions {LAB}'])
+        assert with_them[f'Questions {LAB}'] == before[f'Questions {LAB}']
+        assert with_them[f'Sessions {LAB}'] == before[f'Sessions {LAB}']
+        at = len(COSTLY_SHEET_HEADER)
+        assert [row[:at] + row[at + 2:] for row in with_them[LAB]] == before[LAB]
+
+    def test_a_lab_whose_archives_do_not_tell_it_has_the_sheet_of_before(self, three, tmp_path):
+        """Hints that cost, in archives written before the evaluations told it: no column."""
+        main = self.sheet_of(three)[LAB]
+        assert main[0] == COSTLY_SHEET_HEADER + ['gateway', 'mask', 'plain', 'extra']
+        write(tmp_path / 'free', '2026-09-10T10:20:00', [FIRST], rules=False)
+        write_plain(tmp_path / 'plain', '2026-09-10T10:05:00', 3.0)
+        for root in (three, tmp_path / 'free', tmp_path / 'plain'):
+            assert not any('without' in cell for table in self.sheet_of(root).values() for row in table
+                           for cell in row)
+
+    def test_an_archive_of_before_beside_one_that_tells_it(self, tmp_path):
+        """One lab, an archive of before and one that tells it: the columns, and empty cells."""
+        write(tmp_path, '2026-09-10T10:05:00', [FIRST, SECOND, MASK])
+        write(tmp_path, '2026-09-10T10:20:00', [FIRST, SECOND, MASK], without=told())
+        main = self.sheet_of(tmp_path)[LAB]
+        at = len(COSTLY_SHEET_HEADER)
+        assert main[0][at:at + 2] == SHEET_COLUMNS
+        assert [row[at:at + 3] for row in main[1:]] == [['', '', '4'], ['8.5', '19.9', '4']]
+
+    def test_each_lab_by_itself(self, tmp_path):
+        write(tmp_path, '2026-09-10T10:20:00', [FIRST, SECOND, MASK], without=told())
+        write(tmp_path, '2026-09-10T10:20:00', [FIRST, SECOND, MASK], lab='lab@before.py')
+        found = self.sheet_of(tmp_path)
+        assert found[LAB][0][-6:-4] == SHEET_COLUMNS
+        assert found['lab@before.py'][0] == COSTLY_SHEET_HEADER + ['gateway', 'mask', 'plain', 'extra']
+
+    def test_the_scope_of_the_sheet_is_the_instructors(self, tmp_path):
+        """Hints that cost in the self-evaluations alone: the sheet, whose totals are those of
+        the instructor's evaluations, has no such column."""
+        own = {key: value for key, value in told().items() if 'self' in key}
+        write(tmp_path, '2026-09-10T10:20:00', [FIRST], without=own)
+        assert self.sheet_of(tmp_path)[LAB][0] == COSTLY_SHEET_HEADER + ['gateway', 'mask', 'plain', 'extra']
+
+    @pytest.mark.parametrize('mark, cell', [('B', 'B'), (None, ''), (20, '20'), (0, '0')])
+    def test_the_mark_of_a_lab_graded_in_letters_or_without_mark(self, tmp_path, mark, cell):
+        write(tmp_path, '2026-09-10T10:20:00', [FIRST], without=told(8.5, mark))
+        main = self.sheet_of(tmp_path)[LAB]
+        at = len(COSTLY_SHEET_HEADER)
+        assert main[1][at:at + 2] == ['8.5', cell]
+
+    def test_a_total_of_zero_is_shown(self, tmp_path):
+        write(tmp_path, '2026-09-10T10:20:00', [FIRST], without=told(0, 0))
+        main = self.sheet_of(tmp_path)[LAB]
+        at = len(COSTLY_SHEET_HEADER)
+        assert main[0][at:at + 2] == SHEET_COLUMNS and main[1][at:at + 2] == ['0', '0']
+
+    @pytest.mark.parametrize('lang, name', [('fr', 'note_sans_indices'), ('de', 'note_ohne_hinweise')])
+    def test_the_name_of_the_mark_column_of_the_sheet_is_translated(self, telling, monkeypatch, lang, name):
+        """As `mark` beside `total_grade`: the name of the total is the one of every language."""
+        catalog = gettext.translation('sre', localedir=str(Path(__file__).parent.parent / 'locale'), languages=[lang])
+        monkeypatch.setattr(sheet, '_', catalog.gettext)
+        header = self.sheet_of(telling)[LAB][0]
+        assert header[len(COSTLY_SHEET_HEADER):][:2] == ['total_grade_without_hints', name]
+
+    # -- sre outline, the summary ----------------------------------------------------------------
+
+    def test_two_columns_of_the_summary_after_the_penalty(self, telling, tmp_path):
+        rows = self.summary_of(telling, tmp_path)
+        assert rows[0] == SUMMARY_HEADER + ['hints', 'hint_penalty'] + SUMMARY_COLUMNS
+        # of the best evaluation of each student: the best total after the hints
+        assert [(row[0], row[3], row[4][11:], row[9], row[10], row[11]) for row in rows[1:]] == [
+            ('alice', '6.1', '10:40:00', '2.4', '8', '18.8'), ('bob', '8.5', '10:01:00', '0', '7.5', '17.9')]
+
+    def test_before_the_name_and_the_email(self, telling, tmp_path):
+        rows = self.summary_of(telling, tmp_path, user_info={'bob': {'name': 'Bob B', 'email': 'bob@example.org'}})
+        assert rows[0] == SUMMARY_HEADER + ['hints', 'hint_penalty'] + SUMMARY_COLUMNS + ['name', 'email']
+        assert rows[2][8:] == ['0', '0', '7.5', '17.9', 'Bob B', 'bob@example.org']
+
+    def test_the_rest_of_the_summary_is_the_one_of_before(self, telling, tmp_path):
+        with_them = self.summary_of(telling, tmp_path)
+        before = self.summary_of(four(tmp_path / 'before', telling=False), tmp_path)
+        assert [row[:-2] for row in with_them] == before
+
+    def test_a_summary_of_archives_that_do_not_tell_it_is_the_one_of_before(self, three, tmp_path):
+        assert self.summary_of(three, tmp_path)[0] == SUMMARY_HEADER + ['hints', 'hint_penalty']
+        write(tmp_path / 'free', '2026-09-10T10:20:00', [FIRST], rules=False)
+        assert self.summary_of(tmp_path / 'free', tmp_path)[0] == SUMMARY_HEADER + ['hints']
+
+    def test_a_lab_that_does_not_tell_it_beside_one_that_does(self, telling, tmp_path):
+        write(telling, '2026-09-10T10:20:00', [FIRST, SECOND, MASK], lab='lab@before.py', login='carol')
+        rows = self.summary_of(telling, tmp_path)
+        assert rows[0][8:] == ['hints', 'hint_penalty'] + SUMMARY_COLUMNS
+        assert [(row[0], row[9], row[10], row[11]) for row in rows[1:]] == [
+            ('carol', '2.4', '', ''), ('alice', '2.4', '8', '18.8'), ('bob', '0', '7.5', '17.9')]
+
+    def test_the_best_evaluation_alone_decides(self, tmp_path):
+        """The columns are those of the rows the summary shows: a best evaluation of before,
+        a later one that tells it: no column."""
+        write(tmp_path, '2026-09-10T10:01:00', [], gateway=0, mask=0)
+        write(tmp_path, '2026-09-10T10:20:00', [FIRST, SECOND, MASK], without=told())
+        assert self.summary_of(tmp_path, tmp_path)[0] == SUMMARY_HEADER + ['hints', 'hint_penalty']
+
+    def test_one_row_per_project_instance(self, telling, tmp_path):
+        write(telling, '2026-09-10T11:05:00', [FIRST], gateway=20, mask=0, start='20260910110000',
+              without=told(8.5, 20))
+        rows = self.summary_of(telling, tmp_path, separate_instances=True)
+        assert rows[0][-4:] == ['hints', 'hint_penalty'] + SUMMARY_COLUMNS
+        assert [(row[0], row[3][11:], row[-2], row[-1]) for row in rows[1:]] == [
+            ('alice', '10:00:00', '8', '18.8'), ('bob', '10:00:00', '7.5', '17.9'), ('bob', '11:00:00', '8.5', '20')]
+
+    @pytest.mark.parametrize('mark, cell', [('B', 'B'), (None, ''), (20, '20')])
+    def test_the_mark_of_the_summary_of_a_lab_graded_in_letters_or_without_mark(self, tmp_path, mark, cell):
+        write(tmp_path, '2026-09-10T10:20:00', [FIRST], without=told(8.5, mark))
+        assert self.summary_of(tmp_path, tmp_path)[1][-2:] == ['8.5', cell]
+
+    @pytest.mark.parametrize('lang, names', [('fr', ['points_sans_indices', 'note_sans_indices']),
+                                             ('de', ['punkte_ohne_hinweise', 'note_ohne_hinweise'])])
+    def test_the_names_of_the_summary_columns_are_translated(self, telling, tmp_path, monkeypatch, lang, names):
+        catalog = gettext.translation('sre', localedir=str(Path(__file__).parent.parent / 'locale'), languages=[lang])
+        monkeypatch.setattr(outline, '_', catalog.gettext)
+        assert self.summary_of(telling, tmp_path)[0][-2:] == names
+
+    # -- the reports of the web site -------------------------------------------------------------
+
+    def test_the_spreadsheet_of_the_records_is_the_one_of_the_files(self, telling):
+        from_files = io.BytesIO()
+        sheet.build_sheet(sheet._collect_archives(args(telling)), from_files, merge_hosts=True)
+        got = tables(report.generate_report('sheet', records_of(telling)))
+        assert numbers(got) == numbers(tables(from_files.getvalue()))
+        at = len(COSTLY_SHEET_HEADER)
+        assert got[LAB][0][at:at + 2] == SHEET_COLUMNS
+        assert [(float(row[at]), float(row[at + 1])) for row in got[LAB][1:]] == [
+            (8, 18.8), (7.5, 17.9), (8.5, 19.9), (8.25, 19.4)]
+
+    def test_the_summary_of_the_records_is_the_one_of_the_files(self, telling, tmp_path):
+        out = tmp_path / 'files.ods'
+        outline.build_outline(outline._collect_archives(args(telling)), pdf_dir=None, summary_path=out,
+                              merge_hosts=True)
+        got = tables(report.generate_report('summary', records_of(telling)))
+        assert numbers(got) == numbers(tables(out))
+        (rows,) = got.values()
+        assert rows[0][-2:] == SUMMARY_COLUMNS
+        assert [(row[0], float(row[-2]), float(row[-1])) for row in rows[1:]] == [('alice', 8, 18.8), ('bob', 7.5, 17.9)]
+
+    def test_light_records_give_the_same_summary(self, telling):
+        """The portal sends the evaluations that are not the best of their group without their
+        details: the columns come from the best ones, which are whole."""
+        records = records_of(telling)
+        whole = tables(report.generate_report('summary', records))
+        best = {'2026-09-10T10:01:00', '2026-09-10T10:40:00'}
+        for record in records:
+            if record['eval_date'][:19] not in best:
+                for key in ('hints', 'elements', 'parts', 'errors', 'grade_without_hints', 'mark_without_hints',
+                            'self_grade_without_hints', 'self_mark_without_hints'):
+                    record.pop(key, None)
+        assert sum('grade_without_hints' in record for record in records) == 2
+        assert tables(report.generate_report('summary', records)) == whole
+        (rows,) = whole.values()
+        assert rows[0][-2:] == SUMMARY_COLUMNS
+
+    # -- the PDF reports -------------------------------------------------------------------------
+
+    def one_evaluation(self, root, **options) -> Path:
+        write(root, '2026-09-10T10:20:00', [FIRST, SECOND, MASK], **options)
+        return root
+
+    def test_the_pdf_report_is_the_one_of_an_archive_that_tells_nothing(self, tmp_path, pdf_text):
+        """What a student is given holds none of it: the same pieces of text, and the same
+        bytes, as the report of the same evaluation without the four keys."""
+        texts, files = [], []
+        for name, without in (('telling', told()), ('before', None)):
+            out = tmp_path / f'{name}.pdf'
+            del pdf_text[:]
+            pdf_of(self.one_evaluation(tmp_path / name, without=without), out)
+            texts.append(list(pdf_text))
+            files.append(out.read_bytes())
+        assert texts[0] == texts[1] and len(texts[0]) > 20 and 'Gateway' in texts[0]
+        assert files[0] == files[1]
+        # none of the figures that only these keys hold, nor a word about them
+        drawn = '\n'.join(texts[0])
+        assert '19.9' not in drawn and '18.7' not in drawn and '11.5' not in drawn
+        assert 'ithout' not in drawn
+
+    def test_two_reports_of_other_evaluations_do_differ(self, tmp_path, pdf_text):
+        """The comparison above can tell two reports apart."""
+        found = []
+        for name, gateway in (('a', 35), ('b', 50)):
+            out = tmp_path / f'{name}.pdf'
+            del pdf_text[:]
+            pdf_of(self.one_evaluation(tmp_path / name, gateway=gateway), out)
+            found.append((list(pdf_text), out.read_bytes()))
+        assert found[0][0] != found[1][0] and found[0][1] != found[1][1]
+
+    @pytest.mark.parametrize('lang', ['fr', 'de'])
+    def test_the_pdf_report_in_french_and_in_german(self, tmp_path, pdf_text, lang):
+        found = []
+        for name, without in (('telling', told()), ('before', None)):
+            out = tmp_path / f'{name}.pdf'
+            del pdf_text[:]
+            pdf_of(self.one_evaluation(tmp_path / name, without=without), out, lang=lang)
+            found.append((list(pdf_text), out.read_bytes()))
+        assert found[0] == found[1]
+        drawn = '\n'.join(found[0][0])
+        assert '19.9' not in drawn and 'sans indices' not in drawn and 'ohne Hinweise' not in drawn
+
+    def test_the_pdf_reports_of_the_web_site(self, tmp_path, pdf_text):
+        """`sre report outline`: the same reports and manifest from records that tell it and
+        from records that do not; its summary alone has the two columns."""
+        archives = []
+        for name, without in (('telling', told()), ('before', None)):
+            del pdf_text[:]
+            data = report.generate_report('outline', records_of(self.one_evaluation(tmp_path / name, without=without)),
+                                          lang='en')
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                archives.append(({member: z.read(member) for member in z.namelist()}, list(pdf_text)))
+        (telling_files, telling_text), (before_files, before_text) = archives
+        assert telling_text == before_text and '19.9' not in '\n'.join(telling_text)
+        assert sorted(telling_files) == sorted(before_files) and 'bob__x.pdf' in telling_files
+        assert telling_files['bob__x.pdf'] == before_files['bob__x.pdf']
+        (summary,) = [name for name in telling_files if name.endswith('.ods')]
+        (rows,) = tables(telling_files[summary]).values()
+        (before_rows,) = tables(before_files[summary]).values()
+        assert rows[0] == before_rows[0] + SUMMARY_COLUMNS and rows[1] == before_rows[1] + ['8.5', '19.9']
+
+    def test_the_manifest_of_the_reports_says_nothing_of_it(self, tmp_path):
+        """The manifest the Moodle dialog reads (the mark put in the grade book) is unchanged."""
+        found = []
+        for name, without in (('telling', told()), ('before', None)):
+            data = report.generate_report('outline', records_of(self.one_evaluation(tmp_path / name, without=without)),
+                                          lang='en', manifest=True)
+            with zipfile.ZipFile(io.BytesIO(data)) as z:
+                (member,) = [m for m in z.namelist() if m.endswith('.json')]
+                found.append(z.read(member))
+        assert found[0] == found[1] and b'without' not in found[0] and b'19.9' not in found[0]

@@ -560,6 +560,12 @@ msgstr "indices"
 msgid "hint_penalty"
 msgstr "pénalité_indices"
 
+msgid "grade_without_hints"
+msgstr "points_sans_indices"
+
+msgid "mark_without_hints"
+msgstr "note_sans_indices"
+
 msgid "name"
 msgstr "nom"
 

@@ -287,3 +287,99 @@ class TestTheArchives:
                 assert [(e['question'], e['title'], e['level'], e['levels']) for e in data['hints']] == [
                     (TEXT_HASH, 'Gateway of m1', 1, 2), (FORM_HASH, 'Addressing plan', 1, 1)]
         run(go())
+
+
+# -- what an evaluation would have given without any hint ------------------------------------------
+
+COSTLY = {'MOCK_HINT_PENALTIES': '1'}
+WITHOUT_HINTS = {'grade_without_hints': 4.5, 'mark_without_hints': 18.0}
+
+
+def without(mapping) -> dict:
+    return {key: value for key, value in (mapping or {}).items() if 'without_hints' in key}
+
+
+class TestTheGradeWithoutHints:
+    """A lab whose hints cost points: the portal passes on, to the instructors, what the last
+    evaluation of a project would have given without any hint (the Watch rows, the last
+    archived evaluation, the evaluations of a lab); a student is sent none of it."""
+
+    def test_the_instructors_are_told_and_the_students_are_not(self, tmp_path):
+        async def go():
+            async with harness(tmp_path, **COSTLY) as h:
+                rln = await T.start_project(h, ALICE)
+                base = S.base_of(rln)
+                for level, question in ((1, TEXT_HASH), (2, TEXT_HASH), (1, FORM_HASH)):
+                    assert (await take(h, rln, ALICE, level=level, question=question))[0] == 200
+                status, result = await S.call(h, 'POST', base + '/eval', ALICE)
+                assert status == 200 and 'without_hints' not in json.dumps(result)
+                # the instructors: the row of the Watch page ...
+                status, watch = await S.call(h, 'GET', '/api/watch', PROF)
+                row = next(r for r in watch if r['running_lab_name'] == rln)
+                assert status == 200 and without(row['last_eval']) == WITHOUT_HINTS
+                assert (row['last_eval']['grade'], row['last_eval']['mark']) == (3.0, 12.0)
+                # ... the last archived evaluation of the project and the evaluations of its lab
+                status, data = await S.call(h, 'GET', base + '/evaluation', PROF)
+                assert status == 200 and without(data) == WITHOUT_HINTS
+                status, rows = await S.call(h, 'GET', f"/api/watch/evaluations?lab={row['canonical_lab']}", PROF)
+                assert status == 200 and [without(r['last_eval']) for r in rows] == [WITHOUT_HINTS]
+                # the student, owner of the project: what their pages ask holds none
+                for path in ('/api/projects', base, '/api/me', '/api/labs'):
+                    status, answer = await S.call(h, 'GET', path, ALICE)
+                    assert status == 200 and 'without_hints' not in json.dumps(answer), path
+                # ... and what holds them is refused
+                for path in ('/api/watch', base + '/evaluation',
+                             f"/api/watch/evaluations?lab={row['canonical_lab']}", '/api/archives'):
+                    status, answer = await S.call(h, 'GET', path, ALICE)
+                    assert status == 403 and 'without_hints' not in json.dumps(answer), path
+                # another student, a stranger to the project
+                for path in (base, base + '/evaluation', '/api/watch'):
+                    status, answer = await S.call(h, 'GET', path, BOB)
+                    assert status == 403 and 'without_hints' not in json.dumps(answer), path
+        run(go())
+
+    def test_the_events_of_the_project_tell_none(self, tmp_path):
+        async def go():
+            async with harness(tmp_path, **COSTLY) as h:
+                rln = await T.start_project(h, ALICE)
+                base = S.base_of(rln)
+                ws = await h.client.ws_connect(base + '/events', headers=ALICE)
+                assert (await take(h, rln, ALICE))[0] == 200
+                assert (await S.call(h, 'POST', base + '/eval', ALICE))[0] == 200
+                event = await receive_event(ws, 'evaluated', timeout=5)
+                assert event == {'t': 'evaluated'}
+                await ws.close()
+        run(go())
+
+    def test_a_student_watching_a_presentation_is_sent_none(self, tmp_path):
+        """The audience shows the table of the presenter's page; the last archived evaluation,
+        which holds the two figures, is not among what the portal relays for a spectator."""
+        async def go():
+            async with harness(tmp_path, **COSTLY) as h:
+                rln = await T.start_project(h, PROF)          # a project of the instructor's own, presented
+                base = S.base_of(rln)
+                assert (await take(h, rln, PROF))[0] == 200
+                assert (await S.call(h, 'POST', base + '/eval', PROF))[0] == 200
+                status, data = await S.call(h, 'GET', base + '/evaluation', PROF)
+                assert status == 200 and without(data) == WITHOUT_HINTS
+                await T.present(h, PROF, rln, ['bob'])
+                status, view = await S.call(h, 'GET', base, BOB)
+                assert status == 200 and 'without_hints' not in json.dumps(view)
+                status, answer = await S.call(h, 'GET', base + '/evaluation', BOB)
+                assert status == 403 and answer['error'] == "not your project"
+                assert ('GET', '/api/projects/{host}/{rln}/evaluation') not in RT.SPECTATOR_ROUTES
+                assert ('GET', '/api/projects/{host}/{rln}/evaluation') not in RT.PARTICIPANT_ROUTES
+        run(go())
+
+    def test_a_lab_whose_hints_are_free_tells_nothing(self, tmp_path):
+        async def go():
+            async with harness(tmp_path) as h:
+                rln = await T.start_project(h, ALICE)
+                assert (await take(h, rln, ALICE))[0] == 200
+                assert (await S.call(h, 'POST', S.base_of(rln) + '/eval', ALICE))[0] == 200
+                status, watch = await S.call(h, 'GET', '/api/watch', PROF)
+                assert status == 200 and 'without_hints' not in json.dumps(watch)
+                assert next(r for r in watch if r['running_lab_name'] == rln)['last_eval']['grade'] == 4.5
+                status, data = await S.call(h, 'GET', S.base_of(rln) + '/evaluation', PROF)
+                assert status == 200 and 'without_hints' not in json.dumps(data)
+        run(go())

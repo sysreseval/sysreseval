@@ -49,6 +49,15 @@ def _format_errors(raw_errors) -> list:
     return result
 
 
+def _without_hints(archive: dict, total_key: str, mark_key: str) -> dict:
+    """The total and the mark of a scope without any hint, for an archive that has them (the
+    evaluation of a lab whose hints cost points in that scope); nothing for every other, whose
+    fields are those of before."""
+    if total_key not in archive:
+        return {}
+    return {total_key: archive.get(total_key), mark_key: archive.get(mark_key)}
+
+
 def _print_field(label: str, value):
     print(f"=== {label} ===")
     print(json.dumps(value, indent=2, ensure_ascii=False, default=str))
@@ -99,9 +108,13 @@ def _collect_fields(archive: dict, args) -> dict:
             "total_grade_self_eval": archive.get('total_grade_self_eval', archive.get('total_grade', 0)),
             "total_max_self_eval": archive.get('total_max_self_eval', archive.get('total_max', 0)),
             "mark_self_eval": archive.get('mark_self_eval', archive.get('mark')),
+            **_without_hints(archive, params.archive_total_without_hints_self_keyword,
+                             params.archive_mark_without_hints_self_keyword),
             "total_grade_exo_eval": archive.get('total_grade_exo_eval', archive.get('total_grade', 0)),
             "total_max_exo_eval": archive.get('total_max_exo_eval', archive.get('total_max', 0)),
             "mark_exo_eval": archive.get('mark_exo_eval', archive.get('mark')),
+            **_without_hints(archive, params.archive_total_without_hints_exo_keyword,
+                             params.archive_mark_without_hints_exo_keyword),
             "maximum_mark": archive.get('maximum_mark'),
             params.exam_json_keyword: archive.get(params.exam_json_keyword),
         }

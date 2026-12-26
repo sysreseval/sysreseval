@@ -3428,7 +3428,22 @@ What an instructor gets:
   evaluation of the Archives page have the columns **Hints** and **Final grade** with the
   penalties of an evaluation by the instructor (those the marks of the reports count), and the
   reports the columns of `sre sheet` and `sre outline`; the table of a debug project has the
-  grade, the penalty and the final grade of each kind of evaluation, nine columns in all. On a
+  grade, the penalty and the final grade of each kind of evaluation, nine columns in all. For
+  such a lab the instructors are also told what an evaluation **would have given had the
+  student taken no hint**: the Watch page has a **Grade without hints** column after *Mark*
+  (the sum of the grades obtained in the last evaluation of the project over the maximum, *13.5
+  / 16*, the mark without hints as its tooltip; sortable; shown only while a row has the
+  value), the Archives page the same column after *Mark* for the evaluations of its page
+  (hidden while none has the value; the server reads the two numbers out of the details of
+  the rows of the page, chosen first and from the columns alone, with `JSON_VALUE`, which
+  MariaDB has since 10.2 and MySQL since 8.0.21), and the lab
+  summary of both pages a **Total without hints** column after *Mark*, with its *Max* and
+  *Average*. An evaluation tells these numbers only when the hints of its lab cost points in
+  an evaluation by the instructor; one archived by an sre that did not record them yet shows
+  nothing there until it is graded again (`sre re-eval`, with `--update-web` for the Archives
+  page). They are for the instructors alone: nothing a student's browser is sent has them,
+  neither the evaluation tables nor the PDF reports show them, and of the reports of the
+  Archives page only the spreadsheets have the columns of `sre sheet` and `sre outline`. On a
   debug project or a project in instructor mode of their own,
   an instructor sees every level while the *Instructor mode* button is on (and the audience
   of a presentation of it then does too), the levels taken while it is off, and takes the
