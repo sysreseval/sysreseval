@@ -44,6 +44,7 @@ def mock_sre_args():
     mock.debug = False
     mock.instructor_mode = False
     mock.debug_web_project = False     # getattr(mock, name, False) would give a truthy child mock
+    mock.full_images = False           # `sre save --full-images`, `sre restore --full-images`
     mock.engine = None                 # `--engine`: a child mock would be taken for the name of an engine
     mock.from_other_stores = False     # `sre preload-images --from-other-stores`
     mock.uid_ranges = 0                # `sre preload-images --uid-ranges N`

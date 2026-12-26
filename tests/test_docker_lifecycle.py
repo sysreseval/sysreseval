@@ -883,6 +883,181 @@ class TestSaveRestore:
 # sre wipe
 # ---------------------------------------------------------------------------
 
+# A repository no site uses: the images these tests put in the store are under it, and removed.
+SCRATCH_REPOSITORY = 'sre-test-save-file/marker'
+
+
+def _archive_of_whole_images(images: dict) -> bytes:
+    """The archive of the machines of a save of whole images: *images* is `{machine: (the name
+    of its image, the bytes of that image as `docker save` writes them)}`."""
+    out = io.BytesIO()
+    manifest = {'save_mode': 'full', 'machines': [{'name': machine, 'meta': {'image': name}}
+                                                  for machine, (name, _) in sorted(images.items())]}
+    with tarfile.open(fileobj=out, mode='w') as tar:
+        for member, data in [('manifest.json', json.dumps(manifest).encode())] + [
+                (f'images/{machine}.tar', data) for machine, (_, data) in sorted(images.items())]:
+            info = tarfile.TarInfo(member)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+    return out.getvalue()
+
+
+class TestTheMachinesOfASaveFile:
+    """A save file may be a student's.  What it says of the machines is read by `sre restore`
+    itself: the engine, which loads into the store of the host any image an archive holds, under
+    the name it has there, is never given the archive of a save file."""
+
+    def saved(self, projects, labs_dir, tmp_path):
+        running_lab_name, lab_hash = _start(projects, labs_dir / 'non_privileged.py')
+        r = _sre('exec', running_lab_name, 'router', 'sh', '-c', 'echo marker > /root/marker')
+        assert r.returncode == 0, r.stderr
+        save_file = tmp_path / 'here.sre'
+        r = _sre('save', running_lab_name, '-o', str(save_file))
+        assert r.returncode == 0, r.stderr
+        return running_lab_name, lab_hash, save_file
+
+    def stop(self, docker_client, *names):
+        for name in names:
+            lab_hash = _lab_hash(name)
+            r = _sre('stop', name)
+            assert r.returncode == 0, r.stderr
+            assert _containers(docker_client, lab_hash) == [], f"containers of {name} left after sre stop"
+
+    def test_a_save_file_brings_no_image_into_the_store(self, docker_client, labs_dir, projects, tmp_path):
+        """A file whose archive holds a whole image: refused to a student, and to a privileged
+        caller who does not ask for it; the store has no image under the name of the file."""
+        running_lab_name, lab_hash, save_file = self.saved(projects, labs_dir, tmp_path)
+        name = f'{SCRATCH_REPOSITORY}:1'
+        rootfs = io.BytesIO()
+        with tarfile.open(fileobj=rootfs, mode='w') as tar:
+            info = tarfile.TarInfo('marker')
+            info.size = 6
+            tar.addfile(info, io.BytesIO(b'marker'))
+        assert docker_client.images.list(name=SCRATCH_REPOSITORY) == [], "left by another run"
+        docker_client.api.import_image_from_data(rootfs.getvalue(), repository=SCRATCH_REPOSITORY, tag='1')
+        try:
+            image = b''.join(docker_client.images.get(name).save(named=True))
+        finally:
+            docker_client.images.remove(name, force=True)
+        assert docker_client.images.list(name=SCRATCH_REPOSITORY) == []
+        forged = tmp_path / 'forged.sre'
+        _with_inner_archive(save_file, _archive_of_whole_images({'router': (name, image)}), forged)
+
+        def as_a_student():
+            with open(forged, 'rb') as f:
+                return _sre_user('restore', params.save_stdio_arg, stdin=f)
+        callers = [('a privileged caller', lambda: _sre_new('restore', str(forged)), '--full-images')]
+        if a_student_can_restore(running_lab_name):
+            callers.append(('a student', as_a_student, 'restoring it requires privileges'))
+        before = _project_dirs()
+        try:
+            for who, restore, said in callers:
+                r = restore()
+                assert r.returncode == 1 and 'Traceback' not in r.stderr, (who, r.stderr[-3000:])
+                assert 'this save file holds whole images' in r.stderr and said in r.stderr, (who, r.stderr[-3000:])
+                assert docker_client.images.list(name=SCRATCH_REPOSITORY) == [], f"{who} loaded the image of a save file"
+                assert _project_dirs() == before
+        finally:
+            for loaded in docker_client.images.list(name=SCRATCH_REPOSITORY):
+                docker_client.images.remove(loaded.id, force=True)
+        self.stop(docker_client, running_lab_name)
+
+    def test_whole_images_are_restored_when_a_privileged_caller_asks(self, docker_client, labs_dir, projects):
+        """`sre save --full-images`, then `sre restore --full-images`: the images of the file are
+        loaded under the names it gives them, which is what the option says.  A lab of one
+        machine; the save file, which holds a whole image, is written in /var/tmp (the temporary
+        directory of pytest is often a small tmpfs, and is kept after a run) and removed."""
+        lab = labs_dir / 'one_machine.py'
+        lab.write_text(NON_PRIVILEGED_LAB.replace("_machine_specs = {'router': {}, 'client': {}}",
+                                                  "_machine_specs = {'router': {}}")
+                       .replace("_topology = {'lan': ['router', 'client']}", "_topology = {'lan': ['router']}"))
+        lab.chmod(0o644)
+        assert "'client'" not in lab.read_text()
+        running_lab_name, lab_hash = _start(projects, lab)
+        image = _machine(docker_client, lab_hash, 'router').attrs['Image']
+        size = docker_client.images.get(image).attrs['Size']
+        for place in ('/var/tmp', params.sre_pub_dir):
+            free = shutil.disk_usage(place).free
+            if free < 3 * size + 1024 ** 3:
+                pytest.skip(f"not run: {free >> 20} MiB free in {place}, and a save of whole images holds the "
+                            f"image of its machine ({size >> 20} MiB), written there more than once")
+        r = _sre('exec', running_lab_name, 'router', 'sh', '-c', 'echo marker > /root/marker')
+        assert r.returncode == 0, r.stderr
+        directory = Path(tempfile.mkdtemp(prefix='sre-docker-tests-', dir='/var/tmp'))
+        try:
+            save_file = directory / 'whole.sre'
+            r = _sre('save', '--full-images', running_lab_name, '-o', str(save_file), timeout=1800)
+            assert r.returncode == 0, r.stderr[-3000:]
+            with open(save_file, 'rb') as f:
+                f.readline()
+                assert json.loads(f.readline())[params.save_meta_full_images] is True
+
+            before = _project_dirs()
+            r = _sre_new('restore', str(save_file), timeout=1800)
+            assert r.returncode == 1 and 'Traceback' not in r.stderr, r.stderr[-3000:]
+            assert 'this save file holds whole images' in r.stderr and '--full-images' in r.stderr, r.stderr[-3000:]
+            assert _project_dirs() == before
+            assert docker_client.images.list(name=_save_repository(lab_hash)) == []
+
+            r = _sre_new('restore', '--full-images', str(save_file), timeout=1800)
+            assert r.returncode == 0, r.stderr[-3000:]
+        finally:
+            shutil.rmtree(directory, ignore_errors=True)
+        (restored,) = _project_dirs() - before
+        restored_hash = _lab_hash(restored)
+        projects.append((restored, restored_hash))
+        r = _sre('exec', restored, 'router', 'sh', '-c', 'cat /root/marker /root/from_initial /root/restore_hook')
+        assert r.stdout.split() == ['marker', 'from-initial', 'restored'], (r.stdout, r.stderr)
+        loaded = {tag for image in docker_client.images.list(name=_save_repository(lab_hash)) for tag in image.tags}
+        assert loaded == {f'{_save_repository(lab_hash)}:router'}
+        assert _machine(docker_client, restored_hash, 'router').attrs['Config']['Image'] == \
+            f'{_save_repository(lab_hash)}:router'
+        self.stop(docker_client, restored, running_lab_name)
+        # (the image loaded is the one of the hash of the saved project: the fixture removes it)
+
+    def test_a_student_restores_on_an_image_of_the_lab_only(self, docker_client, labs_dir, projects, tmp_path):
+        """A file that names, for a machine, an image of another repository than the lab's: a
+        student is refused, a privileged caller gets the machine on that image, as before."""
+        running_lab_name, lab_hash, save_file = self.saved(projects, labs_dir, tmp_path)
+        image = _machine(docker_client, lab_hash, 'router').attrs['Config']['Image']
+        other = f'{SCRATCH_REPOSITORY}:lab'
+        assert docker_client.images.list(name=SCRATCH_REPOSITORY) == [], "left by another run"
+        docker_client.images.get(image).tag(SCRATCH_REPOSITORY, 'lab')      # the image of the lab, under another name
+        try:
+            foreign = tmp_path / 'foreign.sre'
+            _with_inner_archive(save_file, _archive_of_another_engine(SAVED_WITH_PODMAN, other), foreign)
+            before = _project_dirs()
+            if a_student_can_restore(running_lab_name):
+                with open(foreign, 'rb') as f:
+                    r = _sre_user('restore', params.save_stdio_arg, stdin=f)
+                assert r.returncode == 1 and 'Traceback' not in r.stderr, r.stderr[-3000:]
+                assert "another image than the one of the lab for machine" in r.stderr and other in r.stderr, r.stderr
+                assert _project_dirs() == before
+                with open(save_file, 'rb') as f:     # and the file as it was saved is restored
+                    r = _sre_user('restore', params.save_stdio_arg, stdin=f)
+                assert r.returncode == 0, r.stderr[-3000:]
+                (of_the_student,) = _project_dirs() - before
+                projects.append((of_the_student, _lab_hash(of_the_student)))
+                r = _sre('exec', of_the_student, 'router', 'sh', '-c', 'cat /root/marker')
+                assert r.stdout.split() == ['marker'], (r.stdout, r.stderr)
+                self.stop(docker_client, of_the_student)
+            r = _sre_new('restore', str(foreign))
+            assert r.returncode == 0, r.stderr[-3000:]
+            (restored,) = _project_dirs() - before
+            restored_hash = _lab_hash(restored)
+            projects.append((restored, restored_hash))
+            # the client deleted nothing: it runs the image the file names (for the router, which
+            # did, an image is built from it)
+            assert _machine(docker_client, restored_hash, 'client').attrs['Config']['Image'] == other
+            r = _sre('exec', restored, 'router', 'sh', '-c', 'cat /root/first /etc/issue')
+            assert r.stdout.split() == ['one', 'changed'], (r.stdout, r.stderr)
+            self.stop(docker_client, restored, running_lab_name)
+        finally:
+            for container in _containers(docker_client, lab_hash):
+                container.remove(force=True)
+            docker_client.images.remove(other)      # the name alone: the image is the lab's
+
+
 def _projects_of_engine(engine):
     """The projects of this tree that *engine* may run: those whose record names it, and those
     without a record (the default engine's, which a test cannot tell: the fixture of conftest.py

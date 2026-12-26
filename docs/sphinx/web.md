@@ -1173,7 +1173,12 @@ an instructor sees every save. Off by default.
 gives the Qt GUI its *Save Project* menu (see [Lab Authoring](lab-authoring.md)); a lab with a
 `save_key` is saved encrypted, as there. What is saved is what `sre save` saves: the files the
 machines changed since their image, the answers, the shared directory and the data of the lab,
-not the running processes (the lab's `restore` state starts its daemons again).
+not the running processes (the lab's `restore` state starts its daemons again). A saved project
+is restored on any host of the pool: each machine comes back on the image it was saved from,
+fetched when that host lacks it, as long as it is an image of the repository the lab gives the
+machine today (`sysreseval/base13`, whatever the version). A save made before a lab moved to an
+image of another repository is no longer restored from the web site; `sre restore --store <id>
+--owner <login>` as root restores it.
 
 **Where.** In a directory every pool host mounts at the same place, usually an NFS volume. The
 portal holds no file and mounts nothing: it asks one of the hosts for the list, and a restore is

@@ -15,13 +15,19 @@ The archive is a plain tar:
   other changed path below it, named relative to `/`.  A directory is an entry of its own, without
   its content;
 - `images/<machine>.tar` (mode `full`): a whole image.
+
+A restore never gives an engine the archive of a save file: it reads it here
+(:func:`read_archive`), keeps the machines of its lab, and gives the engine an archive it
+writes out of what it read (:func:`write_checked`).  Whatever else a file holds stays behind.
 """
+import contextlib
 import io
 import json
 import os
 import posixpath
 import re
 import shutil
+import stat
 import tarfile
 import tempfile
 from dataclasses import dataclass, field
@@ -44,6 +50,11 @@ EXCLUDED_EXACT = frozenset({"/etc/hosts", "/etc/hostname", "/etc/resolv.conf", "
 EXCLUDED_PREFIXES = ("/dev/", "/proc/", "/sys/", "/run/", "/tmp/", "/hosthome/", "/shared/", "/hostlab/")
 
 IMAGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/:@-]*\Z")
+
+#: What an archive may hold at most: far above what a save writes (one member per machine and
+#: the manifest; in a manifest, the paths a machine deleted), and little enough to be read whole.
+MAX_MEMBERS = 4096
+MAX_MANIFEST_SIZE = 32 * 1024 * 1024
 _DOCKER_HUB = "docker.io/"
 _DOCKER_HUB_LIBRARY = "docker.io/library/"
 
@@ -65,6 +76,20 @@ def docker_image_name(image: str) -> str:
         if image.startswith(prefix):
             return image[len(prefix):]
     return image
+
+
+def repository_of(image: str) -> str:
+    """The repository of an image: its name as Docker spells it, without its tag and without
+    its digest (`sysreseval/base13` for `docker.io/sysreseval/base13:1.37`)."""
+    name = docker_image_name(image).split("@", 1)[0]
+    head, colon, tag = name.rpartition(":")
+    return head if colon and "/" not in tag else name
+
+
+def restored_image_name(lab_hash: str, machine: str) -> str:
+    """The name of the image a restore may build for a machine of the project *lab_hash*: the
+    one the fork gives it (`_save_repository`), in a repository that is the project's own."""
+    return f"kathara_save_{re.sub(r'[^a-z0-9]', '', lab_hash.lower())}:{machine}"
 
 
 def mount_points(destinations) -> list[str]:
@@ -200,17 +225,60 @@ def _deletions_of(value) -> list[str]:
     return sorted(kept)
 
 
+@contextlib.contextmanager
+def _opened(path: str):
+    """The archive *path* opened for reading: one regular file, reached without following a
+    link, and a plain tar (a compressed one is not looked into)."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    with os.fdopen(descriptor, "rb") as source:
+        if not stat.S_ISREG(os.fstat(source.fileno()).st_mode):
+            raise _invalid("not a file")
+        with tarfile.open(fileobj=source, mode="r:") as tar:
+            yield tar
+
+
+def _is_plain_file(member: tarfile.TarInfo) -> bool:
+    """Whether a member is a file whose content is the bytes the archive holds for it: a sparse
+    one tells a size of its own, which reading it would make real."""
+    return member.isreg() and not member.issparse()
+
+
+def _members_of(tar: tarfile.TarFile) -> dict:
+    """The members of an archive by name.  One name, one member: a reader that takes the first
+    of two and one that takes the last would not read the same archive."""
+    members = {}
+    for member in tar:
+        if len(members) >= MAX_MEMBERS:
+            raise _invalid("too many members")
+        if member.name in members:
+            raise _invalid("two members have the same name")
+        members[member.name] = member
+    return members
+
+
+def _diff_of(members: dict, machine: str):
+    """The member holding the diff of *machine*, `None` when the archive has none."""
+    member = members.get(diff_member(machine))
+    if member is not None and not _is_plain_file(member):
+        raise _invalid(f"the files of machine '{machine}' are not a file")
+    return member
+
+
 def read_archive(path: str) -> tuple[str, dict]:
     """Read the manifest of an archive: `(save mode, {machine name: SavedMachine})`.  The file is
     not trusted: an `EngineError` says what is wrong with it."""
     try:
-        with tarfile.open(path, "r") as tar:
-            members = {member.name: member for member in tar.getmembers()}
+        with _opened(path) as tar:
+            members = _members_of(tar)
             member = members.get(MANIFEST_MEMBER)
-            if member is None or not member.isfile():
+            if member is None or not _is_plain_file(member):
                 raise _invalid(f"no {MANIFEST_MEMBER}")
+            if member.size > MAX_MANIFEST_SIZE:
+                raise _invalid(f"{MANIFEST_MEMBER} is too large")
             manifest_dict = json.loads(tar.extractfile(member).read().decode("utf-8"))
-    except (tarfile.TarError, OSError, ValueError, EOFError) as e:
+    except OSError as e:
+        raise _invalid(e.strerror or str(e)) from None      # without the path: a student reads it
+    except (tarfile.TarError, ValueError, EOFError, RecursionError) as e:
         raise _invalid(str(e)) from None
     if not isinstance(manifest_dict, dict) or not isinstance(manifest_dict.get("machines"), list):
         raise _invalid("no list of machines")
@@ -220,16 +288,53 @@ def read_archive(path: str) -> tuple[str, dict]:
         if not isinstance(entry, dict) or not isinstance(entry.get("name"), str):
             raise _invalid("a machine without a name")
         name = entry["name"]
+        if name in machines:
+            raise _invalid(f"machine '{name}' is there twice")
         if mode != MODE_DIFF:
             machines[name] = SavedMachine(image="")
             continue
         image = entry.get("original_image")
         if not isinstance(image, str) or not IMAGE_NAME.match(image):
             raise _invalid(f"no image for machine '{name}'")
-        diff = members.get(diff_member(name))
         machines[name] = SavedMachine(image=image, deletions=_deletions_of(entry.get("deletions", [])),
-                                      has_diff=diff is not None and diff.isfile())
+                                      has_diff=_diff_of(members, name) is not None)
     return mode, machines
+
+
+def write_checked(source: str, destination: str, lab_hash: str, machines: dict):
+    """Write in the new file *destination* the archive an engine restores the project *lab_hash*
+    from: the machines *machines* (machine name → `SavedMachine`, as :func:`read_archive` gave
+    them for *source*; those of the lab alone) and, of *source*, the diff of each of them, copied
+    as it is.
+
+    Nothing else of *source* goes to an engine.  The manifest is written here from *machines*:
+    a name, an image, deletions.  Its `meta.image`, under which a fork of before 2026-11-23
+    builds the image of a restored machine, is :func:`restored_image_name`: never a name the
+    file chose, which could be one the site uses.  No member but the manifest and the diffs: the
+    fork loads into the store of the host every other member of `images/`, under the names it
+    holds, and copies the members of `lab/` into the files of the lab."""
+    document = manifest(lab_hash, [(name, saved.image, saved.deletions) for name, saved in machines.items()])
+    for entry in document["machines"]:
+        entry["meta"]["image"] = restored_image_name(lab_hash, entry["name"])
+    data = json.dumps(document, indent=2).encode("utf-8")
+    try:
+        with _opened(source) as tar:
+            members = _members_of(tar)
+            descriptor = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC,
+                                 0o600)
+            with os.fdopen(descriptor, "wb") as target, tarfile.open(fileobj=target, mode="w") as out:
+                _add_file(out, MANIFEST_MEMBER, io.BytesIO(data), len(data))
+                for name in sorted(machines):
+                    if not machines[name].has_diff:
+                        continue
+                    member = _diff_of(members, name)
+                    if member is None:
+                        raise _invalid(f"the files of machine '{name}' are not there")
+                    _add_file(out, diff_member(name), tar.extractfile(member), member.size)
+    except OSError as e:
+        raise _invalid(f"its files cannot be read: {e.strerror or e}") from None
+    except (tarfile.TarError, EOFError) as e:
+        raise _invalid(f"its files cannot be read: {e}") from None
 
 
 def extract_diff(path: str, machine: str, destination: str):

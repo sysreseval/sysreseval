@@ -20,7 +20,8 @@ from .start import ProjectSetup, check_grade_class, create_project_directories, 
     rollback_project, set_cables, user_public_dir_of_lab
 from .. import hints as hints_log
 from .. import params, project_files, save_store
-from ..engine import ENGINES_THAT_NEED_ROOT, allowed_engine_names, docker_store, get_engine
+from ..engine import ENGINES_THAT_NEED_ROOT, EngineError, allowed_engine_names, docker_store, get_engine, \
+    save_format
 from ..engine.base import MachineIds
 from ..files_transfert import deploy_exetests
 from ..params import SRE
@@ -42,18 +43,31 @@ _SAVED, _UIDS, _GIDS = 'saved', 'uids', 'gids'
 
 _SUBUID, _SUBGID = '/etc/subuid', '/etc/subgid'
 
+# The archive an engine restores the machines from: written by the restore from what it read in
+# the one of the save file.  A name the payload of a save file cannot bring.
+_CHECKED_MACHINES = 'machines.checked.tar'
+
+WHOLE_IMAGES_NEED_PRIVILEGES = "this save file holds whole images: restoring it requires privileges"
+WHOLE_IMAGES_NEED_THE_OPTION = ("this save file holds whole images: restoring it puts them in the image store of "
+                                "this host, under the names the file gives them (add --full-images to do so)")
+
 
 def action_restore():
     engine = requested_engine()
     instructor_mode = bool(getattr(SRE.args, 'instructor_mode', False))
     if instructor_mode and in_user_mode():
         error_quit("--instructor-mode is not available in user mode")
+    full_images = bool(getattr(SRE.args, 'full_images', False))
+    if full_images and in_user_mode():
+        error_quit("--full-images is only available to privileged users")
     user_not_allowed_in_exam_mode()
     save_file = SRE.args.save_file
     store_id = getattr(SRE.args, 'store', None)
     if store_id:
         if save_file is not None:
             error_quit("--store names the saved project: no save file with it")
+        if full_images:
+            error_quit("--full-images goes with a save file: a saved project of the web site holds no whole image")
         running_lab_name = restore_from_store(store_id, instructor_mode, engine)
         if not in_user_mode():
             print(running_lab_name)
@@ -78,7 +92,7 @@ def action_restore():
     running_lab_name = do_action_restore(source, register_progress=True, instructor_mode=instructor_mode,
                                          engine=engine,
                                          from_a_file_of_the_user=in_user_mode() and not called_by_web_agent(),
-                                         by_a_student_at_the_host=student_at_the_host())
+                                         by_a_student_at_the_host=student_at_the_host(), full_images=full_images)
     if not in_user_mode():
         print(running_lab_name)
 
@@ -214,9 +228,57 @@ def _remove_machines_left(running_lab_name: str):
             log_error(f"rollback: cannot remove {error}")
 
 
+def _machines_of_the_file(archive: str, full_images: bool) -> dict | None:
+    """What the archive of the machines of a save file says of them (machine name →
+    `save_format.SavedMachine`), read by SRE's own reader: nothing of a save file reaches an
+    engine unread.  ``None`` for a file that holds whole images, which only a privileged caller
+    who asks for it (*full_images*) restores: the engine then loads them into the image store of
+    the host under the names the file gives them, and such a name may be one the site uses."""
+    try:
+        mode, machines = save_format.read_archive(archive)
+    except EngineError as e:
+        error_quit(str(e))
+    if mode == save_format.MODE_DIFF:
+        return machines
+    if in_user_mode():
+        error_quit(WHOLE_IMAGES_NEED_PRIVILEGES)
+    if not full_images:
+        error_quit(WHOLE_IMAGES_NEED_THE_OPTION)
+    return None
+
+
+def _machines_to_restore(machines: dict, images: dict) -> dict:
+    """Of the *machines* a save file holds, those the lab has (*images*: the image the lab gives
+    each of its machines).  In user mode each must have been saved from an image of the
+    repository of the lab's: the version is the file's (a project saved before the image of its
+    lab changed, or on another host, restores on the image it was saved from), the repository is
+    not: a file a student wrote would have the host fetch and run an image of their choice."""
+    kept = {name: saved for name, saved in machines.items() if name in images}
+    if in_user_mode():
+        for name in sorted(kept):
+            if save_format.repository_of(kept[name].image) != save_format.repository_of(str(images[name])):
+                error_quit(f"this save file was made with another image than the one of the lab for machine '{name}' "
+                           f"({kept[name].image}, the lab has {images[name]}): restoring it requires privileges")
+    return kept
+
+
+def _archive_for_the_engine(archive: str, tmp: str, lab_hash: str, machines: dict) -> str:
+    """The archive the engine restores *machines* from, written in *tmp* from what was read in
+    *archive*, which is removed: the manifest is SRE's and, of the file, only the diff of each
+    of these machines is copied."""
+    checked = os.path.join(tmp, _CHECKED_MACHINES)
+    try:
+        save_format.write_checked(archive, checked, lab_hash, machines)
+    except EngineError as e:
+        error_quit(str(e))
+    with contextlib.suppress(OSError):
+        os.unlink(archive)
+    return checked
+
+
 def do_action_restore(source, register_progress: bool = False, instructor_mode: bool = False,
                       engine: str | None = None, from_a_file_of_the_user: bool = False,
-                      by_a_student_at_the_host: bool = False) -> str:
+                      by_a_student_at_the_host: bool = False, full_images: bool = False) -> str:
     """Restore the save file read from the binary stream *source*; return the new running lab name.
     *instructor_mode* puts the new project in instructor mode (a save file does not carry it).
     *engine*: the container engine a privileged caller asks for; without one the new project
@@ -225,8 +287,9 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
     stdin that is not the web agent's), which a lab may refuse (``allow_local_save_restore =
     False``).  *by_a_student_at_the_host*: the restore is asked by a student at the host itself
     (`utils.student_at_the_host`), for whom a lab that sets ``disable_local_run`` is refused:
-    the new project would be one started here.  A *source* with a ``drain()`` (a saved project
-    of the store) is read to its end and checked before anything is started.
+    the new project would be one started here.  *full_images*: a privileged caller accepts a
+    file that holds whole images (``--full-images``).  A *source* with a ``drain()`` (a saved
+    project of the store) is read to its end and checked before anything is started.
 
     Everything that imports the lab or runs its code is in `steps` below
     (`utils_privileges.lab_part`): on a host where root is given up before the code of a lab,
@@ -294,6 +357,10 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
             # a saved project the store found damaged ends here, nothing started
             yield {_STEP: _EXTRACTED}
 
+            # read before the new project has a name, and long before an engine
+            saved_machines = os.path.join(tmp, params.save_kathara_name)
+            machines_of_the_file = _machines_of_the_file(saved_machines, full_images)
+
             data = module_rvlab.Data.load_from_json_file(os.path.join(tmp, params.data_json_name))
 
             named = yield {_STEP: _NAME}
@@ -314,6 +381,11 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
                 net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)
                 net_scheme.engine_name = engine_name
                 setup.net_scheme = net_scheme
+                if machines_of_the_file is not None:
+                    # the engine is given an archive of SRE's own writing, never the one of the file
+                    saved_machines = _archive_for_the_engine(
+                        saved_machines, tmp, net_scheme.engine.lab_hash(running_lab_name),
+                        _machines_to_restore(machines_of_the_file, net_scheme.get_images()))
                 # the ids the users of the new machines will have on the host: the files the saved
                 # machines owned go to the same users of the new ones
                 machine_ids = net_scheme.engine.reserve_machine_ids()
@@ -334,7 +406,6 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
                 set_sudo_uid_for_username(SRE.username)
                 gain_privileges_if_needed(net_scheme)
                 reserve_room(module_rvlab, net_scheme)
-                saved_machines = os.path.join(tmp, params.save_kathara_name)
                 images_from_other_stores(net_scheme, save_archive=saved_machines, report=register_progress)
                 set_cables(module_rvlab, net_scheme, lab)
                 # The engine prepares the devices (their image, their saved files) and deploys in

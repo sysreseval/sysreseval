@@ -1661,6 +1661,83 @@ class TestFailures:
         assert _run(running_lab_name, 'router', 'cat /root/from_initial') == (0, 'from-initial\n')
         assert _run(running_lab_name, 'router', 'test -e /root/save_hook')[0] == 1, "the save state was applied"
 
+    def test_a_save_file_with_whole_images_starts_nothing(self, labs_dir, projects, tmp_path):
+        """Refused by the command before a project is made: to a student, to a privileged caller
+        who does not ask for whole images, and by the engine to one who does."""
+        running_lab_name, lab_hash = _start(projects, _declaring_the_engine(labs_dir, 'non_privileged.py'))
+        _save(running_lab_name, tmp_path / 'p.sre')
+        inner = io.BytesIO()
+        with tarfile.open(fileobj=inner, mode='w') as tar:
+            for name, data in (('manifest.json', json.dumps({'save_mode': 'full', 'machines': [
+                    {'name': 'router', 'meta': {'image': 'sre-test-save-file/marker:1'}}]}).encode()),
+                    ('images/router.tar', b'what would be an image' * 100)):
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        _with_inner_archive(tmp_path / 'p.sre', inner.getvalue(), tmp_path / 'whole.sre')
+        before, projects_before, images_before = _everything(), _project_dirs(), _images()
+
+        def as_a_student():
+            with open(tmp_path / 'whole.sre', 'rb') as f:
+                return _sre_user('restore', params.save_stdio_arg, stdin=f, timeout=START_TIMEOUT)
+        callers = [
+            (lambda: _sre_new('restore', str(tmp_path / 'whole.sre'), timeout=START_TIMEOUT), 'add --full-images'),
+            (lambda: _sre_new('restore', '--full-images', str(tmp_path / 'whole.sre'), timeout=START_TIMEOUT),
+             'it cannot be restored with the Podman engine')]
+        if a_student_can_restore(running_lab_name):
+            callers.append((as_a_student, 'restoring it requires privileges'))
+        for restore, said in callers:
+            r = restore()
+            assert r.returncode == 1 and 'Traceback' not in r.stderr, r.stderr[-3000:]
+            assert 'this save file holds whole images' in r.stderr and said in r.stderr, r.stderr[-3000:]
+            assert _everything() == before and _project_dirs() == projects_before and _images() == images_before
+        _stop(running_lab_name, lab_hash)
+
+    def test_a_student_restores_on_an_image_of_the_lab_only(self, labs_dir, projects, tmp_path):
+        """A file that names, for a machine, an image of another repository than the lab's is
+        refused to a student before anything is fetched or made; the file as it was saved, and
+        one that names another version of the image of the lab spelled as Docker does, are not."""
+        running_lab_name, lab_hash = _start(projects, _declaring_the_engine(labs_dir, 'non_privileged.py'))
+        assert _run(running_lab_name, 'router', 'echo marker > /root/marker')[0] == 0
+        _save(running_lab_name, tmp_path / 'p.sre')
+        if not a_student_can_restore(running_lab_name):
+            _stop(running_lab_name, lab_hash)
+            pytest.skip("the restore of a student not run: the labs of these tests are outside the lab "
+                        f"directory {params.lab_dir}, which cannot be written")
+        image = _containers(lab_hash)['router']['Image']
+
+        def file_naming(name):
+            manifest = {'save_mode': 'diff', 'machines': [{'name': 'router', 'original_image': name, 'deletions': []}]}
+            inner = io.BytesIO()
+            with tarfile.open(fileobj=inner, mode='w') as tar:
+                data = json.dumps(manifest).encode()
+                info = tarfile.TarInfo('manifest.json')
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+            out = tmp_path / 'named.sre'
+            _with_inner_archive(tmp_path / 'p.sre', inner.getvalue(), out)
+            return out
+
+        def as_a_student(save_file):
+            with open(save_file, 'rb') as f:
+                return _sre_user('restore', params.save_stdio_arg, stdin=f, timeout=START_TIMEOUT)
+
+        before, projects_before, images_before = _everything(), _project_dirs(), _images()
+        r = as_a_student(file_naming('docker.io/sre-test-save-file/marker:1'))
+        assert r.returncode == 1 and 'Traceback' not in r.stderr, r.stderr[-3000:]
+        assert "another image than the one of the lab for machine 'router'" in r.stderr, r.stderr[-3000:]
+        assert _everything() == before and _project_dirs() == projects_before and _images() == images_before
+
+        for save_file in (tmp_path / 'p.sre', file_naming(image[len('docker.io/'):])):
+            r = as_a_student(save_file)
+            assert r.returncode == 0, r.stderr[-3000:]
+            (restored,) = _project_dirs() - projects_before
+            restored_hash = _lab_hash(restored)
+            projects.append((restored, restored_hash))
+            assert _containers(restored_hash)['router']['Image'] == image
+            _stop(restored, restored_hash)
+        _stop(running_lab_name, lab_hash)
+
     def test_a_project_with_a_stopped_machine_is_not_saved(self, labs_dir, projects, tmp_path):
         running_lab_name, lab_hash = _start(projects, labs_dir / 'non_privileged.py')
         assert ENGINE.podman(['stop', '--time', '0', ENGINE._container_name(lab_hash, 'client')]).returncode == 0

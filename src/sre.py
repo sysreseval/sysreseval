@@ -190,6 +190,9 @@ def parse_args():
                                 help=_('container engine of the new project, whatever engine made the save file '
                                        '(privileged only; by default the first engine of the host that the lab '
                                        'accepts)'))
+    parser_restore.add_argument('--full-images', dest='full_images', action='store_true',
+                                help=_('accept a save file that holds whole images, which are put in the image '
+                                       'store of this host under the names the file gives them (privileged only)'))
     parser_restore.add_argument('--store', metavar='id', dest='store', default=None,
                                 help=_('restore this saved project of the web site instead of a save file '
                                        "(an id of 'sre saves list')"))

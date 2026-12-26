@@ -151,7 +151,7 @@ pre-start-exam start-exam"
         restore)
             # `-` (stdin) is also a valid save file; it is typed as is.
             if [[ "$cur" == -* ]]; then
-                COMPREPLY=($(compgen -W "--instructor-mode --help" -- "$cur"))
+                COMPREPLY=($(compgen -W "--instructor-mode --full-images --help" -- "$cur"))
             else
                 _filedir sre
             fi

@@ -897,6 +897,9 @@ msgid "restore the project in instructor mode (privileged only)"
 msgstr ""
 "das Projekt im Lehrkraftmodus wiederherstellen (nur privilegierte Benutzer)"
 
+msgid "accept a save file that holds whole images, which are put in the image store of this host under the names the file gives them (privileged only)"
+msgstr "eine Sicherungsdatei mit vollständigen Images annehmen; diese werden unter den Namen, die die Datei ihnen gibt, im Image-Speicher dieses Rechners abgelegt (nur privilegierte Benutzer)"
+
 msgid "container engine of the project, among those this host allows and the lab accepts (privileged only; by default the first engine of the host that the lab accepts)"
 msgstr "Container-Engine des Projekts, unter denen, die dieser Rechner erlaubt und die das Labor akzeptiert (nur privilegierte Benutzer; standardmäßig die erste Engine des Rechners, die das Labor akzeptiert)"
 

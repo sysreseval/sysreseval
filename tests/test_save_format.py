@@ -9,7 +9,9 @@ very accesses of the fork's `restore_lab(archive, lab=...)`.
 import gzip
 import io
 import json
+import os
 import shutil
+import stat
 import tarfile
 from pathlib import Path
 
@@ -247,10 +249,17 @@ class TestReadArchive:
         with pytest.raises(EngineError, match="not a valid save file"):
             save_format.read_archive(str(tmp_path / 'a.tar'))
 
-    def test_a_compressed_tar_without_manifest(self, tmp_path):
-        with tarfile.open(tmp_path / 'a.tar', 'w:gz') as tar:
-            tar.addfile(tarfile.TarInfo('other'))
-        with pytest.raises(EngineError, match="not a valid save file: no manifest.json"):
+    @pytest.mark.parametrize('compression', ['gz', 'bz2', 'xz'])
+    def test_a_compressed_tar_is_not_looked_into(self, tmp_path, compression):
+        """Both writers write a plain tar.  A compressed one, however good, is no archive."""
+        data = json.dumps({'save_mode': 'diff', 'machines': [self.machine()]}).encode()
+        with tarfile.open(tmp_path / 'a.tar', f'w:{compression}') as tar:
+            info = tarfile.TarInfo('manifest.json')
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        with tarfile.open(tmp_path / 'a.tar') as tar:       # a reader that guesses reads it
+            assert tar.getnames() == ['manifest.json']
+        with pytest.raises(EngineError, match="not a valid save file"):
             save_format.read_archive(str(tmp_path / 'a.tar'))
 
     def test_a_manifest_that_is_a_directory(self, tmp_path):
@@ -319,7 +328,337 @@ class TestReadArchive:
             info = tarfile.TarInfo('images/r.diff.tar')
             info.type = tarfile.DIRTYPE
             tar.addfile(info)
-        assert save_format.read_archive(str(path))[1]['r'].has_diff is False
+        with pytest.raises(EngineError, match="not a valid save file: the files of machine 'r' are not a file"):
+            save_format.read_archive(str(path))
+
+    def good(self, tmp_path, name='good.tar'):
+        return archive(tmp_path / name, {'save_mode': 'diff', 'machines': [self.machine()]},
+                       [('images/r.diff.tar', b'')])
+
+    def test_a_link_is_not_followed(self, tmp_path):
+        good = self.good(tmp_path)
+        assert save_format.read_archive(good)[0] == 'diff'
+        os.symlink(good, tmp_path / 'a.tar')
+        with pytest.raises(EngineError, match="not a valid save file") as refused:
+            save_format.read_archive(str(tmp_path / 'a.tar'))
+        assert str(tmp_path) not in str(refused.value)      # a student reads it: no path of the host
+
+    def test_what_is_no_file_is_not_waited_for(self, tmp_path):
+        os.mkfifo(tmp_path / 'fifo')        # nobody writes in it: an open that waits would never end
+        with pytest.raises(EngineError, match="not a valid save file: not a file"):
+            save_format.read_archive(str(tmp_path / 'fifo'))
+        (tmp_path / 'directory').mkdir()
+        with pytest.raises(EngineError, match="not a valid save file"):
+            save_format.read_archive(str(tmp_path / 'directory'))
+
+    def test_a_file_that_is_not_there(self, tmp_path):
+        with pytest.raises(EngineError, match="not a valid save file") as refused:
+            save_format.read_archive(str(tmp_path / 'nothing.tar'))
+        assert str(tmp_path) not in str(refused.value)
+
+    def test_as_many_members_as_a_save_may_write(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(save_format, 'MAX_MEMBERS', 3)
+        manifest = {'save_mode': 'diff', 'machines': [self.machine()]}
+        assert archive(tmp_path / 'a.tar', manifest, [('images/r.diff.tar', b''), ('other', b'')])
+        assert save_format.read_archive(str(tmp_path / 'a.tar'))[1]['r'].has_diff
+        archive(tmp_path / 'b.tar', manifest, [('images/r.diff.tar', b''), ('other', b''), ('one more', b'')])
+        with pytest.raises(EngineError, match="not a valid save file: too many members"):
+            save_format.read_archive(str(tmp_path / 'b.tar'))
+
+    def test_the_limits_are_far_above_a_save(self):
+        assert save_format.MAX_MEMBERS >= 1024 and save_format.MAX_MANIFEST_SIZE >= 16 * 1024 * 1024
+
+    def test_a_manifest_as_large_as_a_save_may_write(self, tmp_path, monkeypatch):
+        manifest = {'save_mode': 'diff', 'machines': [self.machine()]}
+        size = len(json.dumps(manifest).encode())
+        monkeypatch.setattr(save_format, 'MAX_MANIFEST_SIZE', size)
+        assert self.read(tmp_path, manifest)[0] == 'diff'
+        monkeypatch.setattr(save_format, 'MAX_MANIFEST_SIZE', size - 1)
+        with pytest.raises(EngineError, match="not a valid save file: manifest.json is too large"):
+            self.read(tmp_path, manifest)
+
+    @pytest.mark.parametrize('twice', ['manifest.json', 'images/r.diff.tar', 'anything else'])
+    def test_a_name_twice(self, tmp_path, twice):
+        """A reader that takes the first of two members and one that takes the last would not
+        read the same archive: there is one member per name."""
+        manifest = {'save_mode': 'diff', 'machines': [self.machine()]}
+        members = [('images/r.diff.tar', b''), ('anything else', b'x')]
+        assert self.read(tmp_path, manifest, members)[1]['r'].has_diff
+        with pytest.raises(EngineError, match="not a valid save file: two members have the same name"):
+            self.read(tmp_path, manifest, members + [(twice, json.dumps(manifest).encode())])
+
+    def test_a_machine_twice(self, tmp_path):
+        with pytest.raises(EngineError, match="not a valid save file: machine 'r' is there twice"):
+            self.read(tmp_path, {'save_mode': 'diff', 'machines': [
+                self.machine(), self.machine(original_image='debian:13')]})
+        with pytest.raises(EngineError, match="not a valid save file: machine 'r' is there twice"):
+            self.read(tmp_path, {'save_mode': 'full', 'machines': [{'name': 'r'}, {'name': 'r'}]})
+
+    def sparse(self, path, name, pax):
+        """An archive of 2 KiB whose member *name* tells a size of 1 GiB: a sparse file, in the
+        old GNU form or in the pax one (where its type is the one of a regular file)."""
+        giga = 2 ** 30
+        if pax:
+            data = b'1\n%d\n512\n' % (giga - 512)
+            data += b'\0' * (512 - len(data)) + b'y' * 512
+            info = tarfile.TarInfo('GNUSparseFile.0/' + name)
+            info.size = len(data)
+            info.pax_headers = {'GNU.sparse.major': '1', 'GNU.sparse.minor': '0', 'GNU.sparse.name': name,
+                                'GNU.sparse.realsize': str(giga)}
+            with tarfile.open(path, 'w', format=tarfile.PAX_FORMAT) as tar:
+                tar.addfile(info, io.BytesIO(data))
+            return
+        info = tarfile.TarInfo(name)
+        info.type = tarfile.GNUTYPE_SPARSE
+        info.size = 512
+        header = bytearray(info.tobuf(tarfile.GNU_FORMAT))
+        header[386:410] = (b'%011o\0' % (giga - 512)) + (b'%011o\0' % 512)
+        header[483:495] = b'%011o\0' % giga
+        header[148:156] = b' ' * 8
+        header[148:156] = b'%06o\0 ' % sum(header[:512])
+        Path(path).write_bytes(bytes(header[:512]) + b'x' * 512 + b'\0' * 1024)
+
+    @pytest.mark.parametrize('pax', [False, True])
+    def test_a_manifest_that_tells_a_size_of_its_own(self, tmp_path, pax):
+        self.sparse(tmp_path / 'a.tar', 'manifest.json', pax)
+        with tarfile.open(tmp_path / 'a.tar') as tar:       # what reading it would make real
+            (member,) = tar.getmembers()
+            assert member.name == 'manifest.json' and member.isfile() and member.size == 2 ** 30
+        assert os.path.getsize(tmp_path / 'a.tar') < 16 * 1024
+        with pytest.raises(EngineError, match="not a valid save file: no manifest.json"):
+            save_format.read_archive(str(tmp_path / 'a.tar'))
+
+    @pytest.mark.parametrize('pax', [False, True])
+    def test_the_files_of_a_machine_that_tell_a_size_of_their_own(self, tmp_path, pax):
+        self.sparse(tmp_path / 'sparse.tar', 'images/r.diff.tar', pax)
+        plain = archive(tmp_path / 'a.tar', {'save_mode': 'diff', 'machines': [self.machine()]})
+        with tarfile.open(plain, 'r:') as tar:
+            (manifest,) = tar.getmembers()
+            end = manifest.offset_data + (manifest.size + 511) // 512 * 512
+        # the manifest, then the sparse member as it is in its own archive
+        (tmp_path / 'a.tar').write_bytes(Path(plain).read_bytes()[:end] + (tmp_path / 'sparse.tar').read_bytes())
+        with tarfile.open(tmp_path / 'a.tar') as tar:
+            assert tar.getnames() == ['manifest.json', 'images/r.diff.tar']
+            assert tar.getmember('images/r.diff.tar').size == 2 ** 30
+        with pytest.raises(EngineError, match="not a valid save file: the files of machine 'r' are not a file"):
+            save_format.read_archive(str(tmp_path / 'a.tar'))
+
+    def test_a_manifest_nested_too_deep(self, tmp_path):
+        data = b'[' * 200000 + b']' * 200000
+        with tarfile.open(tmp_path / 'a.tar', 'w') as tar:
+            info = tarfile.TarInfo('manifest.json')
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        with pytest.raises(EngineError, match="not a valid save file"):
+            save_format.read_archive(str(tmp_path / 'a.tar'))
+
+    def test_a_manifest_that_is_not_text(self, tmp_path):
+        with tarfile.open(tmp_path / 'a.tar', 'w') as tar:
+            info = tarfile.TarInfo('manifest.json')
+            info.size = 4
+            tar.addfile(info, io.BytesIO(b'\xff\xfe{}'))
+        with pytest.raises(EngineError, match="not a valid save file"):
+            save_format.read_archive(str(tmp_path / 'a.tar'))
+
+
+class TestRepository:
+    @pytest.mark.parametrize('image, repository', [
+        ('sysreseval/base13:1.38', 'sysreseval/base13'), ('sysreseval/base13', 'sysreseval/base13'),
+        ('docker.io/sysreseval/base13:1.38', 'sysreseval/base13'), ('debian:13', 'debian'), ('debian', 'debian'),
+        ('docker.io/library/debian:13', 'debian'),
+        ('registry.example:5000/a/b:1', 'registry.example:5000/a/b'), ('registry.example:5000/a/b', 'registry.example:5000/a/b'),
+        ('sysreseval/base13@sha256:' + 'a' * 64, 'sysreseval/base13'),
+        ('sysreseval/base13:1.38@sha256:' + 'a' * 64, 'sysreseval/base13'),
+        ('registry.example:5000/a/b@sha256:' + 'a' * 64, 'registry.example:5000/a/b'),
+        ('kathara_save_abc:router', 'kathara_save_abc'),
+    ])
+    def test_an_image_without_its_version(self, image, repository):
+        assert save_format.repository_of(image) == repository
+
+    @pytest.mark.parametrize('one, other', [
+        ('sysreseval/base13:1.38', 'sysreseval/base12:1.38'), ('sysreseval/base13:1.38', 'sysreseval/base13x:1.38'),
+        ('sysreseval/base13:1.38', 'other/base13:1.38'), ('sysreseval/base13:1.38', 'base13:1.38'),
+        ('sysreseval/base13:1.38', 'registry.example/sysreseval/base13:1.38'),
+        ('sysreseval/base13:1.38', 'Sysreseval/base13:1.38'), ('debian:13', 'debian13'),
+    ])
+    def test_two_repositories(self, one, other):
+        assert save_format.repository_of(one) != save_format.repository_of(other)
+
+
+class TestRestoredImageName:
+    def test_the_name_of_the_fork(self):
+        """`kathara_save_<hash>:<machine>`, the hash as the fork writes it in a repository."""
+        assert save_format.restored_image_name('dZSd69x67BCKad6pcYNwwA', 'router') == \
+            'kathara_save_dzsd69x67bckad6pcynwwa:router'
+        assert save_format.restored_image_name('fake-lab-hash-1234', 'pc1') == 'kathara_save_fakelabhash1234:pc1'
+
+
+class TestWriteChecked:
+    """The archive an engine restores from: written by SRE from what it read in a save file."""
+    FOREIGN = 'sysreseval/base13:1.20'
+
+    @pytest.fixture
+    def source(self, tmp_path):
+        """An archive as a student may write it: beside what a save holds, an image to load
+        under a name of the site, files for the lab, keys of its own, a machine too many."""
+        self.diffs = {'r': Path(diff_tar(tmp_path / 'r.tar', [('root/a', 'file', b'a\n')])).read_bytes(),
+                      'pc1': Path(diff_tar(tmp_path / 'pc1.tar')).read_bytes(),
+                      'ghost': Path(diff_tar(tmp_path / 'ghost.tar', [('root/g', 'file', b'g')])).read_bytes()}
+        manifest = {'save_format_version': 7, 'save_mode': 'diff', 'more': {'of': 'the file'},
+                    'lab': {'name': 'theirs', 'hash': 'THEIRS', 'general_options': {'privileged_machines': True}},
+                    'links': [{'name': 'A'}],
+                    'machines': [
+                        {'name': 'r', 'meta': {'image': 'sysreseval/base13:1.38', 'privileged': True},
+                         'interfaces': [{'link': 'A'}], 'original_image': self.FOREIGN,
+                         'deletions': ['/etc/motd', '/etc/../etc/issue'], 'more': 1},
+                        {'name': 'pc1', 'meta': {'image': 'sysreseval/base13:1.38'}, 'original_image': IMAGE},
+                        {'name': 'nodiff', 'meta': {'image': 'x'}, 'original_image': IMAGE},
+                        {'name': 'ghost', 'meta': {'image': 'x'}, 'original_image': 'debian:13'}]}
+        return archive(tmp_path / 'kathara.tar', manifest, [
+            ('images/r.diff.tar', self.diffs['r']), ('images/site.tar', b'an image to load'),
+            ('images/pc1.diff.tar', self.diffs['pc1']), ('lab/shared.startup', b'echo theirs'),
+            ('images/ghost.diff.tar', self.diffs['ghost']), ('images/r.tar', b'another image'),
+            ('lab/r.startup', b'echo theirs'), ('anything', b'else')])
+
+    def checked(self, source, tmp_path, lab_machines=('r', 'pc1', 'nodiff'), lab_hash='New-Hash_42'):
+        mode, machines = save_format.read_archive(source)
+        assert mode == 'diff'
+        out = str(tmp_path / 'checked.tar')
+        save_format.write_checked(source, out, lab_hash,
+                                  {name: saved for name, saved in machines.items() if name in lab_machines})
+        return out
+
+    def test_the_manifest_is_written_from_what_was_read(self, source, tmp_path):
+        out = self.checked(source, tmp_path)
+        with tarfile.open(out, 'r:') as tar:
+            written = json.loads(tar.extractfile('manifest.json').read())
+        assert written == {
+            'save_format_version': 1,
+            'lab': {'name': 'reconstructed_lab', 'hash': 'New-Hash_42', 'description': None, 'version': None,
+                    'author': None, 'email': None, 'web': None, 'general_options': {}, 'global_machine_metadata': {}},
+            'machines': [
+                {'name': 'nodiff', 'meta': {'image': 'kathara_save_newhash42:nodiff'}, 'interfaces': [],
+                 'original_image': IMAGE, 'deletions': []},
+                {'name': 'pc1', 'meta': {'image': 'kathara_save_newhash42:pc1'}, 'interfaces': [],
+                 'original_image': IMAGE, 'deletions': []},
+                {'name': 'r', 'meta': {'image': 'kathara_save_newhash42:r'}, 'interfaces': [],
+                 'original_image': self.FOREIGN, 'deletions': ['/etc/issue', '/etc/motd']}],
+            'links': [],
+            'save_mode': 'diff'}
+
+    def test_no_name_of_the_file_is_one_an_image_is_built_under(self, source, tmp_path):
+        """A fork of before 2026-11-23 builds the image of a restored machine under `meta.image`."""
+        out = self.checked(source, tmp_path)
+        with tarfile.open(out, 'r:') as tar:
+            machines = json.loads(tar.extractfile('manifest.json').read())['machines']
+        assert [machine['meta'] for machine in machines] == [
+            {'image': save_format.restored_image_name('New-Hash_42', machine['name'])} for machine in machines]
+        assert not [machine for machine in machines if 'sysreseval' in machine['meta']['image']]
+
+    def test_the_members_are_the_manifest_and_the_diffs_of_the_machines(self, source, tmp_path):
+        out = self.checked(source, tmp_path)
+        with open(out, 'rb') as f:
+            assert f.read(13) == b'manifest.json'       # a plain tar, the manifest first
+        with tarfile.open(out, 'r:') as tar:
+            assert tar.getnames() == ['manifest.json', 'images/pc1.diff.tar', 'images/r.diff.tar']
+            assert all(member.type == tarfile.REGTYPE and member.mode == 0o644 and member.uid == 0
+                       and member.uname == '' and not member.pax_headers for member in tar.getmembers())
+            assert tar.extractfile('images/r.diff.tar').read() == self.diffs['r']
+            assert tar.extractfile('images/pc1.diff.tar').read() == self.diffs['pc1']
+
+    def test_only_the_machines_asked_for(self, source, tmp_path):
+        out = self.checked(source, tmp_path, lab_machines=('pc1',))
+        with tarfile.open(out, 'r:') as tar:
+            assert tar.getnames() == ['manifest.json', 'images/pc1.diff.tar']
+            assert [m['name'] for m in json.loads(tar.extractfile('manifest.json').read())['machines']] == ['pc1']
+
+    def test_no_machine_at_all(self, source, tmp_path):
+        out = self.checked(source, tmp_path, lab_machines=())
+        assert save_format.read_archive(out) == ('diff', {})
+        with tarfile.open(out, 'r:') as tar:
+            assert tar.getnames() == ['manifest.json']
+
+    def test_it_reads_as_what_was_asked(self, source, tmp_path):
+        out = self.checked(source, tmp_path)
+        assert save_format.read_archive(out) == ('diff', {
+            'r': SavedMachine(self.FOREIGN, ['/etc/issue', '/etc/motd'], True),
+            'pc1': SavedMachine(IMAGE, [], True), 'nodiff': SavedMachine(IMAGE, [], False)})
+
+    def test_the_fork_reads_it(self, source, tmp_path):
+        out = self.checked(source, tmp_path)
+        assert fork_reads(out, {'r', 'pc1', 'nodiff', 'another'}) == {
+            'r': (self.FOREIGN, ['/etc/issue', '/etc/motd'], self.diffs['r']),
+            'pc1': (IMAGE, [], self.diffs['pc1']), 'nodiff': (IMAGE, [], None)}
+
+    def test_a_new_file_that_nobody_else_reads(self, source, tmp_path):
+        out = self.checked(source, tmp_path)
+        assert stat.S_IMODE(os.stat(out).st_mode) == 0o600
+
+    def test_never_written_over_what_is_there(self, source, tmp_path):
+        _, machines = save_format.read_archive(source)
+        (tmp_path / 'theirs').write_bytes(b'kept')
+        for there in ('file', 'link'):
+            out = tmp_path / f'out-{there}.tar'
+            if there == 'file':
+                out.write_bytes(b'kept')
+            else:
+                os.symlink(tmp_path / 'theirs', out)
+            with pytest.raises(EngineError, match="not a valid save file: its files cannot be read"):
+                save_format.write_checked(source, str(out), 'h', machines)
+            assert (tmp_path / 'theirs').read_bytes() == b'kept' and (out.is_symlink() or out.read_bytes() == b'kept')
+
+    def test_the_files_of_a_machine_that_are_gone(self, source, tmp_path):
+        """What is written is what is in the archive when it is written: a machine whose diff
+        was there when the archive was read and is not any more ends the restore."""
+        _, machines = save_format.read_archive(source)
+        other = archive(tmp_path / 'other.tar', {'save_mode': 'diff', 'machines': []},
+                        [('images/pc1.diff.tar', self.diffs['pc1'])])
+        with pytest.raises(EngineError, match="not a valid save file: the files of machine 'r' are not there"):
+            save_format.write_checked(other, str(tmp_path / 'out.tar'), 'h',
+                                      {name: machines[name] for name in ('r', 'pc1')})
+
+    def test_an_archive_cut_short(self, source, tmp_path):
+        _, machines = save_format.read_archive(source)
+        with tarfile.open(source, 'r:') as tar:
+            cut = tar.getmember('images/r.diff.tar').offset_data + 100
+        short = tmp_path / 'short.tar'
+        short.write_bytes(Path(source).read_bytes()[:cut])
+        with pytest.raises(EngineError, match="not a valid save file"):
+            save_format.write_checked(str(short), str(tmp_path / 'out.tar'), 'h', {'r': machines['r']})
+
+    def test_a_source_that_is_a_link_or_compressed(self, source, tmp_path):
+        _, machines = save_format.read_archive(source)
+        os.symlink(source, tmp_path / 'link.tar')
+        with pytest.raises(EngineError, match="not a valid save file"):
+            save_format.write_checked(str(tmp_path / 'link.tar'), str(tmp_path / 'out1.tar'), 'h', machines)
+        with open(source, 'rb') as plain, gzip.open(tmp_path / 'gz.tar', 'wb') as packed:
+            shutil.copyfileobj(plain, packed)
+        with pytest.raises(EngineError, match="not a valid save file"):
+            save_format.write_checked(str(tmp_path / 'gz.tar'), str(tmp_path / 'out2.tar'), 'h', machines)
+
+    def test_no_descriptor_is_left_open(self, source, tmp_path):
+        before = set(os.listdir('/dev/fd'))
+        self.checked(source, tmp_path)
+        _, machines = save_format.read_archive(source)
+        with pytest.raises(EngineError):
+            save_format.write_checked(source, str(tmp_path / 'checked.tar'), 'h', machines)     # it is there
+        with pytest.raises(EngineError):
+            save_format.read_archive(str(tmp_path / 'nothing'))
+        assert set(os.listdir('/dev/fd')) == before
+
+    @pytest.mark.parametrize('kept', ['kathara_save_docker.tar.gz', 'kathara_save_podman.tar.gz'])
+    def test_an_archive_of_each_engine_goes_through(self, tmp_path, kept):
+        """What an engine reads in the archive written for it is what it read in the save."""
+        saved = tmp_path / 'kathara.tar'
+        with gzip.open(Path(__file__).parent / 'data' / kept) as packed, open(saved, 'wb') as plain:
+            shutil.copyfileobj(packed, plain)
+        mode, machines = save_format.read_archive(str(saved))
+        assert mode == 'diff' and set(machines) == {'router', 'client'}
+        out = str(tmp_path / 'checked.tar')
+        save_format.write_checked(str(saved), out, 'h', machines)
+        assert save_format.read_archive(out) == (mode, machines)
+        assert fork_reads(out, set(machines)) == fork_reads(str(saved), set(machines))
+        assert fork_reads(out, {'router'})['router'][1] == ['/etc/issue.net']
 
 
 class TestDiffMembers:

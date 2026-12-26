@@ -162,6 +162,13 @@ class TestParsing:
     def test_restore_without_the_option(self, sre_cli):
         assert sre_cli(['restore', 'p.sre']).args.instructor_mode is False
 
+    def test_restore_of_a_file_that_holds_whole_images(self, sre_cli):
+        result = sre_cli(['restore', '--full-images', 'p.sre'])
+        assert result.code == 0 and result.events[-1] == 'action_restore'
+        assert result.args.full_images is True and result.args.save_file == 'p.sre'
+        for argv in (['restore', 'p.sre'], ['restore', '-'], ['restore', '--store', 'an-id']):
+            assert sre_cli(argv).args.full_images is False
+
     def test_the_saved_projects_of_the_web_site(self, sre_cli):
         """`sre save --store`, `sre restore --store ID`, `sre saves list | delete ID`."""
         result = sre_cli(['save', '--store', '--comment', 'before exercise 3', 'p'])

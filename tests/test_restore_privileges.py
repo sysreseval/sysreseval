@@ -33,7 +33,8 @@ from SRE.engine.base import MachineIds
 from SRE.engine.kathara_engine import KatharaEngine
 
 from test_functional import (  # noqa: F401  (functional_env, save_restore_env: fixtures)
-    _data_value, _lab_copy, _project_dirs, functional_env, save_restore_env)
+    _data_value, _lab_copy, _project_dirs, _with_machines_archive, _write_machines_archive, functional_env,
+    save_restore_env)
 
 # the ids of the host that belong to the accounts that run machines, in the files of these tests
 SUBORDINATE = "root:100000:65536\n{sre}:20000000:1000000\n{kvm}:196608:65536\nsomebody:300000:65536\n"
@@ -452,6 +453,98 @@ class TestWhereRootIsGivenUpBeforeALab:
             self.restore(apart, from_a_file_of_the_user=True)
         assert ended.value.code == 1 and restore_cmd.NO_LOCAL_RESTORE in capfd.readouterr().err
         assert apart.made == []
+        _nothing_is_left(apart)
+
+    # -- the archive of the machines: read, and written again for the engine, where the lab runs --
+
+    def noting(self, tmp_path):
+        """Have the engine note, where it runs, the archive it is given; the file it writes."""
+        from SRE.engine import kathara_engine
+        engine = kathara_engine.Kathara.get_instance()
+        deploying, noted, command = engine.restore_lab.side_effect, tmp_path / 'given', os.getpid()
+
+        def restore_lab(archive_path, lab=None, **kwargs):
+            import tarfile
+            with tarfile.open(archive_path, 'r:') as tar:
+                noted.write_text(json.dumps({
+                    'name': os.path.basename(archive_path), 'names': tar.getnames(),
+                    'machines': json.loads(tar.extractfile('manifest.json').read())['machines'],
+                    'by': 'the command' if os.getpid() == command else 'a child',
+                    'beside': sorted(os.listdir(os.path.dirname(archive_path)))}))
+            return deploying(archive_path, lab=lab, **kwargs)
+        engine.restore_lab.side_effect = restore_lab
+        return noted
+
+    def with_machines(self, here, monkeypatch, mock_sre_args, **archive):
+        """The save file with another archive of its machines, to restore in user mode: its lab
+        is then one of the lab directory (a student restores no other)."""
+        import io
+        inner = io.BytesIO()
+        _write_machines_archive(inner, **archive)
+        here.file.write_bytes(_with_machines_archive(here.file.read_bytes(), inner.getvalue()))
+        monkeypatch.setattr(params, 'lab_dir', str(here.file.parent / 'labs'))
+        mock_sre_args.user = True
+
+    def test_the_engine_is_given_an_archive_written_by_the_lab_part(self, apart, tmp_path, monkeypatch, mock_sre_args):
+        noted = self.noting(tmp_path)
+        self.with_machines(apart, monkeypatch, mock_sre_args, more_members=[
+            ('images/site.tar', b'an image to load'), ('lab/shared.startup', b'echo theirs')])
+        self.restore(apart)
+        given = json.loads(noted.read_text())
+        assert given['by'] == 'a child'
+        assert given['name'] == 'machines.checked.tar' and params.save_kathara_name not in given['beside']
+        assert given['names'] == ['manifest.json', 'images/client.diff.tar', 'images/router.diff.tar']
+        assert [(machine['name'], machine['original_image'], machine['meta']) for machine in given['machines']] == [
+            (name, params.default_docker_image, {'image': f'kathara_save_fakelabhash1234:{name}'})
+            for name in ('client', 'router')]
+        assert list(Path(params.save_tmp_dir).iterdir()) == []
+
+    @pytest.mark.parametrize('save_mode', ['full', None])
+    def test_whole_images_end_the_restore_before_the_project_has_a_name(self, apart, tmp_path, monkeypatch,
+                                                                        mock_sre_args, capfd, save_mode):
+        noted = self.noting(tmp_path)
+        self.with_machines(apart, monkeypatch, mock_sre_args, save_mode=save_mode,
+                           more_members=[('images/router.tar', b'the image of the router')])
+        with pytest.raises(SystemExit) as ended:
+            self.restore(apart)
+        assert ended.value.code == 1 and restore_cmd.WHOLE_IMAGES_NEED_PRIVILEGES in capfd.readouterr().err
+        assert apart.made == [] and apart.steps() == ['root given up for good', 'import'] and not noted.exists()
+        _nothing_is_left(apart)
+
+    def test_whole_images_a_privileged_caller_did_not_ask_for(self, apart, tmp_path, monkeypatch, mock_sre_args,
+                                                             capfd):
+        noted = self.noting(tmp_path)
+        self.with_machines(apart, monkeypatch, mock_sre_args, save_mode='full')
+        mock_sre_args.user = False
+        with pytest.raises(SystemExit) as ended:
+            self.restore(apart)
+        assert ended.value.code == 1 and restore_cmd.WHOLE_IMAGES_NEED_THE_OPTION in capfd.readouterr().err
+        assert apart.made == [] and not noted.exists()
+        _nothing_is_left(apart)
+        self.restore(apart, full_images=True)
+        assert json.loads(noted.read_text())['name'] == params.save_kathara_name
+
+    def test_an_image_that_is_not_the_one_of_the_lab_ends_the_restore(self, apart, tmp_path, monkeypatch,
+                                                                      mock_sre_args, capfd):
+        """Known once the lab has built its machines, that is after the command made the two
+        directories of the project: they are removed."""
+        noted = self.noting(tmp_path)
+        self.with_machines(apart, monkeypatch, mock_sre_args, machines={
+            'router': ('debian:13', [], {'root/x': b'x'}), 'client': (params.default_docker_image, [], {})})
+        with pytest.raises(SystemExit) as ended:
+            self.restore(apart)
+        said = capfd.readouterr().err
+        assert ended.value.code == 1 and "another image than the one of the lab for machine 'router'" in said
+        assert len(apart.made) == 2 and 'deploy' not in apart.steps() and not noted.exists()
+        _nothing_is_left(apart)
+
+    def test_an_archive_that_cannot_be_read_ends_the_restore(self, apart, tmp_path, monkeypatch, mock_sre_args, capfd):
+        noted = self.noting(tmp_path)
+        apart.file.write_bytes(_with_machines_archive(apart.file.read_bytes(), b'not a tar at all' * 100))
+        with pytest.raises(SystemExit) as ended:
+            self.restore(apart)
+        assert ended.value.code == 1 and "not a valid save file" in capfd.readouterr().err
+        assert apart.made == [] and not noted.exists()
         _nothing_is_left(apart)
 
     # -- a lab part that asks for what a restore never asks: the requests are sent by the test --

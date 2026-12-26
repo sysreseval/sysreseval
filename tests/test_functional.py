@@ -885,16 +885,62 @@ class Grade:
 
 
 def _write_fake_kathara_tar(archive_path, **_kwargs):
-    """Stand-in for Kathara.save_lab(): write a minimal save archive with a manifest."""
-    manifest = {"save_mode": "diff", "machines": [
-        {"name": "router", "meta": {"image": "kathara_save_h:router"}},
-        {"name": "client", "meta": {"image": "kathara_save_h:client"}},
-    ]}
-    with tarfile.open(archive_path, 'w') as tar:
-        payload = json.dumps(manifest).encode()
-        info = tarfile.TarInfo('manifest.json')
-        info.size = len(payload)
-        tar.addfile(info, io.BytesIO(payload))
+    """Stand-in for Kathara.save_lab(): the archive the fork writes for the two machines of the
+    fixture lab, each saved from the image the lab gives it, with one file changed."""
+    _write_machines_archive(archive_path)
+
+
+def _diff_bytes(files):
+    """The bytes of the diff of a machine: a tar of *files* (`{name from /: bytes}`)."""
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode='w') as tar:
+        for name, content in sorted(files.items()):
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            tar.addfile(info, io.BytesIO(content))
+    return out.getvalue()
+
+
+def _write_machines_archive(archive_path, machines=None, save_mode='diff', more_members=(), more_keys=None):
+    """Write the archive of the machines of a save as the fork does, in the file *archive_path*
+    (a path or an open file).  *machines*: `{name: (image
+    it was saved from, deletions, {file: bytes} of its diff or None for no diff)}`, by default
+    the two machines of the fixture lab; *save_mode* `None` leaves the key out; *more_members*:
+    `(name, bytes)` members added after the others; *more_keys*: keys added to the manifest."""
+    if machines is None:
+        machines = {name: (params.default_docker_image, [], {f'root/{name}.txt': name.encode()})
+                    for name in ('router', 'client')}
+    manifest = {"save_format_version": 1, "lab": {"name": "reconstructed_lab", "hash": "h"},
+                "machines": [{"name": name, "meta": {"image": f"kathara_save_h:{name}"}, "interfaces": [],
+                              "original_image": image, "deletions": list(deletions)}
+                             for name, (image, deletions, _) in sorted(machines.items())],
+                "links": []}
+    if save_mode is not None:
+        manifest["save_mode"] = save_mode
+    manifest.update(more_keys or {})
+    members = [('manifest.json', json.dumps(manifest, indent=2).encode())]
+    members += [(f'images/{name}.diff.tar', _diff_bytes(files))
+                for name, (_, _, files) in sorted(machines.items()) if files is not None]
+    where = {'fileobj': archive_path} if hasattr(archive_path, 'write') else {'name': archive_path}
+    with tarfile.open(mode='w', **where) as tar:
+        for name, payload in members + list(more_members):
+            info = tarfile.TarInfo(name)
+            info.size = len(payload)
+            tar.addfile(info, io.BytesIO(payload))
+
+
+def _with_machines_archive(save_file: bytes, inner: bytes) -> bytes:
+    """The save file *save_file* (not encrypted) with *inner* as the archive of its machines."""
+    magic, header, payload = save_file.split(b'\n', 2)
+    out = io.BytesIO()
+    with tarfile.open(fileobj=io.BytesIO(payload), mode='r|') as source, tarfile.open(fileobj=out, mode='w|') as target:
+        for member in source:
+            if member.name == params.save_kathara_name:
+                member.size = len(inner)
+                target.addfile(member, io.BytesIO(inner))
+            else:
+                target.addfile(member, source.extractfile(member) if member.isfile() else None)
+    return magic + b'\n' + header + b'\n' + out.getvalue()
 
 
 @pytest.fixture
@@ -1073,7 +1119,7 @@ class TestSaveRestore:
         assert (new_proj / '.private' / 'srelab').resolve() == _LAB_PATH.resolve()
         assert (new_proj / '.private' / 'user_public_dir').resolve().is_dir()
         call = _engine.Kathara.get_instance().restore_lab.call_args
-        assert call.args[0].endswith(params.save_kathara_name)
+        assert os.path.basename(call.args[0]) != params.save_kathara_name     # never the archive of the file
         assert call.kwargs['lab'] is not None
         assert states == [params.restore_state_name]
 

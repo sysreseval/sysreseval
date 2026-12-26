@@ -905,6 +905,9 @@ msgstr ""
 msgid "restore the project in instructor mode (privileged only)"
 msgstr "restaurer le projet en mode enseignant (privilégiés uniquement)"
 
+msgid "accept a save file that holds whole images, which are put in the image store of this host under the names the file gives them (privileged only)"
+msgstr "accepter un fichier de sauvegarde qui contient des images complètes, lesquelles sont placées dans le dépôt d'images de cette machine sous les noms que le fichier leur donne (privilégiés uniquement)"
+
 msgid "container engine of the project, among those this host allows and the lab accepts (privileged only; by default the first engine of the host that the lab accepts)"
 msgstr "moteur de conteneurs du projet, parmi ceux que cette machine autorise et que le lab accepte (privilégiés uniquement ; par défaut le premier moteur de la machine que le lab accepte)"
 

@@ -73,14 +73,14 @@ Saves a running project into a single save file (`.sre`): the filesystem of ever
 | Option | Description |
 |--------|-------------|
 | `-o` / `--output <file>` | Write the save file here instead of stdout (privileged only). |
-| `--full-images` | Store full committed device images instead of filesystem diffs — self-contained but large (privileged only; not with the Podman engine). |
+| `--full-images` | Store full committed device images instead of filesystem diffs — self-contained but large (privileged only; not with the Podman engine). Such a file is restored by a privileged caller only, with `sre restore --full-images`. |
 | `--store` | Save into the saved projects of the web site instead of a file (see [`sre saves`](#sre-saves-list--delete-id)); prints the new saved project as one line of JSON. Not with `-o` nor `--full-images`. |
 | `--comment <text>` | With `--store`: a comment kept with the saved project (100 characters). |
 | `--owner <login>` | With `--store`: whose saved project it is (privileged only; by default the owner of the project). |
 
 In user mode (`--user`, i.e. from the GUI) the file is always written to stdout. When the lab defines `save_key`, the payload is encrypted. See [Save file format](internals.md#save-file-format).
 
-### `sre restore [--instructor-mode] [--engine <engine>] <save_file | ->`
+### `sre restore [--instructor-mode] [--engine <engine>] [--full-images] <save_file | ->`
 
 Restores a save file as a **new** running project (fresh timestamp, current user): loads the lab module named in the header (`allow_save_restore` required), recreates the project directories and copies the saved project files back, rebuilds the Kathara lab from the restored `data.json` (fresh host ports, X11 cookie, volumes, `/shared`), redeploys the containers from the saved filesystems (`Kathara.restore_lab(…, lab=…)`, or the Podman engine itself, which puts the files back before the first process of each machine; same `pull`/`deploy` progress events as `start`), refreshes `exetests.py`, applies the lab's `restore` state and writes `info.json`. On failure everything created so far is rolled back.
 
@@ -89,6 +89,11 @@ Restores a save file as a **new** running project (fresh timestamp, current user
 `--instructor-mode` (privileged only) puts the new project in instructor mode. A save file never carries the mode: without the option the restored project is a normal one, whatever the saved project was.
 
 A lab that names a script to adjust its parameters (`adjust_parameters`) has it run again for the new project, told that it is a restore: a save file is the student's to write, so the parameters of the saved project are not taken from it. The attributes it answers are those of the new project; the flavor stays the one of the saved data. A script that cannot be used refuses the restore, as it refuses a start.
+
+**The machines of a save file.** A save file may have been written by somebody else than `sre save`. The restore therefore reads the archive of its machines itself, before the new project has a name, and the container engine is given an archive the restore wrote from what it read: the machines of the lab and, for each, the image it was saved from, the files it had deleted and the files it had changed. Whatever else the file holds stays behind, and a file that is not what `sre save` writes ends the restore with `not a valid save file: …`, nothing started.
+
+- **Whole images.** A file made by `sre save --full-images` is refused in user mode (`this save file holds whole images: restoring it requires privileges`), and a privileged caller must ask for it with `--full-images` (privileged only, not with `--store`): the engine loads those images into the image store of the host under the names the file gives them, and such a name may be one the labs of the site use. Give that option only for a file you saved yourself.
+- **The image of a machine.** In user mode each machine must have been saved from an image of the repository of the image its lab gives it (`sysreseval/base13` for `sysreseval/base13:1.38`). The version is the one of the file: a project saved before the image of its lab got a new version, or on another host of a pool, is restored on the image it was saved from, fetched when the host lacks it. A file that names an image of another repository is refused (`this save file was made with another image than the one of the lab for machine 'r1' (…): restoring it requires privileges`); a privileged caller restores it.
 
 `--store <id>` restores one of the saved projects of the web site instead of a save file (see [`sre saves`](#sre-saves-list--delete-id)); `--owner <login>` (privileged only) names whose.
 
