@@ -168,6 +168,21 @@ def _en(text):
     return text.resolve('en') if hasattr(text, 'resolve') else str(text)
 
 
+def _fr(text):
+    return text.resolve('fr') if hasattr(text, 'resolve') else str(text)
+
+
+# what is not prose in a text: the fences, the code spans, then the messages of the programs, in italics
+_CODE_RE = re.compile(r'```.*?```|`[^`]*`|(?<!\*)\*[^*\n]+\*(?!\*)', re.S)
+# some of the commonest English words, none of which the French of this lab uses
+_ENGLISH_RE = re.compile(r'\b(?:the|and|with|which|this|that|are|is|of|to|for|when|from)\b')
+
+
+def _english_left(french):
+    """The lines of a French text that read as English, outside its code and the messages it quotes."""
+    return [line.strip() for line in _CODE_RE.sub(' ', french).splitlines() if _ENGLISH_RE.search(line)]
+
+
 def _word(value, text):
     """*value* as a whole word of *text*: 10.0.0.5 is not in 10.0.0.52, nor `lea` in `realm leave`."""
     return re.search(rf'(?<![\w.]){re.escape(str(value))}(?![\w])', text) is not None
@@ -179,9 +194,10 @@ def _word(value, text):
 
 
 class TestModule:
-    def test_english_first(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
+    def test_english_first_with_its_french(self, lab):
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
         assert _en(lab.title) == 'Active Directory with Samba: a domain, its members, a second controller'
+        assert _fr(lab.title) == 'Active Directory avec Samba : un domaine, ses membres, un second contrôleur'
 
     def test_engines(self, lab):
         """The sysvol needs the security.* attributes: a rootless machine cannot write them."""
@@ -356,6 +372,14 @@ class TestStates:
         assert not lab.NetScheme.get_user_allowed_states()
         for state in sorted(mine):
             assert _en(getattr(lab.NetScheme, state)._sre_state_description), state
+
+    def test_the_states_are_described_in_french(self, lab):
+        description = lab.NetScheme.solve_part6._sre_state_description
+        assert _en(description) == 'Part 6: solution (the three tickets)'
+        assert _fr(description) == "Partie 6 : solution (les trois demandes d'assistance)"
+        for state in sorted(STATE_MACHINES) + ['final']:
+            description = getattr(lab.NetScheme, state)._sre_state_description
+            assert _fr(description) != _en(description) and not _english_left(_fr(description)), state
 
     @pytest.mark.parametrize('state', sorted(STATE_MACHINES))
     def test_a_solve_state_works_on_its_own_machines(self, ns, state):
@@ -602,6 +626,36 @@ class TestTexts:
             for level in (1, 2, 3):
                 assert text.count(f'**Hint {level}.**') == 1, (_en(q.title), level)
 
+    def test_the_french_hints_have_their_label(self, questions):
+        assert hint_levels(_fr(questions[0].description)) == []
+        for q in questions[1:]:
+            text = _fr(q.description)
+            assert hint_levels(text) == [1, 2, 3], _en(q.title)
+            for level in (1, 2, 3):
+                assert text.count(f'**Indice {level}.**') == 1, (_en(q.title), level)
+            assert '**Hint ' not in text and has_solution(text), _en(q.title)
+
+    def test_no_english_is_left_in_the_french_of_a_question(self, questions):
+        """The French of each question as an instructor reads it (the task, the three hints, the solution):
+        another text than the English one, and outside its code no line that reads as English."""
+        for q in questions:
+            assert _fr(q.title) != _en(q.title), _en(q.title)
+            assert _fr(q.description) != _en(q.description), _en(q.title)
+            assert _english_left(_fr(q.title)) == [] and _english_left(_fr(q.description)) == [], _en(q.title)
+        french = [_fr(q.title) for q in questions]
+        assert [title.split('.')[0] for title in french[1:]] == ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
+        assert french[7] == 'VII. Bonus : une page sans mot de passe'
+        assert _english_left(_en(questions[1].description)) != []         # the check does see English
+
+    def test_the_french_course(self, lab, data, tmp_pub_dir):
+        """The course in French: the same sections in the same order, and no English left outside its code."""
+        text, numbering = resolve_informations(_scheme(lab, data).informations)
+        assert list(numbering.targets('fr')) == list(numbering.targets('en'))
+        french = _fr(text)
+        assert french != _en(text) and len(french) > 20000
+        assert _english_left(french) == []
+        assert '@@' not in markdown_to_html(french)
+
     def test_a_student_is_shown_the_levels_taken_only(self, questions):
         for q in questions[1:]:
             text = _en(q.description)
@@ -709,10 +763,11 @@ class TestTexts:
                       permit=lab.realm_permit(data, data.kiosk_group), user=data.blocked_user, group=data.kiosk_group,
                       password=data.passwords[data.blocked_user])
         for fault, wanted in needles.items():
-            text = _en(getattr(lab, text_of)(_with(data, **{field: fault})))
-            assert text.count('```') == 2, fault                     # one block of commands to run as written
-            for needle in wanted:
-                assert needle.format(**values) in text, (fault, needle)
+            for read in (_en, _fr):
+                text = read(getattr(lab, text_of)(_with(data, **{field: fault})))
+                assert text.count('```') == 2, fault                 # one block of commands to run as written
+                for needle in wanted:
+                    assert needle.format(**values) in text, (fault, needle)
 
 
 # ---------------------------------------------------------------------------

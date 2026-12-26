@@ -379,7 +379,8 @@
       "en"
     ],
     "samba-ad.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "scan-hardening.py": [
       "fr",
@@ -760,7 +761,8 @@
     "fr": "Services de fichiers : Samba, FTP et TFTP / PXE"
   },
   "samba-ad.py": {
-    "en": "Active Directory with Samba: a domain, its members, a second controller"
+    "en": "Active Directory with Samba: a domain, its members, a second controller",
+    "fr": "Active Directory avec Samba : un domaine, ses membres, un second contrôleur"
   },
   "mail1.py": {
     "en": "SMTP and IMAP: electronic mail with Postfix",
