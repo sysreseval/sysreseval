@@ -1,0 +1,323 @@
+#!/usr/bin/env python3
+"""List the SRE images: their version, what they are built from and how many projects use them.
+
+usage: list-images [LAB_DIR]
+
+One line per image of IMAGES in images/Makefile, then one per image that a project uses and that is
+not built from images/ (a former name such as routing-frr, an image from elsewhere):
+
+* VERSION: the version images/Makefile gives the image (scripts/check-hub-images compares it with
+  params.py and Docker Hub); for an image that is not in images/, the tag the projects name;
+* DEPENDS ON: the images it is built from, the nearest first (the FROM lines of its Dockerfile), then
+  those that only serve a build stage: (build: ...);
+* DEPENDENTS: how many images of images/ are built from it, directly or through another one;
+* PROJECTS: how many projects have at least one machine on this very image: a project on web13 does
+  not count for init13, which web13 is built from.
+
+LAB_DIR is the directory whose projects are counted, with everything below it, drafts and hidden labs
+included (default: lab/ of this tree).  A lab file reached under several names (symbolic links)
+counts once.
+
+The lab files are imported and their network is built, without any container, as `sre make-titles`
+does: use it on labs you trust.  A lab that cannot be built here is counted for the images its
+source names, with a warning.
+
+exit status: 0, or 2 when LAB_DIR, images/Makefile or a Dockerfile cannot be read.
+"""
+from __future__ import annotations
+
+import argparse
+import contextlib
+import importlib.machinery
+import importlib.util
+import io
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+IMAGES_DIR = ROOT / "images"
+SRC_DIR = ROOT / "src"
+LIB_DIR = ROOT / "lib"
+DEFAULT_LAB_DIR = ROOT / "lab"
+VENV_DIR = ROOT / "venv"
+CHECK_HUB_IMAGES = ROOT / "scripts" / "check-hub-images"
+
+EXIT_OK = 0
+EXIT_ERROR = 2
+
+HEADER = ("IMAGE", "VERSION", "DEPENDS ON", "DEPENDENTS", "PROJECTS")
+NUMBER_COLUMNS = (3, 4)
+NOT_BUILT_HERE = "- (not in images/)"
+
+_RE_ARG = re.compile(r"^ARG[ \t]+(\w+)(?:=(\S*))?[ \t]*$")
+_RE_FROM = re.compile(r"^FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+[Aa][Ss][ \t]+(\S+))?[ \t]*$")
+_RE_VARIABLE = re.compile(r"\$(?:\{(\w+)\}|(\w+))")
+
+
+class ListError(Exception):
+    """A file or a directory that cannot be read (exit status 2)."""
+
+
+@dataclass
+class Parents:
+    """What the Dockerfile of an image is built FROM: the image its last stage stands on (None:
+    scratch) and those that only its other stages stand on."""
+    base: str | None
+    build: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Usage:
+    """The images the projects of a directory use."""
+    projects: int = 0
+    counts: dict[str, int] = field(default_factory=dict)        # image -> projects using it
+    tags: dict[str, set[str]] = field(default_factory=dict)     # image -> the tags they name
+
+
+def load_check_hub_images():
+    """The script check-hub-images as a module: it has the reader of images/Makefile."""
+    name = "check_hub_images"
+    if name not in sys.modules:
+        loader = importlib.machinery.SourceFileLoader(name, str(CHECK_HUB_IMAGES))
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader(name, loader))
+        sys.modules[name] = module      # dataclasses look their module up while it runs
+        loader.exec_module(module)
+    return sys.modules[name]
+
+
+def split_image(reference: str) -> tuple[str, str]:
+    """`registry:5000/namespace/name:tag` -> (`registry:5000/namespace/name`, `tag`); the tag is
+    `latest` when there is none."""
+    reference = reference.partition("@")[0]
+    directory, slash, name = reference.rpartition("/")
+    name, _, tag = name.partition(":")
+    return directory + slash + name, tag or "latest"
+
+
+def short_name(name: str, namespace: str) -> str:
+    """The name shown for an image: without the namespace when it is ours."""
+    return name.removeprefix(f"{namespace}/")
+
+
+# --- the Dockerfiles -------------------------------------------------------------------------------
+
+def read_parents(text: str, namespace: str) -> Parents:
+    """The images a Dockerfile is built FROM.  One of *namespace* is given by its name alone (its
+    version is a build argument), another one as the file writes it."""
+    variables = {}
+    stages = {}         # stage name -> the image it stands on, through the stages before it
+    bases = []          # the same for every stage, in order
+
+    def replaced(value: str) -> str:
+        return _RE_VARIABLE.sub(lambda match: variables.get(match[1] or match[2], ""), value)
+
+    for line in re.sub(r"\\\n", " ", text).splitlines():
+        if not bases and (match := _RE_ARG.match(line)):    # only those before the first FROM count in a FROM
+            variables[match[1]] = namespace if match[1] == "NAMESPACE" else replaced(match[2] or "")
+        elif match := _RE_FROM.match(line):
+            parent, stage = replaced(match[1]), match[2]
+            if parent.lower() in stages:
+                base = stages[parent.lower()]
+            elif parent == "scratch":
+                base = None
+            elif parent.startswith(f"{namespace}/"):
+                base = short_name(split_image(parent)[0], namespace)
+            else:
+                base = parent
+            bases.append(base)
+            if stage:
+                stages[stage.lower()] = base
+    if not bases:
+        raise ListError("no FROM line")
+    others = dict.fromkeys(base for base in bases[:-1] if base is not None and base != bases[-1])
+    return Parents(bases[-1], list(others))
+
+
+def read_all_parents(names: list[str], namespace: str, images_dir: Path) -> dict[str, Parents]:
+    parents = {}
+    for name in names:
+        path = images_dir / name / "Dockerfile"
+        try:
+            parents[name] = read_parents(path.read_text(), namespace)
+        except OSError as error:
+            raise ListError(f"cannot read {path}: {error.strerror}") from error
+        except ListError as error:
+            raise ListError(f"{path}: {error}") from error
+    return parents
+
+
+def chain_of(name: str, parents: dict[str, Parents]) -> list[str]:
+    """The images *name* stands on, the nearest first."""
+    chain = []
+    while name in parents and (name := parents[name].base) is not None and name not in chain:
+        chain.append(name)
+    return chain
+
+
+def build_only(name: str, parents: dict[str, Parents]) -> list[str]:
+    """The images that only serve a build stage of *name*: not those it stands on anyway."""
+    chain = chain_of(name, parents)
+    return [image for image in parents[name].build if image not in chain]
+
+
+def needed_by(name: str, parents: dict[str, Parents]) -> set[str]:
+    """Every image the build of *name* needs, directly or through another one."""
+    needed = set()
+    to_see = [name]
+    while to_see:
+        own = parents.get(to_see.pop())
+        if own is None:
+            continue
+        for image in (own.base, *own.build):
+            if image is not None and image not in needed:
+                needed.add(image)
+                to_see.append(image)
+    return needed
+
+
+def count_dependents(parents: dict[str, Parents]) -> dict[str, int]:
+    """How many images of *parents* need each image, directly or through another one."""
+    counts = {}
+    for name in parents:
+        for image in needed_by(name, parents) - {name}:
+            counts[image] = counts.get(image, 0) + 1
+    return counts
+
+
+# --- the projects ----------------------------------------------------------------------------------
+
+def load_sre(lab_dir: Path):
+    """The modules of this tree that find and build the labs: (params, utils, make_titles, preload_images)."""
+    if str(SRC_DIR) not in sys.path:
+        sys.path.insert(0, str(SRC_DIR))
+    try:
+        from SRE import params, utils
+        from SRE.command import make_titles, preload_images
+    except Exception as error:  # noqa: BLE001 - any failure of the import is reported the same way
+        raise ListError(f"cannot import SRE from {SRC_DIR}: {error}") from error
+    params.lab_dir = str(lab_dir)
+    params.lib_dir = str(LIB_DIR)
+    if getattr(params.SRE, "args", None) is None:       # what the core library reads of the command line
+        params.SRE.args = argparse.Namespace(user=False, debug=False)
+    return params, utils, make_titles, preload_images
+
+
+def images_of_lab(srelab_file: str, sre) -> set[str] | None:
+    """The images the machines of a lab use, None for a file that is no lab.
+
+    They are read on the network of the lab, built for its default flavor: a machine that names no
+    image is there with the default one.  The images of ours that the source names are added: another
+    flavor may have the machine that uses them."""
+    params, _, make_titles, preload_images = sre
+    messages = io.StringIO()        # what the lab prints, and the warnings of the functions called
+    with contextlib.redirect_stdout(messages), contextlib.redirect_stderr(messages):
+        named = preload_images._extract_images_from_file(Path(srelab_file))
+        try:
+            module = make_titles._import_lab_module(srelab_file)
+        except (Exception, SystemExit) as error:  # noqa: BLE001 - a lab file may raise anything
+            net_scheme, problem = None, f"{type(error).__name__}: {error}"
+        else:
+            if not make_titles._is_lab(module):
+                return None
+            net_scheme, problem = make_titles._build_lab(module, srelab_file)
+    if net_scheme is None:
+        print(f"list-images: warning: {srelab_file}: {problem} (counted from its source: "
+              f"{' '.join(sorted(named)) or 'no image named'})", file=sys.stderr)
+        return named
+    ours = {image for image in named if image.startswith(f"{params.sre_docker_namespace}/")}
+    return ours | {machine.image for machine in net_scheme.get_machines()}
+
+
+def read_usage(lab_dir: Path) -> Usage:
+    """The images the projects below *lab_dir* use, each lab file counted once."""
+    if not lab_dir.is_dir():
+        raise ListError(f"not a directory: {lab_dir}")
+    if not os.access(lab_dir, os.R_OK | os.X_OK):
+        raise ListError(f"cannot read the directory {lab_dir}")
+    sre = load_sre(lab_dir)
+    params, utils = sre[:2]
+    files = set()
+    for parent, name in utils._iter_labs(str(lab_dir), include_exam_only_labs=True):
+        path = os.path.join(parent, name)
+        files.add(os.path.realpath(os.path.join(path, params.srelab_py_name) if os.path.isdir(path) else path))
+    usage = Usage()
+    for srelab_file in sorted(files):
+        images = images_of_lab(srelab_file, sre)
+        if images is None:
+            continue
+        usage.projects += 1
+        used = {}
+        for image in images:
+            name, tag = split_image(image)
+            used.setdefault(short_name(name, params.sre_docker_namespace), set()).add(tag)
+        for name, tags in used.items():
+            usage.counts[name] = usage.counts.get(name, 0) + 1
+            usage.tags.setdefault(name, set()).update(tags)
+    return usage
+
+
+# --- the table -------------------------------------------------------------------------------------
+
+def table_rows(makefile, parents: dict[str, Parents], usage: Usage) -> list[tuple[str, ...]]:
+    dependents = count_dependents(parents)
+    rows = []
+    for name in makefile.images:
+        depends_on = " < ".join(chain_of(name, parents)) or "-"
+        if others := build_only(name, parents):
+            depends_on += f" (build: {', '.join(others)})"
+        rows.append((name, makefile.version_of(name), depends_on,
+                     str(dependents.get(name, 0)), str(usage.counts.get(name, 0))))
+    for name in sorted(set(usage.counts) - set(makefile.images)):
+        rows.append((name, ", ".join(sorted(usage.tags[name])), NOT_BUILT_HERE,
+                     str(dependents.get(name, 0)), str(usage.counts[name])))
+    return rows
+
+
+def print_table(rows: list[tuple[str, ...]]) -> None:
+    table = [HEADER, *rows]
+    widths = [max(len(line[i]) for line in table) for i in range(len(HEADER))]
+    for line in table:
+        print("  ".join(cell.rjust(width) if i in NUMBER_COLUMNS else cell.ljust(width)
+                        for i, (cell, width) in enumerate(zip(line, widths))))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        prog="list-images", formatter_class=argparse.RawDescriptionHelpFormatter,
+        description=__doc__.partition("\n\nusage:")[0],
+        epilog=__doc__.partition("[LAB_DIR]\n\n")[2])
+    parser.add_argument("lab_dir", nargs="?", metavar="LAB_DIR", type=Path, default=DEFAULT_LAB_DIR,
+                        help="count the projects of this directory (default: lab/ of this tree)")
+    args = parser.parse_args(argv)
+    check_hub_images = load_check_hub_images()
+    try:
+        makefile_path = IMAGES_DIR / "Makefile"
+        try:
+            makefile = check_hub_images.read_makefile(makefile_path.read_text())
+        except (OSError, check_hub_images.CheckError) as error:
+            raise ListError(f"cannot read {makefile_path}: {error}") from error
+        parents = read_all_parents(makefile.images, makefile.namespace, IMAGES_DIR)
+        usage = read_usage(args.lab_dir)
+    except ListError as error:
+        print(f"list-images: {error}", file=sys.stderr)
+        return EXIT_ERROR
+    print_table(table_rows(makefile, parents, usage))
+    print(f"\n{usage.projects} project{'s' if usage.projects != 1 else ''} in {args.lab_dir}")
+    return EXIT_OK
+
+
+def run_in_venv() -> None:
+    """Run the script again with the Python of the venv of this tree, which has the packages the
+    labs import.  Nothing is done without a venv, or when it is the one running."""
+    python = VENV_DIR / "bin" / "python3"
+    if os.access(python, os.X_OK) and Path(sys.prefix).resolve() != VENV_DIR.resolve():
+        os.execv(python, [str(python), "-W", "ignore", *sys.argv])
+
+
+if __name__ == "__main__":
+    run_in_venv()
+    sys.dont_write_bytecode = True      # nothing is written among the labs
+    sys.exit(main())
