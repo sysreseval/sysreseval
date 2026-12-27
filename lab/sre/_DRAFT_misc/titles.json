@@ -212,7 +212,8 @@
       "fr"
     ],
     "icmp-tunnel.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "ipsec.py": [
       "fr",
@@ -742,7 +743,10 @@
     "en": "Denial of service: capped attacks and their mitigations",
     "fr": "Déni de service : attaques bridées et leurs parades"
   },
-  "icmp-tunnel.py": "ICMP tunnelling: a covert channel, its detection and its mitigation",
+  "icmp-tunnel.py": {
+    "en": "ICMP tunnelling: a covert channel, its detection and its mitigation",
+    "fr": "Tunnel ICMP : un canal caché, sa détection et sa parade"
+  },
   "aaa.py": {
     "en": "AAA: RADIUS, 802.1X, two-factor authentication and Kerberos",
     "fr": "AAA : RADIUS, 802.1X, double authentification et Kerberos"
