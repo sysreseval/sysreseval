@@ -142,6 +142,7 @@ L'installation pas à pas, l'installation manuelle, les étapes post-installatio
 
 ## Documentation
 
+- **TP actuels :** [les 112 TP, par thème](https://sysreseval.github.io/sysreseval/html/main/labs.html) : **20 TP publiés** et **92 brouillons**, encore en cours d'écriture ou de test
 - **Utilisation :** [Aperçu](https://sysreseval.github.io/sysreseval/html/main/overview.html) · [Portail web](https://sysreseval.github.io/sysreseval/html/main/web.html) · [Interface graphique](https://sysreseval.github.io/sysreseval/html/main/gui.html)
 - **Examens :** [sur le portail](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html#exams) · [sur les postes](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [référence examen](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
 - **Écrire des TP :** [Écrire des TP](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [hubs, switchs et VLAN](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [traductions](https://sysreseval.github.io/sysreseval/html/main/translations.html)
