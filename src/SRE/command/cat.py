@@ -65,6 +65,16 @@ def _adjusted(archive: dict) -> dict:
     return {key: archive.get(key)} if key in archive else {}
 
 
+def _sources(archive: dict) -> dict:
+    """The sources that graded the evaluation, those of its successive re-evaluations and the
+    digest of those its project was started with, each for an archive that has the key;
+    nothing for every other, whose fields are those of before."""
+    return {key: archive[key]
+            for key in (params.archive_sources_keyword, params.archive_re_eval_sources_keyword,
+                        params.archive_start_sources_keyword)
+            if key in archive}
+
+
 def _print_field(label: str, value):
     print(f"=== {label} ===")
     print(json.dumps(value, indent=2, ensure_ascii=False, default=str))
@@ -125,6 +135,7 @@ def _collect_fields(archive: dict, args) -> dict:
             "maximum_mark": archive.get('maximum_mark'),
             params.exam_json_keyword: archive.get(params.exam_json_keyword),
             **_adjusted(archive),
+            **_sources(archive),
         }
 
     if hints or (show_all and params.archive_hints_keyword in archive):

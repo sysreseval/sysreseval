@@ -5,10 +5,11 @@ from .. import params
 from .. import adjust_parameters
 from .. import hint_penalties
 from .. import hints as hints_log
+from .. import source_ids
 from ..common import GradeElement
 from ..lib_sre import Data0
 from ..params import SRE
-from ..utils import user_not_allowed, set_hint_settings, archives_named
+from ..utils import user_not_allowed, set_hint_settings, archives_named, sources_of_lab
 from .re_eval import _load_srelab, _read_archive, _running_lab_name_from_filename
 
 
@@ -54,6 +55,24 @@ def _compare_and_print(archive_path, old_list, new_list, old_total, new_total, o
             print(d)
     else:
         print(f"{archive_path}: identical")
+    return bool(differences)
+
+
+def _sources_line(then: dict | None, now: dict | None, differs: bool) -> str | None:
+    """What to tell of the sources under the verdict of an archive: those that gave the grade
+    it stores (*then*) against those it was just graded with (*now*).  A line when they are
+    not the same, naming what changed, and when they are the same while the grades differ
+    (the difference then comes from elsewhere); ``None`` when there is nothing to tell, and
+    for an archive that records no sources."""
+    if then is None or now is None:
+        return None
+    changed = source_ids.changes(then, now)
+    if changed:
+        return (f"  sources: {then[params.sources_digest_keyword]} → {now[params.sources_digest_keyword]} "
+                f"({', '.join(changed)})")
+    if differs:
+        return f"  sources: the same as those that gave the stored grade ({now[params.sources_digest_keyword]})"
+    return None
 
 
 def action_check_eval():
@@ -144,4 +163,7 @@ def action_check_eval():
         new_total = grade._total_grade_exo_eval
         new_max = grade._total_max_exo_eval
 
-        _compare_and_print(archive_path, old_list, new_list, old_total, new_total, old_max, new_max)
+        differs = _compare_and_print(archive_path, old_list, new_list, old_total, new_total, old_max, new_max)
+        line = _sources_line(source_ids.graded_with(archive), sources_of_lab(module_rvlab), differs)
+        if line is not None:
+            print(line)

@@ -9,7 +9,8 @@ from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
                      normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled,
                      cables_required, link_states_shown, hints_ignored, set_hint_settings,
-                     lab_hint_transfer_period, lab_max_hint_level, lab_script, ask_lab_script, get_lab_list)
+                     lab_hint_transfer_period, lab_max_hint_level, lab_script, ask_lab_script, get_lab_list,
+                     lab_version, remember_overwritten_by_titles, sources_of_lab)
 from ..common import TranslatedText
 from ..engine.choice import lab_engines
 from ..informations import resolve_informations, resolve_text, outline
@@ -83,6 +84,8 @@ def _settings_of_its_directory(module, lab_cli_arg: str):
     except titles_settings.SettingsError as e:
         _fail(f"{titles_file}: {e}")
         error_quit("the titles.json of the directory of the lab has a faulty entry for it")
+    # what the sources of the lab tell of these attributes: as the file gives them
+    remember_overwritten_by_titles(module, attributes)
     # (a script named there is relative to that directory)
     attributes = adjust_parameters.anchored(attributes, directory)
     for name, (before, after) in titles_settings.apply(module, attributes).items():
@@ -98,6 +101,29 @@ def _settings_of_its_directory(module, lab_cli_arg: str):
     _ok(f"flavor: {told}, given by {titles_file}: the lab starts with it, without its form, and is checked "
         f"with it")
     return flavor
+
+
+def _sources_of_the_lab(module) -> None:
+    """The version the lab says (``lab_version``; a value that is none fails the check) and its
+    sources as a project and an evaluation of it record them now: the id git gives the content
+    of the lab file (``git hash-object <file>`` gives the same) and the files of ``lib/`` the
+    lab uses, with the digest that names them all."""
+    version, fault = lab_version(module)
+    if fault is not None:
+        _fail(fault)
+        error_quit(f"the {params.lab_version_attribute} attribute of the lab is not a version")
+    if version is not None:
+        _ok(f"{params.lab_version_attribute}: {version} (a label: the ids of the sources tell the content)")
+    sources = sources_of_lab(module)
+    if sources is None:
+        print("  --  sources: they cannot be told (the lab file, or a file of lib/ it uses, cannot be read): "
+              "a project and an evaluation of this lab would record none")
+        return
+    used = sources[params.sources_lib_keyword]
+    _ok(f"sources: {sources[params.sources_digest_keyword]} "
+        f"(lab file {sources[params.sources_lab_keyword][params.sources_id_keyword]}, "
+        f"{len(used)} file(s) of {params.sources_lib_keyword}/"
+        f"{': ' + ', '.join(used) if used else ''})")
 
 
 def _listed_name(lab_cli_arg: str) -> str:
@@ -458,6 +484,7 @@ def action_check():
         raise
     _ok("module imported")
     flavor = _settings_of_its_directory(module, lab_cli_arg)
+    _sources_of_the_lab(module)
     for_users = getattr(SRE.args, 'for_user', None)
     _adjusted_by_its_script(module, lab_cli_arg, srelab_file,
                             for_users if isinstance(for_users, (list, tuple)) else ())

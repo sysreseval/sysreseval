@@ -132,6 +132,9 @@ def _record_of_raw(archive: dict) -> dict:
         # what the script of the lab adjusted when the project started, on one line; None for a
         # project without it.  For the summary sheet alone, as the two above: never in a PDF report
         'adjusted_parameters': adjust_parameters.as_text(archive_summary.adjusted_parameters(archive)) or None,
+        # the sources that gave the grade (the lab file and the files of lib/ it uses), as one
+        # short text; None for an archive that records none.  For the summary sheet alone too
+        'sources': archive_summary.sources_text(archive),
         'grade_list': [dict(e) for e in archive.get('grade_list', [])
                        if e.get('scope', params.BOTH_EVAL_SCOPE) & params.EXO_EVAL_SCOPE],
         'grade_parts': [dict(p) for p in archive.get('grade_parts', [])],
@@ -773,6 +776,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
     # the same for what the script of the lab adjusted for the project of the best evaluation
     has_any_adjusted = any(_best_record(recs).get('adjusted_parameters') is not None
                            for _key, recs in sorted_groups)
+    # and for the sources that gave the best evaluation its grade
+    has_any_sources = any(_best_record(recs).get('sources') is not None for _key, recs in sorted_groups)
 
     # ODS setup (only with a summary)
     doc = sheet = sname = None
@@ -796,6 +801,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
             ods_cols += [_('grade_without_hints'), _('mark_without_hints')]
         if has_any_adjusted:
             ods_cols.append(_('adjusted_parameters'))
+        if has_any_sources:
+            ods_cols.append(_('sources'))
         if has_any_name:
             ods_cols.append(_('name'))
         if has_any_email:
@@ -872,6 +879,8 @@ def build_outline(records: list, *, pdf_dir: Path | None, summary_path=None, lan
                               else _str_cell(str(mark) if mark is not None else ''))
             if has_any_adjusted:
                 tr.addElement(_str_cell(best.get('adjusted_parameters') or ''))
+            if has_any_sources:
+                tr.addElement(_str_cell(best.get('sources') or ''))
             if has_any_name:
                 name_val = info['name'] if info else recs[0]['fullname']
                 tr.addElement(_str_cell(name_val))

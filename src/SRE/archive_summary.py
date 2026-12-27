@@ -27,6 +27,7 @@ from SRE import archive_pack
 from SRE import hint_penalties
 from SRE import hints as hints_log
 from SRE import params
+from SRE import source_ids
 from SRE.common import TranslatedText, _tt_hash_str
 
 ARCHIVE_NAME_RE = re.compile(params.archive_name_match_pattern)
@@ -197,6 +198,15 @@ def adjusted_parameters(raw: dict) -> dict | None:
         return adjust_parameters.of_archive(raw)
     except adjust_parameters.AdjustError:
         return None
+
+
+def sources_text(raw: dict) -> str | None:
+    """The sources that gave the grade the archive *raw* stores, in one cell of a table: the
+    digest of the lab file and of the files of ``lib/`` it uses, after the version of the lab
+    when the lab says one (``3 (1a2b3c4d5e6f)``: ``SRE.source_ids``).  Those of the last
+    re-evaluation of a re-evaluated archive.  ``None`` for an archive that records none (one
+    written before they were recorded, or a record of the web site)."""
+    return source_ids.as_text(source_ids.graded_with(raw)) or None
 
 
 def _adjusted_of(raw: dict) -> dict:

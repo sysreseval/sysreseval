@@ -569,6 +569,9 @@ msgstr "note_sans_indices"
 msgid "adjusted_parameters"
 msgstr "paramètres_ajustés"
 
+msgid "sources"
+msgstr "sources"
+
 msgid "name"
 msgstr "nom"
 

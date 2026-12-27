@@ -208,6 +208,21 @@ def take(rln, question, level) -> dict:
     return json.loads(out.getvalue())
 
 
+def without_sources(err: str) -> str:
+    """The stderr of `sre re-eval` less what it tells at its end of the sources of the archives
+    (the lab file and the files of ``lib/``: `test_sources_commands.py`): one line, then the
+    indented ones under it."""
+    lines = err.splitlines(keepends=True)
+    for at, line in enumerate(lines):
+        if line.startswith('sources of this re-evaluation: '):
+            end = at + 1
+            while end < len(lines) and lines[end].startswith('  '):
+                end += 1
+            del lines[at:end]
+            break
+    return ''.join(lines)
+
+
 def older(path: Path, seconds=100):
     """Give *path* a time in the past: what is written next is newer than it."""
     past = time.time() - seconds
@@ -869,7 +884,7 @@ class TestArchivesGradedAgain:
         capsys.readouterr()
         action_re_eval()
         graded = _read_archive(out / f're_{archive.name}')
-        return {e['title']: e['grade'] for e in graded['grade_list']}, capsys.readouterr().err
+        return {e['title']: e['grade'] for e in graded['grade_list']}, without_sources(capsys.readouterr().err)
 
     def check_eval(self, archive, capsys, lab=None) -> tuple:
         """Compare *archive* with its new grading: ``(stdout, stderr)``."""

@@ -3676,6 +3676,35 @@ Without the copy, a re-evaluation gives 0 to everything graded on the capture. A
 
 In the `grade()` of a lab, `self.archived_file(name)` gives the bytes of any file saved in the archive (`None` in an evaluation, or when the archive does not hold it).
 
+### Which code graded an evaluation: `lab_version` and the sources
+
+Each evaluation archive records the code that graded it, so that months later a grade can be read with the lab and the libraries that gave it, and the archives graded before a fix can be told from the others: the **sources** of the lab are its file and the files of `lib/` it uses, each named by the id git gives its content, with one short digest for the whole (the key `sources` of the archive; see [The sources of an evaluation](internals.md#the-sources-of-an-evaluation)). A project records those it was started with too. Nothing is to be written in a lab for it.
+
+**Which libraries are found.** A file `<name>.py` of `lib/` counts for a lab when the lab file, or a library that counts already, imports `<name>` or names `<name>.py` anywhere in its text. Imports are found wherever they are written (at the top, in a function, `from x import y`). A program that is copied into a machine and never imported is found by its name:
+
+```python
+PROBE = Path(__file__).with_name('dhcp_probe.py').read_text()      # found: the file is named
+```
+
+What is **not** found is a name built when the code runs:
+
+```python
+script = (LIB / f"{kind}_probe.py").read_text()                    # not found
+# uses: dns_probe.py, http_probe.py                                 <- name them: a comment is enough
+```
+
+`sre check <lab>` prints the list (`ok  sources: 1a2b3c4d5e6f (lab file <id>, 9 file(s) of lib/: …)`): read it once for a new lab. A file listed that the lab does not really use does no harm, since each file has its own id. The files beside the `srelab.py` of a lab that is a directory, and anything in `lib/` that is not a Python file at its top, are not covered.
+
+**`lab_version`.** The ids tell exactly which content graded an evaluation, and `git log --find-object=<id>` finds the commit of a file from its id, but they say nothing to a reader. A lab may add a label of its own:
+
+```python
+lab_version = 3              # or "2026-12 b"
+```
+
+It is recorded beside the ids and shown before the digest (`3 (1a2b3c4d5e6f)`). Change it when the grading changes in a way an instructor should know of (a question added, a tolerance widened); two evaluations with one `lab_version` and two digests were still graded by different contents, and `sre check-eval` names the files that differ. A `titles.json` may not set it.
+
+**What the commands tell.** `sre cat --grades` prints the sources of an archive; `sre check-eval` adds a line under its verdict when the sources changed since the stored grade (`sources: 1a2b3c4d5e6f → 9f8e7d6c5b4a (lab file, lib/dhcp.py)`); `sre re-eval` counts on stderr the archives by the sources that had graded them, and writes its own in the new archive; `sre sheet` and the summary of `sre outline` have a `sources` column. See the [CLI Reference](cli.md#post-exam-management).
+
 ### Program checking helpers (from `/opt/sre/lib/program_check.py`)
 
 For a lab whose answers are **programs** (awk programs, shell scripts): the grader writes hidden inputs of the format a question describes into a temporary directory of the machine, runs the student's program on them and compares its output with what a Python reference of the lab computes from the same inputs. A copied output never passes, and a program written only for the sample data of the machine fails the edge cases the question announces. Used by `lab/sre/_DRAFT_misc/awk1.py` and `awk2.py`, by the three sed labs `sed1.py`, `sed2.py`, `sed3.py` (every case exact), and by the two shell scripting labs `linux-scripting1.py` and `linux-scripting2.py` (bash scripts run by their name: each case is a series of runs, see below).
@@ -3747,6 +3776,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 |-----------|------|---------|-------------|
 | `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs`. An entry ending with `@@@day` (`"/net/archives/r306@@@day"`) gets one subdirectory per day, as in `params.py`; `@@@daystart` takes the day the project started, `@@@start` adds one subdirectory per running project (`"/net/archives/r306@@@daystart@@@start"`): see [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch) and the section after it |
 | `files_to_save_in_archives` | `list[str]` | `[]` | Name patterns (`"*"`, `"*.pcap"`) of the files copied into each evaluation archive (under the `files` key), among the files the project keeps on the host (`.private/files/`). A file of a machine or of the shared directory is not there by itself: a state copies it with `cp_to_host()`. See [Files a re-evaluation needs](#files-a-re-evaluation-needs) |
+| `lab_version` | `int` \| `str` | unset | A version of the lab written by hand (`lab_version = 3`, `lab_version = "2026-12 b"`: a whole number, or a text of one line and 64 characters at most), recorded in each project and each evaluation archive beside the ids of the lab file and of the libraries it uses, and shown before their digest in the spreadsheets of `sre sheet` and `sre outline`. A label for people: what tells two versions apart is the content of the files. See [Which code graded an evaluation](#which-code-graded-an-evaluation-lab_version-and-the-sources) |
 | `record_sessions` | `bool` | `False` | If `True`, the terminal sessions opened from the GUI are recorded (asciinema) outside an exam. During an exam this attribute is not read: the setting of the exam decides (`record_sessions` of [`exam.json`](exam-reference.md)) |
 | `save_record_interval_during_exams` | `int` | `params.default_save_record_interval_during_exams` (`60`) | Minimum delay in seconds between two automatic session-record saves for the same project during an exam; the `.tar.gz` files are written in the directories of the evaluation archives (`params.archive_dirs` and the `archive_dirs` of the lab). Set to `0` to disable automatic saving for this lab |
 

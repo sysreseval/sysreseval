@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .params import SRE
-from . import access, adjust_parameters, archive_pack, hint_penalties, params, periods, titles_settings
+from . import access, adjust_parameters, archive_pack, hint_penalties, params, periods, source_ids, titles_settings
 from .origin import project_origin, started_for_an_exam
 from .instructor_text import set_instructor_context
 from .common import TranslatedText, project_accessible
@@ -894,11 +894,85 @@ def lab_attributes(lab_name: str) -> dict:
         _quit_on_lab_settings(directory, e)
 
 
+#: {lab module: what the titles.json of its directory overwrites in it, as that file gives it}
+_overwritten_by_titles: "weakref.WeakKeyDictionary" = weakref.WeakKeyDictionary()
+
+
 def apply_lab_attributes(module, lab_name: str) -> dict:
     """Set on the lab *module*, just imported, the attributes the ``titles.json`` of the
     directory of *lab_name* overwrites (`lab_attributes`): every command that imports a lab
-    does, so the lab behaves as if its file said so.  ``{attribute: (value of before, value)}``."""
-    return titles_settings.apply(module, lab_attributes(lab_name))
+    does, so the lab behaves as if its file said so.  ``{attribute: (value of before, value)}``.
+
+    What the file gives is remembered for the module (`overwritten_by_titles`): the sources of
+    the lab tell it."""
+    changes = titles_settings.apply(module, lab_attributes(lab_name))
+    try:
+        # as the file gives them: the script it names is not made absolute here, so that the
+        # same file tells the same wherever the labs are installed
+        titles, local_name, _ = lab_entry(lab_name)
+        remember_overwritten_by_titles(module, titles_settings.attributes_of(titles, local_name))
+    except (titles_settings.SettingsError, AttributeError, TypeError):
+        # a file written between the two readings; a name that is no text, given by a caller
+        # that only wants the attributes set
+        pass
+    return changes
+
+
+def remember_overwritten_by_titles(module, attributes: dict) -> None:
+    """Remember for the lab *module* what the ``titles.json`` of its directory overwrites in it,
+    *attributes* as that file gives them (``titles_settings.attributes_of``): for whoever
+    applies them to a module itself (``sre check``)."""
+    try:
+        _overwritten_by_titles[module] = dict(attributes)
+    except TypeError:
+        pass    # an object that is no module (it cannot be a key of the table)
+
+
+def overwritten_by_titles(module) -> dict:
+    """What the ``titles.json`` of its directory overwrites in the lab *module*, as that file
+    gives it (`apply_lab_attributes`); ``{}`` when it overwrites nothing, and for a module no
+    command applied a ``titles.json`` to."""
+    try:
+        return dict(_overwritten_by_titles.get(module) or {})
+    except TypeError:
+        return {}
+
+
+def lab_version(module_rvlab):
+    """The version the author of the lab gives it (``lab_version``): ``(text, fault)``, the
+    text being ``None`` for a lab that says none.  A whole number is told as its digits.  A
+    value that is neither a whole number nor a short text on one line is no version and
+    *fault* says why (``sre check`` fails on it)."""
+    value = getattr(module_rvlab, params.lab_version_attribute, None)
+    if value is None:
+        return None, None
+    if isinstance(value, int) and not isinstance(value, bool):
+        return str(value), None
+    if isinstance(value, str) and value and value == value.strip() and value.isprintable() \
+            and len(value) <= params.lab_version_max_length:
+        return value, None
+    return None, (f"{params.lab_version_attribute} = {value!r} of the lab: a whole number, or a text of one "
+                  f"line and {params.lab_version_max_length} characters at most, is expected")
+
+
+def sources_of_lab(module) -> dict | None:
+    """The sources of the lab *module* (``source_ids.sources_of``): the file it was imported
+    from and the files of the library directory that file uses, each named by the id git gives
+    its content, with the version the lab says and what the ``titles.json`` of its directory
+    overwrites.  ``None`` when they cannot be told (no module, a file that cannot be read):
+    no command stops for it.
+
+    To be called with the rights the lab was imported with: the files it reads are those an
+    import of the lab reads."""
+    lab_file = getattr(module, '__file__', None)
+    if not isinstance(lab_file, (str, os.PathLike)):
+        return None
+    try:
+        return source_ids.sources_of(lab_file, params.lib_dir, lab_dir=params.lab_dir,
+                                     version=lab_version(module)[0],
+                                     attributes=overwritten_by_titles(module))
+    except (OSError, ValueError, TypeError):
+        return None
 
 
 def lab_flavor(module, lab_name: str):

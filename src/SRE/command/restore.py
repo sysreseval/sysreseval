@@ -30,7 +30,8 @@ from ..save_archive import DecryptingReader, SavedEntry, derive_key, extract_pay
     lab_cli_arg_from_lab_name, read_header
 from ..utils import NO_LOCAL_RUN, adjust_new_project, called_by_web_agent, error_quit, in_user_mode, \
     local_run_disabled, \
-    local_save_restore_allowed, log_error, set_lab_dir_and_import_module, student_at_the_host, \
+    local_save_restore_allowed, log_error, set_lab_dir_and_import_module, sources_of_lab, \
+    student_at_the_host, \
     user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently_if_not_needed, drop_privileges_temporarily, \
     gain_privileges, gain_privileges_if_needed, lab_part, lab_part_is_apart, set_sudo_uid_for_username
@@ -321,6 +322,8 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
                 module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(
                     start_projet=True, lab_cli_arg=lab_cli_arg, path=None,
                     for_a_student_at_the_host=by_a_student_at_the_host)
+            # the sources this project is restored with, read with the rights of the import
+            sources = sources_of_lab(module_rvlab)
             if not getattr(module_rvlab, 'allow_save_restore', False):
                 error_quit("save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)")
             if from_a_file_of_the_user and not local_save_restore_allowed(module_rvlab):
@@ -377,7 +380,8 @@ def do_action_restore(source, register_progress: bool = False, instructor_mode: 
                                            instructor_mode=instructor_mode, open_to_the_student=False,
                                            made_user_public_dir=named.get(_USER_PUBLIC_DIR),
                                            adjusted=(adjustment.record(with_flavor=False)
-                                                     if adjustment is not None else None))
+                                                     if adjustment is not None else None),
+                                           sources=sources)
                 _copy_saved_project_files(tmp, setup)
 
                 net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)

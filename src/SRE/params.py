@@ -1047,6 +1047,20 @@ origin_local = "local"             # the Qt GUI through sre-wrapper, or sre run 
 origin_web = "web"                 # the web agent (sre-agent), for a browser user
 origin_user_keyword = "user"       # the user who created the project (SRE.username)
 origin_engine_keyword = "engine"   # the container engine of the project; missing in a project created before it was recorded
+# The sources a project was started with (.private/sources.json, SRE/source_ids.py): the lab file and the
+# files of lib/ it uses, each named by the id git gives its content, written once by `sre start` /
+# `sre restore` / `sre pre-start-exam`.  An evaluation puts the digest of that block in its archive
+# (archive_start_sources_keyword) beside the block of the sources that graded it (archive_sources_keyword)
+sources_json_name = "sources.json"
+sources_max_size = 1 << 20                      # bytes of that file read at most
+sources_lab_keyword = "lab"                     # {file, id, version}: the lab file
+sources_lib_keyword = "lib"                     # {file name: id}: the files of lib/ the lab uses; also how such a file is told ("lib/dhcp.py")
+sources_attributes_keyword = "attributes"       # what the titles.json of the lab's directory overwrites, as that file gives it; only when it does
+sources_digest_keyword = "digest"               # one short name for the three above
+sources_file_keyword = "file"                   # the lab file, from lab_dir when it is below it, else its base name
+sources_id_keyword = "id"                       # the id git gives the content of the lab file
+sources_version_keyword = "version"             # what the lab says its version is (lab_version_attribute); only when it does
+sources_digest_length = 12                      # hexadecimal digits of a digest
 # The parameters the script of a lab adjusted when the project started (.private/adjusted_parameters.json,
 # SRE/adjust_parameters.py), written once by `sre start` / `sre restore` / `sre pre-start-exam` for a lab that
 # names a script (adjust_parameters_attribute) whose answer is not empty, and applied on the lab module by
@@ -1186,6 +1200,14 @@ archive_re_eval_sre_version_keyword = "re_eval_sre_version"   # the sre_version 
 # adjusted_parameters_name file); only in an archive of a project that has that file.  The same name in the
 # summary of an archive and in its record for the web site (SRE/archive_summary.py)
 archive_adjusted_parameters_keyword = "adjusted_parameters"
+# The sources that graded an evaluation (SRE/source_ids.py): the block of the lab file and of the files of
+# lib/ it uses, each named by the id git gives its content; missing in an archive written before it was
+# recorded.  Kept by `sre re-eval`, which adds the block of each successive re-evaluation, oldest first,
+# under the second key (only in a re-evaluated archive).  The third key is the digest of the block the
+# project was started with (its sources_json_name file); missing for a project started before that file
+archive_sources_keyword = "sources"
+archive_re_eval_sources_keyword = "re_eval_sources"
+archive_start_sources_keyword = "start_sources"
 # `sre report outline --manifest`: the member of the zip that tells, for each PDF, whose report it is
 # and the result of its best evaluation (read by the Archives page of the web site, which hands each
 # report to its student).  An entry also uses login_keyword, fullname_keyword, email_keyword,
@@ -1309,6 +1331,12 @@ max_hint_level_attribute = "max_hint_level"
 # of the lab file, or the directory of the titles.json; "" in a titles.json = no script
 adjust_parameters_attribute = "adjust_parameters"
 adjust_parameters_function = "adjust_parameters"    # the function such a script defines
+# Lab attribute (none when the lab does not set it): the version its author gives the lab, a label written by
+# hand: a short text on one line ("3", "2026-12 b") or a whole number.  Recorded with the ids of the sources
+# of a project and of an evaluation (SRE/source_ids.py), which tell the content whatever the label says.  Not
+# among the attributes a titles.json may overwrite: the version is the one of the file
+lab_version_attribute = "lab_version"
+lab_version_max_length = 64
 
 # The attributes of a lab file that the titles.json of its directory may overwrite (titles_attributes_key),
 # each with the kind of value it takes there: any other name, or a value of another kind, is an error
@@ -1702,6 +1730,10 @@ def origin_filename(running_lab_name: str) -> str:
 
 def adjusted_parameters_filename(running_lab_name: str) -> str:
     return f"{private_lab_dir(running_lab_name)}/{adjusted_parameters_name}"
+
+
+def sources_filename(running_lab_name: str) -> str:
+    return f"{private_lab_dir(running_lab_name)}/{sources_json_name}"
 
 
 def operations_log_filename(running_lab_name: str) -> str:

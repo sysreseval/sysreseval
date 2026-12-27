@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from .state import do_action_state
-from .. import access, adjust_parameters, archive_pack, params
+from .. import access, adjust_parameters, archive_pack, params, source_ids
 from ..archive_summary import read_archive
 from ..engine import EngineError, get_engine, allowed_engine_names, images_of_save, take_from_other_stores
 from ..engine.choice import EngineChoiceError, choose_engine, lab_engines
@@ -21,7 +21,7 @@ from ..progress import register_progress_handlers, emit_cables_as_hubs, emit_pro
 from ..utils import NO_LOCAL_RUN, adjust_new_project, cables_required, called_by_web_agent, \
     declared_lab_weight, error_quit, \
     in_user_mode, lab_flavor, local_run_disabled, log_error, set_lab_dir_and_import_module, \
-    should_record_sessions, student_at_the_host, user_not_allowed_in_exam_mode
+    should_record_sessions, sources_of_lab, student_at_the_host, user_not_allowed_in_exam_mode
 from ..utils_privileges import drop_privileges_permanently, gain_privileges_if_needed, \
     drop_privileges_permanently_if_not_needed, set_sudo_uid_for_username, drop_privileges_temporarily, \
     gain_privileges
@@ -240,6 +240,9 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
         module_rvlab, lab_name, _, current_srelab_file = set_lab_dir_and_import_module(
             start_projet=True, lab_cli_arg=lab_cli_arg, path=None,
             for_a_student_at_the_host=by_a_student_at_the_host)
+    # the sources this project starts with (the lab file and the files of lib/ it uses), read
+    # here, with the rights the lab was just imported with
+    sources = sources_of_lab(module_rvlab)
     debug_project = bool(getattr(SRE.args, 'debug_project', False)
                          or getattr(SRE.args, 'debug_web_project', False))
     # What the script of the lab adjusts for this project (its attribute adjust_parameters), set
@@ -374,7 +377,8 @@ def do_action_start(lab_cli_arg, lab_cli_arg_is_path=False,
                                    debug_project=debug_project,
                                    instructor_mode=instructor_mode,
                                    adjusted=(adjustment.record(with_flavor=started_with_the_flavor_of_its_script)
-                                             if adjustment is not None else None))
+                                             if adjustment is not None else None),
+                                   sources=sources)
 
         net_scheme = module_rvlab.NetScheme(data=data, running_lab_name=running_lab_name)
         net_scheme.engine_name = engine
@@ -529,7 +533,8 @@ def user_public_dir_of_lab(running_lab_name: str) -> str:
 
 def create_project_directories(setup: ProjectSetup, module_rvlab, current_srelab_file, debug_project: bool,
                                instructor_mode: bool = False, open_to_the_student: bool = True,
-                               made_user_public_dir: str | None = None, adjusted: dict | None = None):
+                               made_user_public_dir: str | None = None, adjusted: dict | None = None,
+                               sources: dict | None = None):
     """Create the on-disk layout of a new project (public/private dirs, answers, files,
     srelab symlink, user public dir, shared dir, debug / instructor-mode markers, the origin
     file read by ``sre status``, which also records the engine of the project:
@@ -538,6 +543,10 @@ def create_project_directories(setup: ProjectSetup, module_rvlab, current_srelab
     *adjusted*: what the script of the lab adjusted for this project (the record of
     ``utils.Adjustment``), kept in its private directory for every later command; ``None``: the
     lab names no script, or the script adjusted nothing.
+
+    *sources*: the sources the project starts with (``utils.sources_of_lab``, read by the caller
+    when it imported the lab), kept in its private directory: each evaluation tells their
+    digest in its archive.  ``None``: they could not be told, and the project has no such file.
 
     *open_to_the_student*: ``answers/`` and ``shared/`` are made writable by everybody, as a
     running project has them.  A restore asks for closed ones (0o700) and opens them itself once
@@ -580,6 +589,12 @@ def create_project_directories(setup: ProjectSetup, module_rvlab, current_srelab
                  SRE.username or '', engine=setup.engine_name)
     if adjusted is not None:
         adjust_parameters.write(params.adjusted_parameters_filename(running_lab_name), adjusted)
+    if sources is not None:
+        try:
+            source_ids.write(params.sources_filename(running_lab_name), sources)
+        except OSError as e:
+            # the project starts without the file: its evaluations tell no start digest
+            log_error(f"cannot write {params.sources_filename(running_lab_name)}: {e}")
 
     files_dir = params.files_dir(running_lab_name)
     try:

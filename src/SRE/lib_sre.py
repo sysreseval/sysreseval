@@ -42,8 +42,9 @@ from .form_spec import shuffled_choices  # noqa: F401 (re-exported for the labs)
 from .common import (QuestionText, QuestionDummy, GradeElement, GradePart, InfoMachine, InfoLab, InfoInterface,
                      InfoSwitch, TranslatedText, _tt_hash_str)
 from .utils import log_error, log_to_host, error_quit, log_debug, normalized_weight, local_save_restore_allowed, \
-    link_states_shown, max_self_grades_in_exam, set_hint_settings, lab_module
+    link_states_shown, max_self_grades_in_exam, set_hint_settings, lab_module, sources_of_lab
 from . import adjust_parameters
+from . import source_ids
 from . import hint_penalties
 from . import hint_penalties as hint_penalties_module   # (add_grade_element() has a parameter of that name)
 from . import hints as hints_log
@@ -1870,6 +1871,16 @@ class Grade0:
         self._sre_version = None
         # the sre versions of the successive re-evaluations, oldest first (None in an evaluation)
         self._re_eval_sre_versions = None
+        # the sources that graded (the lab file and the files of lib/ it uses, each named by the
+        # id git gives its content: SRE/source_ids.py), for the archive: set by an evaluation,
+        # copied from the archive by a re-evaluation (None: an archive that did not record
+        # them, or sources that could not be told)
+        self._sources = None
+        # the sources of the successive re-evaluations, oldest first (None in an evaluation)
+        self._re_eval_sources = None
+        # the digest of the sources the project was started with (None: a project started
+        # before they were recorded)
+        self._start_sources = None
         # the files saved in the archive being graded again ({name: bytes}); None in an evaluation
         self._archived_files = None
         self._default_language = 'en'
@@ -2164,6 +2175,16 @@ class Grade0:
                 params.adjusted_parameters_filename(self.get_running_lab_name()))
         except adjust_parameters.AdjustError:
             self._adjusted_parameters = None
+
+    def load_sources(self):
+        """The sources that grade this evaluation (the file the lab module was imported from
+        and the files of ``lib/`` it uses, each named by the id git gives its content:
+        ``utils.sources_of_lab``) and the digest of those the project was started with (its
+        ``.private/sources.json``), for the archive.  Neither stops an evaluation: what cannot
+        be told is ``None`` and its key is left out."""
+        self._sources = sources_of_lab(_lab_module())
+        started_with = source_ids.read(params.sources_filename(self.get_running_lab_name()))
+        self._start_sources = None if started_with is None else started_with[params.sources_digest_keyword]
 
     def _hints_counted(self) -> list:
         """The entries of the hints taken that count: all of them, but the levels above the
@@ -2961,6 +2982,7 @@ class Grade0:
         self._eval_date = datetime.datetime.now().isoformat()
         self._container_engine = self.net_scheme.get_engine_name()
         self._sre_version = params.sre_version
+        self.load_sources()
         ops_log = self._ops_log()
         ops_log.begin("evaluation")
         switch_console = SwitchConsole(self.net_scheme)
@@ -3252,6 +3274,14 @@ class Grade0:
             archive[params.archive_sre_version_keyword] = self._sre_version
         if self._re_eval_sre_versions is not None:
             archive[params.archive_re_eval_sre_version_keyword] = list(self._re_eval_sre_versions)
+        # the sources that graded, those of each re-evaluation, and the digest of those the
+        # project was started with: each key only when there is something to tell
+        if self._sources is not None:
+            archive[params.archive_sources_keyword] = self._sources
+        if self._re_eval_sources is not None:
+            archive[params.archive_re_eval_sources_keyword] = list(self._re_eval_sources)
+        if self._start_sources is not None:
+            archive[params.archive_start_sources_keyword] = self._start_sources
         hints = self._hints_for_archive()
         if hints is not None:
             archive[params.archive_hints_keyword] = hints

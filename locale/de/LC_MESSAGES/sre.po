@@ -563,6 +563,9 @@ msgstr "note_ohne_hinweise"
 msgid "adjusted_parameters"
 msgstr "angepasste_parameter"
 
+msgid "sources"
+msgstr "quellen"
+
 msgid "name"
 msgstr "name"
 

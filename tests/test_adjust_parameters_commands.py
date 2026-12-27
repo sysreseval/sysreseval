@@ -39,7 +39,7 @@ from test_hint_command import questions
 from test_titles_settings_commands import (BIG_MACHINES, DEFAULT_MACHINES, HINTS_LAB, LAB, LONG_AGO,  # noqa: F401
                                            _project_dirs, archives, data_of, env, evaluate, flavor_of, grades, info,
                                            keys_about_hints, machines, not_started, older, project, settings, shown,
-                                           start, tree)
+                                           start, tree, without_sources)
 from test_titles_settings_commands import take as take_as_the_caller
 
 NAME = params.adjust_parameters_attribute
@@ -920,7 +920,8 @@ class TestAnExam:
 # -- the archives ----------------------------------------------------------------------------------
 
 def re_eval(paths, lab, tmp_path, capsys) -> tuple:                                      # noqa: F811
-    """Grade the archives *paths* again with *lab*: ``({archive name: archive}, stderr)``."""
+    """Grade the archives *paths* again with *lab*: ``({archive name: archive}, stderr)``; the
+    stderr without what it tells of the sources of the archives."""
     out = tmp_path / f'out{len(list(tmp_path.glob("out*")))}'
     out.mkdir()
     args = SRE.args
@@ -930,7 +931,7 @@ def re_eval(paths, lab, tmp_path, capsys) -> tuple:                             
     action_re_eval()
     graded = {path.name: _read_archive(out / f're_{path.name}') for path in paths
               if (out / f're_{path.name}').exists()}
-    return graded, capsys.readouterr().err
+    return graded, without_sources(capsys.readouterr().err)
 
 
 def check_eval(path, capsys, lab=None) -> tuple:

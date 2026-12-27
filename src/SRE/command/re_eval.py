@@ -5,12 +5,12 @@ import sys
 from pathlib import Path
 
 
-from .. import adjust_parameters, archive_pack, archive_summary, params, web_updates
+from .. import adjust_parameters, archive_pack, archive_summary, params, source_ids, web_updates
 from .. import hints as hints_log
 from ..lib_sre import Data0
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, set_hint_settings, apply_lab_attributes, lab_entry,
-                     collect_archive_paths)
+                     collect_archive_paths, sources_of_lab)
 
 
 # the labs whose attributes overwritten by a titles.json were already told (one line per lab)
@@ -76,6 +76,38 @@ def _queue_web_update(archive_path, archive: dict, running_lab_name: str, output
     return None
 
 
+class _SourcesTold:
+    """What a re-evaluation tells of the sources at its end: the archives it graded, counted by
+    the sources that gave the grade they had, against its own (*now*)."""
+
+    def __init__(self, now: dict | None):
+        self.now = now
+        self.counts = {}        # {digest of before: [archives, what changed since]}
+        self.unrecorded = 0     # the archives that record no sources
+
+    def graded(self, archive: dict) -> None:
+        before = source_ids.graded_with(archive)
+        if before is None:
+            self.unrecorded += 1
+            return
+        entry = self.counts.setdefault(before[params.sources_digest_keyword],
+                                       [0, source_ids.changes(before, self.now) if self.now else []])
+        entry[0] += 1
+
+    def lines(self) -> list:
+        """Nothing when no archive recorded its sources (the output of before), or when those
+        of this re-evaluation could not be told."""
+        if self.now is None or not self.counts:
+            return []
+        told = [f"sources of this re-evaluation: {source_ids.as_text(self.now)}"]
+        for digest, (count, changed) in self.counts.items():
+            what = f"{', '.join(changed)} changed since" if changed else "the same sources"
+            told.append(f"  {count} archive(s) graded before with {digest}: {what}")
+        if self.unrecorded:
+            told.append(f"  {self.unrecorded} archive(s) without recorded sources")
+        return told
+
+
 def action_re_eval():
     user_not_allowed()
     args = SRE.args
@@ -110,6 +142,10 @@ def action_re_eval():
     # (set() first puts the module back as it was before the record of the archive before).
     adjusted = adjust_parameters.Applied(module_rvlab)
     graded_adjusted = 0
+    # the sources every archive is graded with here: the lab file given and the files of lib/
+    # it uses (None when they cannot be told: the archives then keep what they recorded)
+    sources_now = sources_of_lab(module_rvlab)
+    sources_told = _SourcesTold(sources_now)
 
     # a directory gives its archives, those of its packs included; a pack, the archives it holds
     for archive_path in collect_archive_paths(args.files, args.recursive):
@@ -189,6 +225,15 @@ def action_re_eval():
         previous = archive.get(params.archive_re_eval_sre_version_keyword)
         grade._re_eval_sre_versions = [*(previous if isinstance(previous, (list, tuple)) else ()),
                                        params.sre_version]
+        # the sources of the evaluation itself and the digest of those its project was started
+        # with are kept; those of this re-evaluation are one more entry, as for the versions
+        grade._sources = source_ids.clean(archive.get(params.archive_sources_keyword))
+        started_with = archive.get(params.archive_start_sources_keyword)
+        grade._start_sources = started_with if source_ids.is_digest(started_with) else None
+        again = source_ids.clean_list(archive.get(params.archive_re_eval_sources_keyword))
+        if sources_now is not None:
+            again.append(sources_now)
+        grade._re_eval_sources = again or None
 
         out_name = args.prefix + Path(archive_path).name
         output_path = str(output_dir / out_name)
@@ -199,6 +244,7 @@ def action_re_eval():
             continue
 
         print(f"saved: {output_path}")
+        sources_told.graded(archive)
         if kept is not None:
             graded_adjusted += 1
 
@@ -211,6 +257,9 @@ def action_re_eval():
                 queued += 1
             else:
                 print(f"error: {archive_path} not queued for the web portal: {reason}", file=sys.stderr)
+
+    for line in sources_told.lines():
+        print(line, file=sys.stderr)
 
     if graded_adjusted:
         print(f"{graded_adjusted} archive(s) graded with the parameters adjusted at the start of their "
