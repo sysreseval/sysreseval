@@ -21,6 +21,7 @@
     "forward-proxy.py": 23,
     "git1.py": 5,
     "git2.py": 7,
+    "ha-cluster.py": 711,
     "icmp-tunnel.py": 13,
     "ipsec.py": 53,
     "ipv6-transition.py": 45,
@@ -210,6 +211,9 @@
     "git2.py": [
       "en",
       "fr"
+    ],
+    "ha-cluster.py": [
+      "en"
     ],
     "icmp-tunnel.py": [
       "en",
@@ -823,6 +827,7 @@
     "en": "PostgreSQL: administration and SQL",
     "fr": "PostgreSQL : administration et SQL"
   },
+  "ha-cluster.py": "A cluster with Pacemaker and Corosync: quorum, resources, fencing, failover",
   "voip.py": {
     "en": "VoIP: SIP and RTP with Asterisk",
     "fr": "Voix sur IP : SIP et RTP avec Asterisk"

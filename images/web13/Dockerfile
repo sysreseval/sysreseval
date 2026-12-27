@@ -228,6 +228,80 @@ RUN set -e; \
     python3 -c 'import patroni.dcs.etcd3, psycopg2'; \
     rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
 
+# Since 1.54 (the cluster lab, lab/sre/_DRAFT_misc/ha-cluster.py): Corosync, Pacemaker with its command-line
+# tools and pcs, the resource agents, the Redfish fencing agent, the quorum device and its server, in a layer
+# of its own (about 80 MB more).
+# - The units are disabled again and the build fails if anything enabled differs from before (the other labs
+#   of this image start as they did).
+# - No cluster and no secret of the build host: the example corosync.conf goes (pcs refuses a machine that has
+#   one), so do the keys the packages drew. The states of the lab make those a given machine needs.
+# - ha-node.service, which Corosync and Pacemaker ask for: /dev/shm is made larger (the 64 MB of a container
+#   are full after a few clients of Corosync; a rootless container may not change its mount, and gets another
+#   one over it), and /proc/sysrq-trigger becomes /dev/null. A cluster node that
+#   panics writes there to reboot itself, and in a privileged container that reboots THE HOST.
+# - Corosync without real time priority nor locked memory: the lab machines share the processors of the host.
+# - ha-knet-fallback: in a rootless container (the Podman engine) the transport knet may not force the size of its
+#   buffers and Corosync refuses to start, unless corosync.conf allows it to go on. pcs has no option for that line.
+# - One worker for pcsd (one per processor by default, about 40 MB each).
+RUN set -e; \
+    enabled() { find /etc/systemd/system -type l | sort; ls -A /etc/cron.d /etc/cron.daily; }; \
+    enabled > /tmp/enabled.before; \
+    printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d; chmod 755 /usr/sbin/policy-rc.d; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        pacemaker \
+        pacemaker-cli-utils \
+        corosync \
+        corosync-qdevice \
+        corosync-qnetd \
+        pcs \
+        resource-agents \
+        fence-agents-common \
+        fence-agents-redfish; \
+    rm -f /usr/sbin/policy-rc.d; \
+    systemctl disable pacemaker.service corosync.service corosync-qdevice.service corosync-qnetd.service \
+        pcsd.service pcsd-ruby.service logd.service >/dev/null 2>&1; \
+    apt-get clean; \
+    enabled > /tmp/enabled.after; \
+    diff /tmp/enabled.before /tmp/enabled.after; \
+    rm -rf /etc/corosync/corosync.conf /etc/corosync/authkey /etc/pacemaker/authkey /etc/corosync/qnetd/nssdb \
+        /var/lib/pacemaker/cib/* /var/lib/corosync/* /var/lib/pcsd/* /var/log/pacemaker/* /var/log/corosync/*; \
+    printf '%s\n' '#!/bin/sh' \
+        '# Run before Corosync and Pacemaker: see images/web13/Dockerfile.' \
+        'mount -o remount,size=256m /dev/shm 2>/dev/null || mount -t tmpfs -o size=256m,mode=1777 tmpfs /dev/shm || exit 1' \
+        'grep -q " /proc/sysrq-trigger " /proc/self/mountinfo && exit 0' \
+        'mount --bind /dev/null /proc/sysrq-trigger' > /usr/local/sbin/ha-node-setup; \
+    printf '%s\n' '#!/bin/sh' \
+        '# Run before Corosync: see images/web13/Dockerfile. Nothing to do when root is the root of the host.' \
+        'conf=/etc/corosync/corosync.conf' \
+        'awk "\$1 == 0 && \$2 != 0 {rootless = 1} END {exit !rootless}" /proc/self/uid_map || exit 0' \
+        'test -f $conf || exit 0' \
+        'grep -Eq "^ *(transport: *udp|allow_knet_handle_fallback)" $conf && exit 0' \
+        'printf "\n# Added by the lab machine, which may not enlarge its network buffers itself.\n" >> $conf' \
+        'printf "system {\n    allow_knet_handle_fallback: yes\n}\n" >> $conf' \
+        > /usr/local/sbin/ha-knet-fallback; \
+    chmod 755 /usr/local/sbin/ha-node-setup /usr/local/sbin/ha-knet-fallback; \
+    printf '%s\n' '[Unit]' 'Description=Room in /dev/shm and no reboot of the host for a cluster node' \
+        '[Service]' 'Type=oneshot' 'RemainAfterExit=yes' 'ExecStart=/usr/local/sbin/ha-node-setup' \
+        > /etc/systemd/system/ha-node.service; \
+    mkdir -p /etc/systemd/system/corosync.service.d /etc/systemd/system/pacemaker.service.d; \
+    printf '%s\n' '[Unit]' 'Requires=ha-node.service' 'After=ha-node.service' \
+        > /etc/systemd/system/pacemaker.service.d/lab.conf; \
+    printf '%s\n' '[Unit]' 'Requires=ha-node.service' 'After=ha-node.service' \
+        '[Service]' 'CapabilityBoundingSet=~CAP_SYS_NICE CAP_SYS_RESOURCE CAP_IPC_LOCK' 'LimitMEMLOCK=64K' \
+        'ExecStartPre=/usr/local/sbin/ha-knet-fallback' \
+        > /etc/systemd/system/corosync.service.d/lab.conf; \
+    sed -i '/^#* *PCSD_WORKER_COUNT=/d' /etc/default/pcsd; \
+    echo 'PCSD_WORKER_COUNT=1' >> /etc/default/pcsd; \
+    pacemakerd --version | grep -q '^Pacemaker 3\.0'; \
+    corosync -v | grep -q "version '3\.1"; \
+    test -x /usr/lib/ocf/resource.d/heartbeat/IPaddr2; \
+    test -x /usr/lib/ocf/resource.d/heartbeat/mariadb; \
+    fence_redfish -o metadata >/dev/null; \
+    command -v pcs crm_mon crm_simulate cibadmin corosync-quorumtool corosync-qdevice corosync-qnetd \
+        corosync-qnetd-certutil >/dev/null; \
+    rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
+
 # Since 1.40: the pool of the S103 server project (the first stage above), served by its `mirror`
 # machine; nothing of it is installed here.
 COPY --from=s103-pool /pool/ /srv/sre-debian/pool/

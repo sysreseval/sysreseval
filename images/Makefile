@@ -17,8 +17,9 @@ NAMESPACE ?= sysreseval
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
 # 1.51: LemonLDAP::NG, mod_auth_openidc and mod_auth_mellon for the single sign-on lab
 # 1.53: PostgreSQL 17, PgBouncer, Patroni and etcd for the PostgreSQL lab
+# 1.54: Pacemaker, Corosync, pcs and the fencing agent for the cluster lab
 # (nothing is built FROM web13)
-VERSION_web13 := 1.53
+VERSION_web13 := 1.54
 # devops13 1.42: Forgejo, forgejo-runner, the CI job image and actions/checkout for the CI/CD lab
 # (lab/sre/_DRAFT_misc/cicd.py); 1.44: Podman, skopeo and podman-compose for the Podman labs
 # (podman1.py, podman2.py, podman3.py); 1.45: OpenTofu with its Docker provider and OpenBao for the

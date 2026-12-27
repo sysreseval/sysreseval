@@ -1,0 +1,1000 @@
+{
+"data": "{\"__type__\": \"srelab.Data\", \"data\": {\"seed\": 49071600, \"names\": {\"new\": \"velvet\", \"web\": \"willow\", \"ops\": \"granite\", \"rooms\": \"comet\", \"base\": \"lagoon\", \"tickets\": \"saffron\", \"pair\": \"falcon\"}, \"new_password\": \"Walnut-Copper-5633\", \"token_ms\": 4000, \"page\": \"c40c528daf\", \"preferred\": \"w2\", \"moving\": [\"booking\", \"09bc4896dd\"], \"manual\": [\"tracker\", \"a71334de15\"], \"blocked\": [\"stock\", \"69f9cd4cc7\"], \"forget_minutes\": 15, \"front\": [\"catalog\", \"46c2bc8316\"], \"bmc_user\": \"operator\", \"bmc_password\": \"Walnut-Ember-2694\", \"database\": \"clinic\", \"table\": \"visits\", \"app_password\": \"Copper-Falcon-9454\", \"repl_password\": \"Maple-Willow-7372\", \"second\": [\"forum\", \"e6a1f21feb\"], \"third\": [\"survey\", \"43fb1527c3\"], \"second_port\": 8150, \"join_fault\": \"hosts\", \"start_fault\": \"disabled\", \"place_fault\": \"address\", \"pair_password\": \"Willow-Maple-9636\", \"ips\": {\"a1\": \"172.28.12.10/24\", \"a2\": \"172.28.12.97/24\", \"a3\": \"172.28.12.164/24\", \"w1\": \"172.28.12.153/24\", \"w2\": \"172.28.12.38/24\", \"o1\": \"172.28.12.127/24\", \"o2\": \"172.28.12.50/24\", \"o3\": \"172.28.12.154/24\", \"n1\": \"172.28.12.93/24\", \"n2\": \"172.28.12.68/24\", \"n3\": \"172.28.12.56/24\", \"n4\": \"172.28.12.183/24\", \"db1\": \"172.28.12.134/24\", \"db2\": \"172.28.12.126/24\", \"t1\": \"172.28.12.139/24\", \"t2\": \"172.28.12.176/24\", \"t3\": \"172.28.12.247/24\", \"q1\": \"172.28.12.4/24\", \"q2\": \"172.28.12.30/24\", \"arbiter\": \"172.28.12.90/24\", \"client\": \"172.28.12.26/24\", \"probe\": \"172.28.12.144/24\", \"vip_web\": \"172.28.12.114/24\", \"vip_moving\": \"172.28.12.35/24\", \"vip_manual\": \"172.28.12.137/24\", \"vip_blocked\": \"172.28.12.198/24\", \"vip_front\": \"172.28.12.65/24\", \"vip_base\": \"172.28.12.109/24\", \"vip_second\": \"172.28.12.172/24\", \"vip_third\": \"172.28.12.157/24\", \"vip_wrong\": \"172.28.12.175/24\", \"old_t2\": \"172.16.41.210/24\", \"a1_ring\": \"192.168.64.54/24\", \"a2_ring\": \"192.168.64.150/24\", \"a3_ring\": \"192.168.64.248/24\", \"n1_mgmt\": \"172.22.166.242/24\", \"n2_mgmt\": \"172.22.166.76/24\", \"n3_mgmt\": \"172.22.166.149/24\", \"n4_mgmt\": \"172.22.166.114/24\", \"bmc\": \"172.22.166.78/24\"}, \"nets\": {\"lan\": \"172.28.12.0/24\", \"ring\": \"192.168.64.0/24\", \"mgmt\": \"172.22.166.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-ha-cluster/lab/sre/_DRAFT_misc/ha-cluster.py\"}}",
+"outputs": {
+"a1 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {},
+"conf": "",
+"config": "",
+"host": "a1",
+"links": "",
+"mon": {
+"text": 0
+},
+"quorum": "",
+"sims": {}
+},
+0
+],
+"for u in corosync pacemaker; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+"UNIT corosync inactive disabled\nUNIT pacemaker inactive disabled\n",
+0
+]
+},
+"a2 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {},
+"conf": "",
+"config": "",
+"host": "a2",
+"links": "",
+"mon": {
+"text": 0
+},
+"quorum": "",
+"sims": {}
+},
+0
+],
+"for u in corosync pacemaker; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+"UNIT corosync inactive disabled\nUNIT pacemaker inactive disabled\n",
+0
+]
+},
+"a3 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {},
+"conf": "",
+"config": "",
+"host": "a3",
+"links": "",
+"mon": {
+"text": 0
+},
+"quorum": "",
+"sims": {}
+},
+0
+],
+"for u in corosync pacemaker; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+"UNIT corosync inactive disabled\nUNIT pacemaker inactive disabled\n",
+0
+]
+},
+"arbiter 1": {
+"corosync-qnetd-tool -l 2>/dev/null": [
+"",
+3
+],
+"for u in corosync-qnetd; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+"UNIT corosync-qnetd inactive disabled\n",
+0
+]
+},
+"bmc 1": {
+"tail -n 200 /var/log/redfish-bmc.log 2>/dev/null": [
+"",
+1
+]
+},
+"db1 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"quorum.two_node": "1",
+"runtime.config.totem.token": "3000",
+"totem.cluster_name": "lagoon",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 5
+},
+"config": {
+"text": 2
+},
+"host": "db1",
+"links": {
+"text": 4
+},
+"mon": {
+"text": 1
+},
+"quorum": {
+"text": 3
+},
+"sims": {}
+},
+0
+],
+"mariadb -E --connect-timeout=5 -e 'SHOW REPLICA STATUS' 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+"ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)\n\n===RC 1\n",
+0
+]
+},
+"db1 2": {
+"printf '%s\\n' 'SELECT @@gtid_binlog_state;' | mariadb -N -B --connect-timeout=5 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+"ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)\n\n===RC 1\n",
+0
+],
+"sleep 1; printf '%s\\n' 'SELECT value FROM clinic.sre_check;' | mariadb -N -B --connect-timeout=5 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+"ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)\n\n===RC 1\n",
+0
+]
+},
+"db2 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"quorum.two_node": "1",
+"runtime.config.totem.token": "3000",
+"totem.cluster_name": "lagoon",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 5
+},
+"config": {
+"text": 2
+},
+"host": "db2",
+"links": {
+"text": 7
+},
+"mon": {
+"text": 1
+},
+"quorum": {
+"text": 6
+},
+"sims": {}
+},
+0
+],
+"mariadb -E --connect-timeout=5 -e 'SHOW REPLICA STATUS' 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+"ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)\n\n===RC 1\n",
+0
+]
+},
+"db2 2": {
+"printf '%s\\n' 'SELECT @@gtid_binlog_state;' | mariadb -N -B --connect-timeout=5 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+"ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)\n\n===RC 1\n",
+0
+],
+"sleep 1; printf '%s\\n' 'SELECT value FROM clinic.sre_check;' | mariadb -N -B --connect-timeout=5 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+"ERROR 2002 (HY000): Can't connect to local server through socket '/run/mysqld/mysqld.sock' (2)\n\n===RC 1\n",
+0
+]
+},
+"n1 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"runtime.config.totem.token": "4300",
+"totem.cluster_name": "comet",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 12
+},
+"config": {
+"text": 9
+},
+"host": "n1",
+"links": {
+"text": 11
+},
+"mon": {
+"text": 8
+},
+"quorum": {
+"text": 10
+},
+"sims": {}
+},
+0
+],
+"grep -hE 'Operation .* targeting .* by ' /var/log/pacemaker/pacemaker.log 2>/dev/null | tail -n 40": [
+"",
+0
+]
+},
+"n2 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"runtime.config.totem.token": "4300",
+"totem.cluster_name": "comet",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 12
+},
+"config": {
+"text": 9
+},
+"host": "n2",
+"links": {
+"text": 14
+},
+"mon": {
+"text": 8
+},
+"quorum": {
+"text": 13
+},
+"sims": {}
+},
+0
+],
+"grep -hE 'Operation .* targeting .* by ' /var/log/pacemaker/pacemaker.log 2>/dev/null | tail -n 40": [
+"",
+0
+]
+},
+"n3 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"runtime.config.totem.token": "4300",
+"totem.cluster_name": "comet",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 12
+},
+"config": {
+"text": 9
+},
+"host": "n3",
+"links": {
+"text": 16
+},
+"mon": {
+"text": 8
+},
+"quorum": {
+"text": 15
+},
+"sims": {}
+},
+0
+],
+"grep -hE 'Operation .* targeting .* by ' /var/log/pacemaker/pacemaker.log 2>/dev/null | tail -n 40": [
+"",
+0
+]
+},
+"n4 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"runtime.config.totem.token": "4300",
+"totem.cluster_name": "comet",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 12
+},
+"config": {
+"text": 9
+},
+"host": "n4",
+"links": {
+"text": 18
+},
+"mon": {
+"text": 8
+},
+"quorum": {
+"text": 17
+},
+"sims": {}
+},
+0
+],
+"grep -hE 'Operation .* targeting .* by ' /var/log/pacemaker/pacemaker.log 2>/dev/null | tail -n 40": [
+"",
+0
+]
+},
+"o1 1": {
+"/usr/local/sbin/cluster-probe 'thrice=!booking-web@*,!booking-web@*,!booking-web@*' 2>/dev/null": [
+{
+"cmap": {
+"runtime.config.totem.token": "3650",
+"totem.cluster_name": "granite",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 23
+},
+"config": {
+"text": 20
+},
+"host": "o1",
+"links": {
+"text": 22
+},
+"mon": {
+"text": 19
+},
+"quorum": {
+"text": 21
+},
+"sims": {
+"thrice": [
+{
+"booking-ip": {
+"Started": [
+"o1"
+]
+},
+"booking-web": {
+"Started": [
+"o1"
+]
+},
+"stock-ip": {
+"Started": [
+"o2"
+]
+},
+"stock-web": {
+"Started": [
+"o2"
+]
+},
+"tracker-ip": {
+"Started": [
+"o1"
+]
+},
+"tracker-web": {
+"Started": [
+"o1"
+]
+}
+},
+{
+"booking-ip": {
+"Started": [
+"o1"
+]
+},
+"booking-web": {
+"Started": [
+"o1"
+]
+},
+"stock-ip": {
+"Started": [
+"o2"
+]
+},
+"stock-web": {
+"Started": [
+"o2"
+]
+},
+"tracker-ip": {
+"Started": [
+"o1"
+]
+},
+"tracker-web": {
+"Started": [
+"o1"
+]
+}
+},
+{
+"booking-ip": {
+"Started": [
+"o2"
+]
+},
+"booking-web": {
+"Started": [
+"o2"
+]
+},
+"stock-ip": {
+"Started": [
+"o2"
+]
+},
+"stock-web": {
+"Started": [
+"o2"
+]
+},
+"tracker-ip": {
+"Started": [
+"o1"
+]
+},
+"tracker-web": {
+"Started": [
+"o1"
+]
+}
+}
+]
+}
+},
+0
+]
+},
+"o2 1": {
+"/usr/local/sbin/cluster-probe 'thrice=!booking-web@*,!booking-web@*,!booking-web@*' 2>/dev/null": [
+{
+"cmap": {
+"runtime.config.totem.token": "3650",
+"totem.cluster_name": "granite",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 23
+},
+"config": {
+"text": 20
+},
+"host": "o2",
+"links": {
+"text": 25
+},
+"mon": {
+"text": 19
+},
+"quorum": {
+"text": 24
+},
+"sims": {
+"thrice": [
+{
+"booking-ip": {
+"Started": [
+"o1"
+]
+},
+"booking-web": {
+"Started": [
+"o1"
+]
+},
+"stock-ip": {
+"Started": [
+"o2"
+]
+},
+"stock-web": {
+"Started": [
+"o2"
+]
+},
+"tracker-ip": {
+"Started": [
+"o1"
+]
+},
+"tracker-web": {
+"Started": [
+"o1"
+]
+}
+},
+{
+"booking-ip": {
+"Started": [
+"o1"
+]
+},
+"booking-web": {
+"Started": [
+"o1"
+]
+},
+"stock-ip": {
+"Started": [
+"o2"
+]
+},
+"stock-web": {
+"Started": [
+"o2"
+]
+},
+"tracker-ip": {
+"Started": [
+"o1"
+]
+},
+"tracker-web": {
+"Started": [
+"o1"
+]
+}
+},
+{
+"booking-ip": {
+"Started": [
+"o2"
+]
+},
+"booking-web": {
+"Started": [
+"o2"
+]
+},
+"stock-ip": {
+"Started": [
+"o2"
+]
+},
+"stock-web": {
+"Started": [
+"o2"
+]
+},
+"tracker-ip": {
+"Started": [
+"o1"
+]
+},
+"tracker-web": {
+"Started": [
+"o1"
+]
+}
+}
+]
+}
+},
+0
+]
+},
+"o3 1": {
+"/usr/local/sbin/cluster-probe 'thrice=!booking-web@*,!booking-web@*,!booking-web@*' 2>/dev/null": [
+{
+"cmap": {
+"runtime.config.totem.token": "3650",
+"totem.cluster_name": "granite",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 23
+},
+"config": {
+"text": 20
+},
+"host": "o3",
+"links": {
+"text": 27
+},
+"mon": {
+"text": 19
+},
+"quorum": {
+"text": 26
+},
+"sims": {
+"thrice": [
+{
+"booking-ip": {
+"Started": [
+"o1"
+]
+},
+"booking-web": {
+"Started": [
+"o1"
+]
+},
+"stock-ip": {
+"Started": [
+"o2"
+]
+},
+"stock-web": {
+"Started": [
+"o2"
+]
+},
+"tracker-ip": {
+"Started": [
+"o1"
+]
+},
+"tracker-web": {
+"Started": [
+"o1"
+]
+}
+},
+{
+"booking-ip": {
+"Started": [
+"o1"
+]
+},
+"booking-web": {
+"Started": [
+"o1"
+]
+},
+"stock-ip": {
+"Started": [
+"o2"
+]
+},
+"stock-web": {
+"Started": [
+"o2"
+]
+},
+"tracker-ip": {
+"Started": [
+"o1"
+]
+},
+"tracker-web": {
+"Started": [
+"o1"
+]
+}
+},
+{
+"booking-ip": {
+"Started": [
+"o2"
+]
+},
+"booking-web": {
+"Started": [
+"o2"
+]
+},
+"stock-ip": {
+"Started": [
+"o2"
+]
+},
+"stock-web": {
+"Started": [
+"o2"
+]
+},
+"tracker-ip": {
+"Started": [
+"o1"
+]
+},
+"tracker-web": {
+"Started": [
+"o1"
+]
+}
+}
+]
+}
+},
+0
+]
+},
+"probe 1": {
+"curl -s -m 3 http://172.28.12.114:80/": [
+"",
+28
+],
+"curl -s -m 3 http://172.28.12.137:80/": [
+"tracker a71334de15 from o1\n",
+0
+],
+"curl -s -m 3 http://172.28.12.157:80/": [
+"",
+28
+],
+"curl -s -m 3 http://172.28.12.172:8150/": [
+"",
+28
+],
+"curl -s -m 3 http://172.28.12.198:80/": [
+"stock 69f9cd4cc7 from o2\n",
+0
+],
+"printf '%s\\n' 'CREATE TABLE IF NOT EXISTS sre_check (id INT PRIMARY KEY, value VARCHAR(40));' 'REPLACE INTO sre_check VALUES (1, UUID());' 'SELECT value FROM sre_check;' | mariadb -N -B --connect-timeout=3 -h 172.28.12.109 -u app -pCopper-Falcon-9454 clinic 2>&1; rc=$?; echo; echo \"===RC $rc\"": [
+"ERROR 2002 (HY000): Can't connect to server on '172.28.12.109' (110)\n\n===RC 1\n",
+0
+]
+},
+"q1 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"quorum.two_node": "1",
+"runtime.config.totem.token": "3000",
+"totem.cluster_name": "falcon",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 32
+},
+"config": {
+"text": 29
+},
+"host": "q1",
+"links": {
+"text": 31
+},
+"mon": {
+"text": 28
+},
+"quorum": {
+"text": 30
+},
+"sims": {}
+},
+0
+],
+"for u in corosync-qdevice; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+"UNIT corosync-qdevice inactive disabled\n",
+0
+]
+},
+"q2 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"quorum.two_node": "1",
+"runtime.config.totem.token": "3000",
+"totem.cluster_name": "falcon",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 32
+},
+"config": {
+"text": 29
+},
+"host": "q2",
+"links": {
+"text": 34
+},
+"mon": {
+"text": 28
+},
+"quorum": {
+"text": 33
+},
+"sims": {}
+},
+0
+],
+"for u in corosync-qdevice; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+"UNIT corosync-qdevice inactive disabled\n",
+0
+]
+},
+"t1 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"runtime.config.totem.token": "3650",
+"totem.cluster_name": "saffron",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 39
+},
+"config": {
+"text": 36
+},
+"host": "t1",
+"links": {
+"text": 38
+},
+"mon": {
+"text": 35
+},
+"quorum": {
+"text": 37
+},
+"sims": {}
+},
+0
+]
+},
+"t2 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {},
+"conf": {
+"text": 39
+},
+"config": "",
+"host": "t2",
+"links": "",
+"mon": {
+"text": 0
+},
+"quorum": "",
+"sims": {}
+},
+0
+],
+"for u in corosync pacemaker; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+"UNIT corosync failed enabled\nUNIT pacemaker inactive enabled\n",
+0
+]
+},
+"t3 1": {
+"/usr/local/sbin/cluster-probe 2>/dev/null": [
+{
+"cmap": {
+"runtime.config.totem.token": "3650",
+"totem.cluster_name": "saffron",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 39
+},
+"config": {
+"text": 36
+},
+"host": "t3",
+"links": {
+"text": 41
+},
+"mon": {
+"text": 35
+},
+"quorum": {
+"text": 40
+},
+"sims": {}
+},
+0
+]
+},
+"w1 1": {
+"/usr/local/sbin/cluster-probe 'loss=cold,-w2,+w2,-w1' 2>/dev/null": [
+{
+"cmap": {
+"quorum.two_node": "1",
+"runtime.config.totem.token": "3000",
+"totem.cluster_name": "willow",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 46
+},
+"config": {
+"text": 43
+},
+"host": "w1",
+"links": {
+"text": 45
+},
+"mon": {
+"text": 42
+},
+"quorum": {
+"text": 44
+},
+"sims": {
+"loss": [
+{},
+{},
+{},
+{}
+]
+}
+},
+0
+],
+"for u in nginx; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+"UNIT nginx inactive enabled\n",
+0
+]
+},
+"w2 1": {
+"/usr/local/sbin/cluster-probe 'loss=cold,-w2,+w2,-w1' 2>/dev/null": [
+{
+"cmap": {
+"quorum.two_node": "1",
+"runtime.config.totem.token": "3000",
+"totem.cluster_name": "willow",
+"totem.transport": "udpu"
+},
+"conf": {
+"text": 46
+},
+"config": {
+"text": 43
+},
+"host": "w2",
+"links": {
+"text": 48
+},
+"mon": {
+"text": 42
+},
+"quorum": {
+"text": 47
+},
+"sims": {
+"loss": [
+{},
+{},
+{},
+{}
+]
+}
+},
+0
+],
+"for u in nginx; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+"UNIT nginx inactive enabled\n",
+0
+]
+}
+},
+"texts": [
+"<pacemaker-result api-version=\"2.38\" request=\"crm_mon -1 --output-as=xml\">\n  <status code=\"102\" message=\"Not connected\">\n    <errors>\n      <error>crm_mon: Connection to cluster failed: Connection refused</error>\n    </errors>\n  </status>\n</pacemaker-result>\n",
+"<pacemaker-result api-version=\"2.38\" request=\"crm_mon -1 --output-as=xml\">\n  <summary>\n    <stack type=\"corosync\" pacemakerd-state=\"running\"/>\n    <current_dc present=\"true\" version=\"3.0.0-3.0.0\" name=\"db1\" id=\"1\" with_quorum=\"true\" mixed_version=\"false\"/>\n    <last_change time=\"Sun Dec 27 20:16:08 2026\" user=\"hacluster\" client=\"hacluster\" origin=\"db1\"/>\n    <nodes_configured number=\"2\"/>\n    <resources_configured number=\"0\" disabled=\"0\" blocked=\"0\"/>\n    <cluster_options stonith-enabled=\"false\" symmetric-cluster=\"true\" no-quorum-policy=\"stop\" maintenance-mode=\"false\" stop-all-resources=\"false\" stonith-timeout-ms=\"60000\" priority-fencing-delay-ms=\"0\"/>\n  </summary>\n  <nodes>\n    <node name=\"db1\" id=\"1\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"true\" resources_running=\"0\" type=\"member\"/>\n    <node name=\"db2\" id=\"2\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"false\" resources_running=\"0\" type=\"member\"/>\n  </nodes>\n  <node_history/>\n  <status code=\"0\" message=\"OK\"/>\n</pacemaker-result>\n",
+"<configuration>\n  <crm_config>\n    <cluster_property_set id=\"cib-bootstrap-options\">\n      <nvpair id=\"cib-bootstrap-options-dc-deadtime\" name=\"dc-deadtime\" value=\"2s\"/>\n      <nvpair id=\"cib-bootstrap-options-stonith-enabled\" name=\"stonith-enabled\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-have-watchdog\" name=\"have-watchdog\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-dc-version\" name=\"dc-version\" value=\"3.0.0-3.0.0\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-infrastructure\" name=\"cluster-infrastructure\" value=\"corosync\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-name\" name=\"cluster-name\" value=\"lagoon\"/>\n    </cluster_property_set>\n  </crm_config>\n  <nodes>\n    <node id=\"1\" uname=\"db1\"/>\n    <node id=\"2\" uname=\"db2\"/>\n  </nodes>\n  <resources/>\n  <constraints/>\n</configuration>\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            2\nNode ID:          1\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   2\nHighest expected: 2\nTotal votes:      2\nQuorum:           1  \nFlags:            2Node Quorate WaitForAll \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 db1 (local)\n         2          1 db2\n",
+"Local node ID 1, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.126\n\tstatus:\n\t\tnodeid:          1:\tlocalhost\n\t\tnodeid:          2:\tconnected\n",
+"totem {\n    version: 2\n    cluster_name: lagoon\n    transport: udpu\n}\n\nnodelist {\n    node {\n        ring0_addr: db1\n        name: db1\n        nodeid: 1\n    }\n\n    node {\n        ring0_addr: db2\n        name: db2\n        nodeid: 2\n    }\n}\n\nquorum {\n    provider: corosync_votequorum\n    two_node: 1\n}\n\nlogging {\n    to_logfile: yes\n    logfile: /var/log/corosync/corosync.log\n    to_syslog: yes\n    timestamp: on\n}\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            2\nNode ID:          2\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   2\nHighest expected: 2\nTotal votes:      2\nQuorum:           1  \nFlags:            2Node Quorate WaitForAll \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 db1\n         2          1 db2 (local)\n",
+"Local node ID 2, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.134\n\tstatus:\n\t\tnodeid:          1:\tconnected\n\t\tnodeid:          2:\tlocalhost\n",
+"<pacemaker-result api-version=\"2.38\" request=\"crm_mon -1 --output-as=xml\">\n  <summary>\n    <stack type=\"corosync\" pacemakerd-state=\"running\"/>\n    <current_dc present=\"true\" version=\"3.0.0-3.0.0\" name=\"n2\" id=\"2\" with_quorum=\"true\" mixed_version=\"false\"/>\n    <last_change time=\"Sun Dec 27 20:16:08 2026\" user=\"hacluster\" client=\"hacluster\" origin=\"n2\"/>\n    <nodes_configured number=\"4\"/>\n    <resources_configured number=\"2\" disabled=\"0\" blocked=\"0\"/>\n    <cluster_options stonith-enabled=\"false\" symmetric-cluster=\"true\" no-quorum-policy=\"ignore\" maintenance-mode=\"false\" stop-all-resources=\"false\" stonith-timeout-ms=\"60000\" priority-fencing-delay-ms=\"0\"/>\n  </summary>\n  <nodes>\n    <node name=\"n1\" id=\"1\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"false\" resources_running=\"0\" type=\"member\"/>\n    <node name=\"n2\" id=\"2\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"true\" resources_running=\"0\" type=\"member\"/>\n    <node name=\"n3\" id=\"3\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"false\" resources_running=\"2\" type=\"member\"/>\n    <node name=\"n4\" id=\"4\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"false\" resources_running=\"0\" type=\"member\"/>\n  </nodes>\n  <resources>\n    <group id=\"catalog\" number_resources=\"2\" maintenance=\"false\" managed=\"true\" disabled=\"false\">\n      <resource id=\"catalog-ip\" resource_agent=\"ocf:heartbeat:IPaddr2\" role=\"Started\" active=\"true\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"1\">\n        <node name=\"n3\" id=\"3\" cached=\"true\"/>\n      </resource>\n      <resource id=\"catalog-web\" resource_agent=\"systemd:catalog\" role=\"Started\" active=\"true\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"1\">\n        <node name=\"n3\" id=\"3\" cached=\"true\"/>\n      </resource>\n    </group>\n  </resources>\n  <node_history>\n    <node name=\"n3\">\n      <resource_history id=\"catalog-web\" orphan=\"false\" migration-threshold=\"1000000\">\n        <operation_history call=\"12\" task=\"start\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:12 2026\" exec-time=\"2736ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"13\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:12 2026\" exec-time=\"0ms\" queue-time=\"0ms\"/>\n      </resource_history>\n      <resource_history id=\"catalog-ip\" orphan=\"false\" migration-threshold=\"1000000\">\n        <operation_history call=\"10\" task=\"start\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:09 2026\" exec-time=\"37ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"11\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:09 2026\" exec-time=\"38ms\" queue-time=\"0ms\"/>\n      </resource_history>\n    </node>\n  </node_history>\n  <status code=\"0\" message=\"OK\"/>\n</pacemaker-result>\n",
+"<configuration>\n  <crm_config>\n    <cluster_property_set id=\"cib-bootstrap-options\">\n      <nvpair id=\"cib-bootstrap-options-dc-deadtime\" name=\"dc-deadtime\" value=\"2s\"/>\n      <nvpair id=\"cib-bootstrap-options-stonith-enabled\" name=\"stonith-enabled\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-no-quorum-policy\" name=\"no-quorum-policy\" value=\"ignore\"/>\n      <nvpair id=\"cib-bootstrap-options-have-watchdog\" name=\"have-watchdog\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-dc-version\" name=\"dc-version\" value=\"3.0.0-3.0.0\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-infrastructure\" name=\"cluster-infrastructure\" value=\"corosync\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-name\" name=\"cluster-name\" value=\"comet\"/>\n    </cluster_property_set>\n  </crm_config>\n  <nodes>\n    <node id=\"1\" uname=\"n1\"/>\n    <node id=\"2\" uname=\"n2\"/>\n    <node id=\"3\" uname=\"n3\"/>\n    <node id=\"4\" uname=\"n4\"/>\n  </nodes>\n  <resources>\n    <group id=\"catalog\">\n      <primitive id=\"catalog-ip\" class=\"ocf\" provider=\"heartbeat\" type=\"IPaddr2\">\n        <instance_attributes id=\"catalog-ip-instance_attributes\">\n          <nvpair id=\"catalog-ip-instance_attributes-ip\" name=\"ip\" value=\"172.28.12.65\"/>\n          <nvpair id=\"catalog-ip-instance_attributes-cidr_netmask\" name=\"cidr_netmask\" value=\"24\"/>\n        </instance_attributes>\n        <operations>\n          <op id=\"catalog-ip-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"catalog-ip-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"catalog-ip-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n      <primitive id=\"catalog-web\" class=\"systemd\" type=\"catalog\">\n        <operations>\n          <op id=\"catalog-web-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"catalog-web-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"catalog-web-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n    </group>\n  </resources>\n  <constraints>\n    <rsc_location id=\"location-catalog-n3-50\" rsc=\"catalog\" node=\"n3\" score=\"50\"/>\n  </constraints>\n  <rsc_defaults>\n    <meta_attributes id=\"rsc_defaults-meta_attributes\">\n      <nvpair id=\"rsc_defaults-meta_attributes-resource-stickiness\" name=\"resource-stickiness\" value=\"100\"/>\n    </meta_attributes>\n  </rsc_defaults>\n</configuration>\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            4\nNode ID:          1\nRing ID:          1.11\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   4\nHighest expected: 4\nTotal votes:      4\nQuorum:           3  \nFlags:            Quorate \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 n1 (local)\n         2          1 n2\n         3          1 n3\n         4          1 n4\n",
+"Local node ID 1, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.183\n\tstatus:\n\t\tnodeid:          1:\tlocalhost\n\t\tnodeid:          2:\tconnected\n\t\tnodeid:          3:\tconnected\n\t\tnodeid:          4:\tconnected\n",
+"totem {\n    version: 2\n    cluster_name: comet\n    transport: udpu\n}\n\nnodelist {\n    node {\n        ring0_addr: n1\n        name: n1\n        nodeid: 1\n    }\n\n    node {\n        ring0_addr: n2\n        name: n2\n        nodeid: 2\n    }\n\n    node {\n        ring0_addr: n3\n        name: n3\n        nodeid: 3\n    }\n\n    node {\n        ring0_addr: n4\n        name: n4\n        nodeid: 4\n    }\n}\n\nquorum {\n    provider: corosync_votequorum\n}\n\nlogging {\n    to_logfile: yes\n    logfile: /var/log/corosync/corosync.log\n    to_syslog: yes\n    timestamp: on\n}\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            4\nNode ID:          2\nRing ID:          1.11\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   4\nHighest expected: 4\nTotal votes:      4\nQuorum:           3  \nFlags:            Quorate \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 n1\n         2          1 n2 (local)\n         3          1 n3\n         4          1 n4\n",
+"Local node ID 2, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.183\n\tstatus:\n\t\tnodeid:          1:\tconnected\n\t\tnodeid:          2:\tlocalhost\n\t\tnodeid:          3:\tconnected\n\t\tnodeid:          4:\tconnected\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            4\nNode ID:          3\nRing ID:          1.11\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   4\nHighest expected: 4\nTotal votes:      4\nQuorum:           3  \nFlags:            Quorate \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 n1\n         2          1 n2\n         3          1 n3 (local)\n         4          1 n4\n",
+"Local node ID 3, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.183\n\tstatus:\n\t\tnodeid:          1:\tconnected\n\t\tnodeid:          2:\tconnected\n\t\tnodeid:          3:\tlocalhost\n\t\tnodeid:          4:\tconnected\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            4\nNode ID:          4\nRing ID:          1.11\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   4\nHighest expected: 4\nTotal votes:      4\nQuorum:           3  \nFlags:            Quorate \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 n1\n         2          1 n2\n         3          1 n3\n         4          1 n4 (local)\n",
+"Local node ID 4, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.56\n\tstatus:\n\t\tnodeid:          1:\tconnected\n\t\tnodeid:          2:\tconnected\n\t\tnodeid:          3:\tconnected\n\t\tnodeid:          4:\tlocalhost\n",
+"<pacemaker-result api-version=\"2.38\" request=\"crm_mon -1 --output-as=xml\">\n  <summary>\n    <stack type=\"corosync\" pacemakerd-state=\"running\"/>\n    <current_dc present=\"true\" version=\"3.0.0-3.0.0\" name=\"o3\" id=\"3\" with_quorum=\"true\" mixed_version=\"false\"/>\n    <last_change time=\"Sun Dec 27 20:16:13 2026\" user=\"hacluster\" client=\"hacluster\" origin=\"o2\"/>\n    <nodes_configured number=\"3\"/>\n    <resources_configured number=\"6\" disabled=\"0\" blocked=\"0\"/>\n    <cluster_options stonith-enabled=\"false\" symmetric-cluster=\"true\" no-quorum-policy=\"stop\" maintenance-mode=\"false\" stop-all-resources=\"false\" stonith-timeout-ms=\"60000\" priority-fencing-delay-ms=\"0\"/>\n  </summary>\n  <nodes>\n    <node name=\"o1\" id=\"1\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"false\" resources_running=\"4\" type=\"member\"/>\n    <node name=\"o2\" id=\"2\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"false\" resources_running=\"2\" type=\"member\"/>\n    <node name=\"o3\" id=\"3\" online=\"true\" standby=\"true\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"true\" resources_running=\"0\" type=\"member\"/>\n  </nodes>\n  <resources>\n    <group id=\"booking\" number_resources=\"2\" maintenance=\"false\" managed=\"true\" disabled=\"false\">\n      <resource id=\"booking-ip\" resource_agent=\"ocf:heartbeat:IPaddr2\" role=\"Started\" active=\"true\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"1\">\n        <node name=\"o1\" id=\"1\" cached=\"true\"/>\n      </resource>\n      <resource id=\"booking-web\" resource_agent=\"systemd:booking\" role=\"Started\" active=\"true\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"1\">\n        <node name=\"o1\" id=\"1\" cached=\"true\"/>\n      </resource>\n    </group>\n    <group id=\"tracker\" number_resources=\"2\" maintenance=\"false\" managed=\"true\" disabled=\"false\">\n      <resource id=\"tracker-ip\" resource_agent=\"ocf:heartbeat:IPaddr2\" role=\"Started\" active=\"true\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"false\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"1\">\n        <node name=\"o1\" id=\"1\" cached=\"true\"/>\n      </resource>\n      <resource id=\"tracker-web\" resource_agent=\"systemd:tracker\" role=\"Started\" active=\"true\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"false\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"1\">\n        <node name=\"o1\" id=\"1\" cached=\"true\"/>\n      </resource>\n    </group>\n    <group id=\"stock\" number_resources=\"2\" maintenance=\"false\" managed=\"true\" disabled=\"false\">\n      <resource id=\"stock-ip\" resource_agent=\"ocf:heartbeat:IPaddr2\" role=\"Started\" active=\"true\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"1\">\n        <node name=\"o2\" id=\"2\" cached=\"true\"/>\n      </resource>\n      <resource id=\"stock-web\" resource_agent=\"systemd:stock\" role=\"Started\" active=\"true\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"1\">\n        <node name=\"o2\" id=\"2\" cached=\"true\"/>\n      </resource>\n    </group>\n  </resources>\n  <node_history>\n    <node name=\"o2\">\n      <resource_history id=\"stock-ip\" orphan=\"false\" migration-threshold=\"1000000\">\n        <operation_history call=\"26\" task=\"start\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:09 2026\" exec-time=\"34ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"27\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:09 2026\" exec-time=\"34ms\" queue-time=\"0ms\"/>\n      </resource_history>\n      <resource_history id=\"stock-web\" orphan=\"false\" migration-threshold=\"1000000\">\n        <operation_history call=\"36\" task=\"start\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:16 2026\" exec-time=\"2398ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"37\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:16 2026\" exec-time=\"0ms\" queue-time=\"0ms\"/>\n      </resource_history>\n    </node>\n    <node name=\"o3\">\n      <resource_history id=\"booking-web\" orphan=\"false\" migration-threshold=\"3\">\n        <operation_history call=\"29\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:12 2026\" exec-time=\"1ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"31\" task=\"stop\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:16 2026\" exec-time=\"2405ms\" queue-time=\"0ms\"/>\n      </resource_history>\n      <resource_history id=\"booking-ip\" orphan=\"false\" migration-threshold=\"3\">\n        <operation_history call=\"27\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:09 2026\" exec-time=\"28ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"33\" task=\"stop\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:16 2026\" exec-time=\"50ms\" queue-time=\"0ms\"/>\n      </resource_history>\n    </node>\n    <node name=\"o1\">\n      <resource_history id=\"booking-web\" orphan=\"false\" migration-threshold=\"3\">\n        <operation_history call=\"32\" task=\"start\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:19 2026\" exec-time=\"2841ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"33\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:19 2026\" exec-time=\"0ms\" queue-time=\"0ms\"/>\n      </resource_history>\n      <resource_history id=\"tracker-ip\" orphan=\"false\" migration-threshold=\"1000000\">\n        <operation_history call=\"26\" task=\"start\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:09 2026\" exec-time=\"35ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"27\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:09 2026\" exec-time=\"34ms\" queue-time=\"0ms\"/>\n      </resource_history>\n      <resource_history id=\"tracker-web\" orphan=\"false\" migration-threshold=\"1000000\">\n        <operation_history call=\"28\" task=\"start\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:12 2026\" exec-time=\"2730ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"29\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:12 2026\" exec-time=\"0ms\" queue-time=\"0ms\"/>\n      </resource_history>\n      <resource_history id=\"booking-ip\" orphan=\"false\" migration-threshold=\"3\">\n        <operation_history call=\"30\" task=\"start\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:16 2026\" exec-time=\"82ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"31\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:16 2026\" exec-time=\"42ms\" queue-time=\"0ms\"/>\n      </resource_history>\n    </node>\n  </node_history>\n  <status code=\"0\" message=\"OK\"/>\n</pacemaker-result>\n",
+"<configuration>\n  <crm_config>\n    <cluster_property_set id=\"cib-bootstrap-options\">\n      <nvpair id=\"cib-bootstrap-options-dc-deadtime\" name=\"dc-deadtime\" value=\"2s\"/>\n      <nvpair id=\"cib-bootstrap-options-stonith-enabled\" name=\"stonith-enabled\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-have-watchdog\" name=\"have-watchdog\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-dc-version\" name=\"dc-version\" value=\"3.0.0-3.0.0\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-infrastructure\" name=\"cluster-infrastructure\" value=\"corosync\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-name\" name=\"cluster-name\" value=\"granite\"/>\n      <nvpair id=\"cib-bootstrap-options-last-lrm-refresh\" name=\"last-lrm-refresh\" value=\"1798402573\"/>\n    </cluster_property_set>\n  </crm_config>\n  <nodes>\n    <node id=\"1\" uname=\"o1\"/>\n    <node id=\"2\" uname=\"o2\"/>\n    <node id=\"3\" uname=\"o3\">\n      <instance_attributes id=\"nodes-3\">\n        <nvpair id=\"nodes-3-standby\" name=\"standby\" value=\"on\"/>\n      </instance_attributes>\n    </node>\n  </nodes>\n  <resources>\n    <group id=\"booking\">\n      <primitive id=\"booking-ip\" class=\"ocf\" provider=\"heartbeat\" type=\"IPaddr2\">\n        <instance_attributes id=\"booking-ip-instance_attributes\">\n          <nvpair id=\"booking-ip-instance_attributes-ip\" name=\"ip\" value=\"172.28.12.35\"/>\n          <nvpair id=\"booking-ip-instance_attributes-cidr_netmask\" name=\"cidr_netmask\" value=\"24\"/>\n        </instance_attributes>\n        <operations>\n          <op id=\"booking-ip-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"booking-ip-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"booking-ip-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n      <primitive id=\"booking-web\" class=\"systemd\" type=\"booking\">\n        <operations>\n          <op id=\"booking-web-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"booking-web-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"booking-web-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n      <meta_attributes id=\"booking-meta_attributes\">\n        <nvpair id=\"booking-meta_attributes-migration-threshold\" name=\"migration-threshold\" value=\"3\"/>\n        <nvpair id=\"booking-meta_attributes-failure-timeout\" name=\"failure-timeout\" value=\"15min\"/>\n      </meta_attributes>\n    </group>\n    <group id=\"tracker\">\n      <primitive id=\"tracker-ip\" class=\"ocf\" provider=\"heartbeat\" type=\"IPaddr2\">\n        <meta_attributes id=\"tracker-ip-meta_attributes\">\n          <nvpair id=\"tracker-ip-meta_attributes-is-managed\" name=\"is-managed\" value=\"false\"/>\n        </meta_attributes>\n        <instance_attributes id=\"tracker-ip-instance_attributes\">\n          <nvpair id=\"tracker-ip-instance_attributes-ip\" name=\"ip\" value=\"172.28.12.137\"/>\n          <nvpair id=\"tracker-ip-instance_attributes-cidr_netmask\" name=\"cidr_netmask\" value=\"24\"/>\n        </instance_attributes>\n        <operations>\n          <op id=\"tracker-ip-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"tracker-ip-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"tracker-ip-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n      <primitive id=\"tracker-web\" class=\"systemd\" type=\"tracker\">\n        <meta_attributes id=\"tracker-web-meta_attributes\">\n          <nvpair id=\"tracker-web-meta_attributes-is-managed\" name=\"is-managed\" value=\"false\"/>\n        </meta_attributes>\n        <operations>\n          <op id=\"tracker-web-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"tracker-web-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"tracker-web-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n    </group>\n    <group id=\"stock\">\n      <primitive id=\"stock-ip\" class=\"ocf\" provider=\"heartbeat\" type=\"IPaddr2\">\n        <instance_attributes id=\"stock-ip-instance_attributes\">\n          <nvpair id=\"stock-ip-instance_attributes-ip\" name=\"ip\" value=\"172.28.12.198\"/>\n          <nvpair id=\"stock-ip-instance_attributes-cidr_netmask\" name=\"cidr_netmask\" value=\"24\"/>\n        </instance_attributes>\n        <operations>\n          <op id=\"stock-ip-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"stock-ip-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"stock-ip-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n      <primitive id=\"stock-web\" class=\"systemd\" type=\"stock\">\n        <operations>\n          <op id=\"stock-web-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"stock-web-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"stock-web-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n    </group>\n  </resources>\n  <constraints>\n    <rsc_location id=\"location-booking-o3-50\" rsc=\"booking\" node=\"o3\" score=\"50\"/>\n    <rsc_location id=\"location-tracker-o1-50\" rsc=\"tracker\" node=\"o1\" score=\"50\"/>\n    <rsc_location id=\"location-stock-o2-50\" rsc=\"stock\" node=\"o2\" score=\"50\"/>\n  </constraints>\n  <rsc_defaults>\n    <meta_attributes id=\"rsc_defaults-meta_attributes\">\n      <nvpair id=\"rsc_defaults-meta_attributes-resource-stickiness\" name=\"resource-stickiness\" value=\"100\"/>\n    </meta_attributes>\n  </rsc_defaults>\n</configuration>\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            3\nNode ID:          1\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   3\nHighest expected: 3\nTotal votes:      3\nQuorum:           2  \nFlags:            Quorate \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 o1 (local)\n         2          1 o2\n         3          1 o3\n",
+"Local node ID 1, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.154\n\tstatus:\n\t\tnodeid:          1:\tlocalhost\n\t\tnodeid:          2:\tconnected\n\t\tnodeid:          3:\tconnected\n",
+"totem {\n    version: 2\n    cluster_name: granite\n    transport: udpu\n}\n\nnodelist {\n    node {\n        ring0_addr: o1\n        name: o1\n        nodeid: 1\n    }\n\n    node {\n        ring0_addr: o2\n        name: o2\n        nodeid: 2\n    }\n\n    node {\n        ring0_addr: o3\n        name: o3\n        nodeid: 3\n    }\n}\n\nquorum {\n    provider: corosync_votequorum\n}\n\nlogging {\n    to_logfile: yes\n    logfile: /var/log/corosync/corosync.log\n    to_syslog: yes\n    timestamp: on\n}\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            3\nNode ID:          2\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   3\nHighest expected: 3\nTotal votes:      3\nQuorum:           2  \nFlags:            Quorate \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 o1\n         2          1 o2 (local)\n         3          1 o3\n",
+"Local node ID 2, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.154\n\tstatus:\n\t\tnodeid:          1:\tconnected\n\t\tnodeid:          2:\tlocalhost\n\t\tnodeid:          3:\tconnected\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            3\nNode ID:          3\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   3\nHighest expected: 3\nTotal votes:      3\nQuorum:           2  \nFlags:            Quorate \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 o1\n         2          1 o2\n         3          1 o3 (local)\n",
+"Local node ID 3, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.50\n\tstatus:\n\t\tnodeid:          1:\tconnected\n\t\tnodeid:          2:\tconnected\n\t\tnodeid:          3:\tlocalhost\n",
+"<pacemaker-result api-version=\"2.38\" request=\"crm_mon -1 --output-as=xml\">\n  <summary>\n    <stack type=\"corosync\" pacemakerd-state=\"running\"/>\n    <current_dc present=\"true\" version=\"3.0.0-3.0.0\" name=\"q1\" id=\"1\" with_quorum=\"true\" mixed_version=\"false\"/>\n    <last_change time=\"Sun Dec 27 20:16:08 2026\" user=\"hacluster\" client=\"hacluster\" origin=\"q1\"/>\n    <nodes_configured number=\"2\"/>\n    <resources_configured number=\"0\" disabled=\"0\" blocked=\"0\"/>\n    <cluster_options stonith-enabled=\"false\" symmetric-cluster=\"true\" no-quorum-policy=\"stop\" maintenance-mode=\"false\" stop-all-resources=\"false\" stonith-timeout-ms=\"60000\" priority-fencing-delay-ms=\"0\"/>\n  </summary>\n  <nodes>\n    <node name=\"q1\" id=\"1\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"true\" resources_running=\"0\" type=\"member\"/>\n    <node name=\"q2\" id=\"2\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"false\" resources_running=\"0\" type=\"member\"/>\n  </nodes>\n  <node_history/>\n  <status code=\"0\" message=\"OK\"/>\n</pacemaker-result>\n",
+"<configuration>\n  <crm_config>\n    <cluster_property_set id=\"cib-bootstrap-options\">\n      <nvpair id=\"cib-bootstrap-options-dc-deadtime\" name=\"dc-deadtime\" value=\"2s\"/>\n      <nvpair id=\"cib-bootstrap-options-stonith-enabled\" name=\"stonith-enabled\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-have-watchdog\" name=\"have-watchdog\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-dc-version\" name=\"dc-version\" value=\"3.0.0-3.0.0\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-infrastructure\" name=\"cluster-infrastructure\" value=\"corosync\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-name\" name=\"cluster-name\" value=\"falcon\"/>\n    </cluster_property_set>\n  </crm_config>\n  <nodes>\n    <node id=\"1\" uname=\"q1\"/>\n    <node id=\"2\" uname=\"q2\"/>\n  </nodes>\n  <resources/>\n  <constraints/>\n</configuration>\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            2\nNode ID:          1\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   2\nHighest expected: 2\nTotal votes:      2\nQuorum:           1  \nFlags:            2Node Quorate WaitForAll \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 q1 (local)\n         2          1 q2\n",
+"Local node ID 1, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.30\n\tstatus:\n\t\tnodeid:          1:\tlocalhost\n\t\tnodeid:          2:\tconnected\n",
+"totem {\n    version: 2\n    cluster_name: falcon\n    transport: udpu\n}\n\nnodelist {\n    node {\n        ring0_addr: q1\n        name: q1\n        nodeid: 1\n    }\n\n    node {\n        ring0_addr: q2\n        name: q2\n        nodeid: 2\n    }\n}\n\nquorum {\n    provider: corosync_votequorum\n    two_node: 1\n}\n\nlogging {\n    to_logfile: yes\n    logfile: /var/log/corosync/corosync.log\n    to_syslog: yes\n    timestamp: on\n}\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            2\nNode ID:          2\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   2\nHighest expected: 2\nTotal votes:      2\nQuorum:           1  \nFlags:            2Node Quorate WaitForAll \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 q1\n         2          1 q2 (local)\n",
+"Local node ID 2, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.4\n\tstatus:\n\t\tnodeid:          1:\tconnected\n\t\tnodeid:          2:\tlocalhost\n",
+"<pacemaker-result api-version=\"2.38\" request=\"crm_mon -1 --output-as=xml\">\n  <summary>\n    <stack type=\"corosync\" pacemakerd-state=\"running\"/>\n    <current_dc present=\"true\" version=\"3.0.0-3.0.0\" name=\"t1\" id=\"1\" with_quorum=\"true\" mixed_version=\"false\"/>\n    <last_change time=\"Sun Dec 27 20:16:08 2026\" user=\"hacluster\" client=\"hacluster\" origin=\"t1\"/>\n    <nodes_configured number=\"3\"/>\n    <resources_configured number=\"4\" disabled=\"2\" blocked=\"0\"/>\n    <cluster_options stonith-enabled=\"false\" symmetric-cluster=\"true\" no-quorum-policy=\"stop\" maintenance-mode=\"false\" stop-all-resources=\"false\" stonith-timeout-ms=\"60000\" priority-fencing-delay-ms=\"0\"/>\n  </summary>\n  <nodes>\n    <node name=\"t1\" id=\"1\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"true\" resources_running=\"1\" type=\"member\"/>\n    <node name=\"t2\" id=\"2\" online=\"false\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" shutdown=\"false\" expected_up=\"false\" is_dc=\"false\" resources_running=\"0\" type=\"member\"/>\n    <node name=\"t3\" id=\"3\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"false\" resources_running=\"0\" type=\"member\"/>\n  </nodes>\n  <resources>\n    <group id=\"forum\" number_resources=\"2\" maintenance=\"false\" managed=\"true\" disabled=\"true\">\n      <resource id=\"forum-ip\" resource_agent=\"ocf:heartbeat:IPaddr2\" role=\"Stopped\" target_role=\"Stopped\" active=\"false\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"0\"/>\n      <resource id=\"forum-web\" resource_agent=\"systemd:forum\" role=\"Stopped\" target_role=\"Stopped\" active=\"false\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"0\"/>\n    </group>\n    <resource id=\"survey-ip\" resource_agent=\"ocf:heartbeat:IPaddr2\" role=\"Started\" active=\"true\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"1\">\n      <node name=\"t1\" id=\"1\" cached=\"true\"/>\n    </resource>\n    <resource id=\"survey-web\" resource_agent=\"systemd:survey\" role=\"Stopped\" active=\"false\" orphaned=\"false\" blocked=\"false\" maintenance=\"false\" managed=\"true\" failed=\"false\" failure_ignored=\"false\" nodes_running_on=\"0\"/>\n  </resources>\n  <node_history>\n    <node name=\"t1\">\n      <resource_history id=\"survey-web\" orphan=\"false\" migration-threshold=\"1000000\" fail-count=\"1000000\" last-failure=\"Sun Dec 27 20:16:12 2026\">\n        <operation_history call=\"20\" task=\"start\" rc=\"1\" rc_text=\"Error occurred\" last-rc-change=\"Sun Dec 27 20:16:12 2026\" exec-time=\"2750ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"21\" task=\"stop\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:14 2026\" exec-time=\"1982ms\" queue-time=\"0ms\"/>\n      </resource_history>\n      <resource_history id=\"survey-ip\" orphan=\"false\" migration-threshold=\"1000000\">\n        <operation_history call=\"18\" task=\"start\" rc=\"0\" rc_text=\"OK\" last-rc-change=\"Sun Dec 27 20:16:09 2026\" exec-time=\"45ms\" queue-time=\"0ms\"/>\n        <operation_history call=\"19\" task=\"monitor\" rc=\"0\" rc_text=\"OK\" interval=\"10000ms\" last-rc-change=\"Sun Dec 27 20:16:09 2026\" exec-time=\"21ms\" queue-time=\"0ms\"/>\n      </resource_history>\n    </node>\n  </node_history>\n  <failures>\n    <failure op_key=\"survey-web_start_0\" node=\"t1\" exitstatus=\"Error occurred\" exitreason=\"failed\" exitcode=\"1\" call=\"20\" status=\"Done\" last-rc-change=\"2026-12-27 20:16:12Z\" queued=\"0\" exec=\"2750\" interval=\"0\" task=\"start\"/>\n  </failures>\n  <bans>\n    <ban id=\"location-survey-web-t3--INFINITY\" resource=\"survey-web\" node=\"t3\" weight=\"-1000000\" promoted-only=\"false\" master_only=\"false\"/>\n    <ban id=\"location-survey-ip-t3--INFINITY\" resource=\"survey-ip\" node=\"t3\" weight=\"-1000000\" promoted-only=\"false\" master_only=\"false\"/>\n    <ban id=\"location-forum-t3--INFINITY\" resource=\"forum\" node=\"t3\" weight=\"-1000000\" promoted-only=\"false\" master_only=\"false\"/>\n  </bans>\n  <status code=\"0\" message=\"OK\"/>\n</pacemaker-result>\n",
+"<configuration>\n  <crm_config>\n    <cluster_property_set id=\"cib-bootstrap-options\">\n      <nvpair id=\"cib-bootstrap-options-dc-deadtime\" name=\"dc-deadtime\" value=\"2s\"/>\n      <nvpair id=\"cib-bootstrap-options-stonith-enabled\" name=\"stonith-enabled\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-have-watchdog\" name=\"have-watchdog\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-dc-version\" name=\"dc-version\" value=\"3.0.0-3.0.0\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-infrastructure\" name=\"cluster-infrastructure\" value=\"corosync\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-name\" name=\"cluster-name\" value=\"saffron\"/>\n    </cluster_property_set>\n  </crm_config>\n  <nodes>\n    <node id=\"1\" uname=\"t1\"/>\n    <node id=\"2\" uname=\"t2\"/>\n    <node id=\"3\" uname=\"t3\"/>\n  </nodes>\n  <resources>\n    <group id=\"forum\">\n      <meta_attributes id=\"forum-meta_attributes\">\n        <nvpair id=\"forum-meta_attributes-target-role\" name=\"target-role\" value=\"Stopped\"/>\n      </meta_attributes>\n      <primitive id=\"forum-ip\" class=\"ocf\" provider=\"heartbeat\" type=\"IPaddr2\">\n        <instance_attributes id=\"forum-ip-instance_attributes\">\n          <nvpair id=\"forum-ip-instance_attributes-ip\" name=\"ip\" value=\"172.28.12.172\"/>\n          <nvpair id=\"forum-ip-instance_attributes-cidr_netmask\" name=\"cidr_netmask\" value=\"24\"/>\n        </instance_attributes>\n        <operations>\n          <op id=\"forum-ip-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"forum-ip-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"forum-ip-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n      <primitive id=\"forum-web\" class=\"systemd\" type=\"forum\">\n        <operations>\n          <op id=\"forum-web-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n          <op id=\"forum-web-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n          <op id=\"forum-web-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n        </operations>\n      </primitive>\n    </group>\n    <primitive id=\"survey-ip\" class=\"ocf\" provider=\"heartbeat\" type=\"IPaddr2\">\n      <instance_attributes id=\"survey-ip-instance_attributes\">\n        <nvpair id=\"survey-ip-instance_attributes-ip\" name=\"ip\" value=\"172.28.12.175\"/>\n        <nvpair id=\"survey-ip-instance_attributes-cidr_netmask\" name=\"cidr_netmask\" value=\"24\"/>\n      </instance_attributes>\n      <operations>\n        <op id=\"survey-ip-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n        <op id=\"survey-ip-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n        <op id=\"survey-ip-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n      </operations>\n    </primitive>\n    <primitive id=\"survey-web\" class=\"systemd\" type=\"survey\">\n      <operations>\n        <op id=\"survey-web-monitor-interval-10s\" name=\"monitor\" interval=\"10s\" timeout=\"30s\"/>\n        <op id=\"survey-web-start-interval-0s\" name=\"start\" interval=\"0s\" timeout=\"30s\"/>\n        <op id=\"survey-web-stop-interval-0s\" name=\"stop\" interval=\"0s\" timeout=\"30s\"/>\n      </operations>\n    </primitive>\n  </resources>\n  <constraints>\n    <rsc_location id=\"location-forum-t3--INFINITY\" rsc=\"forum\" node=\"t3\" score=\"-INFINITY\"/>\n    <rsc_location id=\"location-survey-ip-t3--INFINITY\" rsc=\"survey-ip\" node=\"t3\" score=\"-INFINITY\"/>\n    <rsc_location id=\"location-survey-web-t3--INFINITY\" rsc=\"survey-web\" node=\"t3\" score=\"-INFINITY\"/>\n    <rsc_colocation id=\"colocation-survey-web-survey-ip-INFINITY\" rsc=\"survey-web\" with-rsc=\"survey-ip\" score=\"INFINITY\"/>\n    <rsc_order id=\"order-survey-ip-survey-web-mandatory\" first=\"survey-ip\" then=\"survey-web\" kind=\"Mandatory\"/>\n  </constraints>\n  <rsc_defaults>\n    <meta_attributes id=\"rsc_defaults-meta_attributes\">\n      <nvpair id=\"rsc_defaults-meta_attributes-resource-stickiness\" name=\"resource-stickiness\" value=\"100\"/>\n    </meta_attributes>\n  </rsc_defaults>\n</configuration>\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            2\nNode ID:          1\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   3\nHighest expected: 3\nTotal votes:      2\nQuorum:           2  \nFlags:            Quorate \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 t1 (local)\n         3          1 t3\n",
+"Local node ID 1, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.247\n\tstatus:\n\t\tnodeid:          1:\tlocalhost\n\t\tnodeid:          2:\tdisconnected\n\t\tnodeid:          3:\tconnected\n",
+"totem {\n    version: 2\n    cluster_name: saffron\n    transport: udpu\n}\n\nnodelist {\n    node {\n        ring0_addr: t1\n        name: t1\n        nodeid: 1\n    }\n\n    node {\n        ring0_addr: t2\n        name: t2\n        nodeid: 2\n    }\n\n    node {\n        ring0_addr: t3\n        name: t3\n        nodeid: 3\n    }\n}\n\nquorum {\n    provider: corosync_votequorum\n}\n\nlogging {\n    to_logfile: yes\n    logfile: /var/log/corosync/corosync.log\n    to_syslog: yes\n    timestamp: on\n}\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            2\nNode ID:          3\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   3\nHighest expected: 3\nTotal votes:      2\nQuorum:           2  \nFlags:            Quorate \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 t1\n         3          1 t3 (local)\n",
+"Local node ID 3, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.176\n\tstatus:\n\t\tnodeid:          1:\tconnected\n\t\tnodeid:          2:\tdisconnected\n\t\tnodeid:          3:\tlocalhost\n",
+"<pacemaker-result api-version=\"2.38\" request=\"crm_mon -1 --output-as=xml\">\n  <summary>\n    <stack type=\"corosync\" pacemakerd-state=\"running\"/>\n    <current_dc present=\"true\" version=\"3.0.0-3.0.0\" name=\"w1\" id=\"1\" with_quorum=\"true\" mixed_version=\"false\"/>\n    <last_change time=\"Sun Dec 27 20:16:08 2026\" user=\"hacluster\" client=\"hacluster\" origin=\"w1\"/>\n    <nodes_configured number=\"2\"/>\n    <resources_configured number=\"0\" disabled=\"0\" blocked=\"0\"/>\n    <cluster_options stonith-enabled=\"false\" symmetric-cluster=\"true\" no-quorum-policy=\"stop\" maintenance-mode=\"false\" stop-all-resources=\"false\" stonith-timeout-ms=\"60000\" priority-fencing-delay-ms=\"0\"/>\n  </summary>\n  <nodes>\n    <node name=\"w1\" id=\"1\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"true\" resources_running=\"0\" type=\"member\"/>\n    <node name=\"w2\" id=\"2\" online=\"true\" standby=\"false\" standby_onfail=\"false\" maintenance=\"false\" pending=\"false\" unclean=\"false\" health=\"green\" feature_set=\"3.20.0\" shutdown=\"false\" expected_up=\"true\" is_dc=\"false\" resources_running=\"0\" type=\"member\"/>\n  </nodes>\n  <node_history/>\n  <status code=\"0\" message=\"OK\"/>\n</pacemaker-result>\n",
+"<configuration>\n  <crm_config>\n    <cluster_property_set id=\"cib-bootstrap-options\">\n      <nvpair id=\"cib-bootstrap-options-dc-deadtime\" name=\"dc-deadtime\" value=\"2s\"/>\n      <nvpair id=\"cib-bootstrap-options-stonith-enabled\" name=\"stonith-enabled\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-have-watchdog\" name=\"have-watchdog\" value=\"false\"/>\n      <nvpair id=\"cib-bootstrap-options-dc-version\" name=\"dc-version\" value=\"3.0.0-3.0.0\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-infrastructure\" name=\"cluster-infrastructure\" value=\"corosync\"/>\n      <nvpair id=\"cib-bootstrap-options-cluster-name\" name=\"cluster-name\" value=\"willow\"/>\n    </cluster_property_set>\n  </crm_config>\n  <nodes>\n    <node id=\"1\" uname=\"w1\"/>\n    <node id=\"2\" uname=\"w2\"/>\n  </nodes>\n  <resources/>\n  <constraints/>\n</configuration>\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            2\nNode ID:          1\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   2\nHighest expected: 2\nTotal votes:      2\nQuorum:           1  \nFlags:            2Node Quorate WaitForAll \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 w1 (local)\n         2          1 w2\n",
+"Local node ID 1, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.38\n\tstatus:\n\t\tnodeid:          1:\tlocalhost\n\t\tnodeid:          2:\tconnected\n",
+"totem {\n    version: 2\n    cluster_name: willow\n    transport: udpu\n}\n\nnodelist {\n    node {\n        ring0_addr: w1\n        name: w1\n        nodeid: 1\n    }\n\n    node {\n        ring0_addr: w2\n        name: w2\n        nodeid: 2\n    }\n}\n\nquorum {\n    provider: corosync_votequorum\n    two_node: 1\n}\n\nlogging {\n    to_logfile: yes\n    logfile: /var/log/corosync/corosync.log\n    to_syslog: yes\n    timestamp: on\n}\n",
+"Quorum information\n------------------\nDate:             Sun Dec 27 20:16:24 2026\nQuorum provider:  corosync_votequorum\nNodes:            2\nNode ID:          2\nRing ID:          1.9\nQuorate:          Yes\n\nVotequorum information\n----------------------\nExpected votes:   2\nHighest expected: 2\nTotal votes:      2\nQuorum:           1  \nFlags:            2Node Quorate WaitForAll \n\nMembership information\n----------------------\n    Nodeid      Votes Name\n         1          1 w1\n         2          1 w2 (local)\n",
+"Local node ID 2, transport udpu\nLINK ID 0 \n\taddr\t= 172.28.12.153\n\tstatus:\n\t\tnodeid:          1:\tconnected\n\t\tnodeid:          2:\tlocalhost\n"
+],
+"total": [
+16.0,
+0.0
+]
+}
