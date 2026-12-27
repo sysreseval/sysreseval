@@ -3,9 +3,9 @@
 ``mysql://user:password@/db?unix_socket=/run/mysqld/mysqld.sock`` (the account needs ``SELECT,
 INSERT, DELETE`` and ``CREATE`` / ``DROP``: a table of its own is created and dropped), or
 ``docker`` / ``docker:<image>``: a MariaDB (``mariadb:11`` by default) or MySQL container started
-for the module on a port of the loopback and removed afterwards, what ``make docker-tests`` does
-(a reachable Docker daemon: root or the docker group; skipped without one).  The offline tests
-are in test_web_accessdb.py."""
+for the module on a port of the loopback and removed afterwards with its volume, what ``make
+docker-tests`` does (a reachable Docker daemon: root or the docker group; skipped without one).
+The offline tests are in test_web_accessdb.py."""
 import math
 import os
 import secrets
@@ -71,7 +71,9 @@ def dsn():
         _wait_for_server(container, image, config_from_dsn(url, 'unused'))
         yield url
     finally:
-        container.remove(force=True)
+        # with the volume the image declares for its data directory: without v it stays in the
+        # store of the daemon, one more at each run
+        container.remove(force=True, v=True)
 
 
 def _wait_for_server(container, image: str, cfg: AccessDatabaseConfig):

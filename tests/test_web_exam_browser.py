@@ -27,7 +27,8 @@ import test_web_presentation as T                             # noqa: E402  (sta
 import test_web_exams as X                                    # noqa: E402  (the fake database, api(), the labs)
 import test_web_terminal_browser as TB                        # noqa: E402  (the terminals of a page)
 from web_browser import Browser, IdentityProxy, find_chrome  # noqa: E402
-from sreweb.portal.accesslog import parse_line               # noqa: E402
+from sreweb.config import AccessLogConfig                    # noqa: E402
+from sreweb.portal.accesslog import AccessLog, parse_line    # noqa: E402
 
 CHROME = find_chrome()
 pytestmark = pytest.mark.skipif(CHROME is None, reason="no Google Chrome / Chromium found (SRE_TEST_CHROME names one)")
@@ -167,7 +168,41 @@ async def act(h, xid, action, body) -> dict:
 
 
 def access_lines(tmp_path) -> list:
-    return [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+    """The lines of the connection log, the oldest first.  The portal changes file at midnight
+    (the file of the day that ends becomes ``access.log.<date>``): a test that runs across
+    midnight has its first lines there."""
+    files = sorted(tmp_path.glob('access.log.*')) + [tmp_path / 'access.log']
+    return [parse_line(line) for file in files for line in file.read_text().splitlines()]
+
+
+class TestAccessLines:
+    def test_a_run_across_midnight(self, tmp_path):
+        """The real log, with the time to change file come between two lines, as at midnight:
+        the line of before is in the file of the day before, and both are read, in their order."""
+        access = AccessLog(AccessLogConfig(file=str(tmp_path / 'access.log'), journal=False), [])
+        access.open()
+        try:
+            access.record('start', login='alice', lab=SSH)
+            access._handler.rolloverAt = int(time.time())      # midnight has come
+            access.record('start', login='alice', lab=DHCP)
+        finally:
+            access.close()
+        day_before = [p for p in tmp_path.iterdir() if p.name != 'access.log']
+        assert len(day_before) == 1 and re.fullmatch(r'access\.log\.\d{4}-\d{2}-\d{2}', day_before[0].name)
+        assert [parse_line(line).get('lab') for line in day_before[0].read_text().splitlines()] == [SSH]
+        assert [parse_line(line).get('lab') for line in (tmp_path / 'access.log').read_text().splitlines()] == [DHCP]
+        assert [(line['event'], line.get('lab')) for line in access_lines(tmp_path)] == [('start', SSH), ('start', DHCP)]
+
+    def test_a_log_of_one_day(self, tmp_path):
+        access = AccessLog(AccessLogConfig(file=str(tmp_path / 'access.log'), journal=False), [])
+        access.open()
+        try:
+            access.record('start', login='alice', lab=SSH)
+            access.record('start', login='alice', lab=DHCP)
+        finally:
+            access.close()
+        assert [p.name for p in tmp_path.iterdir()] == ['access.log']
+        assert [line.get('lab') for line in access_lines(tmp_path)] == [SSH, DHCP]
 
 
 # ---------------------------------------------------------------------------------------------
