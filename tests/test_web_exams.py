@@ -1966,6 +1966,7 @@ class TestThroughThePortal:
                 listing = h.portal.pool.projects_of
                 ended = asyncio.Event()
                 hold = {'next': False, 'held': 0}
+                given = []                  # the logins whose listing has come back
 
                 async def old_listing(identity, **kw):
                     """The listing asked next for alice is given once the first start has ended."""
@@ -1974,10 +1975,13 @@ class TestThroughThePortal:
                         hold['next'] = False
                         hold['held'] += 1
                         await ended.wait()
+                    given.append(identity.login)
                     return rows
                 h.portal.pool.projects_of = old_listing
                 first = asyncio.ensure_future(ask_start(h, alice))
-                await until(lambda: h.portal.routes._exam_starts)
+                # the first start has the lab, and the listing it asks right after taking it has
+                # come back: armed before that, the hold would keep that listing, not the next
+                await until(lambda: h.portal.routes._exam_starts and 'alice' in given)
                 hold['next'] = True
                 second = asyncio.ensure_future(ask_start(h, alice))
                 status, created = await first
