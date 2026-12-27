@@ -8,6 +8,7 @@
 overview
 exam
 features
+labs
 web
 ```
 
