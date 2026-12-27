@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The grader's browser of the single sign-on lab (``lab/sre/_DRAFT_dummy/sso.py``).
+"""The grader's browser of the single sign-on lab (``lab/sre/_DRAFT_misc/sso.py``).
 
 Usage: oidc-probe PART SPECIFICATION      (PART: provider, site, sites, apps, saml; the specification: a JSON
                                            object in base64)

@@ -137,7 +137,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && ! test -e /etc/apache2/mods-enabled/security2.load \
  && sqlmap --version >/dev/null 2>&1
 
-# Since 1.51 (the single sign-on lab, lab/sre/_DRAFT_dummy/sso.py): LemonLDAP::NG 2.21 (an OpenID
+# Since 1.51 (the single sign-on lab, lab/sre/_DRAFT_misc/sso.py): LemonLDAP::NG 2.21 (an OpenID
 # Connect and SAML provider, portal and command line), the Apache modules mod_auth_openidc and
 # mod_auth_mellon, `jose` and python3-jwcrypto, in a layer of its own so that a host that built 1.41
 # reuses the layers above.

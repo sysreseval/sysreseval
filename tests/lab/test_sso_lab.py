@@ -1,4 +1,4 @@
-"""The single sign-on lab (lab/sre/_DRAFT_dummy/sso.py) without Docker.
+"""The single sign-on lab (lab/sre/_DRAFT_misc/sso.py) without Docker.
 
 The grading tests replay two evaluations of ONE real project (tests/mock_data/sso/: LemonLDAP::NG 2.21.2,
 mod_auth_openidc 2.4.17 and mod_auth_mellon 0.19.1 in lab machines, web13 1.51, Kathara, 2026-12-27): untouched,
@@ -26,9 +26,8 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
 
 import oidc  # noqa: E402
-import test_draft_misc_english_first as english_first  # noqa: E402
 
-_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_dummy' / 'sso.py'
+_LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'sso.py'
 MOCK = _REPO / 'tests' / 'mock_data' / 'sso'
 
 ELEMENTS = {
@@ -632,25 +631,20 @@ class TestHints:
         assert _grades(_replay(lab, capture, hints=taken)) == _grades(_replay(lab, capture))
 
 
-class TestEnglishFirst:
-    """The checks of the English-first labs of _DRAFT_misc, on this one, its French included."""
+class TestTitles:
+    """The languages of the texts are checked by test_draft_misc_english_first.py, the hints by
+    test_draft_misc_hints.py: every lab of _DRAFT_misc."""
 
-    @pytest.fixture(autouse=True)
-    def _directory(self, monkeypatch):
-        monkeypatch.setattr(english_first, '_DIR', _LAB_PATH.parent)
-
-    def test_translations(self):
-        english_first.test_french_entries(_LAB_PATH.name)
-
-    def test_texts_render(self, tmp_pub_dir):
-        english_first.test_texts_render(_LAB_PATH.name, tmp_pub_dir)
-
-    def test_french(self, lab, tmp_pub_dir):
+    def test_written_in_english_first_with_its_french(self, lab):
         assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
         assert _text(lab.title) == "Single sign-on: OAuth 2, OpenID Connect and SAML"
         assert _text(lab.title, 'fr') == "Authentification unique : OAuth 2, OpenID Connect et SAML"
-        english_first.test_french_is_complete(_LAB_PATH.name)
-        english_first.test_texts_read_in_french(_LAB_PATH.name, tmp_pub_dir)
+
+    def test_the_entry_of_the_directory(self, lab, ns):
+        titles = json.loads((_LAB_PATH.parent / 'titles.json').read_text(encoding='utf-8'))
+        assert titles[_LAB_PATH.name] == {lang: _text(lab.title, lang) for lang in LANGS}
+        assert titles['@weights'][_LAB_PATH.name] == ns.get_weight()
+        assert titles['@languages'][_LAB_PATH.name] == list(LANGS)
 
 
 # ---------------------------------------------------------------------------

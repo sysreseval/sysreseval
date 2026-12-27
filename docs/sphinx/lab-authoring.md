@@ -3046,7 +3046,7 @@ of cookie (`cookieName`); a portal reads a new configuration a second or two aft
 with one restarts Apache; mod_auth_openidc answers 401 to a user whose claim is refused (403 with
 `AuthzSendForbiddenOnFailure on`), mod_auth_mellon 403; without `MellonUser` the login is a random identifier; Debian's
 Firefox reads `/etc/firefox/policies`, not `/etc/firefox-esr/policies`; a provider uses 170 MiB, an Apache client 60 to
-190. Example: `lab/sre/_DRAFT_dummy/sso.py`.
+190. Example: `lab/sre/_DRAFT_misc/sso.py`.
 
 ### NTP and chrony helpers (from `/opt/sre/lib/ntp.py` and `/opt/sre/lib/ntp_probe.py`)
 

@@ -1,6 +1,6 @@
 """Single sign-on: OAuth 2, OpenID Connect and SAML with LemonLDAP::NG and Apache (image ``web13``).
 
-Used by the lab ``lab/sre/_DRAFT_dummy/sso.py``.
+Used by the lab ``lab/sre/_DRAFT_misc/sso.py``.
 
 - **tokens**: :func:`generate_signing_key`, :func:`jwks`, :func:`sign_token` (deterministic: the same claims
   and key give the same token on every pass of ``grade()``), :func:`read_token`, :func:`token_signed_by`;

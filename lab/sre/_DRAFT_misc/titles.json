@@ -72,6 +72,7 @@
     "sed2.py": 3,
     "sed3.py": 3,
     "snmp.py": 84,
+    "sso.py": 307,
     "static_routing2.py": 33,
     "static_routing3.py": 99,
     "suricata-fail2ban.py": 64,
@@ -413,6 +414,10 @@
       "fr",
       "en"
     ],
+    "sso.py": [
+      "en",
+      "fr"
+    ],
     "static_routing2.py": [
       "en",
       "fr"
@@ -716,6 +721,10 @@
   "aaa.py": {
     "en": "AAA: RADIUS, 802.1X, two-factor authentication and Kerberos",
     "fr": "AAA : RADIUS, 802.1X, double authentification et Kerberos"
+  },
+  "sso.py": {
+    "en": "Single sign-on: OAuth 2, OpenID Connect and SAML",
+    "fr": "Authentification unique : OAuth 2, OpenID Connect et SAML"
   },
   "tls.py": {
     "en": "TLS: certification authority, nginx, apache2, CRL, step-ca and ACME",
