@@ -58,6 +58,7 @@
     "podman1.py": 61,
     "podman2.py": 101,
     "podman3.py": 76,
+    "postgresql.py": 187,
     "prometheus.py": 58,
     "quic.py": 52,
     "redistribution.py": 164,
@@ -356,6 +357,9 @@
     "podman3.py": [
       "en",
       "fr"
+    ],
+    "postgresql.py": [
+      "en"
     ],
     "prometheus.py": [
       "fr",
@@ -789,6 +793,9 @@
   "mariadb.py": {
     "en": "MariaDB administration: configuration, security, SQL, backups, replication and performance",
     "fr": "Administration de MariaDB : configuration, sécurité, SQL, sauvegardes, réplication et performances"
+  },
+  "postgresql.py": {
+    "en": "PostgreSQL: administration and SQL"
   },
   "voip.py": {
     "en": "VoIP: SIP and RTP with Asterisk",

@@ -194,6 +194,40 @@ RUN set -e; \
     test -x /usr/sbin/mellon_create_metadata; \
     rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
 
+# Since 1.53 (the PostgreSQL lab, lab/sre/_DRAFT_misc/postgresql.py): the PostgreSQL 17 server and client
+# (with pgbench and the contrib extensions), PgBouncer, Patroni and the etcd server it keeps its state in,
+# in a layer of its own so that a host that built 1.51 reuses the layers above.
+# - No cluster is made at the installation (create_main_cluster, read by the package once): the states of the
+#   lab make theirs, and a data directory made here would have one system identifier for every machine.
+# - The units are disabled again (postgresql.service too, although it starts nothing without a cluster), and
+#   the build fails if anything enabled differs from before (the other labs of this image start as they did).
+# - python3-etcd is named: Patroni accepts any one of the clients of its stores, and its etcd3 driver needs it.
+RUN set -e; \
+    enabled() { find /etc/systemd/system -type l | sort; ls -A /etc/cron.d /etc/cron.daily; }; \
+    enabled > /tmp/enabled.before; \
+    printf '#!/bin/sh\nexit 101\n' >/usr/sbin/policy-rc.d; chmod 755 /usr/sbin/policy-rc.d; \
+    mkdir -p /etc/postgresql-common/createcluster.d; \
+    echo 'create_main_cluster = false' >/etc/postgresql-common/createcluster.d/image.conf; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        postgresql-17 \
+        pgbouncer \
+        patroni \
+        python3-etcd \
+        etcd-server; \
+    rm -f /usr/sbin/policy-rc.d /etc/postgresql-common/createcluster.d/image.conf; \
+    systemctl disable postgresql.service pgbouncer.service patroni.service etcd.service >/dev/null 2>&1; \
+    apt-get clean; \
+    enabled > /tmp/enabled.after; \
+    diff /tmp/enabled.before /tmp/enabled.after; \
+    test -z "$(pg_lsclusters -h)"; \
+    /usr/lib/postgresql/17/bin/postgres --version | grep -q ' 17\.'; \
+    test -f /usr/share/postgresql/17/extension/btree_gist.control; \
+    test -f /usr/share/postgresql/17/extension/pg_stat_statements.control; \
+    command -v psql pgbench pgbouncer patroni patronictl pg_createconfig_patroni etcd >/dev/null; \
+    python3 -c 'import patroni.dcs.etcd3, psycopg2'; \
+    rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
+
 # Since 1.40: the pool of the S103 server project (the first stage above), served by its `mirror`
 # machine; nothing of it is installed here.
 COPY --from=s103-pool /pool/ /srv/sre-debian/pool/
