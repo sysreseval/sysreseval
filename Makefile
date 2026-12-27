@@ -65,7 +65,9 @@ main_doc_pdf:
 
 main_doc_html:
 	${ROOT_DIR}/venv/bin/pip install --quiet sphinx myst-parser furo
+	@# -d: the cache of Sphinx out of docs/html, which is committed and published
 	${ROOT_DIR}/venv/bin/sphinx-build -a -E -b html \
+		-d ${ROOT_DIR}/docs/sphinx/_build/html-doctrees \
 		${ROOT_DIR}/docs/sphinx \
 		${ROOT_DIR}/docs/html/main
 	@echo "HTML written to ${ROOT_DIR}/docs/html/main/"
