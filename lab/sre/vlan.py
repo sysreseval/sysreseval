@@ -1024,6 +1024,9 @@ le VLAN `0000` (tous les ports, `tagged=0`) et les VLAN `0111` / `0222` avec les
 les sous-interfaces VLAN de la question suivante créées.
 """)),
         )
+        # Each grade element names its own question: where a titles.json makes the hints cost points
+        # (hint_penalties), a hint costs nothing on the other question of the part.  In this lab they are free.
+        question1 = self.last_question_hash
 
         q2_answers = {"len_eth0": str(PING_FRAME + TAG_SIZE), "len_sub": str(PING_FRAME), "vid": str(VLAN_ODD),
                       "tag_size": str(TAG_SIZE)}
@@ -1116,6 +1119,7 @@ trames qu'aux ports membres du VLAN {odd}.
                       and all(_has_vlan(links[m], f"eth0.{vid}", 'eth0', vid)
                               for m in ('b1', 'b2') for vid in (VLAN_ODD, VLAN_EVEN))),
             description=tr("b1 joint toujours b2 et router sur le réseau trunk (trames non étiquetées) une fois les sous-interfaces VLAN créées"),
+            hints=question1,
         )
         self.add_grade_element(
             title=no_tr("vlan_interfaces"), max_grade=4, grade_part=part1,
@@ -1123,22 +1127,26 @@ trames qu'aux ports membres du VLAN {odd}.
                       for m in ('b1', 'b2') for vid in (VLAN_ODD, VLAN_EVEN)),
             description=tr("eth0.{odd} et eth0.{even} (type vlan, bons identifiants, up) sur b1 et sur b2").format(
                 odd=VLAN_ODD, even=VLAN_EVEN),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("vlan_odd_ping"), max_grade=2, grade_part=part1,
             grade=2 * int(p['b1_b2_odd']),
             description=tr("b1 joint {b2_odd} (b2) à travers le VLAN {odd}").format(b2_odd=d.ips.b2_odd.ip, odd=VLAN_ODD),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("q_capture_tag_typed"), max_grade=2, grade_part=part1,
             grade=int(_is_int(q2.get("vid"), VLAN_ODD)) + int(_is_int(q2.get("tag_size"), TAG_SIZE)),
             description=tr("captures sur eth0 et eth0.{odd} : numéro de VLAN, taille de l'étiquette").format(
                 odd=VLAN_ODD),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("q_capture_tag"), max_grade=3, grade_part=part1,
             grade=2 * int(_is_int(q2.get("len_eth0"), PING_FRAME + TAG_SIZE)) + int(_is_int(q2.get("len_sub"), PING_FRAME)),
             description=tr("captures sur eth0 et eth0.{odd} : longueurs des trames").format(odd=VLAN_ODD),
+            hints=self.last_question_hash,
         )
 
         # =====================================================================
@@ -1197,6 +1205,7 @@ et `m4` / `m6`. `bridge fdb show` montre les adresses MAC de `m4` et `m6` appris
 les `ping` de `m2` vers `m4` et `m6`.
 """).format(cmds=_lines(self.net_scheme.cmds_breven()), even=VLAN_EVEN)),
         )
+        question3 = self.last_question_hash
 
         self.question_dummy(
             section=self.section(0),
@@ -1254,16 +1263,19 @@ et ceux de `m1` vers `m3` et `m5`.
             title=no_tr("breven_ports"), max_grade=4, grade_part=part2,
             grade=sum(2 * int(_plain_bridge_has(links[m], 'breven', 'eth2', f"eth0.{VLAN_EVEN}")) for m in ('b1', 'b2')),
             description=tr("pont breven, sans vlan_filtering, avec les ports eth2 et eth0.{even} sur b1 et sur b2").format(even=VLAN_EVEN),
+            hints=question3,
         )
         self.add_grade_element(
             title=no_tr("even_connectivity"), max_grade=2, grade_part=part2,
             grade=int(p['m2_m4']) + int(p['m2_m6']),
             description=tr("m2 joint m4 et m6 (VLAN {even} prolongé par les ponts)").format(even=VLAN_EVEN),
+            hints=question3,
         )
         self.add_grade_element(
             title=no_tr("brodd_ports"), max_grade=4, grade_part=part2,
             grade=sum(2 * int(_plain_bridge_has(links[m], 'brodd', 'eth1', f"eth0.{VLAN_ODD}")) for m in ('b1', 'b2')),
             description=tr("pont brodd, sans vlan_filtering, avec les ports eth1 et eth0.{odd} sur b1 et sur b2").format(odd=VLAN_ODD),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("brodd_addresses"), max_grade=4, grade_part=part2,
@@ -1271,11 +1283,13 @@ et ceux de `m1` vers `m3` et `m5`.
                               and not addresses_of(addrs[m], f"eth0.{VLAN_ODD}")) for m in ('b1', 'b2')),
             description=tr("{b1_odd} sur brodd de b1 et {b2_odd} sur brodd de b2, plus rien sur eth0.{odd}").format(
                 b1_odd=d.ips.b1_odd.ip, b2_odd=d.ips.b2_odd.ip, odd=VLAN_ODD),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("odd_connectivity"), max_grade=2, grade_part=part2,
             grade=int(p['m1_m3']) + int(p['m1_m5']),
             description=tr("m1 joint m3 et m5 (VLAN {odd} prolongé par les ponts)").format(odd=VLAN_ODD),
+            hints=self.last_question_hash,
         )
 
         # =====================================================================
@@ -1333,6 +1347,7 @@ vers `m6`.
 """).format(cmds=_lines(self.net_scheme.cmds_router_vlans('router')), router_odd=d.ips.router_odd.ip,
             router_even=d.ips.router_even.ip)),
         )
+        question5 = self.last_question_hash
 
         self.question_dummy(
             section=self.section(0),
@@ -1385,16 +1400,19 @@ L'évaluation lit `CLIENT_IP` sur `ext1` / `ext2` depuis `m5`, `m2` et `m1` : `{
                   + int(interface_of_address(addrs['router'], d.ips.router_even) == f"eth1.{VLAN_EVEN}"),
             description=tr("eth1.{odd} ({router_odd}) et eth1.{even} ({router_even}) sur router").format(
                 odd=VLAN_ODD, router_odd=d.ips.router_odd.ip, even=VLAN_EVEN, router_even=d.ips.router_even.ip),
+            hints=question5,
         )
         self.add_grade_element(
             title=no_tr("router_forwarding"), max_grade=2, grade_part=part3,
             grade=2 * int(forward['router']),
             description=tr("routage activé sur router (net.ipv4.ip_forward)"),
+            hints=question5,
         )
         self.add_grade_element(
             title=no_tr("inter_vlan"), max_grade=4, grade_part=part3,
             grade=2 * int(p['m1_m2']) + 2 * int(p['m3_m6']),
             description=tr("m1 joint m2 et m3 joint m6 (routage entre les VLAN par router)"),
+            hints=question5,
         )
         self.add_grade_element(
             title=no_tr("snat_router"), max_grade=6, grade_part=part3,
@@ -1402,6 +1420,7 @@ L'évaluation lit `CLIENT_IP` sur `ext1` / `ext2` depuis `m5`, `m2` et `m1` : `{
                   + 2 * int(_client_is(e['m1_ext2'], r1)),
             description=tr("ext1 et ext2 voient les requêtes de m5, m2 et m1 venir de router ({router_ext})").format(
                 router_ext=d.ips.router_ext.ip),
+            hints=self.last_question_hash,
         )
 
         # =====================================================================
@@ -1476,6 +1495,7 @@ la route de `m9`, puis des `ping` vers `m1` et `m2` et `CLIENT_IP` sur `ext1`.
             title=no_tr("m9_port_vlan"), max_grade=5, grade_part=part4,
             grade=5 * int(m9_port.get('vlan') == VLAN_ODD and not m9_port.get('tagged_vlans')),
             description=tr("sur le switch trunk, le port de m9 est un port d'accès du VLAN {odd}").format(odd=VLAN_ODD),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("m9_config"), max_grade=2, grade_part=part4,
@@ -1483,11 +1503,13 @@ la route de `m9`, puis des `ping` vers `m1` et `m2` et `CLIENT_IP` sur `ext1`.
                   + int(routes['m9'].get(('0.0.0.0', 0), ('',))[0] == str(d.ips.router_odd.ip)),
             description=tr("m9 : adresse {m9} sur eth0, route par défaut via {router_odd}").format(
                 m9=d.ips.m9.ip, router_odd=d.ips.router_odd.ip),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("m9_connectivity"), max_grade=5, grade_part=part4,
             grade=2 * int(p['m9_m1']) + 2 * int(p['m9_m2']) + int(_client_is(e['m9_ext1'], r1)),
             description=tr("m9 joint m1 (même VLAN), m2 (par router) et ext1 (par le NAT de router)"),
+            hints=self.last_question_hash,
         )
 
         # =====================================================================
@@ -1560,6 +1582,7 @@ VLAN sur eux) et `bridge vlan show` (VLAN de `eth0`, `eth1`, `eth2`), puis fait 
 et de `m8` vers `m2` ; ces deux derniers points demandent le pont ci-dessus.
 """).format(cmds=_lines(self.net_scheme.cmds_b3_bridge()), odd=VLAN_ODD, even=VLAN_EVEN)),
         )
+        question8 = self.last_question_hash
 
         self.question_dummy(
             section=self.section(0),
@@ -1624,21 +1647,25 @@ L'évaluation lit l'adresse de `br0` et celle de `br0.{odd}` (`ip addr`, `ip -d 
             title=no_tr("b3_bridge"), max_grade=3, grade_part=part5,
             grade=3 * int(b3_bridge),
             description=tr("b3 : un seul pont br0, actif, avec vlan_filtering et les ports eth0, eth1, eth2, sans sous-interface VLAN sur ses ports"),
+            hints=question8,
         )
         self.add_grade_element(
             title=no_tr("b3_trunk_port"), max_grade=4, grade_part=part5,
             grade=sum(2 * int(is_tagged_port(b3_vlans, 'eth0', vid)) for vid in (VLAN_ODD, VLAN_EVEN)),
             description=tr("bridge vlan : eth0 de b3 transporte les VLAN {odd} et {even} étiquetés").format(odd=VLAN_ODD, even=VLAN_EVEN),
+            hints=question8,
         )
         self.add_grade_element(
             title=no_tr("b3_access_ports"), max_grade=4, grade_part=part5,
             grade=2 * int(is_access_port(b3_vlans, 'eth1', VLAN_ODD)) + 2 * int(is_access_port(b3_vlans, 'eth2', VLAN_EVEN)),
             description=tr("bridge vlan : eth1 de b3 est un port d'accès du VLAN {odd} seul, eth2 du VLAN {even} seul").format(odd=VLAN_ODD, even=VLAN_EVEN),
+            hints=question8,
         )
         self.add_grade_element(
             title=no_tr("b3_connectivity"), max_grade=4, grade_part=part5,
             grade=2 * int(b3_bridge and p['m7_m1']) + 2 * int(b3_bridge and p['m8_m2']),
             description=tr("m7 joint m1 (VLAN {odd}) et m8 joint m2 (VLAN {even}) par le pont br0 de b3").format(odd=VLAN_ODD, even=VLAN_EVEN),
+            hints=question8,
         )
         self.add_grade_element(
             title=no_tr("b3_addresses"), max_grade=3, grade_part=part5,
@@ -1648,11 +1675,13 @@ L'évaluation lit l'adresse de `br0` et celle de `br0.{odd}` (`ip addr`, `ip -d 
                         and _has_vlan(links['b3'], b3_odd_link, B3_BRIDGE, VLAN_ODD)),
             description=tr("b3 : {b3_trunk} sur br0, br0 membre du VLAN {odd} (self), {b3_odd} sur br0.{odd}").format(
                 b3_trunk=d.ips.b3_trunk.ip, b3_odd=d.ips.b3_odd.ip, odd=VLAN_ODD),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("b3_reachable"), max_grade=2, grade_part=part5,
             grade=int(b3_bridge and p['b3_router_trunk']) + int(b3_bridge and p['b3_b1_odd']),
             description=tr("par son pont br0, b3 joint router sur le réseau trunk et b1 dans le VLAN {odd}").format(odd=VLAN_ODD),
+            hints=self.last_question_hash,
         )
 
         # =====================================================================
@@ -1761,11 +1790,13 @@ trafic de `m3` (c) ou celui de `m5` vers `ext2:8080` (d) : sans brouter, tout so
             grade=int(forward['router2']) + 3 * int(_client_is(e['b2_ext1'], r2)),
             description=tr("router2 route et masque : ext1 voit les requêtes de b2 venir de {router2_ext}").format(
                 router2_ext=d.ips.router2_ext.ip),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("b2_default_route"), max_grade=2, grade_part=part6,
             grade=2 * int(routes['b2'].get(('0.0.0.0', 0), ('',))[0] == str(d.ips.router2_trunk.ip)),
             description=tr("route par défaut de b2 via router2 ({router2_trunk})").format(router2_trunk=d.ips.router2_trunk.ip),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("router2_vlan_interfaces"), max_grade=4, grade_part=part6,
@@ -1775,28 +1806,33 @@ trafic de `m3` (c) ou celui de `m5` vers `ext2:8080` (d) : sans brouter, tout so
                   + int(interface_of_address(addrs['router2'], d.ips.router2_even) == f"eth1.{VLAN_EVEN}"),
             description=tr("eth1.{odd} ({router2_odd}) et eth1.{even} ({router2_even}) sur router2, joignables depuis m3 et m4").format(
                 odd=VLAN_ODD, router2_odd=d.ips.router2_odd.ip, even=VLAN_EVEN, router2_even=d.ips.router2_even.ip),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("b2_forwarding"), max_grade=1, grade_part=part6,
             grade=int(forward['b2']),
             description=tr("routage activé sur b2"),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("brouter_m3"), max_grade=6, grade_part=part6,
             grade=4 * int(m3_diverted) + 2 * int(m3_diverted and _client_is(e['m5_ext1'], r1)),
             description=tr("ext1 voit les requêtes de m3 venir de router2 et celles de m5 de router"),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("brouter_rules"), max_grade=2, grade_part=part6,
             grade=int(bool(broute_rules_for(broute, src=d.ips.m3, src_mac=mac_m3)))
                   + int(bool(broute_rules_for(broute, dst=d.ips.ext2, dport=HTTP_PORTS[1]))),
             description=tr("règles nftables de la famille bridge sur b2 : paquets de m3, paquets vers ext2 port 8080"),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("brouter_port_8080"), max_grade=9, grade_part=part6,
             grade=int(port_diverted) * (4 + 2 * int(_client_is(e['m5_ext2'], r1))
                                         + 2 * int(_client_is(e['m5_ext1_alt'], r1)) + int(_client_is(e['m4_ext2_alt'], r1))),
             description=tr("depuis m5, seul ext2:8080 est joint par router2 (ext2:80 et ext1:8080 par router) ; m4 vers ext2:8080 par router"),
+            hints=self.last_question_hash,
         )
 
         # =====================================================================
@@ -1910,11 +1946,13 @@ décrémente pas le TTL. (b) Sur `b2` : `{ttl_rule}` : les paquets de `m3` repar
             title=no_tr("q_ttl_observed_typed"), max_grade=2, grade_part=part7,
             grade=int(_is_int(q11.get("ttl_m5"), DEFAULT_TTL - 1)) + int(_is_int(q11.get("ttl_m3"), DEFAULT_TTL - 2)),
             description=tr("TTL observés sur ext1 depuis m5 et depuis m3"),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("q_ttl_observed"), max_grade=3, grade_part=part7,
             grade=3 * int(_machines_named(q11.get("routers_m3"), HOST_PARTS) == ROUTERS_M3),
             description=tr("machines qui routent les paquets de m3 jusqu'à ext1"),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("ttl_increment"), max_grade=6, grade_part=part7,
@@ -1923,17 +1961,20 @@ décrémente pas le TTL. (b) Sur `b2` : `{ttl_rule}` : les paquets de `m3` repar
                                 for rule in mangle)),
             description=tr("les paquets de m3 arrivent sur ext1 avec un TTL de {ttl} grâce à une règle TTL --ttl-inc 1 sur b2").format(
                 ttl=DEFAULT_TTL - 1),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("default_ttl_m5"), max_grade=4, grade_part=part7,
             grade=2 * int(default_ttl_m5 == d.ttl_m5) + 2 * int(ttl_m5 == d.ttl_m5 - 1 and _client_is(e['m5_ext1'], r1)),
             description=tr("net.ipv4.ip_default_ttl = {ttl_m5} sur m5 : ses paquets arrivent sur ext1 avec un TTL de {after}").format(
                 ttl_m5=d.ttl_m5, after=d.ttl_m5 - 1),
+            hints=self.last_question_hash,
         )
         self.add_grade_element(
             title=no_tr("q_ttl_after"), max_grade=1, grade_part=part7,
             grade=int(_is_int(q11.get("ttl_m5_after"), d.ttl_m5 - 1)),
             description=tr("TTL des paquets de m5 après le changement de ip_default_ttl"),
+            hints=self.last_question_hash,
         )
 
 

@@ -1,6 +1,7 @@
 """Offline tests of the VLAN lab (lab/sre/vlan.py): data generation for both flavors,
 topology, the ops of the states, the two-pass grading contract with synthetic outputs (nothing
-done: 0, everything done: 120, tampering not rewarded), instructor texts, English identifiers.
+done: 0, everything done: 120, tampering not rewarded), the question whose hints count on each grade
+element, instructor texts, English identifiers.
 
 No Docker: the outputs of the containers are rendered from the generated data in the format of
 the real tools (ip -j, nft, iptables, the echo page, the switch console).
@@ -14,7 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from SRE import params
+from SRE import hint_penalties, params
+from SRE.instructor_text import hint_levels
 
 sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 sys.path.insert(0, str(Path(__file__).parent.parent / 'src' / 'tools'))
@@ -279,8 +281,10 @@ def _nothing(lab, ns, machine, command):
     return "", 0
 
 
-def _simulate(lab, data, tmp_pub_dir, outputs, instructor_mode=False, cheat=True):
-    """Multi-pass grade() like run_tests(): returns (grade, net_scheme)."""
+def _simulate(lab, data, tmp_pub_dir, outputs, instructor_mode=False, cheat=True, hints=(), penalties=None):
+    """Multi-pass grade() like run_tests(): returns (grade, net_scheme).  *hints*: the hints taken, as load_hints()
+    reads them from the log of the project; *penalties*: what they cost, as a titles.json may say it
+    (`hint_penalties`, with `hint_penalties_by_order`)."""
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
     if instructor_mode:
@@ -290,6 +294,10 @@ def _simulate(lab, data, tmp_pub_dir, outputs, instructor_mode=False, cheat=True
         marker.unlink()
     ns = lab.NetScheme(data=data, running_lab_name=name)
     grade = lab.Grade(net_scheme=ns)
+    grade._hints = [dict(entry) for entry in hints]
+    if penalties is not None:
+        grade._hint_penalties = hint_penalties.parse(penalties)
+        grade._hint_penalties_by_order = True
     keys, step = None, 1
     while True:
         grade.reset_before_grade()
@@ -862,6 +870,52 @@ def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
             assert field['name'] in answers, field['name']
             if 'choices' in field:
                 assert answers[field['name']] in field['choices'], (field['name'], answers[field['name']])
+
+
+# {hash of the question: the grade elements its hints count on}; four parts have two questions
+ELEMENTS_OF_THE_QUESTIONS = {
+    "3fa915242bf2e087": ("trunk_reachable",),
+    "b44f064c438abb82": ("vlan_interfaces", "vlan_odd_ping", "q_capture_tag_typed", "q_capture_tag"),
+    "bb651a8009f3eba4": ("breven_ports", "even_connectivity"),
+    "6b63da48ba0a387e": ("brodd_ports", "brodd_addresses", "odd_connectivity"),
+    "1ca2c63580242dfc": ("router_vlan_interfaces", "router_forwarding", "inter_vlan"),
+    "f8eb9acd04d10126": ("snat_router",),
+    "8913809b01ea8167": ("m9_port_vlan", "m9_config", "m9_connectivity"),
+    "a22291b0f00a6399": ("b3_bridge", "b3_trunk_port", "b3_access_ports", "b3_connectivity"),
+    "64127ad432a574f2": ("b3_addresses", "b3_reachable"),
+    "4f563a1d8d0fe622": ("router2_nat", "b2_default_route", "router2_vlan_interfaces", "b2_forwarding", "brouter_m3",
+                         "brouter_rules", "brouter_port_8080"),
+    "06b8d2c000f09c49": ("q_ttl_observed_typed", "q_ttl_observed", "ttl_increment", "default_ttl_m5", "q_ttl_after"),
+}
+
+
+def test_an_element_names_its_question(lab, data, tmp_pub_dir):
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _synthetic)
+    links = {str(link['title']): (link['named'], link['questions']) for link in grade.hint_penalty_links()}
+    assert links == {element: (True, (question,))
+                     for question, elements in ELEMENTS_OF_THE_QUESTIONS.items() for element in elements}
+    assert set(links) == set(_grades(grade))
+    # no question with hints is left out
+    assert set(ELEMENTS_OF_THE_QUESTIONS) == {q.question_hash for q in grade.get_questions_ordered()
+                                              if hint_levels(q.description)}
+
+
+@pytest.mark.parametrize('question', ELEMENTS_OF_THE_QUESTIONS)
+def test_where_hints_cost_points_those_of_a_question_cost_on_its_elements_alone(lab, data, tmp_pub_dir, question):
+    taken = [{"question": question, "level": n, "at": "2026-12-27T10:00:00+01:00"} for n in (1, 2, 3)]
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _synthetic, hints=taken, penalties=["20%", "30%", "40%"])
+    grade.compute_total()
+    costs = {str(e.title): e.hint_penalty["exo"]["value"] for e in grade.get_grade_list()}
+    assert {title: cost for title, cost in costs.items() if cost} == dict.fromkeys(ELEMENTS_OF_THE_QUESTIONS[question], 40)
+
+
+def test_the_hints_are_free_in_the_lab_itself(lab, data, tmp_pub_dir):
+    taken = [{"question": question, "level": n, "at": "2026-12-27T10:00:00+01:00"}
+             for question in ELEMENTS_OF_THE_QUESTIONS for n in (1, 2, 3)]
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _synthetic, hints=taken)
+    grade.compute_total()
+    assert not hasattr(lab, 'hint_penalties')
+    assert all(e.hint_penalty is None for e in grade.get_grade_list())
 
 
 def test_stripped_lab_file(lab, tmp_path):
