@@ -412,19 +412,41 @@ Four examples are in the source repository, under
 `lab/sre/_HIDDEN_same_labs_with_different_attributes/`: the shipped labs without hints, with points,
 with points and hints that cost, and with points and the first hint only, which costs too.
 
-**All the attributes that can be written there**, by the value they take:
+**All the attributes that can be written there.** An attribute described by `true` or `false` takes these two
+values.
 
-| Value in JSON | Attributes |
-|---|---|
-| `true` or `false` | `no_hints`, `hint_penalties_by_order`, `allow_self_grade`, `no_mark_on_self_grade`, `hide_potential_penalty_grades_in_self_grade`, `use_numerical_marks`, `display_marks_in_auto_evaluations`, `eval_before_exit`, `allow_user_states`, `flavor_form_at_startup`, `show_link_states`, `disable_local_run`, `export_kathara_project`, `export_schema_pdf` |
-| a whole number, 0 or more | `max_hint_level`, `delay_between_self_grade`, `max_self_grades_in_exam`, `eval_interval_without_exam_mode` |
-| a number above 0 | `maximum_mark` |
-| a list of texts | `archive_dirs` |
-| the cost of each level: `["20%", "35%"]`, `[0.5, 1]` or `{"self": ["10%"], "exo": [1, 2]}` | `hint_penalties` (`[]`: the hints are free) |
-| a number of seconds, or `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `hint_transfer_period` |
-| the path of a Python script, or `""` for none | `adjust_parameters` |
+:::{table}
+:class: longtable
+:widths: 51 30 19
 
-Any other attribute is refused. What each one does, and its default value, is in
+| Attribute | What it does | More |
+|---|---|---|
+| `no_hints` | `true`: the hints of the lab are ignored | [Hints](lab-authoring.md#hints--hint), *Turning the hints off* |
+| `max_hint_level` | The highest level of the hints offered, a whole number; `0`: none | [Hints](lab-authoring.md#hints--hint), *Offering the first levels only* |
+| `hint_penalties` | What each level of the hints costs: `["20%", "35%"]` or `[0.5, 1]`; `[]`: they are free | [The cost of the hints](lab-authoring.md#the-cost-of-the-hints--hint_penalties) |
+| `hint_penalties_by_order` | `true`: the hints of a question cost on the graded elements that follow it, in a lab whose elements do not name their question | [The cost of the hints](lab-authoring.md#the-cost-of-the-hints--hint_penalties), *Which grade elements* |
+| `hint_transfer_period` | How far back a new project takes over the hints of the student's other projects of the lab: seconds, `"30m"`, `"4h"`, `"2d"` or `"infinity"`; `0`: never | [Hints](lab-authoring.md#hints--hint), *The hints of the other projects of the lab* |
+| `allow_self_grade` | `true`: the students may evaluate their project themselves | [Student self-evaluation](lab-authoring.md#student-self-evaluation) |
+| `delay_between_self_grade` | The seconds to wait between two self-evaluations | [Student self-evaluation](lab-authoring.md#student-self-evaluation) |
+| `max_self_grades_in_exam` | How many self-evaluations a student has during an exam; `0`: none | [Self-evaluations during an exam](exam.md#self-evaluations-during-an-exam) |
+| `no_mark_on_self_grade` | `true`: a self-evaluation shows OK / MEH / FAIL in place of the points | [Letter grades vs numeric marks](lab-authoring.md#letter-grades-vs-numeric-marks) |
+| `hide_potential_penalty_grades_in_self_grade` | `true`: a self-evaluation leaves out the penalties that do not apply | [Student self-evaluation](lab-authoring.md#student-self-evaluation) |
+| `maximum_mark` | What the overall mark is out of, a number above 0 | [Automatic evaluation](lab-authoring.md#automatic-evaluation) |
+| `use_numerical_marks` | `false`: the overall mark is a letter, from A+ to F | [Letter grades vs numeric marks](lab-authoring.md#letter-grades-vs-numeric-marks) |
+| `display_marks_in_auto_evaluations` | `true`: the students see the overall mark too | [Automatic evaluation](lab-authoring.md#automatic-evaluation) |
+| `eval_interval_without_exam_mode` | The seconds between two automatic evaluations outside an exam; `0`: none | [Automatic evaluation](lab-authoring.md#automatic-evaluation) |
+| `eval_before_exit` | `true`: a last evaluation when the student closes the project | [Automatic evaluation](lab-authoring.md#automatic-evaluation) |
+| `archive_dirs` | The directories where the archives of the evaluations are also written: `["/net/s4"]`. The list replaces the one of the lab file | [Sharing evaluation archives](installation.md#4-sharing-evaluation-archives-for-sre-watch) |
+| `allow_user_states` | `true`: the students may apply the configurations the lab opens to them | [State methods](lab-authoring.md#state-methods) |
+| `flavor_form_at_startup` | `true`: the variant of the lab is asked in a form when it starts | [`Flavor` class](lab-authoring.md#flavor-class) |
+| `show_link_states` | `false`: the Networks tab no longer tells the students which links are up | [The state of the links](switches.md#the-state-of-the-links) |
+| `disable_local_run` | `true`: the students start the lab from the web site only | [A lab started from the web site only](lab-authoring.md#a-lab-started-from-the-web-site-only) |
+| `export_kathara_project` | `true`: the GUI offers *Export Kathara Project*; `false`: `sre export` is refused too | [Exporting a project](gui.md#exporting-a-project) |
+| `export_schema_pdf` | `false`: the GUI does not offer *Export Schema to PDF* | [Exporting a project](gui.md#exporting-a-project) |
+| `adjust_parameters` | The path of a Python script that decides the rules of each project when it starts; `""`: no script | [Parameters adjusted at the start of a project](lab-authoring.md#parameters-adjusted-at-the-start-of-a-project-adjust_parameters) |
+:::
+
+Any other attribute is refused. The default value of each one is in
 [The attributes that can be changed in the three places](#the-attributes-that-can-be-changed-in-the-three-places)
 below.
 
