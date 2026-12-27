@@ -62,6 +62,8 @@ SCRIPTS = {'part3': ('sso3', 'sol_part3'), 'part4': ('app4', 'sol_part4'), 'part
            'part6': ('app6', 'sol_part6'), 'bonus': ('app7', 'sol_bonus')}
 PROBE_PARTS = {'provider': 'part3', 'site': 'part4', 'sites': 'part5', 'apps': 'part6', 'saml': 'bonus'}
 LEVELS = (1, 2, 3)
+LANGS = ('en', 'fr')
+HINT_LABELS = {'en': 'Hint', 'fr': 'Indice'}
 
 
 def _expected(part):
@@ -198,12 +200,12 @@ def _questions(lab, data, instructor=False):
     return _simulate(lab, data, lambda *_a: ('', 1)).get_questions_ordered()
 
 
-def _texts(lab, data, **kwargs):
-    return {q.question_hash: _text(q.description) for q in _questions(lab, data, **kwargs)}
+def _texts(lab, data, lang='en', **kwargs):
+    return {q.question_hash: _text(q.description, lang) for q in _questions(lab, data, **kwargs)}
 
 
-def _text(value):
-    return value.resolve('en') if hasattr(value, 'resolve') else str(value)
+def _text(value, lang='en'):
+    return value.resolve(lang) if hasattr(value, 'resolve') else str(value)
 
 
 def _stored(badge='', locker=''):
@@ -493,12 +495,14 @@ class TestTickets:
 
 
 class TestCourse:
-    def test_course_is_generic(self, lab, tmp_pub_dir, quick):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_course_is_generic(self, lab, tmp_pub_dir, quick, lang):
         a, b = (lab.NetScheme(data=lab.Data.generate(), running_lab_name=_running_name()) for _ in range(2))
-        assert str(a.informations) == str(b.informations)
+        assert _text(a.informations, lang) == _text(b.informations, lang)
 
-    def test_course_examples_take_no_name_an_instance_draws(self, lab, ns):
-        course = _text(ns.informations)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_course_examples_take_no_name_an_instance_draws(self, lab, ns, lang):
+        course = _text(ns.informations, lang)
         for word in (*lab.WORDS, *(first for first, _ in lab.PEOPLE), *lab.GROUPS, *lab.APPLICATIONS):
             assert not re.search(rf'\b{word}\b', course), word
         for word in (*lab.SITES, *lab.PAGES, *lab.GROUP_PAGES):
@@ -506,8 +510,9 @@ class TestCourse:
         for callback in lab.CALLBACKS:
             assert callback not in course
 
-    def test_sections(self, ns):
-        course = _text(ns.informations)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_sections(self, ns, lang):
+        course = _text(ns.informations, lang)
         for tag in ('why', 'flow', 'pkce', 'token', 'discovery', 'claims', 'lemonldap', 'apache', 'logout', 'saml',
                     'diagnosis'):
             assert f':{tag}@@' in course, tag
@@ -520,8 +525,9 @@ class TestQuestions:
         for q, title in zip(questions, HASHES):
             assert _text(q.title).endswith(title), _text(q.title)
 
-    def test_the_session_sheet(self, lab, data, tmp_pub_dir):
-        text = _texts(lab, data)[HASHES['Single sign-on: this session']]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_session_sheet(self, lab, data, tmp_pub_dir, lang):
+        text = _texts(lab, data, lang)[HASHES['Single sign-on: this session']]
         for machine in lab.MACHINES:
             assert (f"| `{machine}` | {data.ip(machine)} |" in text) is (machine != 'probe'), machine
         for login in (data.member, data.other):
@@ -529,8 +535,9 @@ class TestQuestions:
         # the four other people are not told: nobody needs them
         assert not [p[0] for p in data.people if p[0] not in (data.member, data.other) and f"`{p[0]}`" in text]
 
-    def test_each_sheet_gives_its_values(self, lab, data, tmp_pub_dir):
-        texts = _texts(lab, data)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_each_sheet_gives_its_values(self, lab, data, tmp_pub_dir, lang):
+        texts = _texts(lab, data, lang)
         given = {
             'part1': [data.confidential, data.confidential_secret, data.nonce_confidential, data.public,
                       data.nonce_public, data.desk_callback],
@@ -544,10 +551,12 @@ class TestQuestions:
             sheet = keep_fragments(texts[PART_HASHES[part]], instructor=False, hints=0)
             assert [v for v in values if f"`{v}`" not in sheet] == [], part
         sheet = keep_fragments(texts[PART_HASHES['part4']], instructor=False, hints=0)
-        assert f"**{data.idle_minutes} minutes**" in sheet and f"**{data.session_hours} hours**" in sheet
+        hours = {'en': 'hours', 'fr': 'heures'}[lang]
+        assert f"**{data.idle_minutes} minutes**" in sheet and f"**{data.session_hours} {hours}**" in sheet
 
-    def test_the_typed_answers_are_in_no_text_of_a_student(self, lab, data, tmp_pub_dir):
-        for question_hash, text in _texts(lab, data).items():
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_typed_answers_are_in_no_text_of_a_student(self, lab, data, tmp_pub_dir, lang):
+        for question_hash, text in _texts(lab, data, lang).items():
             assert data.badge not in text and data.locker not in text, question_hash
 
     def test_the_cheat_answers(self, lab, data, tmp_pub_dir):
@@ -557,30 +566,36 @@ class TestQuestions:
         for part in POINTS:
             assert part == 'part1' or not grade.get_cheat_answers(STATES[part])
 
-    def test_the_last_hint_and_the_solution_hold_the_script_of_the_part(self, lab, data, tmp_pub_dir):
-        student, instructor = _texts(lab, data), _texts(lab, data, instructor=True)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_last_hint_and_the_solution_hold_the_script_of_the_part(self, lab, data, tmp_pub_dir, lang):
+        student, instructor = _texts(lab, data, lang), _texts(lab, data, lang, instructor=True)
+        on, colon = {'en': ('on', ':'), 'fr': ('sur', ' :')}[lang]
         for part, (machine, solution) in SCRIPTS.items():
             script = "\n".join(getattr(lab, solution)(data))
             assert student[PART_HASHES[part]].count(script) == 1, part          # the hint of level 3
             assert instructor[PART_HASHES[part]].count(script) == 2, part       # and the solution
-            assert f"On `{machine}`:" in student[PART_HASHES[part]] or f"on `{machine}`:" in student[PART_HASHES[part]]
+            assert f"{on} `{machine}`{colon}" in student[PART_HASHES[part]].replace(on.capitalize(), on), part
         program = lab.CHECK_TOKEN_SOLUTION.rstrip()
         assert instructor[PART_HASHES['part2']].count(program) == 2
         for lines in (lab.token_confidential(data), lab.token_public(data), lab.PKCE_LINES):
             assert instructor[PART_HASHES['part1']].count("\n".join(lines)) == 2
 
-    def test_the_faults_are_told_to_the_instructor_alone(self, lab, data, tmp_pub_dir):
-        student, instructor = _texts(lab, data), _texts(lab, data, instructor=True)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_faults_are_told_to_the_instructor_alone(self, lab, data, tmp_pub_dir, lang):
+        student, instructor = _texts(lab, data, lang), _texts(lab, data, lang, instructor=True)
+        colon = {'en': ':', 'fr': ' :'}[lang]
         sheet = HASHES['Single sign-on: this session']
         for ticket in lab.TICKETS:
             [((section, setting), value)] = lab.fault_of(data, ticket).items()
             story = f"`[{section}]`, `{setting} = {value}`"
-            assert story in instructor[sheet] and story in instructor[PART_HASHES['part6']]
+            told = f"`{data.apps[ticket]}`{colon} {story}"
+            assert told in instructor[sheet] and told in instructor[PART_HASHES['part6']]
             assert not any(story in text for text in student.values()), ticket
 
-    def test_no_text_holds_a_placeholder(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_no_text_holds_a_placeholder(self, lab, data, tmp_pub_dir, lang):
         for instructor in (False, True):
-            for title, text in _texts(lab, data, instructor=instructor).items():
+            for title, text in _texts(lab, data, lang, instructor=instructor).items():
                 text = re.sub(r'(?ms)^```.*?^```', '', text)
                 text = re.sub(r'@@\{[^@]*\}@@', '', text)
                 assert not re.findall(r'\{[a-z_][a-z0-9_.]*\}', text), title
@@ -589,22 +604,25 @@ class TestQuestions:
 class TestHints:
     """Three free levels on every question of a part, none on the session sheet."""
 
-    def test_three_levels_on_every_question_of_a_part(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_three_levels_on_every_question_of_a_part(self, lab, data, tmp_pub_dir, lang):
         questions = _questions(lab, data)
-        assert hint_levels(_text(questions[0].description)) == []
+        assert hint_levels(_text(questions[0].description, lang)) == []
         for q in questions[1:]:
-            text = _text(q.description)
+            text = _text(q.description, lang)
             assert hint_levels(text) == list(LEVELS), _text(q.title)
             # part 1 has a second hint of level 1, beside its form
             first = 2 if q.question_hash == PART_HASHES['part1'] else 1
-            assert [text.count(f"**Hint {n}.**") for n in LEVELS] == [first, 1, 1], _text(q.title)
+            assert [text.count(f"**{HINT_LABELS[lang]} {n}.**") for n in LEVELS] == [first, 1, 1], _text(q.title)
 
-    def test_a_student_is_shown_the_levels_taken_and_no_solution(self, lab, data, tmp_pub_dir):
-        for question_hash, text in list(_texts(lab, data, instructor=True).items())[1:]:
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_a_student_is_shown_the_levels_taken_and_no_solution(self, lab, data, tmp_pub_dir, lang):
+        label = HINT_LABELS[lang]
+        for question_hash, text in list(_texts(lab, data, lang, instructor=True).items())[1:]:
             assert '**Solution.**' in text
             for taken in (0, *LEVELS):
                 shown = keep_fragments(text, instructor=False, hints=taken)
-                assert [f"**Hint {n}.**" in shown for n in LEVELS] == [n <= taken for n in LEVELS], question_hash
+                assert [f"**{label} {n}.**" in shown for n in LEVELS] == [n <= taken for n in LEVELS], question_hash
                 assert '**Solution.**' not in shown
 
     @pytest.mark.parametrize('name', ['pair-untouched', 'pair-final'])
@@ -615,7 +633,7 @@ class TestHints:
 
 
 class TestEnglishFirst:
-    """The checks of the English-first labs of _DRAFT_misc, on this one (its French, once it has it, included)."""
+    """The checks of the English-first labs of _DRAFT_misc, on this one, its French included."""
 
     @pytest.fixture(autouse=True)
     def _directory(self, monkeypatch):
@@ -628,9 +646,9 @@ class TestEnglishFirst:
         english_first.test_texts_render(_LAB_PATH.name, tmp_pub_dir)
 
     def test_french(self, lab, tmp_pub_dir):
-        if 'fr' not in lab._TRANSLATIONS:
-            assert lab._TRANSLATIONS == {}
-            return
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
+        assert _text(lab.title) == "Single sign-on: OAuth 2, OpenID Connect and SAML"
+        assert _text(lab.title, 'fr') == "Authentification unique : OAuth 2, OpenID Connect et SAML"
         english_first.test_french_is_complete(_LAB_PATH.name)
         english_first.test_texts_read_in_french(_LAB_PATH.name, tmp_pub_dir)
 

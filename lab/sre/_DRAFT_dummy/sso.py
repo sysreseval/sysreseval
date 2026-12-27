@@ -47,6 +47,7 @@ from dataclasses import dataclass, field
 from ipaddress import IPv4Interface, IPv4Network
 from urllib.parse import quote, urlencode
 
+from SRE.common import TranslatedText
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks
@@ -66,7 +67,8 @@ from tls import generate_ca_pem, generate_server_cert_pem
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("Single sign-on: OAuth 2, OpenID Connect and SAML")
+title = tr("Single sign-on: OAuth 2, OpenID Connect and SAML",
+           fr="Authentification unique : OAuth 2, OpenID Connect et SAML")
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -1373,35 +1375,43 @@ Follow the browser: the step where it stops says whom to ask.
     def _solve_bonus(self):
         self._run_solution("app7", "bonus", sol_bonus(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (the two token replies; the answers)"))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the two token replies; the answers)",
+                                                  fr="Partie 1 : solution (les deux réponses avec les jetons ; les réponses du formulaire)"))
     def solve_part1(self):
         self._solve_part1()
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (the program check-token)"))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (the program check-token)",
+                                                  fr="Partie 2 : solution (le programme check-token)"))
     def solve_part2(self):
         self._solve_part2()
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (the provider of sso3 and its client)"))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the provider of sso3 and its client)",
+                                                  fr="Partie 3 : solution (le fournisseur de sso3 et son client)"))
     def solve_part3(self):
         self._solve_part3()
 
-    @sre_state(user_allowed=False, description=tr("Part 4: solution (the protected site of app4)"))
+    @sre_state(user_allowed=False, description=tr("Part 4: solution (the protected site of app4)",
+                                                  fr="Partie 4 : solution (le site protégé d'app4)"))
     def solve_part4(self):
         self._solve_part4()
 
-    @sre_state(user_allowed=False, description=tr("Part 5: solution (the two sites of app5, registered and protected)"))
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (the two sites of app5, registered and protected)",
+                                                  fr="Partie 5 : solution (les deux sites d'app5, enregistrés et protégés)"))
     def solve_part5(self):
         self._solve_part5()
 
-    @sre_state(user_allowed=False, description=tr("Part 6: solution (the four applications repaired)"))
+    @sre_state(user_allowed=False, description=tr("Part 6: solution (the four applications repaired)",
+                                                  fr="Partie 6 : solution (les quatre applications réparées)"))
     def solve_part6(self):
         self._solve_part6()
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the site of app7, by SAML)"))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the site of app7, by SAML)",
+                                                  fr="Bonus : solution (le site d'app7, par SAML)"))
     def solve_bonus(self):
         self._solve_bonus()
 
-    @sre_state(user_allowed=False, description=tr("Every part and the bonus, the answers filled."))
+    @sre_state(user_allowed=False, description=tr("Every part and the bonus, the answers filled.",
+                                                  fr="Toutes les parties et le bonus, les réponses remplies."))
     def final(self):
         """Every grade element at its maximum, bonus included (the typed answers through cheat_answers)."""
         self._solve_part1()
@@ -1465,10 +1475,18 @@ def _app_table(d: Data) -> str:
                      for t in TICKETS)
 
 
-def _ticket_story(d: Data, ticket: str) -> str:
-    """What was changed, for the instructor."""
+def _ticket_story(d: Data, ticket: str) -> dict:
+    """What was changed, for the instructor, one text per language (:func:`_by_language`)."""
     (section, setting), value = next(iter(fault_of(d, ticket).items()))
-    return f"`{d.apps[ticket]}`: `[{section}]`, `{setting} = {value}`"
+    return {lang: f"`{d.apps[ticket]}`{colon} `[{section}]`, `{setting} = {value}`"
+            for lang, colon in (("en", ":"), ("fr", " :"))}
+
+
+def _by_language(text: TranslatedText, **values) -> TranslatedText:
+    """*text* (a tr() text) formatted with *values*; a dict value gives one value per language."""
+    return TranslatedText({lang: version.format(**{k: v[lang] if isinstance(v, dict) else v
+                                                  for k, v in values.items()})
+                           for lang, version in text.items()})
 
 
 class Grade(Grade0):
@@ -1545,7 +1563,7 @@ you have not seen. Nothing is left behind, except lines in the logs.
             app3=d.ip("app3"), app4=d.ip("app4"), app5=d.ip("app5"), app6=d.ip("app6"), app7=d.ip("app7"),
             portal=d.portal, portal3=d.portal3, demo=f"{d.app3}/", host4=d.host4, host5a=d.host5a, host5b=d.host5b,
             host7=d.host7, users=_user_table(d))
-            + instructor(tr("""
+            + instructor(_by_language(tr("""
 **For the instructor.** Every question ends with its solution, a script to run on the machine it names. `final`
 applies every part and the bonus (100 + 6, the two typed answers through the cheat answers); `solve_part1` to
 `solve_part6` and `solve_bonus` apply one part each. The hidden machine `probe` plays the users. On `idp` and `sso3`
@@ -1556,7 +1574,7 @@ refusal and its reason. The code words of part 1 are `{badge}` and `{locker}`. T
 - {token}
 - {keys}
 - {access}
-""").format(badge=d.badge, locker=d.locker, address=_ticket_story(d, "address"), token=_ticket_story(d, "token"),
+"""), badge=d.badge, locker=d.locker, address=_ticket_story(d, "address"), token=_ticket_story(d, "token"),
             keys=_ticket_story(d, "keys"), access=_ticket_story(d, "access"))),
         )
 
@@ -2055,14 +2073,14 @@ application is `journalctl -u {unit}NAME`: try to sign in, then read its last li
 {code}
 ```
 """).format(code=_script(sol_part6(d))), level=3)
-            + instructor(tr("""
+            + instructor(_by_language(tr("""
 **Solution.** The faults: {address}; {token}; {keys}; {access}. On `app6`:
 {code}
 The evaluation signs in at each application as `{member}` and as `{other}` (refused: another group), sends ID tokens to
 `/api/me` (a true one, then an altered one, the key of a stranger, no algorithm, another issuer, another client, an
 expired one), and gives a browser the code obtained by another one. A repair by `check_... = no` or by
 `allowed_group = *` keeps the points of the service and loses the one of the protection.
-""").format(address=_ticket_story(d, "address"), token=_ticket_story(d, "token"), keys=_ticket_story(d, "keys"),
+"""), address=_ticket_story(d, "address"), token=_ticket_story(d, "token"), keys=_ticket_story(d, "keys"),
             access=_ticket_story(d, "access"), code=_code(sol_part6(d)), member=d.member, other=d.other)),
         )
         labels = {
@@ -2145,4 +2163,1727 @@ provider, and the section says where they are.
                                description=tr("already signed in at the provider, the visitor enters without a password"))
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "Single sign-on: OAuth 2, OpenID Connect and SAML": "Authentification unique : OAuth 2, OpenID Connect et SAML",
+    "**Contents**\n": """**Sommaire**
+""",
+    "One account for every application": "Un seul compte pour toutes les applications",
+    """
+A company has twenty web applications. If each of them keeps its own passwords, users choose the same one
+everywhere, a stolen database opens the nineteen others, and somebody who leaves the company keeps an account
+in the application everybody forgot.
+
+**Single sign-on** (SSO) gives this work to one server. An application that needs to know its user sends the
+browser to that server; the user types their password **there**, once; the browser comes back with a proof. The
+application never sees the password, and the next application does not ask for it again.
+
+Three families of protocols do this on the web, and they use different words for the same roles:
+
+| role | OAuth 2 | OpenID Connect | SAML 2 |
+|---|---|---|---|
+| who signs the users in | authorization server | OpenID provider (OP) | identity provider (IdP) |
+| the application | client | relying party (RP) | service provider (SP) |
+| the proof | access token | ID token | assertion |
+
+- **OAuth 2** (RFC 6749) lets an application act for a user: "this calendar program may read my contacts". It
+  gives an **access token**, a key to an API. It says nothing about who the user is.
+- **OpenID Connect** (OIDC) is a thin layer above OAuth 2 that answers this question: the provider also gives
+  an **ID token**, a signed document about the user.
+- **SAML 2** is older, made of XML, and still in many companies and universities.
+
+The provider does not keep the accounts itself: it checks the passwords in the directory of the company (LDAP,
+Active Directory), and reads there the name, the address and the groups of the user.
+""": """
+Une entreprise a vingt applications web. Si chacune garde ses propres mots de passe, les utilisateurs choisissent le
+même partout, une base de données volée ouvre les dix-neuf autres, et une personne qui quitte l'entreprise conserve un
+compte dans l'application que tout le monde a oubliée.
+
+L'**authentification unique** (*single sign-on*, SSO) confie ce travail à un seul serveur. Une application qui a besoin
+de connaître son utilisateur envoie le navigateur vers ce serveur ; c'est **là** que l'utilisateur tape son mot de
+passe, une seule fois ; le navigateur revient avec une preuve. L'application ne voit jamais le mot de passe, et
+l'application suivante ne le redemande pas.
+
+Trois familles de protocoles font cela sur le web, avec des mots différents pour les mêmes rôles :
+
+| rôle | OAuth 2 | OpenID Connect | SAML 2 |
+|---|---|---|---|
+| celui qui authentifie les utilisateurs | serveur d'autorisation (*authorization server*) | fournisseur OpenID (*OpenID provider*, OP) | fournisseur d'identité (*identity provider*, IdP) |
+| l'application | client | *relying party* (RP) | fournisseur de service (*service provider*, SP) |
+| la preuve | jeton d'accès (*access token*) | jeton d'identité (*ID token*) | assertion |
+
+- **OAuth 2** (RFC 6749) permet à une application d'agir pour un utilisateur : « ce programme d'agenda peut lire mes
+  contacts ». Il donne un **jeton d'accès**, la clé d'une API. Il ne dit rien de l'identité de l'utilisateur.
+- **OpenID Connect** (OIDC) est une couche mince au-dessus d'OAuth 2 qui répond à cette question : le fournisseur donne
+  aussi un **jeton d'identité**, un document signé qui décrit l'utilisateur.
+- **SAML 2** est plus ancien, fait de XML, et encore présent dans beaucoup d'entreprises et d'universités.
+
+Le fournisseur ne garde pas les comptes lui-même : il vérifie les mots de passe dans l'annuaire de l'entreprise (LDAP,
+Active Directory), et y lit le nom, l'adresse électronique et les groupes de l'utilisateur.
+""",
+    "The authorization code flow": "Le flux avec code d'autorisation",
+    """
+A client must first be **registered** at the provider. The registration holds its **client identifier**, its
+**secret**, and its **redirect addresses**: the only addresses where the provider will send a user back.
+
+```
+ browser                      application                 provider
+    | -- 1. GET /private --------> |                         |
+    | <- 2. go to the provider --- |                         |
+    | -- 3. GET /authorize?... ----------------------------> |
+    | <------------------- 4. login page, password --------> |
+    | <- 5. go back to the application, with a code -------- |
+    | -- 6. GET /callback?code=... |                         |
+    |                              | -- 7. code + secret --> |
+    |                              | <- 8. the tokens ------ |
+    | <- 9. the page ------------- |                         |
+```
+
+**The request (3)** is an ordinary address that the browser opens:
+
+```
+https://sso.example.com/oauth2/authorize?response_type=code
+    &client_id=intranet
+    &redirect_uri=https%3A%2F%2Fwww.example.com%2Fcallback
+    &scope=openid%20email
+    &state=af0ifjsldkj
+    &nonce=n-0S6_WzA2Mj
+```
+
+(on one line; the values are URL-encoded: `%3A` is `:`, `%2F` is `/`, `%20` is a space)
+
+- `response_type=code` asks for this flow;
+- `scope` lists what is asked. `openid` is what makes it an OpenID Connect request: without it there is no ID
+  token;
+- `state` is a random value the application invents and finds again in the answer (5). It proves that the answer
+  belongs to a sign-in started **by this browser**;
+- `nonce` is another random value, which the provider copies **into the ID token**. It proves that the token was
+  made for this sign-in.
+
+**The answer (5)** sends the browser to the redirect address, with the code added:
+`https://www.example.com/callback?code=4f9c...&state=af0ifjsldkj` (in any order, and a provider may add other
+parameters). The code went through the browser, so it may have been seen: it is worth nothing alone, serves **once**,
+and lives one minute or so.
+
+**The exchange (7, 8)** goes directly from the application to the provider, where nobody else sees it. It is a
+`POST` of a form; the client proves who it is with its identifier and its secret, usually as HTTP Basic
+authentication:
+
+```
+curl -u intranet:SECRET \\
+  -d grant_type=authorization_code \\
+  -d code=4f9c... \\
+  -d redirect_uri=https://www.example.com/callback \\
+  https://sso.example.com/oauth2/token
+```
+
+`redirect_uri` must be the one of the request, written plainly here: `-d` sends the text as it is. The reply is a JSON
+object:
+
+```
+{"access_token": "...", "token_type": "Bearer", "expires_in": 3600, "id_token": "eyJ..."}
+```
+
+A refused exchange answers `invalid_client` (identifier or secret) or `invalid_grant` (a code already used, too
+old, or asked with another redirect address): ask for a new code.
+
+**The user information.** With the access token, the client may ask the provider more about the user:
+
+```
+curl -H "Authorization: Bearer ACCESS_TOKEN" https://sso.example.com/oauth2/userinfo
+```
+""": """
+Un client doit d'abord être **enregistré** auprès du fournisseur. L'enregistrement contient son **identifiant de
+client**, son **secret** et ses **adresses de redirection** : les seules adresses où le fournisseur renverra un
+utilisateur.
+
+```
+navigateur                    application               fournisseur
+    | -- 1. GET /private --------> |                         |
+    | <- 2. allez au fournisseur - |                         |
+    | -- 3. GET /authorize?... ----------------------------> |
+    | <------------ 4. page de connexion, mot de passe ----> |
+    | <- 5. retournez à l'application, avec un code -------- |
+    | -- 6. GET /callback?code=... |                         |
+    |                              | -- 7. code + secret --> |
+    |                              | <- 8. les jetons ------ |
+    | <- 9. la page -------------- |                         |
+```
+
+**La requête (3)** est une adresse ordinaire que le navigateur ouvre :
+
+```
+https://sso.example.com/oauth2/authorize?response_type=code
+    &client_id=intranet
+    &redirect_uri=https%3A%2F%2Fwww.example.com%2Fcallback
+    &scope=openid%20email
+    &state=af0ifjsldkj
+    &nonce=n-0S6_WzA2Mj
+```
+
+(sur une seule ligne ; les valeurs sont encodées pour une URL : `%3A` est `:`, `%2F` est `/`, `%20` est une espace)
+
+- `response_type=code` demande ce flux ;
+- `scope` énumère ce qui est demandé. C'est `openid` qui en fait une requête OpenID Connect : sans lui, il n'y a pas de
+  jeton d'identité ;
+- `state` est une valeur aléatoire que l'application invente et retrouve dans la réponse (5). Elle prouve que la réponse
+  appartient à une connexion commencée **par ce navigateur** ;
+- `nonce` est une autre valeur aléatoire, que le fournisseur recopie **dans le jeton d'identité**. Elle prouve que le
+  jeton a été fait pour cette connexion.
+
+**La réponse (5)** envoie le navigateur à l'adresse de redirection, à laquelle le code est ajouté :
+`https://www.example.com/callback?code=4f9c...&state=af0ifjsldkj` (dans n'importe quel ordre, et un fournisseur peut
+ajouter d'autres paramètres). Le code est passé par le navigateur, quelqu'un a donc pu le voir : il ne vaut rien seul,
+sert **une fois** et vit environ une minute.
+
+**L'échange (7, 8)** va directement de l'application au fournisseur, là où personne d'autre ne le voit. C'est le `POST`
+d'un formulaire ; le client prouve qui il est avec son identifiant et son secret, en général par une authentification
+HTTP Basic :
+
+```
+curl -u intranet:SECRET \\
+  -d grant_type=authorization_code \\
+  -d code=4f9c... \\
+  -d redirect_uri=https://www.example.com/callback \\
+  https://sso.example.com/oauth2/token
+```
+
+`redirect_uri` doit être celle de la requête, écrite ici telle quelle : `-d` envoie le texte sans le changer. La réponse
+est un objet JSON :
+
+```
+{"access_token": "...", "token_type": "Bearer", "expires_in": 3600, "id_token": "eyJ..."}
+```
+
+Un échange refusé répond `invalid_client` (identifiant ou secret) ou `invalid_grant` (code déjà utilisé, trop ancien, ou
+demandé avec une autre adresse de redirection) : demandez un nouveau code.
+
+**Les informations sur l'utilisateur.** Avec le jeton d'accès, le client peut en demander davantage au fournisseur :
+
+```
+curl -H "Authorization: Bearer JETON_D_ACCES" https://sso.example.com/oauth2/userinfo
+```
+""",
+    "A client that cannot keep a secret: PKCE": "Un client qui ne peut pas garder un secret : PKCE",
+    """
+A program installed on a phone, a command-line tool or a page of JavaScript cannot hide a secret: every copy
+contains it. Such a client is registered as **public**, without a secret. Then whoever catches the code could
+exchange it.
+
+**PKCE** (RFC 7636, pronounced "pixy") replaces the fixed secret by one invented for each sign-in:
+
+1. the client draws a random text of 43 to 128 characters, the **verifier**, and keeps it;
+2. it sends the hash of the verifier, the **challenge**, in the authorization request:
+   `code_challenge=...&code_challenge_method=S256`;
+3. it sends the verifier itself in the exchange: `code_verifier=...`, with `client_id=...` in the form since there
+   is no Basic authentication.
+
+The provider hashes the verifier and compares. Whoever saw the request and the code knows the challenge, and cannot
+find the verifier from it.
+
+The challenge is the SHA-256 hash of the verifier, **as 32 bytes**, written in base64url without the final `=`.
+In a shell:
+
+```
+verifier=$(openssl rand -hex 32)
+challenge=$(printf %s "$verifier" | openssl dgst -sha256 -binary | basenc --base64url | tr -d =)
+```
+
+(`printf %s`: `echo` would add a newline to the text, and the hash would be another one.)
+
+PKCE is now recommended for every client, with or without a secret.
+""": """
+Un programme installé sur un téléphone, un outil en ligne de commande ou une page en JavaScript ne peut pas cacher un
+secret : chaque copie le contient. Un tel client est enregistré comme **public**, sans secret. Quiconque intercepte le
+code pourrait alors l'échanger.
+
+**PKCE** (RFC 7636, prononcé « pixy ») remplace le secret fixe par un secret inventé à chaque connexion :
+
+1. le client tire au hasard un texte de 43 à 128 caractères, le **vérificateur** (*verifier*), et le garde ;
+2. il envoie l'empreinte du vérificateur, le **défi** (*challenge*), dans la requête d'autorisation :
+   `code_challenge=...&code_challenge_method=S256` ;
+3. il envoie le vérificateur lui-même dans l'échange : `code_verifier=...`, avec `client_id=...` dans le formulaire
+   puisqu'il n'y a pas d'authentification Basic.
+
+Le fournisseur calcule l'empreinte du vérificateur et compare. Celui qui a vu la requête et le code connaît le défi, et
+ne peut pas en déduire le vérificateur.
+
+Le défi est l'empreinte SHA-256 du vérificateur, **sous la forme de 32 octets**, écrite en base64url sans le `=` final.
+Dans un shell :
+
+```
+verifier=$(openssl rand -hex 32)
+challenge=$(printf %s "$verifier" | openssl dgst -sha256 -binary | basenc --base64url | tr -d =)
+```
+
+(`printf %s` : `echo` ajouterait un saut de ligne au texte, et l'empreinte serait une autre.)
+
+PKCE est aujourd'hui recommandé pour tous les clients, avec ou sans secret.
+""",
+    "Reading and checking a token": "Lire et vérifier un jeton",
+    """
+An ID token is a **JWT** (JSON Web Token, RFC 7519): three parts separated by dots, each in base64url.
+
+```
+eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIn0 . eyJpc3MiOiJodHRwczovL3Nzby5l... . Q2hsb2UuLi4
+            header                                 claims                 signature
+```
+
+The header says how it is signed: `{"alg": "RS256", "kid": "k1"}`. The second part holds the **claims**:
+
+| claim | meaning |
+|---|---|
+| `iss` | the issuer: the address of the provider |
+| `sub` | the subject: the user |
+| `aud` | the audience: the client it was made for, a text **or a list** |
+| `exp`, `iat`, `nbf` | expires at, issued at, not valid before (seconds since 1970) |
+| `nonce` | the value sent in the request |
+
+To read one in a shell: `cut -d. -f2 token.txt | basenc --base64url -d 2>/dev/null | jq .`
+
+**Reading is not checking.** Base64 is not encryption, and anybody can write three parts separated by dots. A
+program that receives a token must refuse it unless **all** of this is true:
+
+1. the **algorithm** is the one it expects. `alg` is written by whoever made the token: with `none` there is no
+   signature at all; with `HS256` the signature is a hash with a shared secret, and an attacker signs with the only
+   thing they know, the **public** key of the provider, hoping that the program uses it as that secret;
+2. the **signature** is right, with the key of the provider that `kid` names. An unknown key is a refusal;
+3. `iss` is **exactly** the expected provider, to the last character;
+4. `aud` contains its own client identifier: a token made for another application is a true token, and it is not
+   for you;
+5. `exp` is there and is not past, and `nbf`, if it is there, is not in the future. A minute of tolerance covers
+   the difference between two clocks.
+
+Nobody writes the cryptography themselves. In Python, the library `jwcrypto` does most of it:
+
+```
+from jwcrypto import jwk, jwt
+
+keys = jwk.JWKSet.from_json(text_of_the_key_set)
+checked = jwt.JWT(jwt=token, key=keys, algs=["RS256"], check_claims={"iss": "...", "aud": "...", "exp": None})
+checked.claims          # the claims, a JSON text
+```
+
+It raises an exception when a check fails. `algs` lists the algorithms accepted; `check_claims` the claims that
+must be there, with their value (`None`: any value; `exp` is then compared with the current time). A claim that is
+not listed in `check_claims` is not checked.
+
+In a shell, `jose` checks the signature and `jq` reads the claims; the other checks are yours:
+
+```
+tr -d '\\n' < token.txt | jose jws ver -i - -k keys.json -O -
+```
+
+It does not accept a newline after the token, hence the `tr`. It prints the claims **even when the signature is wrong**:
+only its exit status tells.
+""": """
+Un jeton d'identité est un **JWT** (JSON Web Token, RFC 7519) : trois parties séparées par des points, chacune en
+base64url.
+
+```
+eyJhbGciOiJSUzI1NiIsImtpZCI6ImsxIn0 . eyJpc3MiOiJodHRwczovL3Nzby5l... . Q2hsb2UuLi4
+            en-tête                                claims                 signature
+```
+
+L'en-tête dit comment il est signé : `{"alg": "RS256", "kid": "k1"}`. La deuxième partie contient les **claims**, ce que
+le fournisseur affirme :
+
+| claim | signification |
+|---|---|
+| `iss` | l'émetteur (*issuer*) : l'adresse du fournisseur |
+| `sub` | le sujet (*subject*) : l'utilisateur |
+| `aud` | l'audience : le client pour lequel il a été fait, un texte **ou une liste** |
+| `exp`, `iat`, `nbf` | expire à, émis à, pas valable avant (en secondes depuis 1970) |
+| `nonce` | la valeur envoyée dans la requête |
+
+Pour en lire un dans un shell : `cut -d. -f2 token.txt | basenc --base64url -d 2>/dev/null | jq .`
+
+**Lire n'est pas vérifier.** Base64 n'est pas un chiffrement, et n'importe qui peut écrire trois parties séparées par des
+points. Un programme qui reçoit un jeton doit le refuser, sauf si **tout** ce qui suit est vrai :
+
+1. l'**algorithme** est celui qu'il attend. `alg` est écrit par celui qui a fait le jeton : avec `none`, il n'y a pas de
+   signature du tout ; avec `HS256`, la signature est une empreinte calculée avec un secret partagé, et un attaquant
+   signe avec la seule chose qu'il connaît, la clé **publique** du fournisseur, en espérant que le programme s'en serve
+   comme de ce secret ;
+2. la **signature** est juste, avec la clé du fournisseur que `kid` désigne. Une clé inconnue, c'est un refus ;
+3. `iss` est **exactement** le fournisseur attendu, jusqu'au dernier caractère ;
+4. `aud` contient son propre identifiant de client : un jeton fait pour une autre application est un vrai jeton, mais il
+   n'est pas pour vous ;
+5. `exp` est présent et n'est pas dépassé, et `nbf`, s'il est présent, n'est pas dans le futur. Une minute de tolérance
+   couvre l'écart entre deux horloges.
+
+Personne n'écrit la cryptographie soi-même. En Python, la bibliothèque `jwcrypto` en fait l'essentiel :
+
+```
+from jwcrypto import jwk, jwt
+
+keys = jwk.JWKSet.from_json(text_of_the_key_set)
+checked = jwt.JWT(jwt=token, key=keys, algs=["RS256"], check_claims={"iss": "...", "aud": "...", "exp": None})
+checked.claims          # les claims, un texte JSON
+```
+
+Elle lève une exception quand une vérification échoue. `algs` énumère les algorithmes acceptés ; `check_claims`, les
+claims qui doivent être présents, avec leur valeur (`None` : n'importe laquelle ; `exp` est alors comparé à l'heure
+courante). Un claim qui ne figure pas dans `check_claims` n'est pas vérifié.
+
+Dans un shell, `jose` vérifie la signature et `jq` lit les claims ; les autres vérifications sont à votre charge :
+
+```
+tr -d '\\n' < token.txt | jose jws ver -i - -k keys.json -O -
+```
+
+`jose` n'accepte pas de saut de ligne après le jeton, d'où le `tr`. Il affiche les claims **même quand la signature est
+fausse** : seul son code de retour le dit.
+""",
+    "Discovery and keys": "Découverte et clés",
+    """
+A provider describes itself at a fixed place under its issuer address:
+
+```
+curl -s https://sso.example.com/.well-known/openid-configuration | jq .
+```
+
+The document gives `issuer` (what the tokens will say, to the last `/`), the addresses `authorization_endpoint`,
+`token_endpoint`, `userinfo_endpoint`, `end_session_endpoint`, and `jwks_uri`: the **key set** (JWKS), the public
+keys that check its signatures. A client needs only the issuer address and finds everything else.
+
+Each key has an identifier, `kid`. A provider **rotates** its keys: it publishes a new one, signs with it, and
+withdraws the old one some time later. A client that reads the key set again when it needs to does not notice. A
+client that keeps a copy for ever, or that was told to accept one key only, stops working that day.
+""": """
+Un fournisseur se décrit lui-même à un endroit fixe, sous son adresse d'émetteur :
+
+```
+curl -s https://sso.example.com/.well-known/openid-configuration | jq .
+```
+
+Ce document de découverte donne `issuer` (ce que diront les jetons, jusqu'au dernier `/`), les adresses
+`authorization_endpoint`, `token_endpoint`, `userinfo_endpoint`, `end_session_endpoint`, et `jwks_uri` : le **jeu de
+clés** (JWKS), les clés publiques qui servent à vérifier ses signatures. L'adresse de l'émetteur suffit à un client pour
+trouver tout le reste.
+
+Chaque clé a un identifiant, `kid`. Un fournisseur **renouvelle** ses clés (*rotation*) : il en publie une nouvelle,
+signe avec elle, et retire l'ancienne quelque temps plus tard. Un client qui relit le jeu de clés quand il en a besoin ne
+s'aperçoit de rien. Un client qui en garde une copie pour toujours, ou à qui l'on a dit de n'accepter qu'une seule clé,
+cesse de fonctionner ce jour-là.
+""",
+    "Claims, scopes and groups": "Claims, scopes et groupes",
+    """
+The application asks for **scopes**, the provider answers with **claims**. Some scopes are standard: `profile`
+gives `name` and a few others, `email` gives `email`. Others are chosen by the provider: there is no standard
+scope for the groups of a user, and a provider often has a scope `groups` that gives a claim `groups`, a list of
+names.
+
+A claim appears only if the provider was told to give it to this client, **and** if the client asked for its scope.
+The provider may put it in the ID token, or keep it for `userinfo`: a claim that is not in the token may still be
+there.
+
+Two places can decide who enters:
+
+- the **provider**, which refuses to send some users to this client: the application never sees them;
+- the **application**, which receives everybody and looks at the claim `groups`.
+""": """
+L'application demande des **scopes**, le fournisseur répond par des **claims**. Certains scopes sont normalisés :
+`profile` donne `name` et quelques autres, `email` donne `email`. D'autres sont choisis par le fournisseur : il n'y a pas
+de scope normalisé pour les groupes d'un utilisateur, et un fournisseur a souvent un scope `groups` qui donne un claim
+`groups`, une liste de noms.
+
+Un claim n'apparaît que si le fournisseur est configuré pour le donner à ce client **et** si le client a demandé son
+scope. Le fournisseur peut le mettre dans le jeton d'identité ou le réserver à `userinfo` : un claim absent du jeton peut
+donc se lire là.
+
+Deux endroits peuvent décider de qui entre :
+
+- le **fournisseur**, qui refuse d'envoyer certains utilisateurs à ce client : l'application ne les voit jamais ;
+- l'**application**, qui reçoit tout le monde et regarde le claim `groups`.
+""",
+    "A provider with LemonLDAP::NG": "Un fournisseur avec LemonLDAP::NG",
+    """
+LemonLDAP::NG is a free SSO server. Its **portal** is the web site where the users sign in; it speaks OpenID Connect,
+SAML and CAS. Its configuration is a set of keys, changed on a web page (the *Manager*) or from the command line
+(`lemonldap-ng-cli`, in `/usr/share/lemonldap-ng/bin` on Debian):
+
+```
+lemonldap-ng-cli get portal authentication          show some keys
+lemonldap-ng-cli set portal https://sso.example.com/ domain example.com
+lemonldap-ng-cli addKey KEY SUBKEY VALUE            add an entry to a key that is a table
+lemonldap-ng-cli delKey KEY SUBKEY                  remove it
+lemonldap-ng-cli info                               the number and the date of the configuration
+lemonldap-ng-cli rollback                           go back to the one before
+```
+
+Several pairs may follow `set`, and several triples `addKey`. Each change makes a new numbered configuration, which
+the portal reads within a second or two. Values with spaces or parentheses need quotes.
+
+**The portal and the accounts.**
+
+| key | value |
+|---|---|
+| `portal` | the address of the portal, with its final `/`. It is also the **issuer** of the tokens |
+| `domain` | the domain of its cookie, `example.com` |
+| `securedCookie` | `1`: the cookie travels over HTTPS only |
+| `authentication` | where the passwords are checked. A fresh installation has `Demo`: three known accounts (`dwho`, `rtyler`, `msmith`) whose password is their name. `LDAP`: a directory |
+| `userDB` | where the names and the groups are read; `Same`: at the same place |
+| `passwordDB` | where the users change their password; `Null`: nowhere |
+| `ldapServer`, `ldapBase` | the directory, `ldap://ldap.example.com`, and the branch of the users |
+| `managerDn`, `managerPassword` | the account the portal uses to search the directory |
+| `ldapGroupBase` | the branch of the groups (`groupOfNames` entries by default) |
+
+The session of a user then has variables: `uid`, `cn`, `mail`, and `groups`, the names of their groups.
+
+**The OpenID Connect issuer.**
+
+| key | value |
+|---|---|
+| `issuerDBOpenIDConnectActivation` | `1` turns it on |
+| `oidcServicePrivateKeySig`, `oidcServicePublicKeySig` | the RSA key pair that signs, the **contents** of two PEM files: `"$(cat file.key)"` |
+| `oidcServiceKeyIdSig` | its identifier, the `kid` of the tokens: any short name |
+
+`openssl genrsa` makes the private key, `openssl rsa -pubout` writes its public half.
+
+**A client** has a short name of your choice, and its options are in a table of tables:
+`addKey oidcRPMetaDataOptions/NAME OPTION VALUE`, where the options are
+
+| option | value |
+|---|---|
+| `oidcRPMetaDataOptionsClientID`, `oidcRPMetaDataOptionsClientSecret` | its identifier and its secret |
+| `oidcRPMetaDataOptionsRedirectUris` | its redirect addresses, separated by spaces |
+| `oidcRPMetaDataOptionsIDTokenSignAlg` | `RS256`. Without it the client gets no ID token (`server_error`) |
+| `oidcRPMetaDataOptionsBypassConsent` | `1`: do not ask the user whether they agree to share their information |
+| `oidcRPMetaDataOptionsRule` | who may use it: an expression such as `inGroup('sales')`. Without it, everybody |
+
+The claims it receives are in another table, one entry per claim, whose value is a variable of the session:
+`addKey oidcRPMetaDataExportedVars/NAME email mail`.
+""": """
+LemonLDAP::NG est un serveur SSO libre. Son **portail** est le site web où les utilisateurs se connectent ; il parle
+OpenID Connect, SAML et CAS. Sa configuration est un ensemble de clés, que l'on change dans une page web (le *Manager*)
+ou en ligne de commande (`lemonldap-ng-cli`, dans `/usr/share/lemonldap-ng/bin` sur Debian) :
+
+```
+lemonldap-ng-cli get portal authentication          affiche des clés
+lemonldap-ng-cli set portal https://sso.example.com/ domain example.com
+lemonldap-ng-cli addKey CLÉ SOUS-CLÉ VALEUR         ajoute une entrée à une clé qui est une table
+lemonldap-ng-cli delKey CLÉ SOUS-CLÉ                la retire
+lemonldap-ng-cli info                               le numéro et la date de la configuration
+lemonldap-ng-cli rollback                           revient à la configuration précédente
+```
+
+`set` accepte plusieurs couples à la suite, et `addKey` plusieurs triplets. Chaque changement crée une nouvelle
+configuration numérotée, que le portail lit en une seconde ou deux. Les valeurs qui contiennent des espaces ou des
+parenthèses s'écrivent entre guillemets.
+
+**Le portail et les comptes.**
+
+| clé | valeur |
+|---|---|
+| `portal` | l'adresse du portail, avec son `/` final. C'est aussi l'**émetteur** des jetons |
+| `domain` | le domaine de son cookie, `example.com` |
+| `securedCookie` | `1` : le cookie ne voyage qu'en HTTPS |
+| `authentication` | où les mots de passe sont vérifiés. Une installation neuve a `Demo` : trois comptes connus (`dwho`, `rtyler`, `msmith`) dont le mot de passe est le nom. `LDAP` : un annuaire |
+| `userDB` | où les noms et les groupes sont lus ; `Same` : au même endroit |
+| `passwordDB` | où les utilisateurs changent leur mot de passe ; `Null` : nulle part |
+| `ldapServer`, `ldapBase` | l'annuaire, `ldap://ldap.example.com`, et la branche des utilisateurs |
+| `managerDn`, `managerPassword` | le compte dont le portail se sert pour chercher dans l'annuaire |
+| `ldapGroupBase` | la branche des groupes (par défaut, des entrées `groupOfNames`) |
+
+La session d'un utilisateur a alors des variables : `uid`, `cn`, `mail`, et `groups`, les noms de ses groupes.
+
+**L'émetteur OpenID Connect.**
+
+| clé | valeur |
+|---|---|
+| `issuerDBOpenIDConnectActivation` | `1` l'active |
+| `oidcServicePrivateKeySig`, `oidcServicePublicKeySig` | la paire de clés RSA qui signe, le **contenu** de deux fichiers PEM : `"$(cat file.key)"` |
+| `oidcServiceKeyIdSig` | son identifiant, le `kid` des jetons : un nom court quelconque |
+
+`openssl genrsa` fabrique la clé privée, `openssl rsa -pubout` en écrit la moitié publique.
+
+**Un client** a un nom court de votre choix, et ses options sont dans une table de tables :
+`addKey oidcRPMetaDataOptions/NOM OPTION VALEUR`, où les options sont
+
+| option | valeur |
+|---|---|
+| `oidcRPMetaDataOptionsClientID`, `oidcRPMetaDataOptionsClientSecret` | son identifiant et son secret |
+| `oidcRPMetaDataOptionsRedirectUris` | ses adresses de redirection, séparées par des espaces |
+| `oidcRPMetaDataOptionsIDTokenSignAlg` | `RS256`. Sans elle, le client ne reçoit pas de jeton d'identité (`server_error`) |
+| `oidcRPMetaDataOptionsBypassConsent` | `1` : ne pas demander à l'utilisateur s'il accepte de partager ses informations |
+| `oidcRPMetaDataOptionsRule` | qui peut l'utiliser : une expression comme `inGroup('sales')`. Sans elle, tout le monde |
+
+Les claims qu'il reçoit sont dans une autre table, une entrée par claim, dont la valeur est une variable de la session :
+`addKey oidcRPMetaDataExportedVars/NOM email mail`.
+""",
+    "Apache as a client: mod_auth_openidc": "Apache comme client : mod_auth_openidc",
+    """
+With the module `auth_openidc`, Apache does the whole flow itself. The site behind it receives only users who are
+signed in, and needs no code for it. In the site (`<VirtualHost>`):
+
+```
+OIDCProviderMetadataURL https://sso.example.com/.well-known/openid-configuration
+OIDCClientID            intranet
+OIDCClientSecret        SECRET
+OIDCRedirectURI         https://www.example.com/callback
+OIDCCryptoPassphrase    any-long-private-text
+OIDCScope               "openid email"
+
+<Location /callback>
+    AuthType openid-connect
+    Require valid-user
+</Location>
+<Location /private/>
+    AuthType openid-connect
+    Require valid-user
+</Location>
+```
+
+- `OIDCRedirectURI` is the registered redirect address. It is **not a page of yours**: the module answers there
+  itself. No file must exist at this place, and the module must cover it, hence the first `<Location>`.
+- `OIDCCryptoPassphrase` protects the cookies of the module.
+- Everything outside the `<Location>` blocks stays open.
+
+**What the site receives.** The claims arrive as request headers and as variables: `OIDC_CLAIM_email`,
+`OIDC_CLAIM_name`... On a protected page the module removes the headers of the same names that the browser would
+send. `REMOTE_USER` is made from the claim `sub` **and the name of the provider** (`carol@sso.example.com`): with
+several providers two people may have the same `sub`. `OIDCRemoteUserClaim sub` keeps the claim alone.
+
+**Who may enter.** `Require claim NAME:VALUE` accepts the users whose claim has this value, or whose list contains
+it: `Require claim groups:sales`. A user who is refused gets an error, not a new login page.
+
+**How long.** The module keeps its own session, apart from the one of the provider:
+`OIDCSessionInactivityTimeout` closes it after so many **seconds** without a request (300 by default),
+`OIDCSessionMaxDuration` after so many seconds in any case (8 hours by default).
+
+Enable the module with `a2enmod auth_openidc`; check with `apache2ctl configtest`; the messages are in
+`/var/log/apache2/error.log`.
+""": """
+Avec le module `auth_openidc`, Apache joue lui-même tout le flux. Le site placé derrière ne reçoit que des utilisateurs
+connectés, et n'a besoin d'aucun code pour cela. Dans le site (`<VirtualHost>`) :
+
+```
+OIDCProviderMetadataURL https://sso.example.com/.well-known/openid-configuration
+OIDCClientID            intranet
+OIDCClientSecret        SECRET
+OIDCRedirectURI         https://www.example.com/callback
+OIDCCryptoPassphrase    un-long-texte-secret
+OIDCScope               "openid email"
+
+<Location /callback>
+    AuthType openid-connect
+    Require valid-user
+</Location>
+<Location /private/>
+    AuthType openid-connect
+    Require valid-user
+</Location>
+```
+
+- `OIDCRedirectURI` est l'adresse de redirection enregistrée. Ce n'est **pas une de vos pages** : le module y répond
+  lui-même. Aucun fichier ne doit exister à cet endroit, et le module doit le couvrir, d'où le premier `<Location>`.
+- `OIDCCryptoPassphrase` protège les cookies du module.
+- Tout ce qui est en dehors des blocs `<Location>` reste ouvert.
+
+**Ce que reçoit le site.** Les claims arrivent sous forme d'en-têtes de requête et de variables : `OIDC_CLAIM_email`,
+`OIDC_CLAIM_name`... Sur une page protégée, le module retire les en-têtes de mêmes noms que le navigateur enverrait.
+`REMOTE_USER` est fait du claim `sub` **et du nom du fournisseur** (`carol@sso.example.com`) : avec plusieurs
+fournisseurs, deux personnes peuvent avoir le même `sub`. `OIDCRemoteUserClaim sub` garde le claim seul.
+
+**Qui peut entrer.** `Require claim NOM:VALEUR` accepte les utilisateurs dont le claim a cette valeur, ou dont la liste la
+contient : `Require claim groups:sales`. Un utilisateur refusé reçoit une erreur, pas une nouvelle page de connexion.
+
+**Pour combien de temps.** Le module tient sa propre session, distincte de celle du fournisseur :
+`OIDCSessionInactivityTimeout` la ferme après ce nombre de **secondes** sans requête (300 par défaut),
+`OIDCSessionMaxDuration` après ce nombre de secondes dans tous les cas (8 heures par défaut).
+
+Activez le module avec `a2enmod auth_openidc` ; vérifiez avec `apache2ctl configtest` ; les messages sont dans
+`/var/log/apache2/error.log`.
+""",
+    "Sessions, and signing out": "Les sessions, et la déconnexion",
+    """
+After a sign-in there are **several sessions**: one at the provider, which is why the second application asks for
+nothing, and one in each application. Closing one leaves the others. A user who clicks *Sign out* in one application
+and leaves the computer has often closed nothing at all: one click on *Sign in* and the provider, whose session is
+still open, lets the next person in.
+
+A complete sign-out has two halves:
+
+1. **the application closes its session and sends the browser to the provider** (`end_session_endpoint`), which
+   closes its own and sends the browser back to a page of the application. This page must be registered, as the
+   redirect address is: it is the *post-logout* address, and it must be open to everybody;
+2. **the provider tells the other applications.** With **back-channel logout** it calls each of them directly, with a
+   signed *logout token* that names the session to close. The browser is not involved. The address to call is part of
+   the registration of each client.
+
+**With mod_auth_openidc**, everything goes through the redirect address:
+
+- `REDIRECT-ADDRESS?logout=PAGE` starts a sign-out: `PAGE` is the address of the final page, URL-encoded
+  (`https%3A%2F%2Fwww.example.com%2Fbye.html`). A site gives its users a simpler address with
+  `Redirect /logout "https://www.example.com/callback?logout=https%3A%2F%2F..."`;
+- `REDIRECT-ADDRESS?logout=backchannel` is the address the provider calls.
+
+**Registering a client through the API of LemonLDAP::NG.** The administrators of a provider can let others manage
+their own clients through its API, with an account:
+
+```
+API=https://sso.example.com:8443/api/v1/providers/oidc/rp
+
+curl -u ACCOUNT -H 'Content-Type: application/json' -d @client.json $API          register
+curl -u ACCOUNT $API/intranet                                                     read it back
+curl -u ACCOUNT -H 'Content-Type: application/json' -X PATCH -d @part.json $API/intranet     change
+curl -u ACCOUNT -X DELETE $API/intranet                                           remove
+```
+
+where `client.json` is:
+
+```
+{
+  "confKey": "intranet",
+  "clientId": "intranet",
+  "redirectUris": ["https://www.example.com/callback"],
+  "options": {
+    "clientSecret": "SECRET",
+    "IDTokenSignAlg": "RS256",
+    "bypassConsent": 1,
+    "postLogoutRedirectUris": ["https://www.example.com/bye.html"],
+    "logoutBypassConfirm": 1,
+    "logoutType": "back",
+    "logoutUrl": "https://www.example.com/callback?logout=backchannel",
+    "logoutSessionRequired": 1
+  }
+}
+```
+
+`confKey` is the name of the client in the API. `logoutType` is `back` for back-channel; without
+`logoutBypassConfirm` the provider asks the user to confirm the sign-out. A registration answers
+`Successful operation`, a change or a removal nothing at all; an error says which value is wrong.
+""": """
+Après une connexion, il y a **plusieurs sessions** : une chez le fournisseur, grâce à laquelle la deuxième application ne
+demande rien, et une dans chaque application. En fermer une laisse les autres ouvertes. Un utilisateur qui clique sur *Se
+déconnecter* dans une application et quitte l'ordinateur n'a souvent rien fermé du tout : un clic sur *Se connecter*, et
+le fournisseur, dont la session est toujours ouverte, laisse entrer la personne suivante.
+
+Une déconnexion complète a deux moitiés :
+
+1. **l'application ferme sa session et envoie le navigateur au fournisseur** (`end_session_endpoint`), qui ferme la
+   sienne et renvoie le navigateur vers une page de l'application. Cette page doit être enregistrée, comme l'adresse de
+   redirection : c'est l'adresse *post-logout*, et elle doit être ouverte à tout le monde ;
+2. **le fournisseur prévient les autres applications.** Avec la **déconnexion directe** (*back-channel logout*), il
+   appelle chacune d'elles sans intermédiaire, avec un jeton de déconnexion signé (*logout token*) qui désigne la session à
+   fermer. Le navigateur n'intervient pas. L'adresse à appeler fait partie de l'enregistrement de chaque client.
+
+**Avec mod_auth_openidc**, tout passe par l'adresse de redirection :
+
+- `ADRESSE-DE-REDIRECTION?logout=PAGE` commence une déconnexion : `PAGE` est l'adresse de la page finale, encodée pour une
+  URL (`https%3A%2F%2Fwww.example.com%2Fbye.html`). Un site donne à ses utilisateurs une adresse plus simple avec
+  `Redirect /logout "https://www.example.com/callback?logout=https%3A%2F%2F..."` ;
+- `ADRESSE-DE-REDIRECTION?logout=backchannel` est l'adresse que le fournisseur appelle.
+
+**Enregistrer un client par l'API de LemonLDAP::NG.** Les administrateurs d'un fournisseur peuvent laisser d'autres
+personnes gérer leurs propres clients par son API, avec un compte :
+
+```
+API=https://sso.example.com:8443/api/v1/providers/oidc/rp
+
+curl -u COMPTE -H 'Content-Type: application/json' -d @client.json $API           enregistrer
+curl -u COMPTE $API/intranet                                                      relire
+curl -u COMPTE -H 'Content-Type: application/json' -X PATCH -d @part.json $API/intranet      modifier
+curl -u COMPTE -X DELETE $API/intranet                                            supprimer
+```
+
+où `client.json` est :
+
+```
+{
+  "confKey": "intranet",
+  "clientId": "intranet",
+  "redirectUris": ["https://www.example.com/callback"],
+  "options": {
+    "clientSecret": "SECRET",
+    "IDTokenSignAlg": "RS256",
+    "bypassConsent": 1,
+    "postLogoutRedirectUris": ["https://www.example.com/bye.html"],
+    "logoutBypassConfirm": 1,
+    "logoutType": "back",
+    "logoutUrl": "https://www.example.com/callback?logout=backchannel",
+    "logoutSessionRequired": 1
+  }
+}
+```
+
+`confKey` est le nom du client dans l'API. `logoutType` vaut `back` pour la déconnexion directe ; sans
+`logoutBypassConfirm`, le fournisseur demande à l'utilisateur de confirmer la déconnexion. Un enregistrement répond
+`Successful operation`, une modification ou une suppression ne répondent rien ; une erreur dit quelle valeur est fausse.
+""",
+    "SAML with mod_auth_mellon": "SAML avec mod_auth_mellon",
+    """
+SAML plays the same scene with other words. The application (the **service provider**) sends the browser to the
+**identity provider** with a request; the browser comes back with an **assertion**, an XML document about the user,
+signed. There is no exchange behind the scenes: the assertion itself travels through the browser, in a form that posts
+itself.
+
+Neither side needs a shared secret. Each publishes its **metadata**, an XML file with its name (the *entity ID*), its
+addresses and its certificate, and each is given the file of the other. With LemonLDAP::NG the metadata are at
+`https://sso.example.com/saml/metadata`.
+
+In Apache the module `auth_mellon` is the service provider:
+
+```
+<Location />
+    MellonEndpointPath      /mellon
+    MellonSPPrivateKeyFile  /etc/apache2/saml/sp.key
+    MellonSPCertFile        /etc/apache2/saml/sp.crt
+    MellonSPMetadataFile    /etc/apache2/saml/sp.xml
+    MellonIdPMetadataFile   /etc/apache2/saml/idp.xml
+    MellonUser              uid
+</Location>
+<Location /private/>
+    AuthType Mellon
+    MellonEnable auth
+    Require valid-user
+</Location>
+```
+
+- under `MellonEndpointPath` the module answers itself, as at the redirect address of OpenID Connect; the path must be
+  the one of the addresses written in `sp.xml`;
+- the **attributes** of the assertion play the role of the claims; the site receives them as `MELLON_name` variables.
+  `MellonUser` chooses the one that becomes `REMOTE_USER` (by default the *name ID*, often a random identifier);
+- `MellonCond ATTRIBUTE VALUE` accepts only the users who have this value.
+
+A provider that speaks both protocols has **one** session per user: signed in by OpenID Connect, they enter a SAML
+application without a password.
+""": """
+SAML joue la même scène avec d'autres mots. L'application (le **fournisseur de service**) envoie le navigateur au
+**fournisseur d'identité** avec une requête ; le navigateur revient avec une **assertion**, un document XML signé qui
+décrit l'utilisateur. Il n'y a pas d'échange en coulisse : l'assertion elle-même voyage par le navigateur, dans un
+formulaire qui s'envoie tout seul.
+
+Aucun des deux côtés n'a besoin d'un secret partagé. Chacun publie ses **métadonnées**, un fichier XML avec son nom
+(l'*entity ID*), ses adresses et son certificat, et chacun reçoit le fichier de l'autre. Avec LemonLDAP::NG, les
+métadonnées sont à l'adresse `https://sso.example.com/saml/metadata`.
+
+Dans Apache, le module `auth_mellon` est le fournisseur de service :
+
+```
+<Location />
+    MellonEndpointPath      /mellon
+    MellonSPPrivateKeyFile  /etc/apache2/saml/sp.key
+    MellonSPCertFile        /etc/apache2/saml/sp.crt
+    MellonSPMetadataFile    /etc/apache2/saml/sp.xml
+    MellonIdPMetadataFile   /etc/apache2/saml/idp.xml
+    MellonUser              uid
+</Location>
+<Location /private/>
+    AuthType Mellon
+    MellonEnable auth
+    Require valid-user
+</Location>
+```
+
+- sous `MellonEndpointPath`, le module répond lui-même, comme à l'adresse de redirection d'OpenID Connect ; ce chemin doit
+  être celui des adresses écrites dans `sp.xml` ;
+- les **attributs** de l'assertion jouent le rôle des claims ; le site les reçoit dans des variables `MELLON_nom`.
+  `MellonUser` choisit celui qui devient `REMOTE_USER` (par défaut le *name ID*, souvent un identifiant aléatoire) ;
+- `MellonCond ATTRIBUT VALEUR` n'accepte que les utilisateurs qui ont cette valeur.
+
+Un fournisseur qui parle les deux protocoles a **une seule** session par utilisateur : une personne connectée par OpenID
+Connect entre dans une application SAML sans mot de passe.
+""",
+    "When it does not work": "Quand cela ne marche pas",
+    """
+Follow the browser: the step where it stops says whom to ask.
+
+| what the user sees | where to look |
+|---|---|
+| an error page **of the provider**, before or after the password | the request: unknown client, redirect address that is not registered, user not allowed. Compare the address bar with the registration |
+| back at the application, "sign-in failed" | the exchange or the token: the journal of the **application** says which check refused it |
+| signed in, but "you may not enter" | the claims: were they asked, given, read under the right name, compared with the right value? |
+| works for some time, then not for anybody | something changed at the provider: its keys, its address |
+
+- The registration and the application must agree **to the character**: `https` and `http`, a port, a final `/`.
+- The discovery document says what the provider really is; the key set, which keys it uses today.
+- Decode the token and look at it before guessing.
+- Most programs have a setting that turns a check off (`verify = no`). It makes the error disappear, and the
+  protection with it: from that day the application lets in whoever writes their own token. **A check that fails is
+  telling you what is wrong: repair the cause.**
+""": """
+Suivez le navigateur : l'étape où il s'arrête dit qui interroger.
+
+| ce que voit l'utilisateur | où regarder |
+|---|---|
+| une page d'erreur **du fournisseur**, avant ou après le mot de passe | la requête : client inconnu, adresse de redirection non enregistrée, utilisateur non autorisé. Comparez la barre d'adresse avec l'enregistrement |
+| de retour dans l'application, « la connexion a échoué » | l'échange ou le jeton : le journal de l'**application** dit quelle vérification l'a refusé |
+| connecté, mais « vous ne pouvez pas entrer » | les claims : ont-ils été demandés, donnés, lus sous le bon nom, comparés à la bonne valeur ? |
+| cela marche un certain temps, puis plus pour personne | quelque chose a changé chez le fournisseur : ses clés, son adresse |
+
+- L'enregistrement et l'application doivent concorder **au caractère près** : `https` et `http`, un port, un `/` final.
+- Le document de découverte dit ce que le fournisseur est vraiment ; le jeu de clés, quelles clés il utilise aujourd'hui.
+- Décodez le jeton et regardez-le avant de deviner.
+- La plupart des programmes ont un réglage qui désactive une vérification (`verify = no`). Il fait disparaître l'erreur, et
+  la protection avec elle : à partir de ce jour, l'application laisse entrer quiconque écrit son propre jeton. **Une
+  vérification qui échoue vous dit ce qui ne va pas : réparez la cause.**
+""",
+    "Part 1: solution (the two token replies; the answers)": "Partie 1 : solution (les deux réponses avec les jetons ; les réponses du formulaire)",
+    "Part 2: solution (the program check-token)": "Partie 2 : solution (le programme check-token)",
+    "Part 3: solution (the provider of sso3 and its client)": "Partie 3 : solution (le fournisseur de sso3 et son client)",
+    "Part 4: solution (the protected site of app4)": "Partie 4 : solution (le site protégé d'app4)",
+    "Part 5: solution (the two sites of app5, registered and protected)": "Partie 5 : solution (les deux sites d'app5, enregistrés et protégés)",
+    "Part 6: solution (the four applications repaired)": "Partie 6 : solution (les quatre applications réparées)",
+    "Bonus: solution (the site of app7, by SAML)": "Bonus : solution (le site d'app7, par SAML)",
+    "Every part and the bonus, the answers filled.": "Toutes les parties et le bonus, les réponses remplies.",
+    "Single sign-on: this session": "Authentification unique : cette séance",
+    """
+The company `{domain}`, on the network `{net}`. Every service speaks HTTPS; every name is known to every machine,
+and every machine trusts the authority that signed the certificates.
+
+| machine | address | role |
+|---|---|---|
+| `desk` | {desk} | your workstation: parts 1 and 2, and the browser of all the others. Firefox (`firefox &`), `curl`, `jq`, `jose`, Python with `jwcrypto` |
+| `idp` | {idp} | the **provider** of the company, `{portal}`. It works; you have no terminal on it |
+| `ldap` | {ldap} | the directory of the company, `ldap://ldap`. No terminal |
+| `sso3` | {sso3} | a second provider, `{portal3}`, installed and **not configured** (part 3) |
+| `app3` | {app3} | an application that will use it, `{demo}`. No terminal |
+| `app4` | {app4} | the site `https://{host4}/` (part 4) |
+| `app5` | {app5} | the sites `https://{host5a}/` and `https://{host5b}/` (part 5) |
+| `app6` | {app6} | four small applications (part 6) |
+| `app7` | {app7} | the site `https://{host7}/` (bonus) |
+
+**Two people of the company**, to try what you do. Both are in the directory:
+
+| login | password | name | address | groups |
+|---|---|---|---|---|
+{users}
+
+**How to work.**
+
+- The names and the values of the sheets are **imposed**. The parts are independent: do them in any order; a part
+  done gives all its points.
+- To try something as another person, close the sessions first: sign out at `{portal}`, or open a private window of
+  Firefox (`firefox --private-window &`).
+- The machines have no Internet access; everything needed is installed.
+
+**What the evaluation does.** A browser that you do not see signs in as these two people at your sites and
+applications, reads the pages, signs out. It also shows them forged tokens. Your program of part 2 runs on tokens that
+you have not seen. Nothing is left behind, except lines in the logs.
+""": """
+L'entreprise `{domain}`, sur le réseau `{net}`. Chaque service parle HTTPS ; chaque nom est connu de toutes les machines,
+et chaque machine fait confiance à l'autorité qui a signé les certificats.
+
+| machine | adresse | rôle |
+|---|---|---|
+| `desk` | {desk} | votre poste de travail : les parties 1 et 2, et le navigateur de toutes les autres. Firefox (`firefox &`), `curl`, `jq`, `jose`, Python avec `jwcrypto` |
+| `idp` | {idp} | le **fournisseur** de l'entreprise, `{portal}`. Il fonctionne ; vous n'y avez pas de terminal |
+| `ldap` | {ldap} | l'annuaire de l'entreprise, `ldap://ldap`. Pas de terminal |
+| `sso3` | {sso3} | un deuxième fournisseur, `{portal3}`, installé et **non configuré** (partie 3) |
+| `app3` | {app3} | une application qui l'utilisera, `{demo}`. Pas de terminal |
+| `app4` | {app4} | le site `https://{host4}/` (partie 4) |
+| `app5` | {app5} | les sites `https://{host5a}/` et `https://{host5b}/` (partie 5) |
+| `app6` | {app6} | quatre petites applications (partie 6) |
+| `app7` | {app7} | le site `https://{host7}/` (bonus) |
+
+**Deux personnes de l'entreprise**, pour essayer ce que vous faites. Elles sont toutes deux dans l'annuaire :
+
+| identifiant | mot de passe | nom | adresse électronique | groupes |
+|---|---|---|---|---|
+{users}
+
+**Comment travailler.**
+
+- Les noms et les valeurs des énoncés sont **imposés**. Les parties sont indépendantes : faites-les dans l'ordre que vous
+  voulez ; une partie faite donne tous ses points.
+- Pour essayer quelque chose en tant qu'une autre personne, fermez d'abord les sessions : déconnectez-vous sur `{portal}`,
+  ou ouvrez une fenêtre privée de Firefox (`firefox --private-window &`).
+- Les machines n'ont pas accès à Internet ; tout le nécessaire est installé.
+
+**Ce que fait l'évaluation.** Un navigateur que vous ne voyez pas se connecte en tant que ces deux personnes à vos sites
+et à vos applications, lit les pages, se déconnecte. Il leur présente aussi des jetons falsifiés. Votre programme de la
+partie 2 est exécuté sur des jetons que vous n'avez pas vus. L'évaluation ne laisse rien derrière elle, sauf des
+lignes dans les journaux.
+""",
+    """
+**For the instructor.** Every question ends with its solution, a script to run on the machine it names. `final`
+applies every part and the bonus (100 + 6, the two typed answers through the cheat answers); `solve_part1` to
+`solve_part6` and `solve_bonus` apply one part each. The hidden machine `probe` plays the users. On `idp` and `sso3`
+the start-up messages are in `/root/setup.log`, those of the portal in `/var/log/apache2/error.log`: each sign-in, each
+refusal and its reason. The code words of part 1 are `{badge}` and `{locker}`. The faults of part 6:
+
+- {address}
+- {token}
+- {keys}
+- {access}
+""": """
+**Pour l'enseignant.** Chaque question se termine par sa solution, un script à lancer sur la machine qu'elle nomme.
+`final` applique toutes les parties et le bonus (100 + 6, les deux réponses saisies par les réponses de triche) ;
+`solve_part1` à `solve_part6` et `solve_bonus` appliquent une partie chacun. La machine cachée `probe` joue les
+utilisateurs. Sur `idp` et `sso3`, les messages du démarrage sont dans `/root/setup.log`, ceux du portail dans
+`/var/log/apache2/error.log` : chaque connexion, chaque refus et sa raison. Les mots de code de la partie 1 sont `{badge}`
+et `{locker}`. Les pannes de la partie 6 :
+
+- {address}
+- {token}
+- {keys}
+- {access}
+""",
+    "Part 1 — The code flow by hand": "Partie 1 — Le flux avec code, à la main",
+    "Two sign-ins without an application": "Deux connexions sans application",
+    """
+Sections @@ref:flow@@ and @@ref:pkce@@. On `desk` you play the application: Firefox does what the browser does, `curl`
+what the application does. Two clients are registered at `{portal}`:
+
+| client | secret | scope to ask | nonce to send |
+|---|---|---|---|
+| `{confidential}` | `{secret}` | `openid badge` | `{nonce1}` |
+| `{public}` | none: a public client, PKCE required | `openid locker` | `{nonce2}` |
+
+Both have the redirect address `{callback}`. **Nothing listens there**, on purpose: the browser shows an error, and
+the code is in its address bar.
+
+For each client, sign in as `{member}` and exchange the code. Save the complete reply of the token endpoint, as it
+comes, in `{file1}` for the first client and in `{file2}` for the second.
+
+Then ask the provider for the user information with each access token. Each reply holds a code word that is nowhere
+else.
+
+The provider leaves you ten minutes between a code and its exchange for these two clients; the access tokens live one
+hour.
+""": """
+Sections @@ref:flow@@ et @@ref:pkce@@. Sur `desk`, vous jouez l'application : Firefox fait ce que fait le navigateur,
+`curl` ce que fait l'application. Deux clients sont enregistrés sur `{portal}` :
+
+| client | secret | scope à demander | nonce à envoyer |
+|---|---|---|---|
+| `{confidential}` | `{secret}` | `openid badge` | `{nonce1}` |
+| `{public}` | aucun : un client public, PKCE obligatoire | `openid locker` | `{nonce2}` |
+
+Tous deux ont l'adresse de redirection `{callback}`. **Rien n'écoute à cette adresse**, et c'est voulu : le navigateur
+affiche une erreur, et le code est dans sa barre d'adresse.
+
+Pour chaque client, connectez-vous en tant que `{member}` et échangez le code. Enregistrez la réponse complète de
+`token_endpoint`, telle quelle, dans `{file1}` pour le premier client et dans `{file2}` pour le second.
+
+Demandez ensuite au fournisseur les informations sur l'utilisateur avec chacun des deux jetons d'accès. Chaque réponse
+contient un mot de code qui ne se trouve nulle part ailleurs.
+
+Pour ces deux clients, le fournisseur vous laisse dix minutes entre un code et son échange ; les jetons d'accès vivent une
+heure.
+""",
+    """
+**Hint 1.** Section @@ref:flow@@ has the authorization request with its parameters and the `curl` command of the
+exchange; section @@ref:pkce@@ what a public client adds to the first and changes in the second. The addresses of the
+provider are in its discovery document (section @@ref:discovery@@).
+""": """
+**Indice 1.** La section @@ref:flow@@ donne la requête d'autorisation avec ses paramètres et la commande `curl` de
+l'échange ; la section @@ref:pkce@@, ce qu'un client public ajoute à la première et change dans la seconde. Les adresses
+du fournisseur sont dans son document de découverte (section @@ref:discovery@@).
+""",
+    """
+**Hint 2.**
+
+- Write the authorization address on one line in a file, and give it to Firefox **between quotes**: the shell would
+  cut it at the first `&`.
+- After the password, copy the value of `code` from the address bar: up to the next `&`, or to the end when it comes
+  last.
+- A code serves once, even when the exchange fails: after an error, open the authorization address again. The provider
+  remembers you and answers at once.
+- For the public client, make the verifier and the challenge **before** you open the address, in the shell where you
+  will do the exchange. No `-u` there: `client_id` goes in the form.
+- `curl -s ... > FILE` saves the reply; `jq . FILE` shows it. The nonce is inside the ID token.
+""": """
+**Indice 2.**
+
+- Écrivez l'adresse d'autorisation sur une seule ligne dans un fichier, et donnez-la à Firefox **entre guillemets** : sans
+  eux, le shell la couperait au premier `&`.
+- Après le mot de passe, copiez la valeur de `code` dans la barre d'adresse : jusqu'au `&` suivant, ou jusqu'à la fin
+  quand elle vient en dernier.
+- Un code sert une fois, même quand l'échange échoue : après une erreur, rouvrez l'adresse d'autorisation. Le fournisseur
+  se souvient de vous et répond aussitôt.
+- Pour le client public, fabriquez le vérificateur et le défi **avant** d'ouvrir l'adresse, dans le shell où vous ferez
+  l'échange. Pas de `-u` ici : `client_id` va dans le formulaire.
+- `curl -s ... > FICHIER` enregistre la réponse ; `jq . FICHIER` l'affiche. Le nonce est dans le jeton d'identité.
+""",
+    """
+**Hint 3.** The first client. Open this address in Firefox and sign in as `{member}`:
+
+```
+{url1}
+```
+
+then, with the code of the address bar:
+
+```
+code=THE_CODE
+{code1}
+```
+
+The second client. First the verifier and the address:
+
+```
+{pkce}
+echo "{url2}"
+```
+
+Open the address that is printed, then in the same shell:
+
+```
+code=THE_CODE
+{code2}
+```
+""": """
+**Indice 3.** Le premier client. Ouvrez cette adresse dans Firefox et connectez-vous en tant que `{member}` :
+
+```
+{url1}
+```
+
+puis, avec le code de la barre d'adresse :
+
+```
+code=LE_CODE
+{code1}
+```
+
+Le second client. D'abord le vérificateur et l'adresse :
+
+```
+{pkce}
+echo "{url2}"
+```
+
+Ouvrez l'adresse affichée, puis, dans le même shell :
+
+```
+code=LE_CODE
+{code2}
+```
+""",
+    """
+**Solution.** First client: open in Firefox, as `{member}` (password `{password}`),
+{url1}
+copy the code of the address bar, then
+{code1}
+Second client:
+{pkce}
+open the address
+{url2}
+with the value of `$challenge` in it, copy the code, then
+{code2}
+The code words are `{badge}` (claim `badge`) and `{locker}` (claim `locker`). A wrong verifier uses the code up:
+the next try with the right one answers `invalid_grant` too.
+""": """
+**Solution.** Premier client : ouvrir dans Firefox, en tant que `{member}` (mot de passe `{password}`),
+{url1}
+copier le code de la barre d'adresse, puis
+{code1}
+Second client :
+{pkce}
+ouvrir l'adresse
+{url2}
+en y mettant la valeur de `$challenge`, copier le code, puis
+{code2}
+Les mots de code sont `{badge}` (claim `badge`) et `{locker}` (claim `locker`). Un mauvais vérificateur consomme le code :
+l'essai suivant, avec le bon, répond lui aussi `invalid_grant`.
+""",
+    """
+**Questions.**
+
+The code word given to the first client (claim `badge`): @@{badge:[0-9A-Za-z-]*}@@
+
+The code word given to the second client (claim `locker`): @@{locker:[0-9A-Za-z-]*}@@
+""": """
+**Questions.**
+
+Le mot de code donné au premier client (claim `badge`) : @@{badge:[0-9A-Za-z-]*}@@
+
+Le mot de code donné au second client (claim `locker`) : @@{locker:[0-9A-Za-z-]*}@@
+""",
+    """
+**Hint 1.** Both code words are in the replies of the address `userinfo`, asked with the access token of each file.
+They are not in the ID tokens.
+""": """
+**Indice 1.** Les deux mots de code sont dans les réponses de l'adresse `userinfo`, interrogée avec le jeton d'accès de
+chaque fichier. Ils ne sont pas dans les jetons d'identité.
+""",
+    "the reply of the first client is saved, its ID token is the right one": "la réponse du premier client est enregistrée, son jeton d'identité est le bon",
+    "the reply of the public client is saved, its ID token is the right one": "la réponse du client public est enregistrée, son jeton d'identité est le bon",
+    "the code word given to the first client": "le mot de code donné au premier client",
+    "the code word given to the second client": "le mot de code donné au second client",
+    "Part 2 — Checking a token": "Partie 2 — Vérifier un jeton",
+    "A program that trusts nobody": "Un programme qui ne fait confiance à personne",
+    """
+Section @@ref:token@@. On `desk`, write the program `{program}`:
+
+```
+check-token CONFIGURATION TOKEN
+```
+
+- `CONFIGURATION` is a JSON file with the expected issuer (`issuer`), the client identifier of the application
+  (`client_id`) and the key set of the provider (`jwks`): see `{dir}/config.json`;
+- `TOKEN` is a file that holds one ID token.
+
+For a token that can be trusted, it prints the user (the claim `sub`), alone on a line, and ends with the status 0.
+For **any other** token it prints nothing on its standard output and ends with the status 1; the reason may go to the
+error output. Only `RS256` is accepted. A token without `exp` is refused.
+
+The file is there, in Python, and refuses everything; you may write it in another language. Sample tokens are in
+`{dir}/samples`; the command `token-check` runs your program on each of them and says which ones it judges wrong. The
+evaluation uses other tokens, other keys and another issuer, with every trick of the section.
+""": """
+Section @@ref:token@@. Sur `desk`, écrivez le programme `{program}` :
+
+```
+check-token CONFIGURATION JETON
+```
+
+- `CONFIGURATION` est un fichier JSON avec l'émetteur attendu (`issuer`), l'identifiant de client de l'application
+  (`client_id`) et le jeu de clés du fournisseur (`jwks`) : voyez `{dir}/config.json` ;
+- `JETON` est un fichier qui contient un jeton d'identité.
+
+Pour un jeton digne de confiance, il affiche l'utilisateur (le claim `sub`), seul sur une ligne, et se termine avec le
+code de retour 0. Pour **tout autre** jeton, il n'affiche rien sur sa sortie standard et se termine avec le code de
+retour 1 ; la raison peut aller sur la sortie d'erreur. Seul `RS256` est accepté. Un jeton sans `exp` est refusé.
+
+Le fichier est là, en Python, et refuse tout ; vous pouvez l'écrire dans un autre langage. Des exemples de jetons sont
+dans `{dir}/samples` ; la commande `token-check` lance votre programme sur chacun d'eux et dit lesquels il juge mal.
+L'évaluation utilise d'autres jetons, d'autres clés et un autre émetteur, avec toutes les ruses de la section.
+""",
+    """
+**Hint 1.** Section @@ref:token@@ has the list of the five checks and the call of `jwcrypto` that does most of them.
+Compare the list with the arguments of the call: each check must come from somewhere.
+""": """
+**Indice 1.** La section @@ref:token@@ donne la liste des cinq vérifications et l'appel de `jwcrypto` qui en fait la
+plupart. Comparez la liste avec les arguments de l'appel : chaque vérification doit venir de quelque part.
+""",
+    """
+**Hint 2.**
+
+- `jwk.JWKSet.from_json` wants a text: `json.dumps(config["jwks"])`. The library chooses the key with `kid`, and
+  accepts a list as audience.
+- Without `algs`, more algorithms than yours are accepted.
+- `check_claims` requires the claims it names, `exp` and `sub` too; one that may be absent, `nbf`, is better compared
+  by your own code, afterwards, on the claims.
+- Catch the exceptions around **everything**: a file that is not a token is a refusal, not a crash with a page of
+  text. `sys.exit("text")` writes the text on the error output and ends with the status 1.
+- Print `sub` at the very end, when nothing can fail any more.
+""": """
+**Indice 2.**
+
+- `jwk.JWKSet.from_json` attend un texte : `json.dumps(config["jwks"])`. La bibliothèque choisit la clé d'après `kid`, et
+  accepte une liste comme audience.
+- Sans `algs`, d'autres algorithmes que le vôtre sont acceptés.
+- `check_claims` exige les claims qu'il nomme, donc aussi `exp` et `sub` ; celui qui peut être absent, `nbf`, se compare
+  mieux dans votre propre code, ensuite, sur les claims.
+- Interceptez les exceptions autour de **tout** : un fichier qui n'est pas un jeton est un refus, pas un plantage avec une
+  page de texte. `sys.exit("texte")` écrit le texte sur la sortie d'erreur et se termine avec le code de retour 1.
+- Affichez `sub` tout à la fin, quand plus rien ne peut échouer.
+""",
+    """
+**Hint 3.** The complete program:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Le programme complet :
+
+```
+{code}
+```
+""",
+    """
+**Solution.** `{program}` on `desk`, mode 755:
+{code}
+The hidden tokens: three valid ones (an audience as a list, the second key of the set); an altered one, a key of a
+stranger under a known `kid`, an unknown `kid`; `none` and `HS256` with the public key as the secret; another issuer,
+the right one with a few letters more, two other audiences; expired, without `exp`, `nbf` in the future. The refusals
+count only when the three valid tokens are accepted, and the valid ones only when at least one bad token is refused.
+""": """
+**Solution.** `{program}` sur `desk`, mode 755 :
+{code}
+Les jetons cachés : trois valables (une audience sous forme de liste, la deuxième clé du jeu) ; un jeton modifié, la clé
+d'un inconnu sous un `kid` connu, un `kid` inconnu ; `none`, et `HS256` avec la clé publique comme secret ; un autre
+émetteur, le bon avec quelques lettres de plus, deux autres audiences ; expiré, sans `exp`, `nbf` dans le futur. Les refus
+ne comptent que si les trois jetons valables sont acceptés, et les jetons valables que si au moins un mauvais jeton est
+refusé.
+""",
+    "the valid tokens are accepted and their user printed, without accepting "
+                                              "everything": "les jetons valables sont acceptés et leur utilisateur affiché, sans que tout soit accepté",
+    "a changed token and the keys of a stranger are refused": "un jeton modifié et les clés d'un inconnu sont refusés",
+    "the algorithms other than RS256 are refused": "les algorithmes autres que RS256 sont refusés",
+    "another issuer and another audience are refused": "un autre émetteur et une autre audience sont refusés",
+    "a token that is expired, not valid yet or without expiry is refused": "un jeton expiré, pas encore valable ou sans date d'expiration est refusé",
+    "Part 3 — A provider": "Partie 3 — Un fournisseur",
+    "Setting up a provider": "Mettre en place un fournisseur",
+    """
+Section @@ref:lemonldap@@. On `sso3`, LemonLDAP::NG is installed with its default configuration, and Apache serves its
+portal at `{portal}`. The command `llng` is `lemonldap-ng-cli` without its questions: `llng get portal`.
+
+1. **The portal**: its address is `{portal}`, its domain `{domain}`.
+2. **The accounts** are those of the directory `ldap://ldap`: the people are under `ou=people,{suffix}`, the groups
+   under `ou=groups,{suffix}`. The portal reads them with the account `{dn}`, password `{password}`. The demonstration
+   accounts do not work any more.
+3. **OpenID Connect**: the provider is on, and signs with an RSA key pair that you make.
+4. **A first client**, `demo`: secret `{secret}`, redirect address `{app}/callback`, tokens signed with `RS256`. It
+   receives the claims `name`, `email` and `groups`. Whether the provider asks the users to agree is up to you.
+5. **Only the members of the group `{group}`** may use this client. The provider itself refuses the others.
+
+To try it, open `{app}/` in Firefox on `desk` and sign in as `{member}`, then as `{other}`.
+""": """
+Section @@ref:lemonldap@@. Sur `sso3`, LemonLDAP::NG est installé avec sa configuration par défaut, et Apache sert son
+portail à l'adresse `{portal}`. La commande `llng` est `lemonldap-ng-cli` sans ses questions : `llng get portal`.
+
+1. **Le portail** : son adresse est `{portal}`, son domaine `{domain}`.
+2. **Les comptes** sont ceux de l'annuaire `ldap://ldap` : les personnes sont sous `ou=people,{suffix}`, les groupes sous
+   `ou=groups,{suffix}`. Le portail les lit avec le compte `{dn}`, mot de passe `{password}`. Les comptes de démonstration
+   ne fonctionnent plus.
+3. **OpenID Connect** : le fournisseur est activé, et signe avec une paire de clés RSA que vous fabriquez.
+4. **Un premier client**, `demo` : secret `{secret}`, adresse de redirection `{app}/callback`, jetons signés avec `RS256`.
+   Il reçoit les claims `name`, `email` et `groups`. Que le fournisseur demande ou non leur accord aux utilisateurs, c'est
+   à vous de voir.
+5. **Seuls les membres du groupe `{group}`** peuvent utiliser ce client. C'est le fournisseur lui-même qui refuse les
+   autres.
+
+Pour l'essayer, ouvrez `{app}/` dans Firefox sur `desk` et connectez-vous en tant que `{member}`, puis en tant que
+`{other}`.
+""",
+    """
+**Hint 1.** The tables of section @@ref:lemonldap@@ follow the order of the task: the portal and the accounts, the
+issuer, the options of a client, then its claims.
+""": """
+**Indice 1.** Les tables de la section @@ref:lemonldap@@ suivent l'ordre du travail : le portail et les comptes,
+l'émetteur, les options d'un client, puis ses claims.
+""",
+    """
+**Hint 2.**
+
+- Work in this order and try each step: first the portal alone, `{portal}`, with the account of `{member}`; then the
+  discovery document; then the application.
+- The final `/` of `portal` matters: the application expects the issuer `{portal}`.
+- The keys are given by their contents: `oidcServicePrivateKeySig "$(cat FILE)"`, with the quotes.
+- The options of the client have long names; a shell variable helps: `o=oidcRPMetaDataOptions`, then
+  `llng addKey $o/demo "$o"ClientID demo`.
+- The variable that holds the name is `cn`, the one of the address `mail`: `addKey` takes the name of the claim, then
+  the variable.
+- `llng get oidcRPMetaDataOptions/demo` shows what is there. The reasons of a refusal are in
+  `/var/log/apache2/error.log`.
+""": """
+**Indice 2.**
+
+- Travaillez dans cet ordre et essayez chaque étape : d'abord le portail seul, `{portal}`, avec le compte de `{member}` ;
+  puis le document de découverte ; puis l'application.
+- Le `/` final de `portal` compte : l'application attend l'émetteur `{portal}`.
+- Les clés se donnent par leur contenu : `oidcServicePrivateKeySig "$(cat FICHIER)"`, avec les guillemets.
+- Les options du client ont des noms longs ; une variable du shell aide : `o=oidcRPMetaDataOptions`, puis
+  `llng addKey $o/demo "$o"ClientID demo`.
+- La variable qui contient le nom est `cn`, celle de l'adresse électronique `mail` : `addKey` prend le nom du claim, puis
+  la variable.
+- `llng get oidcRPMetaDataOptions/demo` montre ce qui est en place. Les raisons d'un refus sont dans
+  `/var/log/apache2/error.log`.
+""",
+    """
+**Hint 3.** On `sso3`:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `sso3` :
+
+```
+{code}
+```
+""",
+    """
+**Solution.** On `sso3`:
+{code}
+`{other}` signs in at the portal, and is refused when the application asks for them ("not authorized"). Without
+`IDTokenSignAlg` the token endpoint answers `server_error`; without the rule everybody enters.
+""": """
+**Solution.** Sur `sso3` :
+{code}
+`{other}` se connecte au portail, et essuie un refus quand l'application demande son identité (« not authorized »). Sans `IDTokenSignAlg`, `token_endpoint` répond `server_error` ; sans la règle, tout le monde entre.
+""",
+    "the people of the directory sign in at the portal, the demonstration "
+                                              "accounts do not": "les personnes de l'annuaire se connectent au portail, pas les comptes de démonstration",
+    "the provider publishes its address and a signing key": "le fournisseur publie son adresse et une clé de signature",
+    "a member of the group signs in at the application": "un membre du groupe se connecte à l'application",
+    "the application receives the name, the address and the groups": "l'application reçoit le nom, l'adresse électronique et les groupes",
+    "the provider refuses the people of other groups and an address that is "
+                                              "not registered": "le fournisseur refuse les personnes des autres groupes et une adresse non enregistrée",
+    "Part 4 — Apache as a client": "Partie 4 — Apache comme client",
+    "A site that knows its visitors": "Un site qui connaît ses visiteurs",
+    """
+Sections @@ref:apache@@ and @@ref:claims@@. On `app4`, Apache serves `https://{host}/` from the file
+`{file}`, and everybody reads everything. The site is registered at `{portal}`:
+
+| client | secret | redirect address | scopes it may ask |
+|---|---|---|---|
+| `{site}` | `{secret}` | `https://{host}{callback}` | `openid`, `profile`, `email`, `groups` |
+
+1. `/{page}/` is for the people of the company, signed in at the provider. The page shows what it knows of its visitor:
+   it must show their **login alone** (`{member}`, without anything after it), their name and their address.
+2. `/{group_page}/` is for the members of the group `{group}` only. Another colleague who signs in is refused.
+3. The home page stays open to everybody, without any sign-in.
+4. The session of a visitor ends after **{idle} minutes** without a request, and after **{hours} hours** in any case.
+
+The pages are written: do not change them.
+""": """
+Sections @@ref:apache@@ et @@ref:claims@@. Sur `app4`, Apache sert `https://{host}/` d'après le fichier `{file}`, et tout
+le monde lit tout. Le site est enregistré sur `{portal}` :
+
+| client | secret | adresse de redirection | scopes qu'il peut demander |
+|---|---|---|---|
+| `{site}` | `{secret}` | `https://{host}{callback}` | `openid`, `profile`, `email`, `groups` |
+
+1. `/{page}/` est pour les personnes de l'entreprise, connectées chez le fournisseur. La page montre ce qu'elle sait de son
+   visiteur : elle doit afficher son **identifiant seul** (`{member}`, sans rien derrière), son nom et son adresse
+   électronique.
+2. `/{group_page}/` est pour les seuls membres du groupe `{group}`. Un autre collègue qui se connecte est refusé.
+3. La page d'accueil reste ouverte à tout le monde, sans aucune connexion.
+4. La session d'un visiteur se termine après **{idle} minutes** sans requête, et après **{hours} heures** dans tous les
+   cas.
+
+Les pages sont écrites : ne les modifiez pas.
+""",
+    """
+**Hint 1.** Section @@ref:apache@@ has a complete example, then one paragraph for each of the points 1, 2 and 4.
+Section @@ref:claims@@ says why a claim may be missing.
+""": """
+**Indice 1.** La section @@ref:apache@@ a un exemple complet, puis un paragraphe pour chacun des points 1, 2 et 4. La
+section @@ref:claims@@ dit pourquoi un claim peut manquer.
+""",
+    """
+**Hint 2.**
+
+- The `OIDC...` lines go in the `<VirtualHost>` of the site; the module must be enabled, and the redirect address
+  covered by a `<Location>` too.
+- A `-` in place of the name or of the address: the claim did not come, its scope was not asked. `OIDCScope` replaces
+  the default list, `openid` included.
+- The login followed by `@` and the name of the provider is the default `REMOTE_USER`: one directive changes it.
+- `Require valid-user` and `Require claim ...` in the same block are alternatives: one is enough to enter. Keep only
+  the second for the group.
+- The two limits are in seconds.
+- After each change: `apache2ctl configtest`, `systemctl restart apache2`, and a new private window.
+""": """
+**Indice 2.**
+
+- Les lignes `OIDC...` vont dans le `<VirtualHost>` du site ; le module doit être activé, et l'adresse de redirection
+  couverte elle aussi par un `<Location>`.
+- Un `-` à la place du nom ou de l'adresse électronique : le claim n'est pas venu, son scope n'a pas été demandé.
+  `OIDCScope` remplace la liste par défaut, `openid` compris.
+- L'identifiant suivi de `@` et du nom du fournisseur est le `REMOTE_USER` par défaut : une directive le change.
+- `Require valid-user` et `Require claim ...` dans le même bloc sont des alternatives : une seule suffit pour entrer. Pour
+  le groupe, ne gardez que la seconde.
+- Les deux limites sont en secondes.
+- Après chaque changement : `apache2ctl configtest`, `systemctl restart apache2`, et une nouvelle fenêtre privée.
+""",
+    """
+**Hint 3.** On `app4`:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `app4` :
+
+```
+{code}
+```
+""",
+    """
+**Solution.** On `app4`:
+{code}
+`{other}`, who is not in the group, receives an error 401 on `/{group_page}/` (403 with
+`AuthzSendForbiddenOnFailure on`).
+""": """
+**Solution.** Sur `app4` :
+{code}
+`{other}`, qui n'est pas dans le groupe, reçoit une erreur 401 sur `/{group_page}/` (403 avec
+`AuthzSendForbiddenOnFailure on`).
+""",
+    "the page of the company opens after a sign-in at the provider": "la page de l'entreprise s'ouvre après une connexion chez le fournisseur",
+    "the page knows the login alone, the name and the address, whatever "
+                                              "headers the browser sends": "la page connaît l'identifiant seul, le nom et l'adresse électronique, quels que soient les en-têtes du navigateur",
+    "the page of the group opens for its members and refuses the others": "la page du groupe s'ouvre pour ses membres et refuse les autres",
+    "the home page stays open to everybody": "la page d'accueil reste ouverte à tout le monde",
+    "the two limits of the session": "les deux limites de la session",
+    "Part 5 — One sign-in, one sign-out": "Partie 5 — Une connexion, une déconnexion",
+    "Two sites, one session": "Deux sites, une seule session",
+    """
+Sections @@ref:logout@@ and @@ref:apache@@. On `app5`, Apache serves two sites, `https://{host1}/` and
+`https://{host2}/`, open to everybody. They are **not registered** at `{portal}`. You register them yourself, through
+the API `{api}`, with the account `{account}`, password `{password}`. This account may only manage the clients `{site1}`
+and `{site2}`.
+
+| client | secret | redirect address |
+|---|---|---|
+| `{site1}` | `{secret1}` | `https://{host1}{callback}` |
+| `{site2}` | `{secret2}` | `https://{host2}{callback}` |
+
+1. On each site, `/{page}/` is for the people of the company, signed in at the provider. Whoever is signed in on one
+   site enters the other **without a password**.
+2. On each site, the address `{logout}` signs the visitor out, and ends on the page `{goodbye}` of the same site (the
+   page exists, and stays open to everybody).
+3. This sign-out is complete: the session at the provider is closed, and **the other site is closed too**: the provider
+   calls it directly (back-channel), the visitor does nothing there.
+""": """
+Sections @@ref:logout@@ et @@ref:apache@@. Sur `app5`, Apache sert deux sites, `https://{host1}/` et `https://{host2}/`,
+ouverts à tout le monde. Ils ne sont **pas enregistrés** sur `{portal}`. C'est vous qui les enregistrez, par l'API
+`{api}`, avec le compte `{account}`, mot de passe `{password}`. Ce compte ne peut gérer que les clients `{site1}` et
+`{site2}`.
+
+| client | secret | adresse de redirection |
+|---|---|---|
+| `{site1}` | `{secret1}` | `https://{host1}{callback}` |
+| `{site2}` | `{secret2}` | `https://{host2}{callback}` |
+
+1. Sur chaque site, `/{page}/` est pour les personnes de l'entreprise, connectées chez le fournisseur. Une personne
+   connectée sur un site entre dans l'autre **sans mot de passe**.
+2. Sur chaque site, l'adresse `{logout}` déconnecte le visiteur, et aboutit à la page `{goodbye}` du même site (la page
+   existe, et reste ouverte à tout le monde).
+3. Cette déconnexion est complète : la session chez le fournisseur est fermée, et **l'autre site l'est aussi** : le
+   fournisseur l'appelle directement (*back-channel*), le visiteur n'y fait rien.
+""",
+    """
+**Hint 1.** Section @@ref:logout@@ explains the two halves of a sign-out, the two special addresses of the module, and
+the document that registers a client. The configuration of each site is the example of section @@ref:apache@@.
+""": """
+**Indice 1.** La section @@ref:logout@@ explique les deux moitiés d'une déconnexion, les deux adresses spéciales du module
+et le document qui enregistre un client. La configuration de chaque site est l'exemple de la section @@ref:apache@@.
+""",
+    """
+**Hint 2.**
+
+- Four addresses per site: the redirect address, the page `{goodbye}` (`postLogoutRedirectUris`), the address the
+  provider calls (`logoutUrl`, with `?logout=backchannel`), and `{logout}`, which exists on the site only.
+- The API refuses to register the same name twice: remove the client, or change it with `PATCH`.
+- `{logout}` is a `Redirect` to the redirect address with `?logout=` and the **encoded** address of the final page.
+- If the sign-out ends on a page of the provider, the final page is not registered to the character.
+- If the other site stays open, read its registration again: `logoutType` and `logoutUrl`. Each call of the provider is
+  a line `logout=backchannel` in `/var/log/apache2/other_vhosts_access.log`; `error.log` beside it says why one failed.
+- `/{page}/` in one tab for each site shows the result: reload them after the sign-out.
+""": """
+**Indice 2.**
+
+- Quatre adresses par site : l'adresse de redirection, la page `{goodbye}` (`postLogoutRedirectUris`), l'adresse que le
+  fournisseur appelle (`logoutUrl`, avec `?logout=backchannel`), et `{logout}`, qui n'existe que sur le site.
+- L'API refuse d'enregistrer deux fois le même nom : supprimez le client, ou modifiez-le avec `PATCH`.
+- `{logout}` est un `Redirect` vers l'adresse de redirection avec `?logout=` et l'adresse **encodée** de la page finale.
+- Si la déconnexion aboutit à une page du fournisseur, la page finale n'est pas enregistrée au caractère près.
+- Si l'autre site reste ouvert, relisez son enregistrement : `logoutType` et `logoutUrl`. Chaque appel du fournisseur est
+  une ligne `logout=backchannel` dans `/var/log/apache2/other_vhosts_access.log` ; à côté, `error.log` dit pourquoi un
+  appel a échoué.
+- `/{page}/` dans un onglet pour chaque site montre le résultat : rechargez-les après la déconnexion.
+""",
+    """
+**Hint 3.** On `app5`:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `app5` :
+
+```
+{code}
+```
+""",
+    """
+**Solution.** On `app5`:
+{code}
+Without `logoutUrl` the second site stays open until its own session ends: the visitor believes they signed out. The
+evaluation signs in on `{site1}`, opens `{site2}`, signs out of `{site1}`, then asks both sites and the portal again
+with the same browser.
+""": """
+**Solution.** Sur `app5` :
+{code}
+Sans `logoutUrl`, le second site reste ouvert jusqu'à la fin de sa propre session : le visiteur croit s'être déconnecté.
+L'évaluation se connecte sur `{site1}`, ouvre `{site2}`, se déconnecte de `{site1}`, puis interroge de nouveau les deux
+sites et le portail avec le même navigateur.
+""",
+    "signed in on one site, the visitor enters the other without a password": "connecté sur un site, le visiteur entre dans l'autre sans mot de passe",
+    "the sign-out closes the site and ends on its page": "la déconnexion ferme le site et aboutit à sa page",
+    "the session at the provider is closed": "la session chez le fournisseur est fermée",
+    "the other site is closed too": "l'autre site est fermé aussi",
+    "Part 6 — Four tickets": "Partie 6 — Quatre tickets",
+    "Four applications that refuse their users": "Quatre applications qui refusent leurs utilisateurs",
+    """
+Section @@ref:diagnosis@@. On `app6`, four applications of the company use the provider `{portal}`. Each has its file
+`{dir}/NAME.ini` and its service `{unit}NAME`; they were all working last month. Four tickets came in:
+
+- **`{address}`**: "I click on *Sign in* and I land on an error page. It is not even a page of the application."
+- **`{token}`**: "My password is accepted, then the application says that the sign-in failed. It is so for everybody
+  since we moved the application."
+- **`{keys}`**: "The sign-in failed. It worked before the maintenance of the provider, last week-end; the other
+  applications work."
+- **`{access}`**: "I am signed in, I see my name, and it says that my account may not use this application. I am in the
+  right group!"
+
+What the registrations at the provider say, which is right:
+
+| application | redirect address | secret | group that may use it |
+|---|---|---|---|
+{apps}
+
+Each client identifier is the name of the application. Its scopes are `openid`, `profile`, `email` and `groups`.
+
+Find the fault of each application and repair it **in its file**, then restart its service. There is one fault per
+application. The protections must stay: the evaluation signs in, then tries what an attacker would.
+""": """
+Section @@ref:diagnosis@@. Sur `app6`, quatre applications de l'entreprise utilisent le fournisseur `{portal}`. Chacune a
+son fichier `{dir}/NOM.ini` et son service `{unit}NOM` ; toutes fonctionnaient le mois dernier. Quatre tickets sont
+arrivés :
+
+- **`{address}`** : « Je clique sur *Sign in* et j'arrive sur une page d'erreur. Ce n'est même pas une page de
+  l'application. »
+- **`{token}`** : « Mon mot de passe est accepté, puis l'application dit que la connexion a échoué. C'est pareil pour tout
+  le monde depuis que nous avons déplacé l'application. »
+- **`{keys}`** : « La connexion a échoué. Cela marchait avant la maintenance du fournisseur, le week-end dernier ; les
+  autres applications marchent. »
+- **`{access}`** : « Je suis connecté, je vois mon nom, et on me dit que mon compte ne peut pas utiliser cette
+  application. Je suis pourtant dans le bon groupe ! »
+
+Ce que disent les enregistrements chez le fournisseur, qui sont justes :
+
+| application | adresse de redirection | secret | groupe qui peut l'utiliser |
+|---|---|---|---|
+{apps}
+
+Chaque identifiant de client est le nom de l'application. Ses scopes sont `openid`, `profile`, `email` et `groups`.
+
+Trouvez la panne de chaque application et réparez-la **dans son fichier**, puis redémarrez son service. Il y a une seule
+panne par application. Les protections doivent rester : l'évaluation se connecte, puis essaie ce que ferait un attaquant.
+""",
+    """
+**Hint 1.** The table of section @@ref:diagnosis@@ says where to look for each of the four symptoms. The journal of an
+application is `journalctl -u {unit}NAME`: try to sign in, then read its last lines.
+""": """
+**Indice 1.** La table de la section @@ref:diagnosis@@ dit où regarder pour chacun des quatre symptômes. Le journal d'une
+application est `journalctl -u {unit}NOM` : essayez de vous connecter, puis lisez ses dernières lignes.
+""",
+    """
+**Hint 2.**
+
+- `{address}`: the request leaves the application and the provider refuses it. In the address bar, decode
+  `redirect_uri` and compare it with the table, to the character.
+- `{token}`: the journal says what the token contains and what the application expects. The discovery document of the
+  provider says which of the two is right about the issuer.
+- `{keys}`: the journal names the key of the token. Compare it with the key set the provider publishes today, then see
+  where the application takes its keys from (section `[token]`).
+- `{access}`: the journal says which claim was read, what it contained and what was required. An empty list: the claim
+  was not asked, or it has another name.
+- The settings `check_...` switch protections off: none of them is the fault.
+""": """
+**Indice 2.**
+
+- `{address}` : la requête quitte l'application et le fournisseur la refuse. Dans la barre d'adresse, décodez
+  `redirect_uri` et comparez-la avec la table, au caractère près.
+- `{token}` : le journal dit ce que contient le jeton et ce qu'attend l'application. Au sujet de l'émetteur, le document
+  de découverte du fournisseur dit lequel des deux a raison.
+- `{keys}` : le journal nomme la clé du jeton. Comparez-la avec le jeu de clés que le fournisseur publie aujourd'hui, puis
+  voyez où l'application prend ses clés (section `[token]`).
+- `{access}` : le journal dit quel claim a été lu, ce qu'il contenait et ce qui était exigé. Une liste vide : le claim n'a
+  pas été demandé, ou il porte un autre nom.
+- Les réglages `check_...` désactivent des protections : aucun d'eux n'est la panne.
+""",
+    """
+**Hint 3.** The four repairs, on `app6`:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Les quatre réparations, sur `app6` :
+
+```
+{code}
+```
+""",
+    """
+**Solution.** The faults: {address}; {token}; {keys}; {access}. On `app6`:
+{code}
+The evaluation signs in at each application as `{member}` and as `{other}` (refused: another group), sends ID tokens to
+`/api/me` (a true one, then an altered one, the key of a stranger, no algorithm, another issuer, another client, an
+expired one), and gives a browser the code obtained by another one. A repair by `check_... = no` or by
+`allowed_group = *` keeps the points of the service and loses the one of the protection.
+""": """
+**Solution.** Les pannes : {address} ; {token} ; {keys} ; {access}. Sur `app6` :
+{code}
+L'évaluation se connecte à chaque application en tant que `{member}` et en tant que `{other}` (refusé : un autre groupe),
+envoie des jetons d'identité à `/api/me` (un vrai, puis un jeton modifié, la clé d'un inconnu, aucun algorithme, un autre
+émetteur, un autre client, un jeton expiré), et donne à un navigateur le code obtenu par un autre. Une réparation par
+`check_... = no` ou par `allowed_group = *` garde les points du service et perd celui de la protection.
+""",
+    "the first ticket: a member of the group signs in": "le premier ticket : un membre du groupe se connecte",
+    "the first ticket: the application refuses what it must": "le premier ticket : l'application refuse ce qu'elle doit refuser",
+    "the second ticket: a member of the group signs in": "le deuxième ticket : un membre du groupe se connecte",
+    "the second ticket: the application refuses what it must": "le deuxième ticket : l'application refuse ce qu'elle doit refuser",
+    "the third ticket: a member of the group signs in": "le troisième ticket : un membre du groupe se connecte",
+    "the third ticket: the application refuses what it must": "le troisième ticket : l'application refuse ce qu'elle doit refuser",
+    "the fourth ticket: a member of the group signs in": "le quatrième ticket : un membre du groupe se connecte",
+    "the fourth ticket: the application refuses what it must": "le quatrième ticket : l'application refuse ce qu'elle doit refuser",
+    "Bonus — The same by SAML": "Bonus — La même chose par SAML",
+    "Bonus: a SAML application": "Bonus : une application SAML",
+    """
+Section @@ref:saml@@. On `app7`, Apache serves `https://{host}/` from the file `{file}`, open to everybody. The provider
+`{portal}` knows this site as a SAML service provider: its metadata, its key and its certificate are in `{dir}`
+(`sp.xml`, `sp.key`, `sp.crt`). The provider sends the attributes `uid`, `mail` and `groups`.
+
+1. `/{page}/` is for the people of the company, signed in **by SAML**. The page must show their login (`{member}`) and
+   their address.
+2. `/{group_page}/` is for the members of the group `{group}` only.
+
+Whoever is already signed in at the provider, by any application, enters without a password.
+""": """
+Section @@ref:saml@@. Sur `app7`, Apache sert `https://{host}/` d'après le fichier `{file}`, ouvert à tout le monde. Le
+fournisseur `{portal}` connaît ce site comme fournisseur de service SAML : ses métadonnées, sa clé et son certificat sont
+dans `{dir}` (`sp.xml`, `sp.key`, `sp.crt`). Le fournisseur envoie les attributs `uid`, `mail` et `groups`.
+
+1. `/{page}/` est pour les personnes de l'entreprise, connectées **par SAML**. La page doit afficher leur identifiant
+   (`{member}`) et leur adresse électronique.
+2. `/{group_page}/` est pour les seuls membres du groupe `{group}`.
+
+Une personne déjà connectée chez le fournisseur, par n'importe quelle application, entre sans mot de passe.
+""",
+    """
+**Hint 1.** Section @@ref:saml@@ has the complete configuration. One file is missing in `{dir}`: the metadata of the
+provider, and the section says where they are.
+""": """
+**Indice 1.** La section @@ref:saml@@ a la configuration complète. Un fichier manque dans `{dir}` : les métadonnées du
+fournisseur, et la section dit où elles sont.
+""",
+    """
+**Hint 2.**
+
+- `MellonEndpointPath` must match the addresses written in `sp.xml`: look for `Location=`.
+- Save the metadata of the provider with `curl` before you restart Apache.
+- The login shown is a random text as long as `MellonUser` does not name the right attribute.
+- For the group, `MellonCond` comes in addition to `Require valid-user`, in the same block.
+- `apache2ctl configtest` checks the files; `/var/log/apache2/error.log` says why a sign-in failed.
+""": """
+**Indice 2.**
+
+- `MellonEndpointPath` doit correspondre aux adresses écrites dans `sp.xml` : cherchez `Location=`.
+- Enregistrez les métadonnées du fournisseur avec `curl` avant de redémarrer Apache.
+- L'identifiant affiché est un texte aléatoire tant que `MellonUser` ne nomme pas le bon attribut.
+- Pour le groupe, `MellonCond` s'ajoute à `Require valid-user`, dans le même bloc.
+- `apache2ctl configtest` vérifie les fichiers ; `/var/log/apache2/error.log` dit pourquoi une connexion a échoué.
+""",
+    """
+**Hint 3.** On `app7`:
+
+```
+{code}
+```
+""": """
+**Indice 3.** Sur `app7` :
+
+```
+{code}
+```
+""",
+    """
+**Solution.** On `app7`:
+{code}
+""": """
+**Solution.** Sur `app7` :
+{code}
+""",
+    "the page opens after a sign-in by SAML and knows its visitor": "la page s'ouvre après une connexion par SAML et connaît son visiteur",
+    "already signed in at the provider, the visitor enters without a password": "déjà connecté chez le fournisseur, le visiteur entre sans mot de passe",
+}}
