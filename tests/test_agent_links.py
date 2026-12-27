@@ -192,7 +192,9 @@ class TestFollowing:
                 await wait(lambda: ended(h) == 1)
                 async with Page(h, rln) as page:
                     await page.send(ON)
-                    await page.until(lambda states: states)
+                    # the states of a second command: while the first one ends, a page that has not
+                    # asked yet may be told `None` (no longer followed) first
+                    await page.until(lambda states: states[-1:] == [{'m1': UP['m1']}])
                     assert len(followers(h)) == 2
         asyncio.run(go())
 
