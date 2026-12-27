@@ -380,7 +380,8 @@
       "en"
     ],
     "rabbitmq.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "redistribution.py": [
       "fr",
@@ -824,7 +825,8 @@
     "fr": "MQTT : messagerie IoT avec Mosquitto (et CoAP)"
   },
   "rabbitmq.py": {
-    "en": "RabbitMQ: message queues, routing, reliability, TLS and clustering"
+    "en": "RabbitMQ: message queues, routing, reliability, TLS and clustering",
+    "fr": "RabbitMQ : files de messages, routage, fiabilité, TLS et cluster"
   },
   "@subtitle monitoring": {
     "en": "Monitoring and logging",

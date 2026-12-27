@@ -70,6 +70,8 @@ PROBE_PARTS = {'broker': 'part1', 'routing': 'part2', 'jobs': 'part3', 'failures
                'cluster': 'part6', 'tickets': 'part7', 'shovel': 'bonus'}
 MACHINE_PARTS = {'mq1': 'part1', 'node1': 'part6', 'node2': 'part6', 'node3': 'part6', 'mq8': 'part7'}
 LEVELS = (1, 2, 3)
+LANGS = ('en', 'fr')
+HINT_LABELS = {'en': 'Hint', 'fr': 'Indice'}
 
 
 def _expected(part):
@@ -206,8 +208,8 @@ def _text(value, lang='en'):
     return value.resolve(lang) if hasattr(value, 'resolve') else str(value)
 
 
-def _texts(lab, data, **kwargs):
-    return {q.question_hash: _text(q.description) for q in _questions(lab, data, **kwargs)}
+def _texts(lab, data, lang='en', **kwargs):
+    return {q.question_hash: _text(q.description, lang) for q in _questions(lab, data, **kwargs)}
 
 
 # ---------------------------------------------------------------------------
@@ -511,10 +513,11 @@ class TestTickets:
 class TestCourse:
     def test_course_is_generic(self, lab, quick):
         a, b = (lab.NetScheme(data=lab.Data.generate(), running_lab_name=_running_name()) for _ in range(2))
-        assert _text(a.informations) == _text(b.informations)
+        assert all(_text(a.informations, lang) == _text(b.informations, lang) for lang in LANGS)
 
-    def test_course_examples_take_no_name_an_instance_draws(self, lab, ns, data):
-        course = _text(ns.informations)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_course_examples_take_no_name_an_instance_draws(self, lab, ns, data, lang):
+        course = _text(ns.informations, lang)
         # common English words that the lab also draws are allowed in a sentence, not as a name
         for name in (*lab.WORDS, *lab.PEOPLE, *lab.CITIES):
             assert not re.search(rf'\b{name}\b', course), name
@@ -522,14 +525,16 @@ class TestCourse:
         for name in drawn:
             assert not re.search(rf'(source|destination|exchange|queue|name)="?{re.escape(name)}\b', course), name
 
-    def test_sections(self, ns):
-        course = _text(ns.informations)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_sections(self, ns, lang):
+        course = _text(ns.informations, lang)
         for tag in ('why', 'model', 'debian', 'accounts', 'failures', 'tls', 'cluster', 'types', 'shovel', 'diagnosis'):
             assert f':{tag}@@' in course, tag
 
-    def test_every_reference_has_its_section(self, lab, data, ns):
-        course = _text(ns.informations)
-        texts = [course, *_texts(lab, data, instructor=True).values()]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_every_reference_has_its_section(self, lab, data, ns, lang):
+        course = _text(ns.informations, lang)
+        texts = [course, *_texts(lab, data, lang, instructor=True).values()]
         for tag in {t for text in texts for t in re.findall(r'@@ref:([a-z]+)@@', text)}:
             assert re.search(rf'@@sec[^@]*:{tag}@@', course), tag
 
@@ -541,15 +546,17 @@ class TestQuestions:
         for q, title in zip(questions, HASHES):
             assert _text(q.title).endswith(title), _text(q.title)
 
-    def test_the_session_sheet(self, lab, data):
-        text = _texts(lab, data)[HASHES['RabbitMQ: this session']]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_session_sheet(self, lab, data, lang):
+        text = _texts(lab, data, lang)[HASHES['RabbitMQ: this session']]
         addresses = {}
         for names, some in re.findall(r'(?m)^\| (`[^|]*`) \| ([0-9., ]+) \|', text):
             addresses.update(zip(re.findall('`(.*?)`', names), some.split(', '), strict=True))
         assert addresses == {m: data.ip(m) for m in lab.MACHINES if m != 'probe'}
 
-    def test_each_sheet_gives_its_values(self, lab, data):
-        texts = _texts(lab, data)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_each_sheet_gives_its_values(self, lab, data, lang):
+        texts = _texts(lab, data, lang)
         # drawn, and never told: the accounts of the evaluation, what the student finds out by a diagnosis
         hidden = {'tickets': {'orders_password', 'lost_password', 'stuck_password', 'ghost', 'ghost_password', 'private',
                               'access_password', 'country', 'other_country', 'stuck_other'},
@@ -563,30 +570,34 @@ class TestQuestions:
                     assert re.search(rf'\b{re.escape(str(value))}\b', sheet), (name, key)
         # the sheet counts the deliveries, the policy the returns
         attempts = data.part('failures').attempts
-        assert f"is delivered {attempts + 1} times in all" in texts[PART_HASHES['part4']]
+        told = {'en': "is delivered {} times in all", 'fr': "est livré {} fois en tout"}[lang]
+        assert told.format(attempts + 1) in texts[PART_HASHES['part4']]
         assert lab.failure_policies(data.part('failures'))[data.part('failures').limit]['delivery-limit'] == attempts
 
-    def test_the_accounts_of_the_evaluation_are_told_to_nobody(self, lab, data):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_accounts_of_the_evaluation_are_told_to_nobody(self, lab, data, lang):
         s, t = data.part('shovel'), data.part('tickets')
-        for text in (*_texts(lab, data).values(), *_texts(lab, data, instructor=True).values()):
+        for text in (*_texts(lab, data, lang).values(), *_texts(lab, data, lang, instructor=True).values()):
             assert s.auditor_password not in text and t.ghost_password not in text
             assert not any(cookie in text for m, cookie in data.cookies.items() if m != 'node1')
 
-    def test_the_faults_are_told_to_the_instructor_alone(self, lab, data):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_faults_are_told_to_the_instructor_alone(self, lab, data, lang):
         for i in range(3):
             d = _with_faults(data, **{t: faults[i] for t, faults in lab.FAULTS.items()})
             Path(params.instructor_mode_marker_filename(_running_name())).unlink(missing_ok=True)
-            student = _texts(lab, d)
-            instructor = _texts(lab, d, instructor=True)
+            student = _texts(lab, d, lang)
+            instructor = _texts(lab, d, lang, instructor=True)
             for ticket in lab.TICKETS:
-                story = _text(lab._ticket_story(d, ticket))
+                story = _text(lab._ticket_story(d, ticket), lang)
                 assert not any(story in text for text in student.values()), ticket
                 assert story in instructor[HASHES['RabbitMQ: this session']]
                 assert story in instructor[PART_HASHES['part7']]
 
-    def test_no_text_holds_a_placeholder(self, lab, data):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_no_text_holds_a_placeholder(self, lab, data, lang):
         for instructor in (False, True):
-            for title, text in _texts(lab, data, instructor=instructor).items():
+            for title, text in _texts(lab, data, lang, instructor=instructor).items():
                 text = re.sub(r'(?ms)^```.*?^```', '', text)
                 assert not re.findall(r'\{[a-z_][a-z0-9_.]*\}', text), title
 
@@ -594,33 +605,40 @@ class TestQuestions:
 class TestHints:
     """Three free levels on every question of a part, none on the session sheet."""
 
-    def test_three_levels_on_every_question_of_a_part(self, lab, data):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_three_levels_on_every_question_of_a_part(self, lab, data, lang):
         questions = _questions(lab, data)
-        assert hint_levels(_text(questions[0].description)) == []
+        assert hint_levels(_text(questions[0].description, lang)) == []
         for q in questions[1:]:
-            text = _text(q.description)
+            text = _text(q.description, lang)
             assert hint_levels(text) == list(LEVELS), _text(q.title)
-            assert [text.count(f"**Hint {n}.**") for n in LEVELS] == [1, 1, 1], _text(q.title)
+            assert [text.count(f"**{HINT_LABELS[lang]} {n}.**") for n in LEVELS] == [1, 1, 1], _text(q.title)
 
-    def test_a_student_is_shown_the_levels_taken_and_no_solution(self, lab, data):
-        for question_hash, text in list(_texts(lab, data, instructor=True).items())[1:]:
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_a_student_is_shown_the_levels_taken_and_no_solution(self, lab, data, lang):
+        for question_hash, text in list(_texts(lab, data, lang, instructor=True).items())[1:]:
             assert '**Solution.**' in text
             for taken in (0, *LEVELS):
                 shown = keep_fragments(text, instructor=False, hints=taken)
-                assert [f"**Hint {n}.**" in shown for n in LEVELS] == [n <= taken for n in LEVELS], question_hash
+                assert [f"**{HINT_LABELS[lang]} {n}.**" in shown for n in LEVELS] == [n <= taken for n in LEVELS], question_hash
                 assert '**Solution.**' not in shown
 
-    def test_the_last_hint_and_the_solution_hold_what_the_state_runs(self, lab, data, ns):
-        student, instructor = _texts(lab, data), _texts(lab, data, instructor=True)
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_last_hint_and_the_solution_hold_what_the_state_runs(self, lab, data, ns, lang):
+        student, instructor = _texts(lab, data, lang), _texts(lab, data, lang, instructor=True)
         for part, state in STATES.items():
             blocks = [text.rstrip('\n') for path, text in _files(_state_ops(ns, state)).items() if path.endswith('.sh')]
             for body in set(blocks):                            # node2 and node3 type the same commands
                 assert student[PART_HASHES[part]].count(f"\n{body}\n```") == blocks.count(body)        # the last hint
                 assert instructor[PART_HASHES[part]].count(f"\n{body}\n```") == 2 * blocks.count(body)  # + solution
+        # part 6: each block under the name of its machine, with the colon of the language
+        cluster = instructor[PART_HASHES['part6']]
+        for machine in lab.NODES:
+            assert cluster.count(f"\n`{machine}`{'' if lang == 'en' else ' '}:\n") >= 2, machine
         # part 3: the solution is the two programs, the last hint their heart
         text = instructor[PART_HASHES['part3']]
         assert all(text.count(program.rstrip()) == 1 for program in (lab.WORKER_SOLUTION, lab.SUBMIT_SOLUTION))
-        hearts = re.findall(r'(?ms)^```\n(.*?)^```', text[text.index('**Hint 3.**'):text.index('**Solution.**')])
+        hearts = re.findall(r'(?ms)^```\n(.*?)^```', text[text.index(f'**{HINT_LABELS[lang]} 3.**'):text.index('**Solution.**')])
         assert len(hearts) == 2
         for heart, call in zip(hearts, ('channel.queue_declare', 'channel.confirm_delivery')):
             ast.parse(heart)
@@ -634,15 +652,16 @@ class TestHints:
 
 
 class TestTitles:
-    def test_written_in_english_first(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
+    def test_written_in_english_first_with_its_french(self, lab):
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
         assert _text(lab.title) == "RabbitMQ: message queues, routing, reliability, TLS and clustering"
+        assert _text(lab.title, 'fr') == "RabbitMQ : files de messages, routage, fiabilité, TLS et cluster"
 
     def test_the_entry_of_the_directory(self, lab, ns):
         titles = json.loads((_LAB_PATH.parent / 'titles.json').read_text(encoding='utf-8'))
-        assert titles[_LAB_PATH.name]['en'] == _text(lab.title)
+        assert titles[_LAB_PATH.name] == {lang: _text(lab.title, lang) for lang in LANGS}
         assert titles['@weights'][_LAB_PATH.name] == ns.get_weight()
-        assert titles['@languages'][_LAB_PATH.name] == ['en']
+        assert titles['@languages'][_LAB_PATH.name] == list(LANGS)
 
 
 # ---------------------------------------------------------------------------
