@@ -232,7 +232,7 @@ root, write the file the link named.
 | `[admin]` | | `token`: the token of `sre-web-tool …` (32+ characters; none = the command is refused), accepted from the loopback only unless `listen_any = true`; `state_file`: what is changed by hand in the pool (the hosts added, removed, enabled, disabled, drained), kept across the restarts of the portal (`/var/lib/sre-web/pool.json` when that directory exists, else `pool.json` next to `web.toml`; *Restarting the portal* below) |
 | `[access_log]` | | the connection log (below): `file` (none; the absolute path of the log file, e.g. `/var/log/sre-web/access.log`, rotated daily), `keep` (`400` days of rotated files kept; `0` = no rotation, for logrotate), `journal` (`true`: the lines also go to the portal's own log: stderr, the journal, `docker logs`), `session_timeout` (`30m` of inactivity closes a session); `database` (the next row) |
 | `[access_log.database]` | none | the same events in a MariaDB / MySQL table (below): `host` or `unix_socket`, `port` (`3306`), `user`, `password` (in an imported secrets file), `name` (the database), `table` (`access_log`, created when missing), `keep` (`400` days of rows kept, purged daily; `0` = forever), `queue` (`10000` rows kept in memory while the server does not answer), `connect_timeout` (`5`); needs PyMySQL (`python3-pymysql`, a *Suggests* of the Debian package: optional) |
-| `[archives]` | | the archives of the evaluations of the pool hosts in a second table of that database (*The archives of the evaluations* below; on iff `[access_log.database]` is set): `table` (`archives`, created when missing), `keep` (`0` = the rows are kept forever; else days of rows kept, purged daily), `poll_interval` (`30s` between two collections from the agents), `directory` (not set; the absolute path of a directory of this host holding the archive files themselves, looked up by name at any depth, for the *Archive file* view of the Archives page: *The archive files* below) |
+| `[archives]` | | the archives of the evaluations of the pool hosts in a second table of that database (*The archives of the evaluations* below; on iff `[access_log.database]` is set): `table` (`archives`, created when missing), `keep` (`0` = the rows are kept forever; else days of rows kept, purged daily), `poll_interval` (`30s` between two collections from the agents), `directory` (not set; the absolute path of a directory of this host holding the archive files themselves, looked up by name at any depth, for the *Archive file* view of the Archives page: *The archive files* below), `update_hosts` (none; the names of the pool hosts whose `sre re-eval --update-web` may replace the evaluations reported by any host, every other host replacing only those it reported itself: *Re-evaluated archives* below) |
 | `[groups]` | | the user groups of the Groups page (*User groups* below): `table` (`user_groups`: the custom groups the instructors create, in the database of `[access_log.database]`, their members in `<table>_members`; both created when missing), `directory_ttl` (`10m`: how long the people and groups read from the directory are kept), `refresh_interval` (`10s`: the least time between two reads forced by the *Refresh* button of the page; the clicks arriving during a read share it, `0` = none) |
 | `[exams]` | | the exams of the Exams page (*Exams* below; on iff `[access_log.database]` is set): the defaults of a new exam, each adjustable per exam — `lead` (`10m`: how long before the start the other projects of the students are hidden and the countdown shown), `pre_start` (`5m`: how long before the start their exam projects are started in the background), `eval_interval` (`60s`: the period of the evaluations the agents run during the exam) —, `close_after` (`1h`: how long after the end of a student's exam their exam projects are closed; `0` = never, an instructor closes them), `table` (`exams`, with `<table>_members`, both created when missing), `keep` (`0` = the past exams are kept forever; else days, purged daily); for the machines of the pool an exam lists, two more defaults per exam: `host_lead` (`10m`: how long before the start their agents write `exam.json`, which locks them) and `host_release` (`10m`: how long after the end-before time the file is removed and the exam projects of the machine closed; `0` = at the end) |
 | `[sharing]` | | the shared projects (*Shared projects* below): `allowed` (`"no-by-default"`: the owner of a running project may share it with other students only once an instructor allowed it on the Watch page; `"yes-by-default"`: unless an instructor forbade it there), `request_timeout` (`2m`: how long a request to join waits for the owner's answer), `max_participants` (`4`: the students a project takes beside its owner); nothing is shared in anonymous mode |
@@ -906,25 +906,68 @@ collection knew:
 | `fullname`, `grp` (the directory's, at the time) | the elements and the parts of the grade list |
 | the `managed` detail | the self-eval totals, `re_eval_date` |
 
+The portal adds two details of its own to a row it replaces: `updated_from`, the pool host the
+re-evaluation was read from, and `updated_at`, when it was applied (the portal's clock). They
+are never taken from what a host sends, and the dialog of the evaluation shows them under the
+title, after the start of the project: *re-evaluated … from the host …* (a row replaced by an
+older portal shows the date the host wrote, without a host). The `host` of the row stays the
+one that reported the evaluation.
+
 The reports downloaded from the page are built from the rows, so they show the new results at
 once. The Watch page reads the archive files of the running projects, not the table.
+
+**Which host may replace what.** A pool host is believed for the evaluations it reports, and
+for those alone: a re-evaluation is applied when it comes from the host that reported the row
+(its `host` column). One that comes from another host is applied only when `web.toml` names
+that host:
+
+```toml
+[archives]
+update_hosts = ["a01"]      # the hosts `sre re-eval --update-web` is run on for the others
+```
+
+Each host named there may replace the evaluations of every host of the pool; no host is named
+by default. A re-evaluation sent by any other host for an evaluation it did not report changes
+nothing: it is removed from the queue of that host (left there, it would be read again at
+every round, before the host's own), the portal logs `archives: <host>: N re-evaluation(s)
+dropped: another host reported their evaluations, and [archives] update_hosts does not name
+<host>`, and for an hour the Archives page says so above the table, with the host and the
+number: an instructor who ran the command on a host that is not named reads why nothing
+changed, and anybody that a host sent what it may not. Naming the host and running the command
+again applies them. A name of `update_hosts` that is no host of the pool is warned about once
+in the log. The names are compared as they are written: a host renamed in `[[hosts]]` is
+another host for the rows it reported under its former name. Name the machines the
+instructors grade again on, and no other: a host named there (its `root` and its `sre`
+account, which owns the queue) can change the results of every evaluation of the site.
 
 - **Only the evaluations the table holds are updated; none is added.** A re-evaluation whose
   evaluation is not there yet (collected at the next round, or the database did not answer) stays
   on the host and is tried again at every round; the agent gives it up, with a line of its log,
   after a day. Give the archives under their original names: the output of an earlier `re-eval`
   and a renamed archive are not queued.
-- **Run it where an agent runs.** The queue is read by the agent of the same host. With an
-  archive directory shared by the pool (`archive_dirs`), one run on any pool host updates the
-  evaluations of every host: a row is found by the name of its archive, whichever host it came
-  from. On a host without `agent.toml` the command warns that nothing will hand the updates over.
+- **Run it where an agent runs, on the host that reported the evaluations or on one of
+  `update_hosts`.** The queue is read by the agent of the same host. A row is found by the name
+  of its archive and carries the host that reported it first. With an archive directory of its
+  own per host, run the command on each host for its archives. With an archive directory shared
+  by the pool (`archive_dirs`), where any host holds the archives of all, name in `update_hosts`
+  the host or hosts the command is run on: one run there then updates the evaluations of every
+  host. On a host without `agent.toml` the command warns that nothing will hand the updates
+  over. The command itself knows nothing of the portal's settings: it queues, and the portal
+  decides.
 - **Applied at least once.** The portal acknowledges after its transaction is committed; a round
   interrupted in between writes the same row again at the next one, which changes nothing. A
   database or an agent failing here is warned about once in the portal's log (`archives: <host>
   (re-evaluations): …`) and never stops the collection of the archives.
 - The portal logs `archives: <host>: N evaluation(s) replaced by their re-evaluation`; the
-  Archives page's database status counts them (`collector.updated`). A re-evaluation of an
-  archive whose row belongs to another project is dropped with a warning.
+  Archives page's database status counts them (`collector.updated`), and lists the hosts
+  whose re-evaluations were refused in the last hour (`collector.refused`: `host`, `count`,
+  `age_s`; kept in memory, forgotten at a restart). A re-evaluation of an archive whose row
+  belongs to another project is dropped with a warning.
+- **Upgrading.** Until this rule any pool host replaced the evaluations of any host. A site that
+  runs `sre re-eval --update-web` on one machine for the archives of the others (a shared archive
+  directory) must name that machine in `[archives] update_hosts` and restart the portal; a site
+  where each host re-evaluates its own archives has nothing to change. No agent is to be
+  updated, and the table is not changed.
 - An agent older than this feature never announces the queue and a portal older than it, or one
   without `[access_log.database]`, never asks for it: the files wait on the host. Whatever waited
   for more than a day is dropped when the queue is next read by the agent or written by `sre
@@ -4021,6 +4064,15 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   only (`[auth] administrators` and the administrator group tests: instructors, never
   students; every consultation is itself logged); the account of the portal needs `SELECT,
   INSERT, DELETE` on that table and nothing else.
+- The rows of the Archives page are what the pool hosts report. A host is believed for the
+  evaluations it reports, which are stored under its name (`host`), and it may replace those
+  with a re-evaluation; it changes the results of an evaluation another host reported only when
+  `[archives] update_hosts` names it (*Re-evaluated archives* above), and a row that was
+  replaced says from which host and when, as the portal itself knows them. What this does not
+  cover: a host still reports a new evaluation under any login and any project name (the row
+  names the host), and the first host to report an archive name keeps that name; a host named
+  in `update_hosts` replaces any row. The marks that count are best taken from the hosts the
+  site trusts, or checked against the archive files (`sre check-eval`).
 - With `[archives] directory` the portal reads the archive files of that directory for the
   instructors (*The archive files* above): the answers of the students, the outputs of the
   commands, the data of the labs with the expected values. The three routes are for the

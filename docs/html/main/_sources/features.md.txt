@@ -1,8 +1,8 @@
 # Features
 
 This page presents, use by use, what the labs offer beyond their questions and their evaluation:
-the hints and what they may cost, the ways several students can work on one project, and how an
-instructor organises the list of labs. It says what each feature does and when to choose it; the
+the hints and what they may cost, the ways several students can work on one project, how an
+instructor organises the list of labs, and the attributes that change how a lab behaves. It says what each feature does and when to choose it; the
 details are in the reference pages it links to.
 
 ## Hints and penalty hints
@@ -100,8 +100,9 @@ def adjust_parameters(context):
 What the script answers holds for the whole life of the project and is recorded in each of its
 archives, so every grade can be read with the conditions it was obtained under; the students are not
 told. `max_hint_level` is also an attribute of its own: `max_hint_level = 1` in a lab file or a
-`titles.json` offers the first level of each question and no other. See
-[Parameters adjusted at the start of a project](lab-authoring.md#parameters-adjusted-at-the-start-of-a-project-adjust_parameters).
+`titles.json` offers the first level of each question and no other. A complete script, which gives the
+levels of the hints by year of study, is described in
+[In a script run when a project starts](#in-a-script-run-when-a-project-starts) below.
 
 ### A lab started twice
 
@@ -277,6 +278,10 @@ listed. Three things, all in the tree itself, decide what the students see of it
 Make your own directories beside `sre/`, not in it: `sre update` replaces that one, its `titles.json`
 included.
 
+A course directory holds links to the labs it uses, as `s4/` above, or a link to a whole directory of
+labs (`s4/routing -> ../sre/routing`): a lab is listed under each name that leads to it, with the
+titles and the rules of the directory it is named in.
+
 ### Hidden labs and directories
 
 A lab is left out of the list when its name, or the name of a directory above it, contains `_HIDDEN_`,
@@ -290,12 +295,19 @@ why the lab is hidden. The capitals and both underscores count: `ssh_EXAM_final.
 - **A Python file that is no lab**, such as the script of *Other rules for some students* above, would
   be listed like one: put it in a hidden directory.
 
-Root starts and checks a hidden lab by its name (`sre start`, `sre check`). On the portal, the
-instructors find the hidden labs on the Open page once *Debug mode* is chosen.
+**A student does not start a hidden lab, even with its exact name.** The portal refuses it outside an
+exam. At a workstation, `sre start` answers that the lab does not exist, in the words it has for a
+name that names nothing, so a name cannot be tested; `sre restore` answers the same to a save file of
+a hidden lab. The one project of a hidden lab a student gets is the one of an exam that names it.
 
-**Hidden is not locked.** The portal refuses a hidden lab to a student outside an exam, but at a
-workstation a student who knows its exact name can start it from the command line. Give an exam a
-name that cannot be guessed, or copy its file to the hosts shortly before.
+A link whose name is not hidden shows what it leads to: `s4/this_week -> _EXAM_final` puts the labs of
+the hidden directory in the list of the students, under `s4/this_week/`, until the link is removed.
+The hidden name stays refused to them; root, the instructors of the host and an exam use either name.
+
+Root starts and checks a hidden lab by its name (`sre start`, `sre check`). So do the instructors of
+the host, the users of `admin_uids` and the members of the groups of `admin_gids` in `params.py`,
+from a terminal (`sre-wrapper start <name>`): the *Open project* dialog lists no hidden lab. On the
+portal, the instructors find the hidden labs on the Open page once *Debug mode* is chosen.
 
 ### Titles, order and groups: `titles.json`
 
@@ -367,6 +379,9 @@ Four examples are in the source repository, under
 `lab/sre/_HIDDEN_same_labs_with_different_attributes/`: the shipped labs without hints, with points,
 with points and hints that cost, and with points and the first hint only, which costs too.
 
+The attributes that can be written there, with their values, are listed in
+[The attributes of a lab](#the-attributes-of-a-lab) below.
+
 ### A text for a directory: `README.md`
 
 A few lines of markdown telling the students what a directory is for: which lab for which session,
@@ -384,3 +399,206 @@ All the rules: [The list of labs](lab-authoring.md#the-list-of-labs), with
 [the attributes that can be changed](lab-authoring.md#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)
 and [the README files](lab-authoring.md#a-text-for-a-directory-readmemd); the command is in the
 [CLI reference](cli.md).
+
+## The attributes of a lab
+
+An **attribute** is a setting of a lab that is not part of its subject: whether the students evaluate
+themselves, what a hint costs, how often the project is evaluated. The author of the lab gives it a value
+in the lab file, and an instructor can give another one without touching that file, for a directory of labs
+or for some students:
+
+| Where | For whom | Read |
+|---|---|---|
+| **The lab file** | every project of the lab | by every command: a running project follows a change from its next evaluation on |
+| **The `titles.json`** of a directory | the labs listed in that directory, one or all | the same |
+| **A script** named by either of them | one project, by its user, the date, the host… | once, when the project starts: its answer holds until the project is closed |
+
+Each one wins over the ones above it: what the script does not set comes from the `titles.json`, and what
+that file does not set comes from the lab file. An attribute set nowhere has its default value.
+
+Take the lab file for what is true of the lab wherever it is used, the `titles.json` for a course or a
+group of labs, and the script when students of the same course need different rules.
+
+### In the lab file
+
+One line at the top level of the file, in Python:
+
+```python
+allow_self_grade = True
+delay_between_self_grade = 60
+hint_penalties = ["20%", "35%", "50%"]
+```
+
+`sre check <lab>` verifies the attributes of the hints and a few others, not all of them: a wrong value may
+go unnoticed there, while every value of the two other places is verified. The labs of `lab/sre/` are
+replaced by `sre update`: change the attributes of a shipped lab with one of the two other ways.
+
+### In the `titles.json` of a directory
+
+Under `"@attributes"`, in JSON (`true` and `false` without capitals), for one lab or for all with `"*"`:
+
+```json
+{
+  "@attributes": {
+    "*":       {"no_mark_on_self_grade": false, "hint_penalties": ["20%", "35%", "50%"]},
+    "dhcp.py": {"max_hint_level": 1}
+  }
+}
+```
+
+What one lab says wins over `"*"`. How to give the same labs two sets of rules, and what happens with a
+mistake, is in [Other rules for the labs of a directory](#other-rules-for-the-labs-of-a-directory-attributes)
+above.
+
+### In a script run when a project starts
+
+The attribute `adjust_parameters` names a Python script, in the lab file or, as here, in a `titles.json`:
+
+```json
+{"@attributes": {"*": {"adjust_parameters": "../_HIDDEN_tools/hints_by_year.py"}}}
+```
+
+The path is relative to the directory of the file that names it. The script defines one function, which is
+told about the project that starts (`context.user` is the login) and returns the attributes to change, or
+`None` to change nothing.
+
+**An example is shipped**, `lab/sre/_HIDDEN_tools/hints_by_year.py`: the students of the first year are
+offered the first two levels of the hints, those of the second year the first level alone. The year is read
+in the LDAP directory of the site, in the `departmentNumber` of the student (`1A`, `1B`… in the first year,
+`2A`, `2B`… in the second):
+
+```python
+MAX_HINT_LEVELS = [
+    (r"1.", 2),             # first year
+    (r"2.", 1),             # second year
+]
+
+
+def adjust_parameters(context):
+    if context.privileged or context.debug_project:
+        return None                                 # an instructor's project: the lab as it is
+    try:
+        department = department_of(context.user)
+    except LDAPException:
+        return None                                 # no answer: the lab as it is
+    for beginning, level in MAX_HINT_LEVELS:
+        if re.match(beginning, department):
+            return {"max_hint_level": level}
+    return None                                     # neither year: the lab as it is
+```
+
+To use it:
+
+1. Copy the file to a hidden directory of your own, such as `/opt/sre/lab/_HIDDEN_tools/`: `sre update`
+   replaces `lab/sre/`, and a script in a directory that is not hidden is listed as a lab.
+2. Write the server and the search base of your directory at the top of the copy (`LDAP_URI`,
+   `SEARCH_BASE`). Every host that starts projects must reach that server and have the Python library
+   `ldap3` (`python3-ldap3` with the Debian packages; a checkout has it in its `venv`).
+3. Name the copy in the `titles.json` of the directory of the labs, as above.
+4. Try it with a student of each year:
+
+```console
+$ sre check /opt/sre/lab/s4/dhcp.py --for-user alice --for-user bob
+  ok  adjust_parameters, for the student 'alice': max_hint_level=2
+  ok  adjust_parameters, for the student 'bob': max_hint_level=1
+```
+
+`nothing adjusted` for a student of either year means that the directory was not reached, or gives no such
+`departmentNumber` for that login. While the directory does not answer, the projects start as if there were
+no script, with every level of the hints. For fewer levels then, write the one to fall back on beside the
+script, `"max_hint_level": 1`: what the script answers wins over it, and everybody the script says nothing
+about gets it.
+
+A script can also choose the variant of the lab, with the key `"flavor"`. A script that fails, or that
+returns something `sre` does not know, refuses the start: no project runs with rules nobody chose. What it
+is told, and the rest of the rules, is in
+[Parameters adjusted at the start of a project](lab-authoring.md#parameters-adjusted-at-the-start-of-a-project-adjust_parameters).
+
+### The attributes that can be changed in the three places
+
+The values are written here as in a lab file.
+
+**Hints** ([Hints and penalty hints](#hints-and-penalty-hints))
+
+| Attribute | Value | Default | What it does |
+|---|---|---|---|
+| `no_hints` | `True` / `False` | `False` | `True`: the hints of the lab are ignored, no student is offered one |
+| `max_hint_level` | a whole number | every level | The highest level offered for each question; `0`: none |
+| `hint_penalties` | a list, or `{"self": […], "exo": […]}` | free | What the hints cost, one value per level: `["20%", "35%"]` of the points obtained, or points `[0.5, 1]` |
+| `hint_penalties_by_order` | `True` / `False` | `False` | `True`: a graded element that names no question takes the questions written just before it |
+| `hint_transfer_period` | seconds, `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `"4h"` | How far back a new project takes over the hints of the student's other projects of the lab; `0`: never |
+
+**Self-evaluations**
+
+| Attribute | Value | Default | What it does |
+|---|---|---|---|
+| `allow_self_grade` | `True` / `False` | `False` | The students may start an evaluation of their project |
+| `delay_between_self_grade` | seconds | `0` | The time to wait between two self-evaluations |
+| `max_self_grades_in_exam` | a whole number | `0` | How many self-evaluations a student has during an exam, whatever `allow_self_grade` says |
+| `no_mark_on_self_grade` | `True` / `False` | `False` | `True`: a self-evaluation shows OK / MEH / FAIL in place of the points |
+| `hide_potential_penalty_grades_in_self_grade` | `True` / `False` | `False` | `True`: a self-evaluation leaves out the elements worth 0 out of 0 (the penalties that do not apply) |
+
+**Marks**
+
+| Attribute | Value | Default | What it does |
+|---|---|---|---|
+| `maximum_mark` | a number above 0 | `20` | What the overall mark is out of |
+| `use_numerical_marks` | `True` / `False` | `True` | `False`: the overall mark is a letter, from A+ to F |
+| `display_marks_in_auto_evaluations` | `True` / `False` | `False` | `True`: the students see the overall mark too, not only the points of each element |
+
+**Automatic evaluations and archives**
+
+| Attribute | Value | Default | What it does |
+|---|---|---|---|
+| `eval_interval_without_exam_mode` | seconds | `60` | The time between two automatic evaluations outside an exam; `0`: none |
+| `eval_before_exit` | `True` / `False` | `False` | `True`: a last evaluation when the student closes the project |
+| `archive_dirs` | a list of directories | none | Where the archives of the evaluations are also written, besides the directories of the site |
+
+**What the students can do**
+
+| Attribute | Value | Default | What it does |
+|---|---|---|---|
+| `allow_user_states` | `True` / `False` | `False` | The students may apply the configurations the lab opens to them |
+| `flavor_form_at_startup` | `True` / `False` | `False` | `True`: the variant of the lab is asked in a form when it starts |
+| `show_link_states` | `True` / `False` | `True` | The Networks tab tells the students which links are up |
+| `disable_local_run` | `True` / `False` | `False` | `True`: the students start the lab from the web site only |
+| `export_kathara_project` | `True` / `False` | not set | `True`: *Export Kathara Project* of the GUI is offered; `False`: `sre export` is refused too |
+| `export_schema_pdf` | `True` / `False` | `True` | `False`: *Export Schema to PDF* of the GUI is not offered |
+
+**The script**
+
+| Attribute | Value | Default | What it does |
+|---|---|---|---|
+| `adjust_parameters` | the path of a `.py` file | none | The script above. In a `titles.json`, `""` means no script for a lab whose file names one. A script does not return this one |
+
+### The attributes of the lab file only
+
+These say how the lab is built, and are refused in a `titles.json` and in the answer of a script.
+
+| Attribute | Default | What it does |
+|---|---|---|
+| `title` | the file name | The title of the lab, in one or several languages. The title shown in the list is the one of the `titles.json` |
+| `default_language` | `"en"` | The language the texts of the lab are written in first |
+| `default_image` | the one of the site | The image of the machines that name none |
+| `ipv6` | off | `True`: IPv6 is enabled in every machine |
+| `container_engines` | every engine | The container engines the lab runs with |
+| `cables_required` | `False` | `True`: the lab is refused on a host that cannot make cables with a link state |
+| `lab_weight` | the sum of its machines | The weight of the lab in the load of a host of the web portal |
+| `shared_path` | `False` | `True`: a directory shared between the host and the machines |
+| `allow_save_restore` | `False` | `True`: the students may save a project and restore it |
+| `allow_local_save_restore` | `True` | `False`: they save it in the saved projects of the web portal only, never in a file |
+| `save_key` | none | The secret the save files are encrypted with |
+| `files_to_save_in_archives` | none | The files copied in each archive, by name (`"*.pcap"`) |
+| `record_sessions` | `False` | `True`: the terminals are recorded. During an exam, the exam decides |
+| `save_record_interval_during_exams` | `60` | The seconds between two copies of the recordings during an exam; `0`: none |
+| `show_nat_network` | `True` | `False`: the schema leaves out the network of the host |
+| `host_network_name` | `"Internet"` | Its name on the schema |
+| `host_network_color` | `"deepskyblue"` | Its colour |
+| `host_network_exploded` | `False` | `True`: it is drawn once per machine connected to it |
+| `host_network_edge_relative_length` | `1.0` | The length of its links, compared with the others |
+| `schema_splines` | `"curved"` | The shape of the lines of the schema (graphviz) |
+| `schema_overlap` | `"prism"` | How the schema keeps its nodes apart (graphviz) |
+
+Each one is described in full in
+[Module-level Attributes](lab-authoring.md#module-level-attributes). The variant of a lab is not an
+attribute: a directory sets it with `"@flavors"`, a script with `"flavor"`.

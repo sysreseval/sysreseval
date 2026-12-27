@@ -1757,6 +1757,35 @@ Helpers of the file services lab (`lab/sre/_DRAFT_misc/file-services.py`: a Samb
 
 Facts worth knowing (Debian 13, measured on a Kathara host): a Samba share writable in `smb.conf` still refuses a write when the Unix directory does not allow it (`NT_STATUS_ACCESS_DENIED opening remote file`); `server min protocol = SMB3` means 3.1.1, and a default server answers 3.1.1 without requiring signing; vsftpd refuses a chroot whose root is writable (`500 OOPS`), answers `530` to a clear login when `force_local_logins_ssl=YES`, and waits a few seconds before a `530`; `/etc/nftables.conf` of a router must replace its own table only, never `flush ruleset` (the machine also holds the NAT table of the engine); `nf_conntrack_ftp` and `cifs` are loaded on the host at the first use; tftpd-hpa answers *File not found* for a name outside its root, *Permission denied* for a file its account cannot read (curl exits 68 and 71), and does not start when `TFTP_USERNAME` names no account; `isc-dhcp-server` needs `INTERFACESv4` in `/etc/default/isc-dhcp-server`; a machine of the Podman engine cannot mount a CIFS share.
 
+### Active Directory helpers (from `/opt/sre/lib/samba_ad.py` and `/opt/sre/lib/ad_probe.py`)
+
+```python
+from samba_ad import (install_ad_probe, write_spec, connection, by_name, populate, ad_directory, ad_policy, ad_replication,
+                      ticket, ticket_session, provision_command, dc_ready_cmd, one_worker_cmd, render_hosts,
+                      render_resolv_conf, render_probe_krb5_conf, render_member_smb_conf, render_site_resolver,
+                      parse_testjoin, parse_domain_id, short_name)
+```
+
+Helpers of the Active Directory lab (`lab/sre/_DRAFT_misc/samba-ad.py`: a domain controller provisioned with `samba-tool`, its accounts and password policies, a Linux workstation joined with `realm` and served by sssd, a file server joined with `net ads` and served by winbind, a second controller with its replication, its sysvol and the roles, three tickets with one fault each; bonus a web page opened by a Kerberos ticket; image `sysreseval/ad13` since 1.50: Samba 4.22, winbind, sssd 2.10, realmd, adcli, mod_auth_gssapi, faketime). Every point is read in the directory or measured from a hidden client, and a refusal counts only once the access it protects works: an untouched project scores 0. `container_engines = ("kathara", "kathara-kvm")`: a domain controller writes the `security.*` attributes of its sysvol, which a rootless machine may not do.
+
+**The directory (`ad_probe.py`, copied to a hidden machine by `install_ad_probe(net_scheme, machine)`; it uses the Samba Python library, so that machine needs the image `ad13` too):**
+
+- each command reads a specification, a JSON file written by `write_spec(net_scheme, machine, name, spec)` (mode 0600: no password is on a command line of an archive). `connection(address, domain, netbios, password, user="Administrator")` gives the keys every specification has. The probe connects with NTLM to an address, so its answers depend on no DNS, no clock and no KDC;
+- `ad_directory(grade, machine, name)` → `DirectoryFacts` (`connected`, `error`, `naming_context`, `host_name`, `netbios`, `policy`, `roles` / `holds_every_role(controller)`, and the objects of the searches of the key `search`, a dictionary of `by_name(account, *attributes)`: `entry(label)`, `value()`, `values()`, `number()`, `inside(label, container)`, `member_of(label, group)`);
+- `ad_policy(grade, machine, name)` → `PolicyFacts`: the policy **measured** with an account the probe creates and removes: `minimum(n)` (a password of n − 1 characters is refused for its length, one of n accepted), `group_minimum(n)` (the same as a member of a group that has a policy of its own), `locked_after` (the number of failures that lock the account);
+- `ad_replication(grade, machine, name)` → `ReplicationFacts` (`first_to_second`, `second_to_first`): a value written on one controller, a replication asked, the value read on the other one;
+- `populate(net_scheme, machine, spec)` fills a domain that the lab gives (`units`, `users`, `groups`) from the controller itself, in less than a second (one `samba-tool` command per account takes about one second each), and leaves nothing on the machine.
+
+**Tickets and members:**
+
+- `ticket(grade, machine, user, domain, password, tag)`: a ticket asked with the `krb5.conf` of `render_probe_krb5_conf({domain: address of its KDC})`, which names one controller per realm: the answer says something of that controller and of no DNS;
+- `ticket_session(grade, machine, principal, password, host, share, commands=, …)` → `SmbSession` of `samba.py`: a ticket, then a session opened with that ticket and nothing else (the new option `ccache=` of `samba.smb_session_cmd()`; `host` must be a name, a ticket is given for a name);
+- `testjoin_cmd(domain="")` + `parse_testjoin()` (`adcli testjoin` or `net ads testjoin`), `parse_domain_id()` → `DomainId` (the output of `id`, whose group names may hold spaces), `short_name()` (`EXAMPLE\zoe` and `zoe@ad.example.org` are `zoe`), `parse_keytab_keys()` (`klist -ke`), `minutes()` (an interval of the directory, in units of 100 ns), `same_dn()`, `parent_dn()`.
+
+**Files and commands, shown in the solutions and run by the states:** `provision_command(domain, netbios, password, forwarder)`, `dc_ready_cmd(password)` (waits until the controller answers in LDAP and gives a ticket), `one_worker_cmd()` (one process per service on a controller the lab gives, 60 to 200 MiB less), `nsswitch_cmd("sss" | "winbind")`, `sssd_restart_cmd()`, `render_hosts()`, `render_resolv_conf()`, `render_member_smb_conf(domain, netbios, low, high, shares)`, `render_site_resolver(domains, records, pointers)` (an `unbound.conf` that asks each domain to its controllers and answers anything else at once, without Internet).
+
+Facts worth knowing (Debian 13, Samba 4.22, measured on a Kathara host): a domain is provisioned in 4 s and a second controller joins in 3 s; the first replication may take 50 s by itself, `samba-tool drs replicate` does it at once; Samba replicates the directory but **never the sysvol**, to be copied with its attributes (`samba-tool ntacl sysvolcheck` tells); the default policy asks for 7 characters and locks nothing; a reverse record that gives another name for a controller breaks `realm join` (*Server not found in Kerberos database*), a missing one does not; a DNS server that does not answer makes the logins hang, one that answers NXDOMAIN at once does not; `realm leave` removes `sssd.conf`; `net ads join` does not start winbind, and the names of the domain are unknown to `chgrp` until it runs; an account without `msDS-SupportedEncryptionTypes` gets an RC4 key in its keytab, `net ads enctypes set <account> 24` before the export gives AES keys only; systemd refuses a sixth start of sssd within ten seconds (`systemctl reset-failed sssd`); a clock more than 5 minutes off gives *Clock skew too great*, which `kinit` hides by correcting the time unless `kdc_timesync = 0`.
+
 ### VRRP / keepalived helpers (from `/opt/sre/lib/vrrp.py`)
 
 ```python
@@ -2442,6 +2471,44 @@ requests themselves reuse `http_proxy.http_request()` / `HttpReply`.
 
 Example: `lab/sre/_DRAFT_misc/web-attacks.py`.
 
+### Web access-control helpers (from `/opt/sre/lib/web_access.py`, `web_access_probe.py` and `support_desk.py`)
+
+```python
+import web_access as wa
+from web_access import AppSpec, site_php, fixed_files, schema_sql, site_vhost, photos_vhost
+from web_access import covers_egress_nft, stock_server, partner_server, probe_cmd, parse_probe
+from web_access import idor_alert_reference, sample_access_log, IDOR_ALERT_REFERENCE
+import support_desk as sd
+```
+
+The helpers of the web access-control lab (`lab/sre/_DRAFT_misc/web-attacks2.py`): the flaws a web
+application firewall cannot see (broken access control, CSRF, SSRF, an unrestricted upload, session
+fixation), each part *attack then repair*.  HTTP requests reuse `http_proxy`.
+
+- **The application.** One *site* per part (`wa.SITES`: `orders`, `backoffice`, `account`, `covers`,
+  `photos`, `members`), each its own virtual host, document root, PHP files and database tables, so a
+  mistake in one never changes another.  `AppSpec` holds everything an instance draws (the passwords,
+  and the per-part secret each attack reveals).  `site_php(part, spec, dev=, desk_ip=)` returns the
+  **vulnerable** PHP of a site keyed by its path under the docroot; `fixed_files(part, spec)` the
+  **repaired** files the student writes (shared by the solve states, the solutions and the last hints).
+  `schema_sql(entries)` the database of a machine (one schema and account per site); `secret_file(part)`
+  a per-site secret outside every docroot (part 5's isolation, with `photos_fpm_pool`'s `open_basedir`).
+- **The topology helpers.** `site_vhost(part, dev)` a mod_php virtual host; `photos_vhost(dev, noexec=)`
+  the photos host (PHP through its own FPM pool, `noexec` = the part-5 repair of the upload directory);
+  `covers_egress_nft(partner_ip)` the nftables egress rule of part 4; `stock_server(code)` /
+  `partner_server()` the internal service and the partner CDN (with its open redirect).
+- **The grader.** `probe_cmd(part, spec)` + `parse_probe(out)` run `web_access_probe.py` on the hidden
+  `probe` machine (a stdlib HTTP client that signs in, keeps cookies, reads `Set-Cookie` attributes and
+  submits forms / uploads) and read its JSON facts.  `invoice_ref`, `csrf_page_html`, `fixation_link`
+  build the attack artefacts; `idor_alert_reference(log, threshold)` + `sample_access_log(...)` are the
+  bonus detector's reference and sample log, `IDOR_ALERT_REFERENCE` the detector the solution writes.
+- **The victim's browser.** `support_desk.install_desk(ns, machine, login_urls)` runs a help desk on a
+  hidden machine: a page queues a link, and a worker drives `firefox-esr --headless` as a signed-in
+  support agent to open it — the real logged-in victim of the CSRF and session-fixation parts.  The
+  browser runs only while a ticket is waiting; the grading never depends on it.
+
+Example: `lab/sre/_DRAFT_misc/web-attacks2.py`.
+
 ### Zeek and Cowrie helpers (from `/opt/sre/lib/zeek.py`, `/opt/sre/lib/cowrie.py` and `/opt/sre/lib/incident_pcap.py`)
 
 ```python
@@ -2915,6 +2982,71 @@ before it was asked (`not_before_duration`), so its lifetime is the TTL plus 30 
 "openbao"` needs `update` on `<mount>/datakey/plaintext/<key>` and `<mount>/decrypt/<key>` only, takes its token from
 `BAO_TOKEN`, and writes `key_provider.openbao.<name>` in the `meta` of the encrypted state. Example:
 `lab/sre/_DRAFT_misc/openbao.py`.
+
+### Single sign-on helpers (from `/opt/sre/lib/oidc.py`, `/opt/sre/lib/oidc_probe.py` and `/opt/sre/lib/oidc_app.py`)
+
+Since version 1.51 a machine of the image `sysreseval/web13` has LemonLDAP::NG 2.21 (an OpenID Connect and SAML
+provider: its portal, its administration API and its command line `lemonldap-ng-cli`), the Apache modules
+mod_auth_openidc and mod_auth_mellon, `jose` and `python3-jwcrypto`, all disabled. A provider and an Apache client need
+systemd: give their machine `"privileged": True` and `"entrypoint": "/sbin/init"`. Everything is served over TLS: the
+lab makes an authority and a certificate per machine in `Data.generate()` and puts the authority in the trust store of
+every machine.
+
+```python
+from oidc import (generate_signing_key, jwks, sign_token, altered_token, read_token, token_signed_by, audiences,
+                  parse_token_reply, Client, Person, provider_config, provider_portal_site, provider_api_site,
+                  directory_ldif, sp_metadata, app_config, firefox_policies, probe_cmd, parse_probe, at,
+                  oidc_directives_cmd, parse_directives)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `generate_signing_key(bits=2048)` | `(private_pem, public_pem)` of an RSA key |
+| `jwks({kid: public_pem})`, `jwk(public_pem, kid)` | a key set, one of its entries |
+| `sign_token(claims, key, kid, alg="RS256")` | a token, always the same for the same arguments: it may stand in a command registered by `grade()`. `alg="none"` and `alg="HS256"` (*key* is then the shared secret) make the two classic forgeries |
+| `altered_token(token, **claims)` | the token with some claims changed and its signature as it was |
+| `read_token(token)` / `token_signed_by(token, public_pem)` / `audiences(claims)` | `(header, claims)` without any check (two empty dicts for anything else); whether it has an RS256 signature of that key; its audience as a list |
+| `parse_token_reply(text)` | the JSON object of a token endpoint saved in a file, with or without the headers of `curl -i` |
+| `Client(client_id, redirect_uris, secret=None, claims={}, scopes={}, code_seconds=0)` | an application registered at the provider; without a secret it is public and must use PKCE; *claims* `{claim: variable of the session}`, *scopes* `{scope: claims it gives}` |
+| `provider_config(portal, domain, directory, key, kid, clients, macros, saml, service_providers, saml_attributes)` | the settings of a provider that reads its accounts in an LDAP directory, for `lemonldap-ng-cli -yes 1 merge FILE` (the command becomes `www-data` before it reads the file) |
+| `provider_portal_site(host, cert, key)`, `provider_api_site(host, cert, key, names, users_file)` | the Apache sites of its portal, and of its administration API on port 8443, open with a password to the clients *names* only |
+| `directory_ldif(domain, people, groups, service_dn, service_password)` | the entries of the directory: `Person(login, first_name, last_name, mail, password)`, groups, the account of the provider; load it with `slapadd` after `openldap.render_slapd_config_ldif()` |
+| `sp_metadata(entity, endpoint, cert_pem)` | the SAML metadata of a site protected by mod_auth_mellon |
+| `app_config({section: {setting: value}})`, `app_source()` | the configuration file and the source of the given application |
+| `firefox_policies(ca_file=CA_FILE)` | the policy file (`FIREFOX_POLICIES`) with which Firefox trusts the authority of the lab |
+| `probe_cmd(part, spec)` / `parse_probe(out)` / `at(document, *path, default=None)` | the command that runs the grader's browser for one part, its document, and a value of that document read without ever raising |
+| `oidc_directives_cmd()` / `parse_directives(out)` | the `OIDC…` directives of the enabled configuration of Apache → `{directive in lower case: [values]}`, nothing when `apache2ctl configtest` fails |
+
+**The grader's browser, `oidc_probe.py`** (standard library alone), runs on a hidden machine. It signs in as people of
+the company do, a new `Browser` for each: redirects followed one by one, cookies kept, the login page filled once, the
+pages that post themselves posted (SAML messages, the question whether the user agrees). It prints **one JSON document**
+of facts, never a verdict; a step that failed is missing and its reason is under `errors`. Beside each page is the number
+of **passwords** the browser had to type: a page that opens with one password was protected, a second site that opens
+with none more is single sign-on.
+
+| Part | Spec keys | Facts |
+|------|-----------|-------|
+| `provider` | `portal`, `member`, `other`, `demo`, `app`, `client_id`, `elsewhere` | who signs in at the portal, the issuer and the keys it publishes, the sign-in of two people at an application, whether a code is sent to an address that is not registered |
+| `site` | `base`, `page`, `group_page`, `public`, `member`, `other`, `headers`, `forged` | what each page of an Apache site answers to each person and what it knows of them (lines `login: …`, `name: …`, `mail: …`), and the page asked again with forged headers |
+| `sites` | `sites`, `page`, `logout`, `portal`, `member` | two sites opened with one sign-in, the sign-out of the first, then both sites and the portal asked again by the same browser |
+| `apps` | `apps` (`{name: {base, tokens}}`), `member`, `other` | the sign-in at each application, the status of each token handed to `/api/me`, whether a browser is signed in by a code another one obtained |
+| `saml` | `base`, `page`, `group_page`, `portal`, `member`, `other` | the pages of a SAML site, and the page opened after a sign-in at the portal |
+
+**The given application, `oidc_app.py`** (standard library and `python3-jwcrypto`): a small web application whose users
+sign in at a provider, configured by an INI file (its docstring lists the settings). `/me` answers who is signed in,
+`/api/me` the same for a program that sends an ID token. The user reads a short message, the reason of a failure goes to
+the journal. Its settings `check_…` switch one protection off each: a troubleshooting question can give points for the
+service, and one more for the protections still there.
+
+Measured with LemonLDAP::NG 2.21.2, mod_auth_openidc 2.4.17 and mod_auth_mellon 0.19.1 (Kathara, Podman and kathara-kvm,
+2026-12-27): a client registered by the command line has no signature algorithm, and the token endpoint answers
+`server_error` until `oidcRPMetaDataOptionsIDTokenSignAlg` is set; the claims ignore the scopes unless
+`oidcServiceIgnoreScopeForClaims` is 0; a wrong PKCE verifier uses the code up; two portals of one domain need two names
+of cookie (`cookieName`); a portal reads a new configuration a second or two after it was written: a state that ends
+with one restarts Apache; mod_auth_openidc answers 401 to a user whose claim is refused (403 with
+`AuthzSendForbiddenOnFailure on`), mod_auth_mellon 403; without `MellonUser` the login is a random identifier; Debian's
+Firefox reads `/etc/firefox/policies`, not `/etc/firefox-esr/policies`; a provider uses 170 MiB, an Apache client 60 to
+190. Example: `lab/sre/_DRAFT_dummy/sso.py`.
 
 ### NTP and chrony helpers (from `/opt/sre/lib/ntp.py` and `/opt/sre/lib/ntp_probe.py`)
 
@@ -3420,9 +3552,9 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `eval_interval_without_exam_mode` | `int` | `0` | Auto-eval interval in seconds when no exam is configured. `0` disables periodic evaluation |
+| `eval_interval_without_exam_mode` | `int` | `params.default_eval_interval_without_exam_mode` (`60`) | Auto-eval interval in seconds when no exam is configured. `0` disables periodic evaluation |
 | `eval_before_exit` | `bool` | `False` | If `True`, run a final evaluation when the student closes the project |
-| `use_numerical_marks` | `bool` | `params.use_numerical_marks_by_default` (`True`) | If `False`, the lab reports `OK` / `MEH` / `FAIL` letters instead of numeric scores |
+| `use_numerical_marks` | `bool` | `params.use_numerical_marks_by_default` (`True`) | If `False`, the overall mark of the lab is a letter, from `A+` to `F`, instead of a number out of `maximum_mark` |
 | `display_marks_in_auto_evaluations` | `bool` | `params.display_marks_in_auto_evaluations_by_default` (`False`) | If `False`, the numeric mark is hidden from students during automatic (periodic) evaluations even when `use_numerical_marks=True` |
 | `maximum_mark` | `int` \| `float` | `params.default_maximum_mark` (`20`) | Upper bound used when normalizing the lab's total grade |
 
@@ -3432,9 +3564,8 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 |-----------|------|---------|-------------|
 | `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs`. An entry ending with `@@@day` (`"/net/archives/r306@@@day"`) gets one subdirectory per day, as in `params.py`; `@@@daystart` takes the day the project started, `@@@start` adds one subdirectory per running project (`"/net/archives/r306@@@daystart@@@start"`): see [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch) and the section after it |
 | `files_to_save_in_archives` | `list[str]` | `[]` | Name patterns (`"*"`, `"*.pcap"`) of the files copied into each evaluation archive (under the `files` key), among the files the project keeps on the host (`.private/files/`). A file of a machine or of the shared directory is not there by itself: a state copies it with `cp_to_host()`. See [Files a re-evaluation needs](#files-a-re-evaluation-needs) |
-| `record_sessions` | `bool` \| `None` | `None` | Override whether terminal sessions opened from the GUI are recorded (asciinema). `None` defers to the global / exam setting |
-| `save_records_dir` | `list[str]` | `[]` | Extra directories to write session-record archives (`.tar.gz`) to during an exam, in addition to `params.save_records_dir` (`/var/lib/sre/archives`). Read by `sre save-records` and by the automatic save loop during `eval-exam` |
-| `save_record_interval_during_exams` | `int` | `params.default_save_record_interval_during_exams` (`60`) | Minimum delay in seconds between two automatic session-record saves for the same project during an exam. Set to `0` to disable automatic saving for this lab |
+| `record_sessions` | `bool` | `False` | If `True`, the terminal sessions opened from the GUI are recorded (asciinema) outside an exam. During an exam this attribute is not read: the setting of the exam decides (`record_sessions` of [`exam.json`](exam-reference.md)) |
+| `save_record_interval_during_exams` | `int` | `params.default_save_record_interval_during_exams` (`60`) | Minimum delay in seconds between two automatic session-record saves for the same project during an exam; the `.tar.gz` files are written in the directories of the evaluation archives (`params.archive_dirs` and the `archive_dirs` of the lab). Set to `0` to disable automatic saving for this lab |
 
 ### State machine and flavors
 
@@ -3461,7 +3592,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `shared_path` | `bool` | `False` | Create `/home/sre/{running_lab_name}/` (mode `0o777`) and bind-mount it into each container for file exchange between host and containers |
-| `export_kathara_project` | `bool` | `True` | If `False`, disable **File → Export Kathara Project** in the GUI and refuse `sre export` for this lab. The exported project never holds the `hidden` machines; when one of them is part of the network the students work on (a router they do not see), the exported lab lacks it |
+| `export_kathara_project` | `bool` | not set | `True` enables **File → Export Kathara Project** in the GUI; `False` disables it and refuses `sre export` for this lab. A lab that does not set it has the entry of the GUI disabled, while `sre export` accepts it. The exported project never holds the `hidden` machines; when one of them is part of the network the students work on (a router they do not see), the exported lab lacks it |
 | `export_schema_pdf` | `bool` | `True` | If `False`, disable **File → Export Schema to PDF** in the GUI: the drawing of the *Schema* tab (the visible machines only, with the tab's lines / spacing / order / icons settings) written to a PDF by graphviz. See [Exporting a project](gui.md#exporting-a-project) |
 | `allow_save_restore` | `bool` | `False` | If `True`, students may save a running project to a file (**File → Save Project**, `sre save`) and restore it later as a new instance (**File → Restore Project**, `sre restore`); on the web site, when it has the saved projects, the project page gets its **Save Project** button and the saves are kept by the pool hosts (see *Saved projects* in [Web front-end](web.md)). Both lab pickers mark such a lab with the word *save* when their **Details** button is pressed, once `sre make-titles` has been run on its directory (see *The details of a lab* above). The save file holds `data.json` and `.private/files` — in clear unless `save_key` is set — so enable it only for labs whose `Data` holds nothing the student must not read, or set `save_key`. Without `save_key` the student may also **change** them before restoring: the restored project is built from that `Data` and those host files. A lab that uses them in what it does on the host (`host_cmd()`, `host_callback()`, `cp_from_host()` of a file of its host directory, `test_host()`) must therefore set `save_key`: `sre check` refuses it otherwise. What a file says of the machines is checked with or without a key: a file a student gives brings no image of its own (whole images are refused, and each machine is restored on an image of the repository the lab gives it; see `sre restore` in the [CLI Reference](cli.md)) |
 | `allow_local_save_restore` | `bool` | `True` | Only read with `allow_save_restore = True`. If `False`, the lab is saved and restored through the saved projects of the web site only (the web site, and **File → Save Project** / **Restore Project** of the GUI on a workstation that has them: `sre save --store`, `sre restore --store`): a student neither saves it to a file nor restores it from one, so they never hold a save file they could change or pass on. `sre check` then accepts a lab that works on the host without `save_key`. On a workstation without saved projects such a lab is not saved at all. Privileged callers (`sre save -o`, `sre restore <file>` as root) are not concerned |
@@ -3590,9 +3721,15 @@ Everything a student can open comes from one tree, `/opt/sre/lab/` (`params.lab_
 
 The name of a lab is its path relative to the tree, with the `.py` of a file lab: it is what `sre start`, `sre set-exam --labs` and the web API take, and what the running lab name carries. The shipped labs live in `lab/sre/` (a symbolic link to `/usr/share/sysreseval/lab` on a Debian install: links to directories are followed); `sre update` replaces that directory and leaves the others alone.
 
+**Symbolic links.** A link to a lab file, to a directory lab or to a directory of labs is followed, and a lab is listed under **each name that leads to it**: a course directory holds links to the labs it uses (`s4/dhcp.py -> ../sre/dhcp.py`), or to a whole directory of them (`s4/routing -> ../sre/routing`), and the labs are in the list in both places. Each name is a lab of its own for `sre start` and for the `titles.json` of the directory it is named in; a project carries the name it was started under. The one link that is not followed leads back to the directory it is in or to a directory above it, which would never end.
+
+Directories that link to **each other** multiply the names, since every chain of links that does not come back is a path: eight directories that each link to the seven others are 109 600 of them. Beyond 100 000 directories walked, `sre list` and every command that looks a lab up by its name end with `'<directory>' has more than 100000 directories once its symbolic links are followed: look for directories that link to each other`. A tree of courses has a few hundred.
+
 ### Exam-only labs
 
-A lab whose name, or the name of any directory above it, contains `_EXAM_`, `_OLD_`, `_DRAFT_`, `_TESTS_` or `_HIDDEN_` (`params.exam_only_affix`) is left out of `sre list` and of both pickers, and the directory is not even walked. It stays usable by the privileged commands (`sre start s4/ssh_EXAM_final.py`, `sre check`) and by `sre set-exam --labs`, which is how an exam lab stays invisible until the exam starts, and how a draft stays out of the students' sight: see [Exam-only labs](exam.md#exam-only-labs).
+A lab whose name, or the name of any directory above it, contains `_EXAM_`, `_OLD_`, `_DRAFT_`, `_TESTS_` or `_HIDDEN_` (`params.exam_only_affix`) is left out of `sre list` and of both pickers, and the directory is not even walked. It stays usable by the privileged commands (`sre start s4/ssh_EXAM_final.py`, `sre check`), by the instructors of the host (`admin_uids` / `admin_gids`) and by `sre set-exam --labs`, which is how an exam lab stays invisible until the exam starts, and how a draft stays out of the students' sight: see [Exam-only labs](exam.md#exam-only-labs). A student does not start such a lab by its name either: `sre start` and `sre restore` answer them that the lab does not exist (*A hidden lab* in [CLI](cli.md)).
+
+A link whose name is not hidden, to a hidden lab or to a hidden directory, is listed: the students are given the lab under the name of the link (`s4/this_week -> _EXAM_final` lists `s4/this_week/paper.py`), and the hidden name stays refused to them. The full list, the one of the privileged callers, of the instructors of the host and of `sre set-exam --labs`, holds both names.
 
 ### Titles: `sre make-titles` and `titles.json`
 
@@ -3833,7 +3970,7 @@ def adjust_parameters(context):
 | `flavor` | The flavor the `titles.json` gives the lab (the name of a preset or a table), else `None` |
 | `module` | The module of the lab, to read anything else in it |
 
-Anything else is the script's to find: a list of logins in a file beside it, the groups of the user in the directory of the site, the day of the week. The role and the groups of a user of the web site are not given.
+Anything else is the script's to find: a list of logins in a file beside it, the groups of the user in the directory of the site, the day of the week. `lab/sre/_HIDDEN_tools/hints_by_year.py` is a complete example, which reads the year of the student in an LDAP directory: see [In a script run when a project starts](features.md#in-a-script-run-when-a-project-starts). The role and the groups of a user of the web site are not given.
 
 The function returns `None` (or `{}`): nothing adjusted, or a table. Its keys are the attributes that [`"@attributes"`](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes) accepts, each with a value of the same kind (`adjust_parameters` itself excepted), and `"flavor"`: the name of a preset of the `Flavor` class of the lab or a table of field values, as an entry of `"@flavors"`. Any other key, and a value of another kind, is a fault.
 

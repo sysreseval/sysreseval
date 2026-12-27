@@ -246,6 +246,14 @@
 <li class="toctree-l3"><a class="reference internal" href="#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
 </ul>
 </li>
+<li class="toctree-l2"><a class="reference internal" href="#the-attributes-of-a-lab">The attributes of a lab</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#in-the-lab-file">In the lab file</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#in-the-titles-json-of-a-directory">In the <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> of a directory</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#in-a-script-run-when-a-project-starts">In a script run when a project starts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#the-attributes-that-can-be-changed-in-the-three-places">The attributes that can be changed in the three places</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#the-attributes-of-the-lab-file-only">The attributes of the lab file only</a></li>
+</ul>
+</li>
 </ul>
 </li>
 <li class="toctree-l1"><a class="reference internal" href="web.html">Web portal</a><ul>
@@ -356,6 +364,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-hosting-helpers-from-opt-sre-lib-web-hosting-py">Web hosting helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_hosting.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mariadb-helpers-from-opt-sre-lib-mariadb-py">MariaDB helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mariadb.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#file-services-helpers-from-opt-sre-lib-samba-py-opt-sre-lib-ftp-py-and-opt-sre-lib-pxe-py">File services helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ftp.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pxe.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#active-directory-helpers-from-opt-sre-lib-samba-ad-py-and-opt-sre-lib-ad-probe-py">Active Directory helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba_ad.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ad_probe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vrrp-keepalived-helpers-from-opt-sre-lib-vrrp-py">VRRP / keepalived helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vrrp.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#voip-helpers-from-opt-sre-lib-voip-py">VoIP helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/voip.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#aaa-helpers-from-opt-sre-lib-radius-py-opt-sre-lib-dot1x-py-opt-sre-lib-kerberos-py">AAA helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/radius.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/dot1x.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/kerberos.py</span></code>)</a></li>
@@ -383,6 +392,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#bgp-operations-helpers-from-opt-sre-lib-frr-py">BGP operations helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#suricata-and-fail2ban-helpers-from-opt-sre-lib-suricata-py-and-opt-sre-lib-fail2ban-py">Suricata and fail2ban helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/suricata.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/fail2ban.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-attack-helpers-from-opt-sre-lib-web-attacks-py">Web-attack helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_attacks.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-access-control-helpers-from-opt-sre-lib-web-access-py-web-access-probe-py-and-support-desk-py">Web access-control helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_access.py</span></code>, <code class="docutils literal notranslate"><span class="pre">web_access_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">support_desk.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#zeek-and-cowrie-helpers-from-opt-sre-lib-zeek-py-opt-sre-lib-cowrie-py-and-opt-sre-lib-incident-pcap-py">Zeek and Cowrie helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/zeek.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/cowrie.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/incident_pcap.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ansible-helpers-from-opt-sre-lib-ansible-helpers-py-and-opt-sre-lib-ansible-trace-py">Ansible helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ansible_helpers.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ansible_trace.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vagrant-helpers-from-opt-sre-lib-vagrant-helpers-py">Vagrant helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vagrant_helpers.py</span></code>)</a></li>
@@ -394,6 +404,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ci-cd-helpers-from-opt-sre-lib-forgejo-py-and-opt-sre-lib-forgejo-tool-py">CI/CD helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo_tool.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#opentofu-helpers-from-opt-sre-lib-tofu-helpers-py">OpenTofu helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/tofu_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#openbao-helpers-from-opt-sre-lib-bao-helpers-py-opt-sre-lib-bao-probe-py-and-opt-sre-lib-bao-app-py">OpenBao helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_helpers.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_app.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#single-sign-on-helpers-from-opt-sre-lib-oidc-py-opt-sre-lib-oidc-probe-py-and-opt-sre-lib-oidc-app-py">Single sign-on helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/oidc.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/oidc_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/oidc_app.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ntp-and-chrony-helpers-from-opt-sre-lib-ntp-py-and-opt-sre-lib-ntp-probe-py">NTP and chrony helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ntp.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ntp_probe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#process-journal-helpers-from-opt-sre-lib-proc-journal-py">Process journal helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/proc_journal.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#nmap-helpers-from-opt-sre-lib-nmap-scan-py-and-opt-sre-lib-asset-service-py">nmap helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/nmap_scan.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/asset_service.py</span></code>)</a></li>
@@ -683,8 +694,8 @@
           <section id="features">
 <h1>Features<a class="headerlink" href="#features" title="Link to this heading">¶</a></h1>
 <p>This page presents, use by use, what the labs offer beyond their questions and their evaluation:
-the hints and what they may cost, the ways several students can work on one project, and how an
-instructor organises the list of labs. It says what each feature does and when to choose it; the
+the hints and what they may cost, the ways several students can work on one project, how an
+instructor organises the list of labs, and the attributes that change how a lab behaves. It says what each feature does and when to choose it; the
 details are in the reference pages it links to.</p>
 <section id="hints-and-penalty-hints">
 <h2>Hints and penalty hints<a class="headerlink" href="#hints-and-penalty-hints" title="Link to this heading">¶</a></h2>
@@ -799,8 +810,9 @@ anything else the script looks at:</p>
 <p>What the script answers holds for the whole life of the project and is recorded in each of its
 archives, so every grade can be read with the conditions it was obtained under; the students are not
 told. <code class="docutils literal notranslate"><span class="pre">max_hint_level</span></code> is also an attribute of its own: <code class="docutils literal notranslate"><span class="pre">max_hint_level</span> <span class="pre">=</span> <span class="pre">1</span></code> in a lab file or a
-<code class="docutils literal notranslate"><span class="pre">titles.json</span></code> offers the first level of each question and no other. See
-<a class="reference internal" href="lab-authoring.html#parameters-adjusted-at-the-start-of-a-project-adjust-parameters"><span class="std std-ref">Parameters adjusted at the start of a project</span></a>.</p>
+<code class="docutils literal notranslate"><span class="pre">titles.json</span></code> offers the first level of each question and no other. A complete script, which gives the
+levels of the hints by year of study, is described in
+<a class="reference internal" href="#in-a-script-run-when-a-project-starts">In a script run when a project starts</a> below.</p>
 </section>
 <section id="a-lab-started-twice">
 <h3>A lab started twice<a class="headerlink" href="#a-lab-started-twice" title="Link to this heading">¶</a></h3>
@@ -1027,6 +1039,9 @@ listed. Three things, all in the tree itself, decide what the students see of it
 </div>
 <p>Make your own directories beside <code class="docutils literal notranslate"><span class="pre">sre/</span></code>, not in it: <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">update</span></code> replaces that one, its <code class="docutils literal notranslate"><span class="pre">titles.json</span></code>
 included.</p>
+<p>A course directory holds links to the labs it uses, as <code class="docutils literal notranslate"><span class="pre">s4/</span></code> above, or a link to a whole directory of
+labs (<code class="docutils literal notranslate"><span class="pre">s4/routing</span> <span class="pre">-&gt;</span> <span class="pre">../sre/routing</span></code>): a lab is listed under each name that leads to it, with the
+titles and the rules of the directory it is named in.</p>
 <section id="hidden-labs-and-directories">
 <h3>Hidden labs and directories<a class="headerlink" href="#hidden-labs-and-directories" title="Link to this heading">¶</a></h3>
 <p>A lab is left out of the list when its name, or the name of a directory above it, contains <code class="docutils literal notranslate"><span class="pre">_HIDDEN_</span></code>,
@@ -1040,11 +1055,17 @@ accept hidden labs.</p></li>
 <li><p><strong>A Python file that is no lab</strong>, such as the script of <em>Other rules for some students</em> above, would
 be listed like one: put it in a hidden directory.</p></li>
 </ul>
-<p>Root starts and checks a hidden lab by its name (<code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">start</span></code>, <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span></code>). On the portal, the
-instructors find the hidden labs on the Open page once <em>Debug mode</em> is chosen.</p>
-<p><strong>Hidden is not locked.</strong> The portal refuses a hidden lab to a student outside an exam, but at a
-workstation a student who knows its exact name can start it from the command line. Give an exam a
-name that cannot be guessed, or copy its file to the hosts shortly before.</p>
+<p><strong>A student does not start a hidden lab, even with its exact name.</strong> The portal refuses it outside an
+exam. At a workstation, <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">start</span></code> answers that the lab does not exist, in the words it has for a
+name that names nothing, so a name cannot be tested; <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">restore</span></code> answers the same to a save file of
+a hidden lab. The one project of a hidden lab a student gets is the one of an exam that names it.</p>
+<p>A link whose name is not hidden shows what it leads to: <code class="docutils literal notranslate"><span class="pre">s4/this_week</span> <span class="pre">-&gt;</span> <span class="pre">_EXAM_final</span></code> puts the labs of
+the hidden directory in the list of the students, under <code class="docutils literal notranslate"><span class="pre">s4/this_week/</span></code>, until the link is removed.
+The hidden name stays refused to them; root, the instructors of the host and an exam use either name.</p>
+<p>Root starts and checks a hidden lab by its name (<code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">start</span></code>, <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span></code>). So do the instructors of
+the host, the users of <code class="docutils literal notranslate"><span class="pre">admin_uids</span></code> and the members of the groups of <code class="docutils literal notranslate"><span class="pre">admin_gids</span></code> in <code class="docutils literal notranslate"><span class="pre">params.py</span></code>,
+from a terminal (<code class="docutils literal notranslate"><span class="pre">sre-wrapper</span> <span class="pre">start</span> <span class="pre">&lt;name&gt;</span></code>): the <em>Open project</em> dialog lists no hidden lab. On the
+portal, the instructors find the hidden labs on the Open page once <em>Debug mode</em> is chosen.</p>
 </section>
 <section id="titles-order-and-groups-titles-json">
 <h3>Titles, order and groups: <code class="docutils literal notranslate"><span class="pre">titles.json</span></code><a class="headerlink" href="#titles-order-and-groups-titles-json" title="Link to this heading">¶</a></h3>
@@ -1109,6 +1130,8 @@ what the directory changes for that lab.</p></li>
 <p>Four examples are in the source repository, under
 <code class="docutils literal notranslate"><span class="pre">lab/sre/_HIDDEN_same_labs_with_different_attributes/</span></code>: the shipped labs without hints, with points,
 with points and hints that cost, and with points and the first hint only, which costs too.</p>
+<p>The attributes that can be written there, with their values, are listed in
+<a class="reference internal" href="#the-attributes-of-a-lab">The attributes of a lab</a> below.</p>
 </section>
 <section id="a-text-for-a-directory-readme-md">
 <h3>A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code><a class="headerlink" href="#a-text-for-a-directory-readme-md" title="Link to this heading">¶</a></h3>
@@ -1127,6 +1150,431 @@ that is a file of the directory is not shown.</p></li>
 <a class="reference internal" href="lab-authoring.html#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes"><span class="std std-ref">the attributes that can be changed</span></a>
 and <a class="reference internal" href="lab-authoring.html#a-text-for-a-directory-readme-md"><span class="std std-ref">the README files</span></a>; the command is in the
 <a class="reference internal" href="cli.html"><span class="std std-doc">CLI reference</span></a>.</p>
+</section>
+</section>
+<section id="the-attributes-of-a-lab">
+<h2>The attributes of a lab<a class="headerlink" href="#the-attributes-of-a-lab" title="Link to this heading">¶</a></h2>
+<p>An <strong>attribute</strong> is a setting of a lab that is not part of its subject: whether the students evaluate
+themselves, what a hint costs, how often the project is evaluated. The author of the lab gives it a value
+in the lab file, and an instructor can give another one without touching that file, for a directory of labs
+or for some students:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Where</p></th>
+<th class="head"><p>For whom</p></th>
+<th class="head"><p>Read</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>The lab file</strong></p></td>
+<td><p>every project of the lab</p></td>
+<td><p>by every command: a running project follows a change from its next evaluation on</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>The <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></strong> of a directory</p></td>
+<td><p>the labs listed in that directory, one or all</p></td>
+<td><p>the same</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>A script</strong> named by either of them</p></td>
+<td><p>one project, by its user, the date, the host…</p></td>
+<td><p>once, when the project starts: its answer holds until the project is closed</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Each one wins over the ones above it: what the script does not set comes from the <code class="docutils literal notranslate"><span class="pre">titles.json</span></code>, and what
+that file does not set comes from the lab file. An attribute set nowhere has its default value.</p>
+<p>Take the lab file for what is true of the lab wherever it is used, the <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> for a course or a
+group of labs, and the script when students of the same course need different rules.</p>
+<section id="in-the-lab-file">
+<h3>In the lab file<a class="headerlink" href="#in-the-lab-file" title="Link to this heading">¶</a></h3>
+<p>One line at the top level of the file, in Python:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">allow_self_grade</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="n">delay_between_self_grade</span> <span class="o">=</span> <span class="mi">60</span>
+<span class="n">hint_penalties</span> <span class="o">=</span> <span class="p">[</span><span class="s2">&quot;20%&quot;</span><span class="p">,</span> <span class="s2">&quot;35%&quot;</span><span class="p">,</span> <span class="s2">&quot;50%&quot;</span><span class="p">]</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span> <span class="pre">&lt;lab&gt;</span></code> verifies the attributes of the hints and a few others, not all of them: a wrong value may
+go unnoticed there, while every value of the two other places is verified. The labs of <code class="docutils literal notranslate"><span class="pre">lab/sre/</span></code> are
+replaced by <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">update</span></code>: change the attributes of a shipped lab with one of the two other ways.</p>
+</section>
+<section id="in-the-titles-json-of-a-directory">
+<h3>In the <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> of a directory<a class="headerlink" href="#in-the-titles-json-of-a-directory" title="Link to this heading">¶</a></h3>
+<p>Under <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code>, in JSON (<code class="docutils literal notranslate"><span class="pre">true</span></code> and <code class="docutils literal notranslate"><span class="pre">false</span></code> without capitals), for one lab or for all with <code class="docutils literal notranslate"><span class="pre">&quot;*&quot;</span></code>:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
+<span class="w">  </span><span class="nt">&quot;@attributes&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
+<span class="w">    </span><span class="nt">&quot;*&quot;</span><span class="p">:</span><span class="w">       </span><span class="p">{</span><span class="nt">&quot;no_mark_on_self_grade&quot;</span><span class="p">:</span><span class="w"> </span><span class="kc">false</span><span class="p">,</span><span class="w"> </span><span class="nt">&quot;hint_penalties&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">&quot;20%&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;35%&quot;</span><span class="p">,</span><span class="w"> </span><span class="s2">&quot;50%&quot;</span><span class="p">]},</span>
+<span class="w">    </span><span class="nt">&quot;dhcp.py&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;max_hint_level&quot;</span><span class="p">:</span><span class="w"> </span><span class="mi">1</span><span class="p">}</span>
+<span class="w">  </span><span class="p">}</span>
+<span class="p">}</span>
+</pre></div>
+</div>
+<p>What one lab says wins over <code class="docutils literal notranslate"><span class="pre">&quot;*&quot;</span></code>. How to give the same labs two sets of rules, and what happens with a
+mistake, is in <a class="reference internal" href="#other-rules-for-the-labs-of-a-directory-attributes">Other rules for the labs of a directory</a>
+above.</p>
+</section>
+<section id="in-a-script-run-when-a-project-starts">
+<h3>In a script run when a project starts<a class="headerlink" href="#in-a-script-run-when-a-project-starts" title="Link to this heading">¶</a></h3>
+<p>The attribute <code class="docutils literal notranslate"><span class="pre">adjust_parameters</span></code> names a Python script, in the lab file or, as here, in a <code class="docutils literal notranslate"><span class="pre">titles.json</span></code>:</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">&quot;@attributes&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;*&quot;</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="nt">&quot;adjust_parameters&quot;</span><span class="p">:</span><span class="w"> </span><span class="s2">&quot;../_HIDDEN_tools/hints_by_year.py&quot;</span><span class="p">}}}</span>
+</pre></div>
+</div>
+<p>The path is relative to the directory of the file that names it. The script defines one function, which is
+told about the project that starts (<code class="docutils literal notranslate"><span class="pre">context.user</span></code> is the login) and returns the attributes to change, or
+<code class="docutils literal notranslate"><span class="pre">None</span></code> to change nothing.</p>
+<p><strong>An example is shipped</strong>, <code class="docutils literal notranslate"><span class="pre">lab/sre/_HIDDEN_tools/hints_by_year.py</span></code>: the students of the first year are
+offered the first two levels of the hints, those of the second year the first level alone. The year is read
+in the LDAP directory of the site, in the <code class="docutils literal notranslate"><span class="pre">departmentNumber</span></code> of the student (<code class="docutils literal notranslate"><span class="pre">1A</span></code>, <code class="docutils literal notranslate"><span class="pre">1B</span></code>… in the first year,
+<code class="docutils literal notranslate"><span class="pre">2A</span></code>, <code class="docutils literal notranslate"><span class="pre">2B</span></code>… in the second):</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">MAX_HINT_LEVELS</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="p">(</span><span class="sa">r</span><span class="s2">&quot;1.&quot;</span><span class="p">,</span> <span class="mi">2</span><span class="p">),</span>             <span class="c1"># first year</span>
+    <span class="p">(</span><span class="sa">r</span><span class="s2">&quot;2.&quot;</span><span class="p">,</span> <span class="mi">1</span><span class="p">),</span>             <span class="c1"># second year</span>
+<span class="p">]</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">adjust_parameters</span><span class="p">(</span><span class="n">context</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">context</span><span class="o">.</span><span class="n">privileged</span> <span class="ow">or</span> <span class="n">context</span><span class="o">.</span><span class="n">debug_project</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>                                 <span class="c1"># an instructor&#39;s project: the lab as it is</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">department</span> <span class="o">=</span> <span class="n">department_of</span><span class="p">(</span><span class="n">context</span><span class="o">.</span><span class="n">user</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">LDAPException</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>                                 <span class="c1"># no answer: the lab as it is</span>
+    <span class="k">for</span> <span class="n">beginning</span><span class="p">,</span> <span class="n">level</span> <span class="ow">in</span> <span class="n">MAX_HINT_LEVELS</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">re</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="n">beginning</span><span class="p">,</span> <span class="n">department</span><span class="p">):</span>
+            <span class="k">return</span> <span class="p">{</span><span class="s2">&quot;max_hint_level&quot;</span><span class="p">:</span> <span class="n">level</span><span class="p">}</span>
+    <span class="k">return</span> <span class="kc">None</span>                                     <span class="c1"># neither year: the lab as it is</span>
+</pre></div>
+</div>
+<p>To use it:</p>
+<ol class="arabic simple">
+<li><p>Copy the file to a hidden directory of your own, such as <code class="docutils literal notranslate"><span class="pre">/opt/sre/lab/_HIDDEN_tools/</span></code>: <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">update</span></code>
+replaces <code class="docutils literal notranslate"><span class="pre">lab/sre/</span></code>, and a script in a directory that is not hidden is listed as a lab.</p></li>
+<li><p>Write the server and the search base of your directory at the top of the copy (<code class="docutils literal notranslate"><span class="pre">LDAP_URI</span></code>,
+<code class="docutils literal notranslate"><span class="pre">SEARCH_BASE</span></code>). Every host that starts projects must reach that server and have the Python library
+<code class="docutils literal notranslate"><span class="pre">ldap3</span></code> (<code class="docutils literal notranslate"><span class="pre">python3-ldap3</span></code> with the Debian packages; a checkout has it in its <code class="docutils literal notranslate"><span class="pre">venv</span></code>).</p></li>
+<li><p>Name the copy in the <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> of the directory of the labs, as above.</p></li>
+<li><p>Try it with a student of each year:</p></li>
+</ol>
+<div class="highlight-console notranslate"><div class="highlight"><pre><span></span><span class="gp">$ </span>sre<span class="w"> </span>check<span class="w"> </span>/opt/sre/lab/s4/dhcp.py<span class="w"> </span>--for-user<span class="w"> </span>alice<span class="w"> </span>--for-user<span class="w"> </span>bob
+<span class="go">  ok  adjust_parameters, for the student &#39;alice&#39;: max_hint_level=2</span>
+<span class="go">  ok  adjust_parameters, for the student &#39;bob&#39;: max_hint_level=1</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">nothing</span> <span class="pre">adjusted</span></code> for a student of either year means that the directory was not reached, or gives no such
+<code class="docutils literal notranslate"><span class="pre">departmentNumber</span></code> for that login. While the directory does not answer, the projects start as if there were
+no script, with every level of the hints. For fewer levels then, write the one to fall back on beside the
+script, <code class="docutils literal notranslate"><span class="pre">&quot;max_hint_level&quot;:</span> <span class="pre">1</span></code>: what the script answers wins over it, and everybody the script says nothing
+about gets it.</p>
+<p>A script can also choose the variant of the lab, with the key <code class="docutils literal notranslate"><span class="pre">&quot;flavor&quot;</span></code>. A script that fails, or that
+returns something <code class="docutils literal notranslate"><span class="pre">sre</span></code> does not know, refuses the start: no project runs with rules nobody chose. What it
+is told, and the rest of the rules, is in
+<a class="reference internal" href="lab-authoring.html#parameters-adjusted-at-the-start-of-a-project-adjust-parameters"><span class="std std-ref">Parameters adjusted at the start of a project</span></a>.</p>
+</section>
+<section id="the-attributes-that-can-be-changed-in-the-three-places">
+<h3>The attributes that can be changed in the three places<a class="headerlink" href="#the-attributes-that-can-be-changed-in-the-three-places" title="Link to this heading">¶</a></h3>
+<p>The values are written here as in a lab file.</p>
+<p><strong>Hints</strong> (<a class="reference internal" href="#hints-and-penalty-hints">Hints and penalty hints</a>)</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Attribute</p></th>
+<th class="head"><p>Value</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">no_hints</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: the hints of the lab are ignored, no student is offered one</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">max_hint_level</span></code></p></td>
+<td><p>a whole number</p></td>
+<td><p>every level</p></td>
+<td><p>The highest level offered for each question; <code class="docutils literal notranslate"><span class="pre">0</span></code>: none</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">hint_penalties</span></code></p></td>
+<td><p>a list, or <code class="docutils literal notranslate"><span class="pre">{&quot;self&quot;:</span> <span class="pre">[…],</span> <span class="pre">&quot;exo&quot;:</span> <span class="pre">[…]}</span></code></p></td>
+<td><p>free</p></td>
+<td><p>What the hints cost, one value per level: <code class="docutils literal notranslate"><span class="pre">[&quot;20%&quot;,</span> <span class="pre">&quot;35%&quot;]</span></code> of the points obtained, or points <code class="docutils literal notranslate"><span class="pre">[0.5,</span> <span class="pre">1]</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">hint_penalties_by_order</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: a graded element that names no question takes the questions written just before it</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">hint_transfer_period</span></code></p></td>
+<td><p>seconds, <code class="docutils literal notranslate"><span class="pre">&quot;30m&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;4h&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;2d&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;infinity&quot;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;4h&quot;</span></code></p></td>
+<td><p>How far back a new project takes over the hints of the student’s other projects of the lab; <code class="docutils literal notranslate"><span class="pre">0</span></code>: never</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Self-evaluations</strong></p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Attribute</p></th>
+<th class="head"><p>Value</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">allow_self_grade</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p>The students may start an evaluation of their project</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">delay_between_self_grade</span></code></p></td>
+<td><p>seconds</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">0</span></code></p></td>
+<td><p>The time to wait between two self-evaluations</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">max_self_grades_in_exam</span></code></p></td>
+<td><p>a whole number</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">0</span></code></p></td>
+<td><p>How many self-evaluations a student has during an exam, whatever <code class="docutils literal notranslate"><span class="pre">allow_self_grade</span></code> says</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">no_mark_on_self_grade</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: a self-evaluation shows OK / MEH / FAIL in place of the points</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">hide_potential_penalty_grades_in_self_grade</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: a self-evaluation leaves out the elements worth 0 out of 0 (the penalties that do not apply)</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Marks</strong></p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Attribute</p></th>
+<th class="head"><p>Value</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">maximum_mark</span></code></p></td>
+<td><p>a number above 0</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">20</span></code></p></td>
+<td><p>What the overall mark is out of</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">use_numerical_marks</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code>: the overall mark is a letter, from A+ to F</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">display_marks_in_auto_evaluations</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: the students see the overall mark too, not only the points of each element</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>Automatic evaluations and archives</strong></p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Attribute</p></th>
+<th class="head"><p>Value</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">eval_interval_without_exam_mode</span></code></p></td>
+<td><p>seconds</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">60</span></code></p></td>
+<td><p>The time between two automatic evaluations outside an exam; <code class="docutils literal notranslate"><span class="pre">0</span></code>: none</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">eval_before_exit</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: a last evaluation when the student closes the project</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">archive_dirs</span></code></p></td>
+<td><p>a list of directories</p></td>
+<td><p>none</p></td>
+<td><p>Where the archives of the evaluations are also written, besides the directories of the site</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>What the students can do</strong></p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Attribute</p></th>
+<th class="head"><p>Value</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">allow_user_states</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p>The students may apply the configurations the lab opens to them</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">flavor_form_at_startup</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: the variant of the lab is asked in a form when it starts</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">show_link_states</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
+<td><p>The Networks tab tells the students which links are up</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">disable_local_run</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: the students start the lab from the web site only</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">export_kathara_project</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p>not set</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: <em>Export Kathara Project</em> of the GUI is offered; <code class="docutils literal notranslate"><span class="pre">False</span></code>: <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">export</span></code> is refused too</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">export_schema_pdf</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code> / <code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code>: <em>Export Schema to PDF</em> of the GUI is not offered</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p><strong>The script</strong></p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Attribute</p></th>
+<th class="head"><p>Value</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">adjust_parameters</span></code></p></td>
+<td><p>the path of a <code class="docutils literal notranslate"><span class="pre">.py</span></code> file</p></td>
+<td><p>none</p></td>
+<td><p>The script above. In a <code class="docutils literal notranslate"><span class="pre">titles.json</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;&quot;</span></code> means no script for a lab whose file names one. A script does not return this one</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+<section id="the-attributes-of-the-lab-file-only">
+<h3>The attributes of the lab file only<a class="headerlink" href="#the-attributes-of-the-lab-file-only" title="Link to this heading">¶</a></h3>
+<p>These say how the lab is built, and are refused in a <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> and in the answer of a script.</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Attribute</p></th>
+<th class="head"><p>Default</p></th>
+<th class="head"><p>What it does</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">title</span></code></p></td>
+<td><p>the file name</p></td>
+<td><p>The title of the lab, in one or several languages. The title shown in the list is the one of the <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">default_language</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;en&quot;</span></code></p></td>
+<td><p>The language the texts of the lab are written in first</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">default_image</span></code></p></td>
+<td><p>the one of the site</p></td>
+<td><p>The image of the machines that name none</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ipv6</span></code></p></td>
+<td><p>off</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: IPv6 is enabled in every machine</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">container_engines</span></code></p></td>
+<td><p>every engine</p></td>
+<td><p>The container engines the lab runs with</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">cables_required</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: the lab is refused on a host that cannot make cables with a link state</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">lab_weight</span></code></p></td>
+<td><p>the sum of its machines</p></td>
+<td><p>The weight of the lab in the load of a host of the web portal</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">shared_path</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: a directory shared between the host and the machines</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">allow_save_restore</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: the students may save a project and restore it</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">allow_local_save_restore</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code>: they save it in the saved projects of the web portal only, never in a file</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">save_key</span></code></p></td>
+<td><p>none</p></td>
+<td><p>The secret the save files are encrypted with</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">files_to_save_in_archives</span></code></p></td>
+<td><p>none</p></td>
+<td><p>The files copied in each archive, by name (<code class="docutils literal notranslate"><span class="pre">&quot;*.pcap&quot;</span></code>)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">record_sessions</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: the terminals are recorded. During an exam, the exam decides</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">save_record_interval_during_exams</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">60</span></code></p></td>
+<td><p>The seconds between two copies of the recordings during an exam; <code class="docutils literal notranslate"><span class="pre">0</span></code>: none</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">show_nat_network</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code>: the schema leaves out the network of the host</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">host_network_name</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;Internet&quot;</span></code></p></td>
+<td><p>Its name on the schema</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">host_network_color</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;deepskyblue&quot;</span></code></p></td>
+<td><p>Its colour</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">host_network_exploded</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code>: it is drawn once per machine connected to it</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">host_network_edge_relative_length</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">1.0</span></code></p></td>
+<td><p>The length of its links, compared with the others</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">schema_splines</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;curved&quot;</span></code></p></td>
+<td><p>The shape of the lines of the schema (graphviz)</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">schema_overlap</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">&quot;prism&quot;</span></code></p></td>
+<td><p>How the schema keeps its nodes apart (graphviz)</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>Each one is described in full in
+<a class="reference internal" href="lab-authoring.html#module-level-attributes"><span class="std std-ref">Module-level Attributes</span></a>. The variant of a lab is not an
+attribute: a directory sets it with <code class="docutils literal notranslate"><span class="pre">&quot;&#64;flavors&quot;</span></code>, a script with <code class="docutils literal notranslate"><span class="pre">&quot;flavor&quot;</span></code>.</p>
 </section>
 </section>
 </section>
@@ -1208,6 +1656,14 @@ and <a class="reference internal" href="lab-authoring.html#a-text-for-a-director
 <li><a class="reference internal" href="#titles-order-and-groups-titles-json">Titles, order and groups: <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></a></li>
 <li><a class="reference internal" href="#other-rules-for-the-labs-of-a-directory-attributes">Other rules for the labs of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></a></li>
 <li><a class="reference internal" href="#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#the-attributes-of-a-lab">The attributes of a lab</a><ul>
+<li><a class="reference internal" href="#in-the-lab-file">In the lab file</a></li>
+<li><a class="reference internal" href="#in-the-titles-json-of-a-directory">In the <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> of a directory</a></li>
+<li><a class="reference internal" href="#in-a-script-run-when-a-project-starts">In a script run when a project starts</a></li>
+<li><a class="reference internal" href="#the-attributes-that-can-be-changed-in-the-three-places">The attributes that can be changed in the three places</a></li>
+<li><a class="reference internal" href="#the-attributes-of-the-lab-file-only">The attributes of the lab file only</a></li>
 </ul>
 </li>
 </ul>
