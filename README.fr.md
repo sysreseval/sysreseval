@@ -127,7 +127,7 @@ Chaque autre hôte du parc reçoit un agent : `install-web.sh add-host` sur le p
 Un site qui utilise déjà l'interface graphique ajoute le portail de cette façon : ses postes deviennent le parc et gardent leur interface graphique.
 Les paquets Debian sont `sysreseval-web` (le portail) et `sysreseval-agent` (un hôte du parc).
 
-Voir **[Le portail web](https://sysreseval.github.io/sysreseval/html/main/installation.html#the-web-portal)** dans le guide d'installation pour la mise en place, et **[Portail web](https://sysreseval.github.io/sysreseval/html/main/web.html#configuration)** pour la configuration.
+Voir **[Le portail web](https://sysreseval.github.io/sysreseval/html/main/installation.html#the-web-portal)** dans le guide d'installation pour la mise en place, et **[Portail web](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html)** pour la configuration.
 
 ### Configuration post-installation
 
@@ -143,6 +143,6 @@ L'installation pas à pas, l'installation manuelle, les étapes post-installatio
 ## Documentation
 
 - **Utilisation :** [Aperçu](https://sysreseval.github.io/sysreseval/html/main/overview.html) · [Portail web](https://sysreseval.github.io/sysreseval/html/main/web.html) · [Interface graphique](https://sysreseval.github.io/sysreseval/html/main/gui.html)
-- **Examens :** [sur le portail](https://sysreseval.github.io/sysreseval/html/main/web.html#exams) · [sur les postes](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [référence examen](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
+- **Examens :** [sur le portail](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html#exams) · [sur les postes](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [référence examen](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
 - **Écrire des TP :** [Écrire des TP](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [hubs, switchs et VLAN](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [traductions](https://sysreseval.github.io/sysreseval/html/main/translations.html)
 - **Installation et référence :** [Installation & déploiement](https://sysreseval.github.io/sysreseval/html/main/installation.html) · [Référence CLI](https://sysreseval.github.io/sysreseval/html/main/cli.html) · [Runtime & internes](https://sysreseval.github.io/sysreseval/html/main/internals.html)

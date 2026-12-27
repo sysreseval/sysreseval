@@ -123,7 +123,7 @@ Every other pool host gets an agent: `install-web.sh add-host` on the portal, th
 A site that already uses the desktop GUI adds the portal this way: its workstations become the pool and keep their GUI. 
 The Debian packages are `sysreseval-web` (the portal) and `sysreseval-agent` (a pool host).
 
-See **[The web portal](https://sysreseval.github.io/sysreseval/html/main/installation.html#the-web-portal)** in the installation guide for the set-up, and **[Web portal](https://sysreseval.github.io/sysreseval/html/main/web.html#configuration)** for the configuration.
+See **[The web portal](https://sysreseval.github.io/sysreseval/html/main/installation.html#the-web-portal)** in the installation guide for the set-up, and **[Web portal](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html)** for the configuration.
 
 ### Post-install set-up
 
@@ -139,6 +139,6 @@ Full step-by-step setup, manual install, post-install steps and the choice of th
 ## Documentation
 
 - **Using it:** [Overview](https://sysreseval.github.io/sysreseval/html/main/overview.html) · [Web portal](https://sysreseval.github.io/sysreseval/html/main/web.html) · [Desktop GUI](https://sysreseval.github.io/sysreseval/html/main/gui.html)
-- **Exams:** [on the portal](https://sysreseval.github.io/sysreseval/html/main/web.html#exams) · [on the workstations](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [exam reference](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
+- **Exams:** [on the portal](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html#exams) · [on the workstations](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [exam reference](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
 - **Authoring labs:** [Authoring labs](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [hubs, switches and VLANs](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [translations](https://sysreseval.github.io/sysreseval/html/main/translations.html)
 - **Installing and reference:** [Installation & deployment](https://sysreseval.github.io/sysreseval/html/main/installation.html) · [CLI reference](https://sysreseval.github.io/sysreseval/html/main/cli.html) · [Runtime & internals](https://sysreseval.github.io/sysreseval/html/main/internals.html)

@@ -16,6 +16,7 @@ web
 :caption: Installation and Setup
 
 installation
+web-configuration
 ```
 
 ```{toctree}

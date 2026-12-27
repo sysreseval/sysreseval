@@ -244,8 +244,8 @@ Two uses:
 
 During an exam, a student can neither share, join, save nor restore a project.
 
-The details are in [Shared projects](web.md#shared-projects), [Saved projects](web.md#saved-projects)
-and [User groups](web.md#user-groups) for the web portal, in
+The details are in [Shared projects](web-configuration.md#shared-projects), [Saved projects](web-configuration.md#saved-projects)
+and [User groups](web-configuration.md#user-groups) for the web portal, in
 [Saving and restoring a project](gui.md#saving-and-restoring-a-project) for the GUI, and in
 [Module-level Attributes](lab-authoring.md#module-level-attributes) for the lab files.
 

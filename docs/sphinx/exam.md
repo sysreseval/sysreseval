@@ -103,8 +103,8 @@ extra minutes can still be granted —, stopping the exam projects of the machin
 The terminals are recorded unless the box of the exam says otherwise (`record_sessions` of the file).
 The GUI behaves exactly as described here. Do not run `sre set-exam` / `sre del-exam` on a machine
 the web site manages (the file then carries a `web` key naming the exam); a file set by hand is
-never touched by the web site, which reports the machine as refused. See *On the workstations* in
-the [web portal](web.md) page.
+never touched by the web site, which reports the machine as refused. See
+[On the workstations](web-configuration.md#on-the-workstations) in the configuration of the web portal.
 
 The option of the web agent that closes the local projects of a user who logged out
 (`close_local_projects_on_logout` of `agent.toml`) does nothing while `exam.json` exists, whoever
@@ -225,7 +225,7 @@ Output archives appear in `/tmp/regraded/` with the `corrected` prefix. Use `sre
 On a site with the web front-end, add `--update-web` (as root, on the archives under their original names, on the
 pool host that reported these evaluations or on a host that `[archives] update_hosts` of `web.toml` names) so that the
 Archives page of the portal shows the corrected results too: see
-[Re-evaluated archives](web.md#re-evaluated-archives).
+[Re-evaluated archives](web-configuration.md#re-evaluated-archives).
 
 This only works if the corrected project file does not require any **new** command to be run on the virtual machines:
 re-evaluation replays the grading logic against the test output already stored in the archive, so a command that was never

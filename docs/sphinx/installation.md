@@ -348,7 +348,7 @@ archive_dirs = ["/var/lib/sre/archives@@@day"]
 - A project that is still running after midnight has its later archives in the directory of the new day. To keep all the archives of a project in the directory of the day it started, write `@@@daystart` instead (next section).
 - **The files already there stay where they are** and are still read by the web agent (the Watch page, the Archives page of the portal). They may be moved by hand into the directory of the day their name starts with (`20261122143015_….zst` into `2026-11-22/`); nothing asks for it. Taking the suffix away later is another matter: the web agent then reads the directory alone, not its subdirectories, so keep the suffix on a directory that has day subdirectories.
 - `sre watch <directory>` enters the subdirectories as it always did; give it the directory of a day to watch that day alone. `sre sheet`, `sre outline` and `sre re-eval` take `-r` to enter them, or the directory of a day.
-- The web site needs nothing more (see [Web front-end](web.md)): the agent of each host reads its directories by day and lists only the days it needs, and `[archives] directory` of the portal finds a file in the directory of its day as anywhere else.
+- The web site needs nothing more (see [The archives of the evaluations](web-configuration.md#the-archives-of-the-evaluations)): the agent of each host reads its directories by day and lists only the days it needs, and `[archives] directory` of the portal finds a file in the directory of its day as anywhere else.
 
 This is about the size of the directories, not about who reads them: every day stays under the directory the workstation writes in. Where the point is that a workstation no longer reaches the archives of the days before, keep the rotation above.
 
@@ -514,7 +514,7 @@ The `--random-delay` spreads the pulls over a 120-second window so workstations 
 systemctl enable --now sre-preload-images.service
 ```
 
-On the pool hosts of the web front-end the random delay is not needed: the agent of each host runs the same command when the portal gives it its turn, and the portal lets only a few hosts download at the same time (`[preload] at_start = true` in `agent.toml`, `[pool] max_preloads` in `web.toml`; see *Pre-loading the images* in the [Web portal](web.md) page). Leave the unit disabled on such a host: both would pull.
+On the pool hosts of the web front-end the random delay is not needed: the agent of each host runs the same command when the portal gives it its turn, and the portal lets only a few hosts download at the same time (`[preload] at_start = true` in `agent.toml`, `[pool] max_preloads` in `web.toml`; see *Pre-loading the images* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)). Leave the unit disabled on such a host: both would pull.
 
 ### 6. Stopping the projects when the machine halts
 
@@ -549,8 +549,8 @@ the pool and keep their GUI. There are three ways to install the portal and the 
 
 - the **guided set-up** of a checkout, `scripts/install-web.sh` (below), which
   `scripts/install.sh` offers at its end: a whole site from a few questions;
-- **by hand** from a checkout (below), with the [configuration](web.md#configuration) of the
-  Web portal page;
+- **by hand** from a checkout (below), with the
+  [configuration](web-configuration.md) of the portal and of its agents;
 - the **Debian packages** `sysreseval-web` and `sysreseval-agent` (*Debian packages of the web
   site* below), set up by hand too.
 
@@ -563,8 +563,8 @@ a site at once (*A whole site at once* below).
 One command sets a whole site up on a machine, from a checkout: the portal, a reverse proxy
 with its certificate and, as you answer, the sign-in with an LDAP directory, a MariaDB database
 and the pool hosts. It asks a few questions, shows a summary, and changes nothing before you
-confirm. What it writes is described in *By hand, from a checkout* below and in the
-[configuration](web.md#configuration) of the Web portal page, which remain the way to set a site
+confirm. What it writes is described in *By hand, from a checkout* below and in
+[Web portal configuration](web-configuration.md), which remain the way to set a site
 up by hand or from the Debian packages: this script does not handle them.
 
 ```bash
@@ -594,7 +594,7 @@ for and tested on Debian 13.
 3. *How the users sign in*: `anonymous` (every visitor is a student who types a name),
    `ldap` (the login page of the portal checks the password in a directory), or `apache`
    (Apache asks the password itself, HTTP Basic checked in the directory, and tells the portal
-   who the user is: the proxy mode of [Authentication by the reverse proxy](web.md#authentication-by-the-reverse-proxy)). The reverse proxy
+   who the user is: the proxy mode of [Authentication by the reverse proxy](web-configuration.md#authentication-by-the-reverse-proxy)). The reverse proxy
    follows: nginx for the first two, Apache for the third.
 4. With a directory: its URI, the CA of its certificate when it is a private one, the search
    base, the login attribute, a service account or an anonymous search, how an instructor is
@@ -613,7 +613,7 @@ for and tested on Debian 13.
    next, and what somebody at its screen means for the web projects: a *workstation* gets none
    while a local session or a local project is there (`occupied_check = "both"`), a *server*
    gets them whatever runs locally (`"never"`; *Occupied hosts* in
-   [A pool of workstations](web.md#a-pool-of-workstations)).
+   [A pool of workstations](web-configuration.md#a-pool-of-workstations)).
 8. The languages offered.
 
 A later run offers the answers of the run before (kept in `/etc/sreweb/setup.toml`, which holds
@@ -745,7 +745,7 @@ For a whole classroom at once, see *A whole site at once* below.
   service account is a file of root alone, read when Apache starts.
 - Not done by the script: a directory server, Let's Encrypt, the Debian package layout
   (*Debian packages of the web site* below), a site
-  [under a sub-path](web.md#under-a-sub-path) (`base_path`: the script refuses to write the
+  [under a sub-path](web-configuration.md#under-a-sub-path) (`base_path`: the script refuses to write the
   proxy of one), an
   uninstall command (the summary and the backups say what was written).
 
@@ -789,7 +789,7 @@ the message is in the journal, fix the file then `systemctl restart sre-agent`);
 starts within five minutes leave it stopped until the next boot or `systemctl reset-failed`.
 The unit makes `/var/lib/sre-agent` (`StateDirectory=`, root's alone), where the agent keeps the
 state files of the projects it manages (*The state directory of the agent* in
-[`agent.toml`](web.md#agenttoml)).
+[`agent.toml`](web-configuration.md#agenttoml)).
 For the [Display tab](web.md#the-display-tab), install `tigervnc-standalone-server`, `openbox` and `xfonts-base`,
 create the `sreweb-x11` system user (`scripts/install.sh` offers both, those of the three
 packages that are missing through `apt-get`) and set `[display] enabled = true`.
@@ -800,14 +800,14 @@ On the portal host: create the `sre-web` system user (`adduser --system --group 
 --shell /usr/sbin/nologin sre-web`), write `/etc/sreweb/web.toml` (root:sre-web, mode 0640:
 it holds the cookie secret and the agent tokens; the files it imports likewise), then
 `systemctl enable --now sre-web`. The unit makes `/var/lib/sre-web` (the state file of the pool,
-`[admin] state_file` of [`web.toml`](web.md#webtoml)) and `/var/log/sre-web`, and hides `/home`,
+`[admin] state_file` of [`web.toml`](web-configuration.md#webtoml)) and `/var/log/sre-web`, and hides `/home`,
 `/root` and `/tmp` from the portal: the checkout must be elsewhere (*Where the checkout is* in
 *On the machine itself* above). Put a
 reverse proxy doing TLS in front (`scripts/etc/sre-web-nginx.conf` is an nginx example,
 `sre-web-apache.conf` an Apache one that also authenticates the users: the proxy mode of
-[Authentication by the reverse proxy](web.md#authentication-by-the-reverse-proxy)), or
+[Authentication by the reverse proxy](web-configuration.md#authentication-by-the-reverse-proxy)), or
 give the portal its own certificate (`tls_cert` / `tls_key`). The examples give the site a host
-name of its own; [Under a sub-path](web.md#under-a-sub-path) puts it next to other applications
+name of its own; [Under a sub-path](web-configuration.md#under-a-sub-path) puts it next to other applications
 of a host name.
 The proxy passes the `Host` header as the browser sent it, port included (nginx:
 `proxy_set_header Host $http_host`, Apache: `ProxyPreserveHost On`, as in both examples): the
@@ -887,20 +887,20 @@ machine) and `DISABLED_ROOMS` those whose hosts start with `enabled = false` (po
 placed there until `sre-web-tool enable`). These five variables are required and have no
 default; `AGENT_PORT` (8451), `MAX_PROJECTS` (25), `POWER` (`power = true` in the entries and
 `allow_power_off = true` on the agents), `LOCAL_DRAIN` (`allow_local_drain = true` on the
-agents: *A drain asked on the host* in [A pool of workstations](web.md#a-pool-of-workstations)), `POWER_OFF_WHEN_DISABLED`
+agents: *A drain asked on the host* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)), `POWER_OFF_WHEN_DISABLED`
 (`allow_power_off_when_disabled = true` on the agents: a drain powers a host off even while
 the portal has it disabled, as the rooms of `DISABLED_ROOMS` are), `DOMAIN` (a `DNS:<name>.<domain>` SAN too),
 `PORTAL_ADDRESS` (`allowed_clients` of the agents), `INSTRUCTOR_ROOMS` (the rooms whose hosts
 get `instructors_only = true`) and `INSTRUCTOR_MACHINES` (the names of the hosts that get it on
 their own, whatever their room), `ROOM_PRIORITIES` (`"z=0:1 h=1:0"`: the `priority`, `group:order`, of
-the hosts of a room, `0:0` for a host it does not name; *Priorities* in [A pool of workstations](web.md#a-pool-of-workstations)), `ROOM_USABLE_CAPACITIES`
+the hosts of a room, `0:0` for a host it does not name; *Priorities* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)), `ROOM_USABLE_CAPACITIES`
 (`"z=80 h=50"`: the `total_usable_capacity`, a percentage, of the hosts of a room, `100` for a host it
-does not name; *The load of a host* in [A pool of virtual machines](web.md#a-pool-of-virtual-machines)), `ROOM_MAX_PROJECTS`
+does not name; *The load of a host* in [A pool of virtual machines](web-configuration.md#a-pool-of-virtual-machines)), `ROOM_MAX_PROJECTS`
 (`"srv1=256 a=10"`: the `max_projects`, from 1 to 9999, of the hosts of a room, `MAX_PROJECTS` for a host
 it does not name; with `capacity = "resources"` it is still a ceiling above the memory and the processors,
 so a large server needs a large one), `ROOM_OCCUPIED_CHECKS` (`"srv=never s3=sessions"`: the
 `occupied_check` of the agents of a room, `sessions`, `projects`, `both` or `never`, no line for a host
-it does not name; *Occupied hosts* in [A pool of workstations](web.md#a-pool-of-workstations)), `TLS_DIR_ON_HOSTS` (`/etc/sreweb/tls`,
+it does not name; *Occupied hosts* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)), `TLS_DIR_ON_HOSTS` (`/etc/sreweb/tls`,
 the paths written in the files) and `CA_KEY` / `CA_CRT` (both set: an existing CA copied into
 `OUT_DIR` instead of a new one, so that the hosts of a new `OUT_DIR` are signed by the CA the
 portal already knows; refused when `OUT_DIR` holds another CA) are optional.
@@ -978,7 +978,7 @@ make all-tests                      # tests + docker-tests + exam-tests + web-ex
 
 The two exam series start the GUI as `EXAM_USER`, and the GUI is single-instance per user (a GUI that starts ends the one already running for that user): run them one after the other, never at the same time on a machine, and not while that user works with the GUI there. A series refuses to start beside another GUI of that user, which it names, and says so when its own GUI was ended by one started meanwhile; it ends the GUIs it starts, and the one an earlier interrupted series may have left.
 
-`make web-exam-tests` (`tests/test_exam_mode_web.py`) is the end-to-end series of the exams the web site puts on machines of the pool (see *On the workstations* in the [Web portal](web.md) page). Like `make exam-tests` it runs `sysreseval --debug` as a normal user (`EXAM_USER`, `etudiant` by default) on a temporary `SRE_PUB_DIR` with the mock `sre-wrapper`, as root; but nothing writes `exam.json` by hand: the web agent of the tree does (`PUT` / `DELETE /v1/exam`), driven by the portal's own code — the registry of the exams, a pool polling that agent and the reconciler of the machines, without the HTTP server nor the database. The thirteen scenarios (`SCENARIO=2`, `SCENARIOS="1 3"`):
+`make web-exam-tests` (`tests/test_exam_mode_web.py`) is the end-to-end series of the exams the web site puts on machines of the pool (see [On the workstations](web-configuration.md#on-the-workstations) in the configuration of the web portal). Like `make exam-tests` it runs `sysreseval --debug` as a normal user (`EXAM_USER`, `etudiant` by default) on a temporary `SRE_PUB_DIR` with the mock `sre-wrapper`, as root; but nothing writes `exam.json` by hand: the web agent of the tree does (`PUT` / `DELETE /v1/exam`), driven by the portal's own code — the registry of the exams, a pool polling that agent and the reconciler of the machines, without the HTTP server nor the database. The thirteen scenarios (`SCENARIO=2`, `SCENARIOS="1 3"`):
 
 | | Scenario |
 |---|---|
@@ -1429,7 +1429,7 @@ On a workstation (Debian 13, 12 cores, 16 GB, VirtualBox installed, AppArmor off
 
 On a Debian 13 host installed for the test, with AppArmor enforcing, no Docker, the KVM modules loaded at boot and names resolved by systemd-resolved (itself a virtual machine, the engine's own running inside it): the set-up and the build of the image, then the same tests of `make kvm-tests`, all passing without a single AppArmor denial, the virtual machine stopped once idle, and a start with `passt` made unusable refused in two seconds with the message above. That host is what showed the two things a workstation hid, the socket of `passt` and a resolver on the loopback.
 
-**The web site.** A pool host with this engine serves web projects like any other; what its agent measures of the projects of the virtual machine, and how the portal counts that machine in the load of the host, is *A host with a virtual machine* in the [Web portal](web.md) page. Checked on the same workstation with an agent and a portal of the tree (Podman by default, this engine allowed, `capacity = "resources"`): the preload of the images into both stores by the agent, a project of each engine started by students through the portal and measured (the figures of the project of the machine equal to `docker stats` in it), the memory of the machine counted on the host, a terminal and an X program of a machine of the virtual machine (Wireshark on the display the agent makes), a project saved in the machine and restored, the virtual machine stopped once idle while the agent went on measuring, a project whose machines had been killed, a machine with no room left and a host without the memory the machine may take (both refused as the documentation says, the other labs still starting).
+**The web site.** A pool host with this engine serves web projects like any other; what its agent measures of the projects of the virtual machine, and how the portal counts that machine in the load of the host, is *A host with a virtual machine* in [A pool of virtual machines](web-configuration.md#a-pool-of-virtual-machines). Checked on the same workstation with an agent and a portal of the tree (Podman by default, this engine allowed, `capacity = "resources"`): the preload of the images into both stores by the agent, a project of each engine started by students through the portal and measured (the figures of the project of the machine equal to `docker stats` in it), the memory of the machine counted on the host, a terminal and an X program of a machine of the virtual machine (Wireshark on the display the agent makes), a project saved in the machine and restored, the virtual machine stopped once idle while the agent went on measuring, a project whose machines had been killed, a machine with no room left and a host without the memory the machine may take (both refused as the documentation says, the other labs still starting).
 
 On the Debian 13 host with AppArmor on, the tree installed at `/opt/sre` with both engines set up and the agent under its unit: a web project of each engine at the same time, the lifecycle tests of both engines in that tree, and a reboot with those two projects running: the agent closed both with their last evaluation, then the wipe unit, the relay, the user manager of Podman and the virtual machine stopped, in ten seconds, and nothing was left after the boot; no AppArmor denial. That reboot is what showed that the units of SRE must be ordered after the relay too.
 

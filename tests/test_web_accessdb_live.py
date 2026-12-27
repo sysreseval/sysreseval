@@ -607,8 +607,8 @@ class TestLiveArchives:
     def test_upgrade_of_a_table_created_before_canonical_lab(self, cfg, archives_cfg, caplog):
         """A table of a release before the canonical_lab column, with a row of that release: the
         sink probes the columns, keeps its row and warns once (nothing dropped); the ALTER TABLE
-        and the UPDATE of web.md (*Upgrading*) then let the writes through, the old row keeping
-        its path as the file run, the new one its real file, and the lab list merging them."""
+        and the UPDATE of web-configuration.md (*Upgrading*) then let the writes through, the old
+        row keeping its path as the file run, the new one its real file, and the lab list merging them."""
         import logging
         from sreweb.portal import archives as R
         from sreweb.portal.archives import ArchiveDatabase, row_of_record, table_spec, parse_archive_filters
