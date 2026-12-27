@@ -3,7 +3,7 @@
   <head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="GUI Reference — sysreseval" href="gui.html"><link rel="prev" title="Translating a Lab" href="translations.html">
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Web portal configuration" href="web-configuration.html"><link rel="prev" title="Web portal" href="web.html">
 
     <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
         <title>Installation and Setup - SRE / sysreseval</title>
@@ -257,27 +257,9 @@
 </li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="labs.html">Current labs</a></li>
 <li class="toctree-l1"><a class="reference internal" href="web.html">Web portal</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="web.html#architecture">Architecture</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web.html#installation">Installation</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web.html#configuration">Configuration</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="web.html#agent-toml"><code class="docutils literal notranslate"><span class="pre">agent.toml</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#web-toml"><code class="docutils literal notranslate"><span class="pre">web.toml</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#under-a-sub-path">Under a sub-path</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#authentication-by-the-reverse-proxy">Authentication by the reverse proxy</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#the-connection-log">The connection log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#the-archives-of-the-evaluations">The archives of the evaluations</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#re-evaluated-archives">Re-evaluated archives</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#sending-the-reports-to-moodle">Sending the reports to Moodle</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#user-groups">User groups</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#saved-projects">Saved projects</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#shared-projects">Shared projects</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#exams">Exams</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#web-conference-bigbluebutton">Web conference (BigBlueButton)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#a-pool-of-workstations">A pool of workstations</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#a-pool-of-virtual-machines">A pool of virtual machines</a></li>
-</ul>
-</li>
 <li class="toctree-l2"><a class="reference internal" href="web.html#what-the-users-see">What the users see</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="web.html#instructors">Instructors</a></li>
 <li class="toctree-l3"><a class="reference internal" href="web.html#administrators">Administrators</a></li>
@@ -292,6 +274,77 @@
 <li class="toctree-l3"><a class="reference internal" href="web.html#stage-2-the-production-pool">Stage 2: the production pool</a></li>
 </ul>
 </li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Installation and Setup</span></p>
+<ul class="current">
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Installation and Setup</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="#prerequisites">Prerequisites</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#deployment-layout">Deployment layout</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#debian-package">Debian package</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#updating">Updating</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#running-the-installer">Running the installer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#install-manually">Install manually</a></li>
+<li class="toctree-l2"><a class="reference internal" href="#post-install-steps">Post-install steps</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#deploy-and-verify">1. Deploy and verify</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#enable-x11-access-for-lab-virtual-machines">2. Enable X11 access for lab virtual machines</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#restricting-student-access-to-docker">3. Restricting student access to Docker</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#sharing-evaluation-archives-for-sre-watch">4. Sharing evaluation archives for <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="#pre-loading-docker-images">5. Pre-loading Docker images</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#stopping-the-projects-when-the-machine-halts">6. Stopping the projects when the machine halts</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#the-web-portal">The web portal</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#guided-set-up-scripts-install-web-sh">Guided set-up (<code class="docutils literal notranslate"><span class="pre">scripts/install-web.sh</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#by-hand-from-a-checkout">By hand, from a checkout</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#debian-packages-of-the-web-site">Debian packages of the web site</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#securing-the-pool-mutual-tls">Securing the pool (mutual TLS)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#a-whole-site-at-once-scripts-make-web-hosts-sh">A whole site at once (<code class="docutils literal notranslate"><span class="pre">scripts/make-web-hosts.sh</span></code>)</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="#reference">Reference</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#build-targets">Build targets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#tests">Tests</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#building-the-documentation">Building the documentation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#network-plugin-for-the-switch-types">Network plugin for the switch types</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#podman-engine-rootless-containers">Podman engine (rootless containers)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#kathara-kvm-engine-docker-in-a-virtual-machine">kathara-kvm engine (Docker in a virtual machine)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#dependencies">Dependencies</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="web-configuration.html">Web portal configuration</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#agent-toml"><code class="docutils literal notranslate"><span class="pre">agent.toml</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#web-toml"><code class="docutils literal notranslate"><span class="pre">web.toml</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#under-a-sub-path">Under a sub-path</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#authentication-by-the-reverse-proxy">Authentication by the reverse proxy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-connection-log">The connection log</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-archives-of-the-evaluations">The archives of the evaluations</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#the-archive-files">The archive files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#re-evaluated-archives">Re-evaluated archives</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-hosts-that-build-the-reports">The hosts that build the reports</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#sending-the-reports-to-moodle">Sending the reports to Moodle</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#with-files">With files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#user-groups">User groups</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#saved-projects">Saved projects</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#shared-projects">Shared projects</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#exams">Exams</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#the-recordings-of-the-terminals">The recordings of the terminals</a></li>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#on-the-workstations">On the workstations</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#web-conference-bigbluebutton">Web conference (BigBlueButton)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#private-conversations">Private conversations</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#a-pool-of-workstations">A pool of workstations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#a-pool-of-virtual-machines">A pool of virtual machines</a></li>
 </ul>
 </li>
 </ul>
@@ -364,6 +417,8 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#forward-proxy-helpers-from-opt-sre-lib-squid-py">Forward proxy helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/squid.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-hosting-helpers-from-opt-sre-lib-web-hosting-py">Web hosting helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_hosting.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mariadb-helpers-from-opt-sre-lib-mariadb-py">MariaDB helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mariadb.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#postgresql-helpers-from-opt-sre-lib-postgresql-py">PostgreSQL helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/postgresql.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#pacemaker-and-corosync-helpers-from-opt-sre-lib-pacemaker-py-opt-sre-lib-cluster-probe-py-and-opt-sre-lib-redfish-bmc-py">Pacemaker and Corosync helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pacemaker.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/cluster_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/redfish_bmc.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#file-services-helpers-from-opt-sre-lib-samba-py-opt-sre-lib-ftp-py-and-opt-sre-lib-pxe-py">File services helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ftp.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pxe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#active-directory-helpers-from-opt-sre-lib-samba-ad-py-and-opt-sre-lib-ad-probe-py">Active Directory helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba_ad.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ad_probe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vrrp-keepalived-helpers-from-opt-sre-lib-vrrp-py">VRRP / keepalived helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vrrp.py</span></code>)</a></li>
@@ -378,6 +433,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#observability-helpers-from-opt-sre-lib-observability-py">Observability helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/observability.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#netflow-helpers-from-opt-sre-lib-netflow-py">NetFlow helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/netflow.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mqtt-helpers-from-opt-sre-lib-mqtt-py">MQTT helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mqtt.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#rabbitmq-helpers-from-opt-sre-lib-rabbitmq-py-opt-sre-lib-rabbitmq-probe-py-and-opt-sre-lib-rabbitmq-app-py">RabbitMQ helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq_app.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#traffic-generator-from-opt-sre-lib-traffic-py">Traffic generator (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/traffic.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#tcp-port-helpers-from-opt-sre-lib-grade-helpers-py">TCP port helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/grade_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ospf-helpers-from-opt-sre-lib-frr-py">OSPF helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
@@ -392,6 +448,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vxlan-and-evpn-helpers-from-opt-sre-lib-vxlan-py-and-opt-sre-lib-frr-py">VXLAN and EVPN helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vxlan.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#bgp-operations-helpers-from-opt-sre-lib-frr-py">BGP operations helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#suricata-and-fail2ban-helpers-from-opt-sre-lib-suricata-py-and-opt-sre-lib-fail2ban-py">Suricata and fail2ban helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/suricata.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/fail2ban.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#icmp-tunnel-helpers-from-opt-sre-lib-icmp-tunnel-py">ICMP tunnel helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/icmp_tunnel.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-attack-helpers-from-opt-sre-lib-web-attacks-py">Web-attack helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_attacks.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-access-control-helpers-from-opt-sre-lib-web-access-py-web-access-probe-py-and-support-desk-py">Web access-control helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_access.py</span></code>, <code class="docutils literal notranslate"><span class="pre">web_access_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">support_desk.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#zeek-and-cowrie-helpers-from-opt-sre-lib-zeek-py-opt-sre-lib-cowrie-py-and-opt-sre-lib-incident-pcap-py">Zeek and Cowrie helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/zeek.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/cowrie.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/incident_pcap.py</span></code>)</a></li>
@@ -402,6 +459,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#docker-helpers-from-opt-sre-lib-docker-helpers-py-and-opt-sre-lib-docker-app-py">Docker helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/docker_helpers.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/docker_app.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#podman-helpers-from-opt-sre-lib-podman-helpers-py">Podman helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/podman_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#kubernetes-helpers-from-opt-sre-lib-kube-helpers-py">Kubernetes helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/kube_helpers.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#git-helpers-from-opt-sre-lib-git-repo-py-and-opt-sre-lib-git-probe-py">Git helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/git_repo.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/git_probe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ci-cd-helpers-from-opt-sre-lib-forgejo-py-and-opt-sre-lib-forgejo-tool-py">CI/CD helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo_tool.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#opentofu-helpers-from-opt-sre-lib-tofu-helpers-py">OpenTofu helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/tofu_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#openbao-helpers-from-opt-sre-lib-bao-helpers-py-opt-sre-lib-bao-probe-py-and-opt-sre-lib-bao-app-py">OpenBao helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_helpers.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_app.py</span></code>)</a></li>
@@ -489,45 +547,6 @@
 <li class="toctree-l2"><a class="reference internal" href="translations.html#switching-the-default-language-change-default-language">Switching the default language: <code class="docutils literal notranslate"><span class="pre">--change-default-language</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="translations.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l3"><a class="reference internal" href="translations.html#example-switching-to-english-as-a-pivot-before-translating">Example: switching to English as a pivot before translating</a></li>
-</ul>
-</li>
-</ul>
-</li>
-</ul>
-<p class="caption" role="heading"><span class="caption-text">Installation and Setup</span></p>
-<ul class="current">
-<li class="toctree-l1 current"><a class="current reference internal" href="#">Installation and Setup</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="#prerequisites">Prerequisites</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#deployment-layout">Deployment layout</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#debian-package">Debian package</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#updating">Updating</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#running-the-installer">Running the installer</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#install-manually">Install manually</a></li>
-<li class="toctree-l2"><a class="reference internal" href="#post-install-steps">Post-install steps</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#deploy-and-verify">1. Deploy and verify</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#enable-x11-access-for-lab-virtual-machines">2. Enable X11 access for lab virtual machines</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#restricting-student-access-to-docker">3. Restricting student access to Docker</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#sharing-evaluation-archives-for-sre-watch">4. Sharing evaluation archives for <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="#pre-loading-docker-images">5. Pre-loading Docker images</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#stopping-the-projects-when-the-machine-halts">6. Stopping the projects when the machine halts</a></li>
-</ul>
-</li>
-<li class="toctree-l2"><a class="reference internal" href="#the-web-portal">The web portal</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#guided-set-up-scripts-install-web-sh">Guided set-up (<code class="docutils literal notranslate"><span class="pre">scripts/install-web.sh</span></code>)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#by-hand-from-a-checkout">By hand, from a checkout</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#debian-packages-of-the-web-site">Debian packages of the web site</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#securing-the-pool-mutual-tls">Securing the pool (mutual TLS)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#a-whole-site-at-once-scripts-make-web-hosts-sh">A whole site at once (<code class="docutils literal notranslate"><span class="pre">scripts/make-web-hosts.sh</span></code>)</a></li>
-</ul>
-</li>
-<li class="toctree-l2"><a class="reference internal" href="#reference">Reference</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="#build-targets">Build targets</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#tests">Tests</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#building-the-documentation">Building the documentation</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#network-plugin-for-the-switch-types">Network plugin for the switch types</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#podman-engine-rootless-containers">Podman engine (rootless containers)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#kathara-kvm-engine-docker-in-a-virtual-machine">kathara-kvm engine (Docker in a virtual machine)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="#dependencies">Dependencies</a></li>
 </ul>
 </li>
 </ul>
@@ -1099,7 +1118,7 @@ Set the <code class="docutils literal notranslate"><span class="pre">archive_dir
 <li><p>A project that is still running after midnight has its later archives in the directory of the new day. To keep all the archives of a project in the directory of the day it started, write <code class="docutils literal notranslate"><span class="pre">&#64;&#64;&#64;daystart</span></code> instead (next section).</p></li>
 <li><p><strong>The files already there stay where they are</strong> and are still read by the web agent (the Watch page, the Archives page of the portal). They may be moved by hand into the directory of the day their name starts with (<code class="docutils literal notranslate"><span class="pre">20261122143015_….zst</span></code> into <code class="docutils literal notranslate"><span class="pre">2026-11-22/</span></code>); nothing asks for it. Taking the suffix away later is another matter: the web agent then reads the directory alone, not its subdirectories, so keep the suffix on a directory that has day subdirectories.</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span> <span class="pre">&lt;directory&gt;</span></code> enters the subdirectories as it always did; give it the directory of a day to watch that day alone. <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">sheet</span></code>, <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">outline</span></code> and <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">re-eval</span></code> take <code class="docutils literal notranslate"><span class="pre">-r</span></code> to enter them, or the directory of a day.</p></li>
-<li><p>The web site needs nothing more (see <a class="reference internal" href="web.html"><span class="std std-doc">Web front-end</span></a>): the agent of each host reads its directories by day and lists only the days it needs, and <code class="docutils literal notranslate"><span class="pre">[archives]</span> <span class="pre">directory</span></code> of the portal finds a file in the directory of its day as anywhere else.</p></li>
+<li><p>The web site needs nothing more (see <a class="reference internal" href="web-configuration.html#the-archives-of-the-evaluations"><span class="std std-ref">The archives of the evaluations</span></a>): the agent of each host reads its directories by day and lists only the days it needs, and <code class="docutils literal notranslate"><span class="pre">[archives]</span> <span class="pre">directory</span></code> of the portal finds a file in the directory of its day as anywhere else.</p></li>
 </ul>
 <p>This is about the size of the directories, not about who reads them: every day stays under the directory the workstation writes in. Where the point is that a workstation no longer reaches the archives of the days before, keep the rotation above.</p>
 </section>
@@ -1290,7 +1309,7 @@ Set the <code class="docutils literal notranslate"><span class="pre">archive_dir
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>systemctl<span class="w"> </span><span class="nb">enable</span><span class="w"> </span>--now<span class="w"> </span>sre-preload-images.service
 </pre></div>
 </div>
-<p>On the pool hosts of the web front-end the random delay is not needed: the agent of each host runs the same command when the portal gives it its turn, and the portal lets only a few hosts download at the same time (<code class="docutils literal notranslate"><span class="pre">[preload]</span> <span class="pre">at_start</span> <span class="pre">=</span> <span class="pre">true</span></code> in <code class="docutils literal notranslate"><span class="pre">agent.toml</span></code>, <code class="docutils literal notranslate"><span class="pre">[pool]</span> <span class="pre">max_preloads</span></code> in <code class="docutils literal notranslate"><span class="pre">web.toml</span></code>; see <em>Pre-loading the images</em> in the <a class="reference internal" href="web.html"><span class="std std-doc">Web portal</span></a> page). Leave the unit disabled on such a host: both would pull.</p>
+<p>On the pool hosts of the web front-end the random delay is not needed: the agent of each host runs the same command when the portal gives it its turn, and the portal lets only a few hosts download at the same time (<code class="docutils literal notranslate"><span class="pre">[preload]</span> <span class="pre">at_start</span> <span class="pre">=</span> <span class="pre">true</span></code> in <code class="docutils literal notranslate"><span class="pre">agent.toml</span></code>, <code class="docutils literal notranslate"><span class="pre">[pool]</span> <span class="pre">max_preloads</span></code> in <code class="docutils literal notranslate"><span class="pre">web.toml</span></code>; see <em>Pre-loading the images</em> in <a class="reference internal" href="web-configuration.html#a-pool-of-workstations"><span class="std std-ref">A pool of workstations</span></a>). Leave the unit disabled on such a host: both would pull.</p>
 </section>
 <section id="stopping-the-projects-when-the-machine-halts">
 <h3>6. Stopping the projects when the machine halts<a class="headerlink" href="#stopping-the-projects-when-the-machine-halts" title="Link to this heading">¶</a></h3>
@@ -1322,8 +1341,8 @@ the pool and keep their GUI. There are three ways to install the portal and the 
 <ul class="simple">
 <li><p>the <strong>guided set-up</strong> of a checkout, <code class="docutils literal notranslate"><span class="pre">scripts/install-web.sh</span></code> (below), which
 <code class="docutils literal notranslate"><span class="pre">scripts/install.sh</span></code> offers at its end: a whole site from a few questions;</p></li>
-<li><p><strong>by hand</strong> from a checkout (below), with the <a class="reference internal" href="web.html#configuration"><span class="std std-ref">configuration</span></a> of the
-Web portal page;</p></li>
+<li><p><strong>by hand</strong> from a checkout (below), with the
+<a class="reference internal" href="web-configuration.html"><span class="std std-doc">configuration</span></a> of the portal and of its agents;</p></li>
 <li><p>the <strong>Debian packages</strong> <code class="docutils literal notranslate"><span class="pre">sysreseval-web</span></code> and <code class="docutils literal notranslate"><span class="pre">sysreseval-agent</span></code> (<em>Debian packages of the web
 site</em> below), set up by hand too.</p></li>
 </ul>
@@ -1335,8 +1354,8 @@ a site at once (<em>A whole site at once</em> below).</p>
 <p>One command sets a whole site up on a machine, from a checkout: the portal, a reverse proxy
 with its certificate and, as you answer, the sign-in with an LDAP directory, a MariaDB database
 and the pool hosts. It asks a few questions, shows a summary, and changes nothing before you
-confirm. What it writes is described in <em>By hand, from a checkout</em> below and in the
-<a class="reference internal" href="web.html#configuration"><span class="std std-ref">configuration</span></a> of the Web portal page, which remain the way to set a site
+confirm. What it writes is described in <em>By hand, from a checkout</em> below and in
+<a class="reference internal" href="web-configuration.html"><span class="std std-doc">Web portal configuration</span></a>, which remain the way to set a site
 up by hand or from the Debian packages: this script does not handle them.</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>scripts/install-web.sh<span class="w">                    </span><span class="c1"># the site (as root); again at any time</span>
 scripts/install-web.sh<span class="w"> </span>--dry-run<span class="w">          </span><span class="c1"># the same questions, then what would be done</span>
@@ -1363,7 +1382,7 @@ portal is the same in both, in <code class="docutils literal notranslate"><span 
 <li><p><em>How the users sign in</em>: <code class="docutils literal notranslate"><span class="pre">anonymous</span></code> (every visitor is a student who types a name),
 <code class="docutils literal notranslate"><span class="pre">ldap</span></code> (the login page of the portal checks the password in a directory), or <code class="docutils literal notranslate"><span class="pre">apache</span></code>
 (Apache asks the password itself, HTTP Basic checked in the directory, and tells the portal
-who the user is: the proxy mode of <a class="reference internal" href="web.html#authentication-by-the-reverse-proxy"><span class="std std-ref">Authentication by the reverse proxy</span></a>). The reverse proxy
+who the user is: the proxy mode of <a class="reference internal" href="web-configuration.html#authentication-by-the-reverse-proxy"><span class="std std-ref">Authentication by the reverse proxy</span></a>). The reverse proxy
 follows: nginx for the first two, Apache for the third.</p></li>
 <li><p>With a directory: its URI, the CA of its certificate when it is a private one, the search
 base, the login attribute, a service account or an anonymous search, how an instructor is
@@ -1382,7 +1401,7 @@ and is the first host of the pool, with the name and the number of projects at o
 next, and what somebody at its screen means for the web projects: a <em>workstation</em> gets none
 while a local session or a local project is there (<code class="docutils literal notranslate"><span class="pre">occupied_check</span> <span class="pre">=</span> <span class="pre">&quot;both&quot;</span></code>), a <em>server</em>
 gets them whatever runs locally (<code class="docutils literal notranslate"><span class="pre">&quot;never&quot;</span></code>; <em>Occupied hosts</em> in
-<a class="reference internal" href="web.html#a-pool-of-workstations"><span class="std std-ref">A pool of workstations</span></a>).</p></li>
+<a class="reference internal" href="web-configuration.html#a-pool-of-workstations"><span class="std std-ref">A pool of workstations</span></a>).</p></li>
 <li><p>The languages offered.</p></li>
 </ol>
 <p>A later run offers the answers of the run before (kept in <code class="docutils literal notranslate"><span class="pre">/etc/sreweb/setup.toml</span></code>, which holds
@@ -1504,7 +1523,7 @@ must be readable by its workers (the directory lets everybody in), the password 
 service account is a file of root alone, read when Apache starts.</p></li>
 <li><p>Not done by the script: a directory server, Let’s Encrypt, the Debian package layout
 (<em>Debian packages of the web site</em> below), a site
-<a class="reference internal" href="web.html#under-a-sub-path"><span class="std std-ref">under a sub-path</span></a> (<code class="docutils literal notranslate"><span class="pre">base_path</span></code>: the script refuses to write the
+<a class="reference internal" href="web-configuration.html#under-a-sub-path"><span class="std std-ref">under a sub-path</span></a> (<code class="docutils literal notranslate"><span class="pre">base_path</span></code>: the script refuses to write the
 proxy of one), an
 uninstall command (the summary and the backups say what was written).</p></li>
 </ul>
@@ -1547,7 +1566,7 @@ the message is in the journal, fix the file then <code class="docutils literal n
 starts within five minutes leave it stopped until the next boot or <code class="docutils literal notranslate"><span class="pre">systemctl</span> <span class="pre">reset-failed</span></code>.
 The unit makes <code class="docutils literal notranslate"><span class="pre">/var/lib/sre-agent</span></code> (<code class="docutils literal notranslate"><span class="pre">StateDirectory=</span></code>, root’s alone), where the agent keeps the
 state files of the projects it manages (<em>The state directory of the agent</em> in
-<a class="reference internal" href="web.html#agent-toml"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">agent.toml</span></code></span></a>).
+<a class="reference internal" href="web-configuration.html#agent-toml"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">agent.toml</span></code></span></a>).
 For the <a class="reference internal" href="web.html#the-display-tab"><span class="std std-ref">Display tab</span></a>, install <code class="docutils literal notranslate"><span class="pre">tigervnc-standalone-server</span></code>, <code class="docutils literal notranslate"><span class="pre">openbox</span></code> and <code class="docutils literal notranslate"><span class="pre">xfonts-base</span></code>,
 create the <code class="docutils literal notranslate"><span class="pre">sreweb-x11</span></code> system user (<code class="docutils literal notranslate"><span class="pre">scripts/install.sh</span></code> offers both, those of the three
 packages that are missing through <code class="docutils literal notranslate"><span class="pre">apt-get</span></code>) and set <code class="docutils literal notranslate"><span class="pre">[display]</span> <span class="pre">enabled</span> <span class="pre">=</span> <span class="pre">true</span></code>.
@@ -1556,14 +1575,14 @@ the tokens, the certificates and the <code class="docutils literal notranslate">
 <p>On the portal host: create the <code class="docutils literal notranslate"><span class="pre">sre-web</span></code> system user (<code class="docutils literal notranslate"><span class="pre">adduser</span> <span class="pre">--system</span> <span class="pre">--group</span> <span class="pre">--no-create-home</span> <span class="pre">--shell</span> <span class="pre">/usr/sbin/nologin</span> <span class="pre">sre-web</span></code>), write <code class="docutils literal notranslate"><span class="pre">/etc/sreweb/web.toml</span></code> (root:sre-web, mode 0640:
 it holds the cookie secret and the agent tokens; the files it imports likewise), then
 <code class="docutils literal notranslate"><span class="pre">systemctl</span> <span class="pre">enable</span> <span class="pre">--now</span> <span class="pre">sre-web</span></code>. The unit makes <code class="docutils literal notranslate"><span class="pre">/var/lib/sre-web</span></code> (the state file of the pool,
-<code class="docutils literal notranslate"><span class="pre">[admin]</span> <span class="pre">state_file</span></code> of <a class="reference internal" href="web.html#web-toml"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">web.toml</span></code></span></a>) and <code class="docutils literal notranslate"><span class="pre">/var/log/sre-web</span></code>, and hides <code class="docutils literal notranslate"><span class="pre">/home</span></code>,
+<code class="docutils literal notranslate"><span class="pre">[admin]</span> <span class="pre">state_file</span></code> of <a class="reference internal" href="web-configuration.html#web-toml"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">web.toml</span></code></span></a>) and <code class="docutils literal notranslate"><span class="pre">/var/log/sre-web</span></code>, and hides <code class="docutils literal notranslate"><span class="pre">/home</span></code>,
 <code class="docutils literal notranslate"><span class="pre">/root</span></code> and <code class="docutils literal notranslate"><span class="pre">/tmp</span></code> from the portal: the checkout must be elsewhere (<em>Where the checkout is</em> in
 <em>On the machine itself</em> above). Put a
 reverse proxy doing TLS in front (<code class="docutils literal notranslate"><span class="pre">scripts/etc/sre-web-nginx.conf</span></code> is an nginx example,
 <code class="docutils literal notranslate"><span class="pre">sre-web-apache.conf</span></code> an Apache one that also authenticates the users: the proxy mode of
-<a class="reference internal" href="web.html#authentication-by-the-reverse-proxy"><span class="std std-ref">Authentication by the reverse proxy</span></a>), or
+<a class="reference internal" href="web-configuration.html#authentication-by-the-reverse-proxy"><span class="std std-ref">Authentication by the reverse proxy</span></a>), or
 give the portal its own certificate (<code class="docutils literal notranslate"><span class="pre">tls_cert</span></code> / <code class="docutils literal notranslate"><span class="pre">tls_key</span></code>). The examples give the site a host
-name of its own; <a class="reference internal" href="web.html#under-a-sub-path"><span class="std std-ref">Under a sub-path</span></a> puts it next to other applications
+name of its own; <a class="reference internal" href="web-configuration.html#under-a-sub-path"><span class="std std-ref">Under a sub-path</span></a> puts it next to other applications
 of a host name.
 The proxy passes the <code class="docutils literal notranslate"><span class="pre">Host</span></code> header as the browser sent it, port included (nginx:
 <code class="docutils literal notranslate"><span class="pre">proxy_set_header</span> <span class="pre">Host</span> <span class="pre">$http_host</span></code>, Apache: <code class="docutils literal notranslate"><span class="pre">ProxyPreserveHost</span> <span class="pre">On</span></code>, as in both examples): the
@@ -1637,20 +1656,20 @@ machine) and <code class="docutils literal notranslate"><span class="pre">DISABL
 placed there until <code class="docutils literal notranslate"><span class="pre">sre-web-tool</span> <span class="pre">enable</span></code>). These five variables are required and have no
 default; <code class="docutils literal notranslate"><span class="pre">AGENT_PORT</span></code> (8451), <code class="docutils literal notranslate"><span class="pre">MAX_PROJECTS</span></code> (25), <code class="docutils literal notranslate"><span class="pre">POWER</span></code> (<code class="docutils literal notranslate"><span class="pre">power</span> <span class="pre">=</span> <span class="pre">true</span></code> in the entries and
 <code class="docutils literal notranslate"><span class="pre">allow_power_off</span> <span class="pre">=</span> <span class="pre">true</span></code> on the agents), <code class="docutils literal notranslate"><span class="pre">LOCAL_DRAIN</span></code> (<code class="docutils literal notranslate"><span class="pre">allow_local_drain</span> <span class="pre">=</span> <span class="pre">true</span></code> on the
-agents: <em>A drain asked on the host</em> in <a class="reference internal" href="web.html#a-pool-of-workstations"><span class="std std-ref">A pool of workstations</span></a>), <code class="docutils literal notranslate"><span class="pre">POWER_OFF_WHEN_DISABLED</span></code>
+agents: <em>A drain asked on the host</em> in <a class="reference internal" href="web-configuration.html#a-pool-of-workstations"><span class="std std-ref">A pool of workstations</span></a>), <code class="docutils literal notranslate"><span class="pre">POWER_OFF_WHEN_DISABLED</span></code>
 (<code class="docutils literal notranslate"><span class="pre">allow_power_off_when_disabled</span> <span class="pre">=</span> <span class="pre">true</span></code> on the agents: a drain powers a host off even while
 the portal has it disabled, as the rooms of <code class="docutils literal notranslate"><span class="pre">DISABLED_ROOMS</span></code> are), <code class="docutils literal notranslate"><span class="pre">DOMAIN</span></code> (a <code class="docutils literal notranslate"><span class="pre">DNS:&lt;name&gt;.&lt;domain&gt;</span></code> SAN too),
 <code class="docutils literal notranslate"><span class="pre">PORTAL_ADDRESS</span></code> (<code class="docutils literal notranslate"><span class="pre">allowed_clients</span></code> of the agents), <code class="docutils literal notranslate"><span class="pre">INSTRUCTOR_ROOMS</span></code> (the rooms whose hosts
 get <code class="docutils literal notranslate"><span class="pre">instructors_only</span> <span class="pre">=</span> <span class="pre">true</span></code>) and <code class="docutils literal notranslate"><span class="pre">INSTRUCTOR_MACHINES</span></code> (the names of the hosts that get it on
 their own, whatever their room), <code class="docutils literal notranslate"><span class="pre">ROOM_PRIORITIES</span></code> (<code class="docutils literal notranslate"><span class="pre">&quot;z=0:1</span> <span class="pre">h=1:0&quot;</span></code>: the <code class="docutils literal notranslate"><span class="pre">priority</span></code>, <code class="docutils literal notranslate"><span class="pre">group:order</span></code>, of
-the hosts of a room, <code class="docutils literal notranslate"><span class="pre">0:0</span></code> for a host it does not name; <em>Priorities</em> in <a class="reference internal" href="web.html#a-pool-of-workstations"><span class="std std-ref">A pool of workstations</span></a>), <code class="docutils literal notranslate"><span class="pre">ROOM_USABLE_CAPACITIES</span></code>
+the hosts of a room, <code class="docutils literal notranslate"><span class="pre">0:0</span></code> for a host it does not name; <em>Priorities</em> in <a class="reference internal" href="web-configuration.html#a-pool-of-workstations"><span class="std std-ref">A pool of workstations</span></a>), <code class="docutils literal notranslate"><span class="pre">ROOM_USABLE_CAPACITIES</span></code>
 (<code class="docutils literal notranslate"><span class="pre">&quot;z=80</span> <span class="pre">h=50&quot;</span></code>: the <code class="docutils literal notranslate"><span class="pre">total_usable_capacity</span></code>, a percentage, of the hosts of a room, <code class="docutils literal notranslate"><span class="pre">100</span></code> for a host it
-does not name; <em>The load of a host</em> in <a class="reference internal" href="web.html#a-pool-of-virtual-machines"><span class="std std-ref">A pool of virtual machines</span></a>), <code class="docutils literal notranslate"><span class="pre">ROOM_MAX_PROJECTS</span></code>
+does not name; <em>The load of a host</em> in <a class="reference internal" href="web-configuration.html#a-pool-of-virtual-machines"><span class="std std-ref">A pool of virtual machines</span></a>), <code class="docutils literal notranslate"><span class="pre">ROOM_MAX_PROJECTS</span></code>
 (<code class="docutils literal notranslate"><span class="pre">&quot;srv1=256</span> <span class="pre">a=10&quot;</span></code>: the <code class="docutils literal notranslate"><span class="pre">max_projects</span></code>, from 1 to 9999, of the hosts of a room, <code class="docutils literal notranslate"><span class="pre">MAX_PROJECTS</span></code> for a host
 it does not name; with <code class="docutils literal notranslate"><span class="pre">capacity</span> <span class="pre">=</span> <span class="pre">&quot;resources&quot;</span></code> it is still a ceiling above the memory and the processors,
 so a large server needs a large one), <code class="docutils literal notranslate"><span class="pre">ROOM_OCCUPIED_CHECKS</span></code> (<code class="docutils literal notranslate"><span class="pre">&quot;srv=never</span> <span class="pre">s3=sessions&quot;</span></code>: the
 <code class="docutils literal notranslate"><span class="pre">occupied_check</span></code> of the agents of a room, <code class="docutils literal notranslate"><span class="pre">sessions</span></code>, <code class="docutils literal notranslate"><span class="pre">projects</span></code>, <code class="docutils literal notranslate"><span class="pre">both</span></code> or <code class="docutils literal notranslate"><span class="pre">never</span></code>, no line for a host
-it does not name; <em>Occupied hosts</em> in <a class="reference internal" href="web.html#a-pool-of-workstations"><span class="std std-ref">A pool of workstations</span></a>), <code class="docutils literal notranslate"><span class="pre">TLS_DIR_ON_HOSTS</span></code> (<code class="docutils literal notranslate"><span class="pre">/etc/sreweb/tls</span></code>,
+it does not name; <em>Occupied hosts</em> in <a class="reference internal" href="web-configuration.html#a-pool-of-workstations"><span class="std std-ref">A pool of workstations</span></a>), <code class="docutils literal notranslate"><span class="pre">TLS_DIR_ON_HOSTS</span></code> (<code class="docutils literal notranslate"><span class="pre">/etc/sreweb/tls</span></code>,
 the paths written in the files) and <code class="docutils literal notranslate"><span class="pre">CA_KEY</span></code> / <code class="docutils literal notranslate"><span class="pre">CA_CRT</span></code> (both set: an existing CA copied into
 <code class="docutils literal notranslate"><span class="pre">OUT_DIR</span></code> instead of a new one, so that the hosts of a new <code class="docutils literal notranslate"><span class="pre">OUT_DIR</span></code> are signed by the CA the
 portal already knows; refused when <code class="docutils literal notranslate"><span class="pre">OUT_DIR</span></code> holds another CA) are optional.</p>
@@ -1756,7 +1775,7 @@ make<span class="w"> </span>all-tests<span class="w">                      </spa
 </pre></div>
 </div>
 <p>The two exam series start the GUI as <code class="docutils literal notranslate"><span class="pre">EXAM_USER</span></code>, and the GUI is single-instance per user (a GUI that starts ends the one already running for that user): run them one after the other, never at the same time on a machine, and not while that user works with the GUI there. A series refuses to start beside another GUI of that user, which it names, and says so when its own GUI was ended by one started meanwhile; it ends the GUIs it starts, and the one an earlier interrupted series may have left.</p>
-<p><code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">web-exam-tests</span></code> (<code class="docutils literal notranslate"><span class="pre">tests/test_exam_mode_web.py</span></code>) is the end-to-end series of the exams the web site puts on machines of the pool (see <em>On the workstations</em> in the <a class="reference internal" href="web.html"><span class="std std-doc">Web portal</span></a> page). Like <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">exam-tests</span></code> it runs <code class="docutils literal notranslate"><span class="pre">sysreseval</span> <span class="pre">--debug</span></code> as a normal user (<code class="docutils literal notranslate"><span class="pre">EXAM_USER</span></code>, <code class="docutils literal notranslate"><span class="pre">etudiant</span></code> by default) on a temporary <code class="docutils literal notranslate"><span class="pre">SRE_PUB_DIR</span></code> with the mock <code class="docutils literal notranslate"><span class="pre">sre-wrapper</span></code>, as root; but nothing writes <code class="docutils literal notranslate"><span class="pre">exam.json</span></code> by hand: the web agent of the tree does (<code class="docutils literal notranslate"><span class="pre">PUT</span></code> / <code class="docutils literal notranslate"><span class="pre">DELETE</span> <span class="pre">/v1/exam</span></code>), driven by the portal’s own code — the registry of the exams, a pool polling that agent and the reconciler of the machines, without the HTTP server nor the database. The thirteen scenarios (<code class="docutils literal notranslate"><span class="pre">SCENARIO=2</span></code>, <code class="docutils literal notranslate"><span class="pre">SCENARIOS=&quot;1</span> <span class="pre">3&quot;</span></code>):</p>
+<p><code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">web-exam-tests</span></code> (<code class="docutils literal notranslate"><span class="pre">tests/test_exam_mode_web.py</span></code>) is the end-to-end series of the exams the web site puts on machines of the pool (see <a class="reference internal" href="web-configuration.html#on-the-workstations"><span class="std std-ref">On the workstations</span></a> in the configuration of the web portal). Like <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">exam-tests</span></code> it runs <code class="docutils literal notranslate"><span class="pre">sysreseval</span> <span class="pre">--debug</span></code> as a normal user (<code class="docutils literal notranslate"><span class="pre">EXAM_USER</span></code>, <code class="docutils literal notranslate"><span class="pre">etudiant</span></code> by default) on a temporary <code class="docutils literal notranslate"><span class="pre">SRE_PUB_DIR</span></code> with the mock <code class="docutils literal notranslate"><span class="pre">sre-wrapper</span></code>, as root; but nothing writes <code class="docutils literal notranslate"><span class="pre">exam.json</span></code> by hand: the web agent of the tree does (<code class="docutils literal notranslate"><span class="pre">PUT</span></code> / <code class="docutils literal notranslate"><span class="pre">DELETE</span> <span class="pre">/v1/exam</span></code>), driven by the portal’s own code — the registry of the exams, a pool polling that agent and the reconciler of the machines, without the HTTP server nor the database. The thirteen scenarios (<code class="docutils literal notranslate"><span class="pre">SCENARIO=2</span></code>, <code class="docutils literal notranslate"><span class="pre">SCENARIOS=&quot;1</span> <span class="pre">3&quot;</span></code>):</p>
 <div class="table-wrapper colwidths-auto docutils container">
 <table class="docutils align-default">
 <thead>
@@ -2232,7 +2251,7 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span><span class="nb">en
 <h4>What was checked, and what was not<a class="headerlink" href="#what-was-checked-and-what-was-not" title="Link to this heading">¶</a></h4>
 <p>On a workstation (Debian 13, 12 cores, 16 GB, VirtualBox installed, AppArmor off), from a checkout: the set-up and the build of the image, run twice; with the engine as the only one of the host, the tests of <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">kvm-tests</span></code> (the life of a project, save and restore with the owners of the files, switches and their console, privileged machines, the student path, <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">wipe</span></code>, and the 8 labs of <code class="docutils literal notranslate"><span class="pre">lab/sre</span></code> from an untouched project to every point) and three drafts with the grades Docker gives them on the host (<code class="docutils literal notranslate"><span class="pre">nfs.py</span></code> 64 of 64, <code class="docutils literal notranslate"><span class="pre">quic.py</span></code> 100 and its 7 bonus points, <code class="docutils literal notranslate"><span class="pre">vlan.py</span></code> 100 of 100 with its managed switch); with Podman as the default engine, <code class="docutils literal notranslate"><span class="pre">nfs.py</span></code> and <code class="docutils literal notranslate"><span class="pre">quic.py</span></code> started in the virtual machine without any option, with every point, while <code class="docutils literal notranslate"><span class="pre">latency.py</span></code> ran with Podman, a project of each engine evaluated by one <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">eval-all</span></code>, the virtual machine stopped once idle with the memory of the host back to what it was, a user without the group refused by the socket and answered nothing by the guest, a machine reaching a display of the host and nothing else of its loopback, and the exclusion with VirtualBox both ways.</p>
 <p>On a Debian 13 host installed for the test, with AppArmor enforcing, no Docker, the KVM modules loaded at boot and names resolved by systemd-resolved (itself a virtual machine, the engine’s own running inside it): the set-up and the build of the image, then the same tests of <code class="docutils literal notranslate"><span class="pre">make</span> <span class="pre">kvm-tests</span></code>, all passing without a single AppArmor denial, the virtual machine stopped once idle, and a start with <code class="docutils literal notranslate"><span class="pre">passt</span></code> made unusable refused in two seconds with the message above. That host is what showed the two things a workstation hid, the socket of <code class="docutils literal notranslate"><span class="pre">passt</span></code> and a resolver on the loopback.</p>
-<p><strong>The web site.</strong> A pool host with this engine serves web projects like any other; what its agent measures of the projects of the virtual machine, and how the portal counts that machine in the load of the host, is <em>A host with a virtual machine</em> in the <a class="reference internal" href="web.html"><span class="std std-doc">Web portal</span></a> page. Checked on the same workstation with an agent and a portal of the tree (Podman by default, this engine allowed, <code class="docutils literal notranslate"><span class="pre">capacity</span> <span class="pre">=</span> <span class="pre">&quot;resources&quot;</span></code>): the preload of the images into both stores by the agent, a project of each engine started by students through the portal and measured (the figures of the project of the machine equal to <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">stats</span></code> in it), the memory of the machine counted on the host, a terminal and an X program of a machine of the virtual machine (Wireshark on the display the agent makes), a project saved in the machine and restored, the virtual machine stopped once idle while the agent went on measuring, a project whose machines had been killed, a machine with no room left and a host without the memory the machine may take (both refused as the documentation says, the other labs still starting).</p>
+<p><strong>The web site.</strong> A pool host with this engine serves web projects like any other; what its agent measures of the projects of the virtual machine, and how the portal counts that machine in the load of the host, is <em>A host with a virtual machine</em> in <a class="reference internal" href="web-configuration.html#a-pool-of-virtual-machines"><span class="std std-ref">A pool of virtual machines</span></a>. Checked on the same workstation with an agent and a portal of the tree (Podman by default, this engine allowed, <code class="docutils literal notranslate"><span class="pre">capacity</span> <span class="pre">=</span> <span class="pre">&quot;resources&quot;</span></code>): the preload of the images into both stores by the agent, a project of each engine started by students through the portal and measured (the figures of the project of the machine equal to <code class="docutils literal notranslate"><span class="pre">docker</span> <span class="pre">stats</span></code> in it), the memory of the machine counted on the host, a terminal and an X program of a machine of the virtual machine (Wireshark on the display the agent makes), a project saved in the machine and restored, the virtual machine stopped once idle while the agent went on measuring, a project whose machines had been killed, a machine with no room left and a host without the memory the machine may take (both refused as the documentation says, the other labs still starting).</p>
 <p>On the Debian 13 host with AppArmor on, the tree installed at <code class="docutils literal notranslate"><span class="pre">/opt/sre</span></code> with both engines set up and the agent under its unit: a web project of each engine at the same time, the lifecycle tests of both engines in that tree, and a reboot with those two projects running: the agent closed both with their last evaluation, then the wipe unit, the relay, the user manager of Podman and the virtual machine stopped, in ten seconds, and nothing was left after the boot; no AppArmor denial. That reboot is what showed that the units of SRE must be ordered after the relay too.</p>
 <p>The unit of the cloned hosts, on a pool workstation whose <code class="docutils literal notranslate"><span class="pre">kvm_dir</span></code> comes from the master image of its room: with the secret removed it ran the set-up (4 seconds), which wrote a new secret and the configuration disk again; a second start was skipped by its condition; the virtual machine then booted and answered the relay with the new secret, and a project of <code class="docutils literal notranslate"><span class="pre">latency.py</span></code> started, ran a command and stopped. Not checked: the unit at the boot of a freshly cloned host.</p>
 <p>Not done yet: the Debian package; the run of every lab of the drafts against Docker; private volumes; exams of the web site on such hosts; the elastic pool waking a host because a virtual machine is full.</p>
@@ -2295,23 +2314,23 @@ sudo<span class="w"> </span>systemctl<span class="w"> </span><span class="nb">en
       <footer>
         
         <div class="related-pages">
-          <a class="next-page" href="gui.html">
+          <a class="next-page" href="web-configuration.html">
               <div class="page-info">
                 <div class="context">
                   <span>Next</span>
                 </div>
-                <div class="title">GUI Reference — <code class="docutils literal notranslate"><span class="pre">sysreseval</span></code></div>
+                <div class="title">Web portal configuration</div>
               </div>
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
             </a>
-          <a class="prev-page" href="translations.html">
+          <a class="prev-page" href="web.html">
               <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
               <div class="page-info">
                 <div class="context">
                   <span>Previous</span>
                 </div>
                 
-                <div class="title">Translating a Lab</div>
+                <div class="title">Web portal</div>
                 
               </div>
             </a>

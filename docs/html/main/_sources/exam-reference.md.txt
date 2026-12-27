@@ -16,7 +16,7 @@ Lives at `/var/lib/sre/exam.json` (`params.sre_pub_dir + "/" + params.exam_json_
 | `started_at` | `params.exam_started_at` | ISO datetime | Written by `start-exam` |
 | `ended_at` | `params.exam_ended_at` | ISO datetime | Written by `end-exam` |
 
-| `web` | `params.exam_web` | object | Only in a file the web agent wrote for an exam of the web site: `id`, `title`, `rev` (the revision of the definition), `origin` (the portal); see the [web server](web.md) chapter |
+| `web` | `params.exam_web` | object | Only in a file the web agent wrote for an exam of the web site: `id`, `title`, `rev` (the revision of the definition), `origin` (the portal); see [Exams](web-configuration.md#exams) in the configuration of the web portal |
 
 The first six are set by the instructor (via `sre set-exam`, or the Exams page of the web site, whose agents write the file); the next three are runtime state markers.
 

@@ -8,7 +8,16 @@
 overview
 exam
 features
+labs
 web
+```
+
+```{toctree}
+:maxdepth: 3
+:caption: Installation and Setup
+
+installation
+web-configuration
 ```
 
 ```{toctree}
@@ -18,13 +27,6 @@ web
 lab-authoring
 switches
 translations
-```
-
-```{toctree}
-:maxdepth: 3
-:caption: Installation and Setup
-
-installation
 ```
 
 ```{toctree}

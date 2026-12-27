@@ -1227,7 +1227,7 @@ Rules:
 
 In a **debug project** and in a project in **instructor mode**, the page of the instructor shows every level while its *Instructor mode* button is on, beside the instructor texts, and what the student took while it is off; the button of the hints still takes them one by one, for the project itself.
 
-Who takes a hint: the student of the project, in the GUI or on the web site (the students of a [shared project](web.md) take them together); an instructor who opens a student's project reads the hints the student took and takes none. During an exam the hints work as outside one: whether a lab used in an exam offers hints, and what they cost, is the choice of its file (`no_hints = True`, below, turns them off without removing them).
+Who takes a hint: the student of the project, in the GUI or on the web site (the students of a [shared project](web-configuration.md#shared-projects) take them together); an instructor who opens a student's project reads the hints the student took and takes none. During an exam the hints work as outside one: whether a lab used in an exam offers hints, and what they cost, is the choice of its file (`no_hints = True`, below, turns them off without removing them).
 
 **Turning the hints off.** `no_hints = True` at the top level of the lab file makes the lab ignore its hints, without removing any `hint()` call: for an exam built on a lab that has hints, or for a variant of such a lab.
 
@@ -1730,6 +1730,52 @@ Helpers of the MariaDB lab (`lab/sre/_DRAFT_misc/mariadb.py`: the service and op
 
 Facts worth knowing (Debian 13, MariaDB 11.8.9, measured on s14): the defaults are `max_connections` 151, `max_allowed_packet` 16M, `utf8mb4` / `utf8mb4_uca1400_ai_ci`, `local_infile` on (the 11.8 client sends local files), `secure_file_priv` refusing `LOAD DATA INFILE` (1290); `/var/log/mysql` does not exist; `JSON_VALUE` returns `1` for a JSON `true`; `simple_password_check` refuses a weak password with 1819, and a `CREATE USER` without password too; mariabackup writes `mariadb_backup_checkpoints` (`full-backuped`, then `log-applied` after `--prepare`) and `mariadb_backup_binlog_info`; `mariadb-binlog --stop-datetime` stops at the first event at or after the time, the header events of the file included, so events stamped in the past with `SET TIMESTAMP` cannot be cut by time (the lab writes the warehouse history in real time, with gaps of 1.5 s around the accident); a dump of the database `mysql` replayed without `FLUSH PRIVILEGES` (`mariadb-dump --flush-privileges`) leaves the accounts unknown to the server, and the first replicated statement about one of them stops the replica (`Operation ALTER USER failed`); after a restart of the primary the replica reconnects after `MASTER_CONNECT_RETRY` (60 s); a data directory owned by root stops the start (`Can't create/write to file './ddl_recovery.log'`) before an unknown option does; a TLS key the user `mysql` cannot read stops it too; without the company certificate a client with `--ssl-verify-server-cert` gets `ERROR 2026 ... self-signed certificate`.
 
+### PostgreSQL helpers (from `/opt/sre/lib/postgresql.py`)
+
+Helpers of the PostgreSQL lab (`lab/sre/_DRAFT_misc/postgresql.py`: Debian's clusters and where a setting comes from; roles, default privileges and `pg_hba.conf`; a schema with an exclusion constraint and the import of a file with wrong lines; a PL/pgSQL function that two sessions call at once, an audit trigger, a window view; indexes chosen from a plan and a bloated table; a WAL archive, a verified base backup and a recovery just before an accident; a standby, its promotion and `pg_rewind`; bonuses logical replication, PgBouncer, row-level security, Patroni; image `sysreseval/web13` since 1.53: PostgreSQL 17, PgBouncer 1.24, Patroni 4.0, etcd 3.5). The SQL runs through `psql` as the account `postgres`, by the local socket:
+
+- scripts: `script_cmd(lines, database, port, timeout)` (a psql script given as a list of lines, on **one** command line; each statement in a transaction has its own savepoint, `lock_timeout` 4 s) with `ask(key, sql)` / `attempt(key, sql)` (the lines that print the rows of a statement and its SQLSTATE under a key) and `rolled_back(lines)` (a transaction always undone) + `parse_sql()` → `SqlResults`, a dictionary of `SqlResult` (`state`, `ok`, `rows`, `value`, `json`); a key that is missing reads as a statement that never ran. `literal(value)` quotes a value. The states to compare with have names: `UNIQUE_VIOLATION`, `FOREIGN_KEY_VIOLATION`, `CHECK_VIOLATION`, `NOT_NULL_VIOLATION`, `EXCLUSION_VIOLATION`, `INSUFFICIENT_PRIVILEGE`, `SUCCESS`;
+- a copy and two sessions: `on_copy_cmd(database, copy, commands)` (the commands run on a copy made by `pg_dump`, dropped afterwards; read with `sysadmin.parse_marked()`), `overlap_cmd(first, second)` + `parse_overlap()` (two scripts at the same time: `pg_sleep()` in each one sets the order, so a function without a lock always shows);
+- data: `digest_sql(table, columns, order_by=, where=)` + `parse_digest()`, to compare with `mariadb.digest(rows)`;
+- clusters and settings: `CLUSTERS_CMD` + `parse_clusters()` (`Cluster`: port, status, directory, `online`), `settings_sql(names)` + `parse_settings()` (`Setting`: value, unit, the **file** it comes from, `pending` = waits for a restart, `bytes`), `data_dir()`, `config_dir()`, `service()`;
+- logins from another machine: `login_cmd(host, user, database, password, sslmode=, sql=, port=)` + `parse_login()` (`Login`: `accepted`, or `reason` among `rule`, `password`, `database`, `limit`, `unreachable`, `other`; `refused_by_rule`): grade a refusal by its reason, a server that is down refuses everybody;
+- plans: `explain(key, sql)` + `plan_nodes()`, `plan_indexes()`, `reads_whole_table()`; `INDEXES_SQL` + `parse_indexes()` (`Index`: method, columns, expression, predicate, valid);
+- replication: `replication_lines()` + `parse_replication()` (`Replication`: primary or standby, system identifier, receiver, slots in use, timeline), `heartbeat_write_lines()` / `heartbeat_read_lines()` / `heartbeat_drop_lines()` (a time written on whichever server is the primary, read on whichever is the standby, removed: three steps) + `parse_heartbeat()`;
+- Patroni: `patroni_cmd(hosts, path)` + `parse_patroni()` (`/cluster`), `parse_patroni_history()` (`/history`);
+- many clients at once: `probe_source()` copied to `PROBE_PATH`, `probe_cmd(host, port, database, user, password, clients)` + `parse_probe()` (`served`, `backends`, `errors`): no client leaves before the last one is served, so a pooler in session mode serves its pool only.
+
+Facts worth knowing (Debian 13, PostgreSQL 17, measured live): a `CHECK` lets `NULL` pass, and `lower()` / `upper()` of an empty range are `NULL` (`CHECK (lower(r) < upper(r))` accepts an empty range, `NOT isempty(r)` refuses it); `COPY` and `OVERRIDING SYSTEM VALUE` leave the sequence where it was; `ALTER SYSTEM` writes `postgresql.auto.conf` in the data directory, read after every file of `conf.d`; `%x` is 0 in the log line of a single statement, so the log gives the time of an accident and `pg_waldump --rmgr=Transaction` its number; after `pg_promote()` the control file keeps the old timeline until the next checkpoint has ended (the server asks for one itself, `CHECKPOINT` waits for it), and until then `pg_rewind` finds nothing to do; `pg_rewind` copies the `postgresql.auto.conf` of the other machine; `pg_verifybackup` 17 does not check a backup in tar format; a view reads its tables with the rights of its owner, so `FORCE ROW LEVEL SECURITY` or `security_invoker` each closes it; `pg_createconfig_patroni` needs `--hostip` and `--network` on a machine without default route, and the REST API then listens on that address only, never on 127.0.0.1. A PL/pgSQL body ends with a line `END`: never use that word as the delimiter of a heredoc that holds one.
+
+### Pacemaker and Corosync helpers (from `/opt/sre/lib/pacemaker.py`, `/opt/sre/lib/cluster_probe.py` and `/opt/sre/lib/redfish_bmc.py`)
+
+Helpers of the cluster lab (`lab/sre/_DRAFT_misc/ha-cluster.py`: a cluster of three nodes built with `pcs`, with two links; an address and a web server owned by a cluster; a node drained, a service left alone, a limit of failures; four nodes in two rooms, with fencing and a tie-breaker; a MariaDB primary that moves; three tickets; bonus a quorum device; image `sysreseval/web13` since 1.54: Pacemaker 3.0, Corosync 3.1, pcs 0.12, fence-agents-redfish, corosync-qnetd).
+
+**A cluster node is dangerous for its host.** Pacemaker reboots a machine that has lost its mind by a write in `/proc/sysrq-trigger`, and in a privileged container that file is the one of **the host**. The image has a unit, `ha-node.service`, that puts `/dev/null` over it and enlarges `/dev/shm` (Corosync needs more than the 64 MB of a container); Corosync and Pacemaker require it. A lab starts it before anything else (`systemctl start ha-node`), and a trial container of your own needs the same two mounts before its first `pcs` command.
+
+**Writing (`pacemaker.py`), for a cluster that is given:**
+
+- `render_corosync_conf(cluster, nodes, transport="udpu", quorum=, interface=, …)`: `corosync.conf` as `pcs` writes it, `nodes` = `(name, [address, …])`. `udpu` takes about 100 MB per node and `knet`, the default of `pcs`, 180;
+- `render_cib(properties, resources, constraints, defaults)`: a first configuration of Pacemaker, from `primitive()`, `group()`, `clone()`, `location()`, `ban()` (what `pcs resource ban` leaves), `colocation()`, `order()`; `FAST_ELECTION` is the property that spares the 20 s a small cluster waits at its first start;
+- `write_cluster(net_scheme, machine, conf, cib, step)` puts both files in place, `start_cluster_cmd()`, `wait_nodes_cmd(nodes, timeout)`, `wait_settled_cmd(timeout)`, `clean_cluster_cmd()` are commands of a state. A given cluster is ready a few seconds after its machines, without one `pcs` command;
+- `qnetd_keys_cmd()`: the certificates of a quorum device server, readable by its account.
+
+**Reading.** `install_probe(net_scheme, machine)` copies `cluster_probe.py` to a node; `probe_cmd(scenarios)` is the command of the evaluation: one JSON document with the state of the cluster, its configuration, its votes and links, its `corosync.conf`, and for each scenario what the cluster **would do**. A scenario is played by `crm_simulate`, Pacemaker's own scheduler, on a copy: nothing moves in the student's cluster. Its steps are separated by commas: `cold` (every node has just started and nothing runs), `-w1` (the node is lost), `+w1` (it is back), `!web@w1` or `!web@*` (one failure of the resource, on this node or where it runs):
+
+```python
+views = [pacemaker.Cluster(self.test(name, pacemaker.probe_cmd({"loss": "cold,-w1,+w1"}))[0]) for name in ("w1", "w2")]
+web = pacemaker.best_view(views)            # the node that has the majority, then the one with most members
+web.online, web.votes.quorate, web.where("site-web")
+web.sim("loss", 2, "site-web") == ["w2"]    # after the second step
+```
+
+- `Cluster`: `up`, `online`, `nodes`, `resource(name)` (roles, `managed`, `failed`, `blocked`), `where(name, role="Started")`, `failures`, `votes` (`parse_votes()`), `links` (`parse_links()`), `cmap`, `conf` (`parse_corosync_conf()`), `config`, `sim(scenario, step, name, role)`. A document that is missing or damaged reads as a cluster that does not run;
+- `Config` answers whatever way the student wrote the configuration: `find(agent, **params)`, `monitored(resource)`, `together(a, b)` (a group, or a mandatory colocation), `ordered(first, then, action="start")` (a group, an order, an ordered set), `with_promoted(resource, database)`, `forbidden(resource, node)`, `effective_meta(resource, name)` (the resource, its group, its clone, then the defaults), `properties`, `locations`; `seconds("20min")`, `score("INFINITY")`, `is_true()` read the values;
+- fencing: `fence_log_cmd()` + `parse_fence_log()` (`Fencing`: `action`, `target`, `by`, `ok`), and the log of the simulated controller, `bmc_log_cmd()` + `parse_bmc_log()`: a node was really fenced when both tell it; the quorum device: `parse_qnetd()` (`corosync-qnetd-tool -l`).
+
+**The power of the machines (`redfish_bmc.py`).** The machines of a lab have no power controller. `install_power_agent(net_scheme, machine, key, listen=, keep=)` gives a node the commands `power-cut` and `power-back`: its links go down and every service is killed at once, without a goodbye; ten seconds after the power is back, what is enabled at boot starts. `install_bmc(net_scheme, machine, username, password, key, nodes)` makes another machine the power controller of these nodes: it answers the part of Redfish that the real agent `fence_redfish` uses, over HTTPS with a login. The ten seconds matter: a node that is back within a second is a member again when the cluster announces its fencing, and Pacemaker then stops on it for good.
+
+Facts worth knowing (Debian 13, measured live): losing all the nodes in a simulation then giving them back is not a cold start, since the scheduler still knows where each resource was (`cold` erases that history); with `udpu` Corosync finds its interface by its network, so a wrong address of the same network does no harm, and an address of another one stops it at once; a name given to `127.0.1.1` blocks `pcs cluster start` for 90 s; `pcs resource create … --group` prints a deprecation warning and works; `pcs resource move` removes its own constraint and `pcs resource ban` leaves it; `pcs resource debug-start` refuses a systemd unit; pcsd takes 170 MB per machine with one worker. With the Podman engine `knet` may not force the size of its buffers: the image adds `allow_knet_handle_fallback: yes` to a `corosync.conf` that uses it, before Corosync starts.
+
 ### File services helpers (from `/opt/sre/lib/samba.py`, `/opt/sre/lib/ftp.py` and `/opt/sre/lib/pxe.py`)
 
 Helpers of the file services lab (`lab/sre/_DRAFT_misc/file-services.py`: a Samba server for a team with its accounts, a group share and a public share; `smbclient` and a permanent `mount.cifs` with a credentials file; vsftpd with explicit FTPS behind a stateful nftables firewall, the passive range and the FTP conntrack helper; a network boot server, tftpd-hpa + ISC DHCP + nginx, that answers BIOS, UEFI and iPXE clients differently; three services with one fault each to repair; bonus SMB 3 only, signed and encrypted; image `sysreseval/identity13` since 1.46: Samba 4.22, cifs-utils, vsftpd 3.0.5, lftp, tftpd-hpa, tftp-hpa, the iPXE boot programs). Every access is tried from a hidden client, and a refusal counts only once the matching access works: an untouched project scores 0. `container_engines = ("kathara", "kathara-kvm")`: `mount.cifs` needs a machine that is really root. Every grading command is one line (a command is cut at its newlines on its way to a machine).
@@ -2051,6 +2097,64 @@ from mqtt import (install_mqtt_probe, start_simulator, device, publication, conn
 ```
 
 Helpers of the MQTT lab (`lab/sre/_DRAFT_misc/mqtt.py`). The image `monitoring13` (since 1.37) holds Debian 13's Mosquitto 2.0.21 and its clients (`mosquitto_pub`, `_sub`, `_rr`, `mosquitto_passwd`), python3-paho-mqtt 2.1 and the libcoap 4.3.4 tools (`coap-client`, `coap-server`: links to the `-openssl` programs, Debian ships suffixed names only); a broker is a privileged init machine. `lib/mqtt_probe.py` (paho-mqtt) is copied into the machines: `start_simulator(net_scheme, machine, [device(conn_spec(...), publish=[publication(topic, fmt, qos=)], subscribe=, responder=)])` runs simulated devices that reconnect forever (a responder answers MQTT 5 requests on their response topic), and `mqtt_probe_check(grade, 'probe', [scenario(id, watcher_conn, filters=, publish=[pub_spec(...)], wait=)])` runs grading scenarios concurrently: a watcher connects (its CONNACK: `connected()` / `answered()` / `refused()`) and subscribes, publications are made by their own connections, the messages received are returned (`find_messages()`, `retained_message()`, `user_property()`). Every `NONCE` (`{nonce}`) of the scenarios is replaced by a token drawn at each run (`res['_nonce']`), so the command stays the same across the passes of `grade()`; `publish_first` + `cleanup_if_new` test a persistent session without leaving one behind; `watch_cmd()` / `collect_cmd()` watch in the background while a later step kills a device (its last will). `tls_spec(ca, cert, key, check_hostname, san_only)` (`san_only`: no fall back to the CN). `parse_connection_log()` reads the `New client|bridge connected from A as ID (pN, cN, kN, u'user')` lines of the broker's log (protocol, clean session, keepalive, user name: the identity of a client certificate with `use_identity_as_username`). Facts (s13, 2026-11-28): **mosquitto 2.0 reads the password file, the ACL file and the TLS keys after dropping to the user `mosquitto`**, so a root 0600 file (what `mosquitto_passwd -c` creates) stops it (`passwd_file_cmd()` gives the file to mosquitto); without any `listener` line it runs in local only mode; an ACL denial is silent (SUBACK granted, PUBACK success in MQTT 3.1.1, 0x87 only in MQTT 5); SIGHUP reloads the password and ACL files; Python 3.13's X.509 strict mode (the probe turns it off) refuses CAs that OpenSSL accepts; libcoap takes an address without a broadcast address (Kathara sets none) for a broadcast one: its server answers nothing sent there (the lab adds `brd +`).
+
+### RabbitMQ helpers (from `/opt/sre/lib/rabbitmq.py`, `/opt/sre/lib/rabbitmq_probe.py` and `/opt/sre/lib/rabbitmq_app.py`)
+
+Since version 1.52 a machine of the image `sysreseval/monitoring13` has RabbitMQ 4.0 with Erlang 27 (`rabbitmqctl`,
+`rabbitmq-plugins`, `rabbitmq-queues`, `rabbitmq-diagnostics` and the older `rabbitmqadmin`, a Python script), the Python
+client `python3-pika` and `amqp-tools`; nothing of it starts by itself. A broker needs systemd: give its machine
+`"privileged": True` and `"entrypoint": "/sbin/init"`. The image has **no Erlang cookie**: whoever has the cookie of a
+broker administers it, so a state writes one per broker (`COOKIE_FILE`, mode 400, owner `rabbitmq:rabbitmq`).
+
+```python
+from rabbitmq import (Definitions, password_hash, exact, amqp_uri, plugins_text, start_broker_cmd, app_config, app_source,
+                      probe_source, probe_cmd, parse_probe, at, policies_in_force, SERVICE_CMD, parse_service,
+                      CLUSTER_CMD, running_nodes, PARTITIONS_CMD, partition_handling, queues_cmd, parse_queues,
+                      STATUS_CMD, parse_status)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `Definitions()` with `.vhost(*names)`, `.user(name, password, tags, vhost, permissions)`, `.permission(...)`, `.exchange(vhost, name, kind, **arguments)`, `.queue(vhost, name, kind, **arguments)`, `.binding(vhost, exchange, queue, key)`, `.policy(vhost, name, pattern, definition, priority)` | the objects of a broker, loaded in one go; every method returns the object, `.text()` is the file to write in `DEFINITIONS_FILE` (mode 600, owner `rabbitmq:rabbitmq`). It holds the hashes of the passwords, never the passwords |
+| `start_broker_cmd(definitions=True, keep_guest=False)` | the command that enables and starts the broker, loads that file, removes it, and removes the account `guest` |
+| `plugins_text(*names)`, `ENV_TEXT` | the file `PLUGINS_FILE`; the file `ENV_FILE` of a small broker (two threads: 139 MiB in place of 159) |
+| `password_hash(password, salt=None)` | the hash RabbitMQ keeps, always the same for the same password |
+| `exact(*names)` | the regular expression of a permission or of a policy that matches these names and no other |
+| `amqp_uri(host, vhost, user, password)` | an address for a shovel, its special characters written with their codes |
+| `probe_cmd({part: spec})` / `parse_probe(out)` / `at(document, *path, default=None)` | the command that runs the grader's client for some parts, its document, and a value of that document read without ever raising |
+| `policies_in_force(policies, queue, kind="classic")` | the definitions of the policies that apply to a queue: one, or several when the same priority leaves the choice open |
+| `parse_service(out)` of `SERVICE_CMD`, `running_nodes(out)` of `CLUSTER_CMD`, `partition_handling(out)` of `PARTITIONS_CMD`, `parse_queues(out)` of `queues_cmd(vhost)`, `parse_status(out)` of `STATUS_CMD` | `(enabled, active)`; the names of the nodes that run; the setting for a network cut in two; `{queue: {type, durable, members, online}}`; the alarms and the limits of memory and disk |
+
+**The grader's client, `rabbitmq_probe.py`** (pika), runs on a hidden machine, and on the machine of the students' programs
+for the part `jobs`. The parts asked for run at the same time, one thread each, because the commands of one machine run
+one after the other: one command for all the parts keeps an evaluation under ten seconds. It prints **one JSON document**
+`{part: facts}`, never a verdict; a step that failed is missing and its reason is under `errors`. An action is `"ok"`,
+`"refused"` (the broker said no: 403 or 530), `"absent"` (404) or `"failed: …"`. Each message carries a mark drawn at
+each run and is taken away afterwards; the messages of the students go back to their queues.
+
+| Part | Facts |
+|------|-------|
+| `broker` | what each of four accounts may do (declare, read, publish elsewhere), the pages it sees, a message from the producer to the consumer, the tags of the accounts |
+| `routing` | which queue received which routing key, the exchanges and queues with their arguments |
+| `jobs` | the students' `worker.py` and `submit.py` run on queues of the evaluation: a job done, the jobs shared by two workers, the job of a worker killed in the middle, bad messages, a queue that is missing or full |
+| `failures` | the deliveries of a message that always comes back, the seconds before an expiry and a retry, what a full queue keeps and refuses, the policies. **The queues of this part are emptied** |
+| `tls` | the ports open, the sign-ins with and without a certificate, by password and by certificate, what the machine may do, the pages by HTTPS |
+| `cluster` | a message published on one node and read on another |
+| `tickets` | what each application needs, done with its own account, and what it must not be able to do |
+| `shovel` | a message left on one broker that arrives on another; the shovels and their settings, without their addresses (they hold a password) |
+
+**The given applications, `rabbitmq_app.py`** (pika), are configured by an INI file (`app_config()`; the docstring lists the
+settings): `send`, `work`, `hold` (takes messages and never acknowledges them) and `fill` (puts the first messages in the
+queues, then ends). They write what the broker answers in the journal.
+
+Measured with RabbitMQ 4.0.5 (Kathara, Podman and kathara-kvm, 2026-12-27): `rabbitmqctl` becomes the user `rabbitmq` and
+cannot read a file of root, and `import_definitions` refuses the standard input; why a broker did not start is in
+`/var/log/rabbitmq/rabbitmq-server.log`, not in the journal; for a quorum queue the management API shows the policy of
+before for several seconds, so the grader reads the policies and works out the one in force; `delivery-limit: n` gives
+n + 1 deliveries, and without one a message returned 20 times is dropped, so the messages a student leaves in a quorum
+queue disappear after about twenty evaluations; `rabbitmqadmin publish` sends messages that a restart loses;
+`rabbitmqctl shovel_status` does not exist with Debian's package. A broker uses 121 to 163 MiB. Example:
+`lab/sre/_DRAFT_misc/rabbitmq.py`.
 
 ### Traffic generator (from `/opt/sre/lib/traffic.py`)
 
@@ -2436,6 +2540,44 @@ with `chain = f2b-forward` bans routed traffic, on every port of the jail's `pro
 ICMP still passes); `eve.json` lines are dated by the default detector. Example:
 `lab/sre/_DRAFT_misc/suricata-fail2ban.py`.
 
+### ICMP tunnel helpers (from `/opt/sre/lib/icmp_tunnel.py`)
+
+Helpers of the ICMP tunnelling lab (`lab/sre/_DRAFT_misc/icmp-tunnel.py`), where a student drives a
+capped, lab-contained TCP-over-ICMP tunnel (`ptunnel-ng`), spots it in a capture, detects it with a
+Suricata rule and caps or filters ICMP at a firewall.
+
+```python
+import icmp_tunnel as it
+```
+
+- **State side.** `install_token_service(net_scheme, machine, token, port=7)` starts a tiny TCP
+  service (`TOKEN_SERVICE_SCRIPT`) that hands `TOKEN=<token>` to whoever connects — put it on a
+  **hidden** machine so the token is reachable only by driving the tunnel; `start_ptunnel_proxy(ns,
+  machine)` runs the `ptunnel-ng` proxy (the tunnel's far end). `nft_load_cmd(ruleset)` loads an
+  nftables ruleset with `nft -f -` (piped, no file). Rulesets: `forward_icmp_only_ruleset()` (a gateway
+  that forwards ICMP but drops forwarded TCP/UDP, so the tunnel is the only way through — the `initial`
+  gateway), `icmp_cap_ruleset(max_len=128, rate=5)` (also drops oversized echo and rate-limits the rest:
+  a tunnel dies, a ping lives), `icmp_policy_ruleset()` (drops `echo-request`/`echo-reply` only, keeping
+  `destination-unreachable` for path-MTU and `time-exceeded` for traceroute). Suricata rules:
+  `detect_rule(sid)` (`itype:8; dsize:>100`), `reverse_detect_rule(sid)` (`itype:0`, the return channel
+  in echo-replies). Captures for the sensor: `tunnel_spec(src, dst, token, size)` / `ping_spec` /
+  `reply_spec` build `lib/suricata_pcap.py` specs (the tunnel carries `SRE-TUNNEL <base64(token)>` and
+  `size`-byte payloads); `install_capture(ns, machine, tunnel, ping)` drops them at
+  `/root/capture.pcap` and `/root/ping.pcap`, `install_sensor(ns, machine, home_net)` writes a minimal
+  Suricata config, the pcap tool and an empty rules file.
+- **Grade side** (a command builder + a pure parser each). `fetch_token_cmd(proxy, dest)` /
+  `parse_token` drive the tunnel and read the token (`None` once it is capped — a one-line command, as
+  a `\n`-joined one comes back empty through exetests); `ping_cmd(target, label)` / `parse_reach` a
+  legitimate ping; `traceroute_cmd(target, hop)` / `parse_reach` a `tracepath` that must still show a
+  hop beyond the gateway (`time-exceeded` forwarded); `pmtu_cmd(target, size)` / `parse_reach` a
+  don't-fragment ping that must still learn the path MTU (`frag-needed` forwarded). `ruleset_has(grade,
+  machine, *needles)` reads the live `nft list ruleset`; `sid_fired(grade, machine, spec, sid,
+  home_net, name=...)` runs the student's rules offline on a fresh capture (`suricata.offline_alerts`)
+  and says whether a signature fired (`None` when a broken rule file kept Suricata from running). The
+  mitigation elements gate the behaviour on the rule being present, so an untouched project (or a
+  tunnel that failed for another reason) scores 0. Example: `lab/sre/_DRAFT_misc/icmp-tunnel.py`
+  (base13 with `ptunnel-ng`).
+
 ### Web-attack helpers (from `/opt/sre/lib/web_attacks.py`)
 
 ```python
@@ -2820,6 +2962,47 @@ effect was measured on the labs that bridge or delay traffic (`bridge.py`, `vlan
 same grades with and without the module, 19 runs each way for `tc.py`); a lab whose machine both bridges and
 filters in the `ip` / `inet` families is the case to check.
 
+### Git helpers (from `/opt/sre/lib/git_repo.py` and `/opt/sre/lib/git_probe.py`)
+
+Helpers of the two git labs (`lab/sre/_DRAFT_misc/git1.py`, `git2.py`). They run on `base13` as it is (git 2.47). A
+repository is **described in Python**: the lab knows the id of every commit without running git, for the states and for the
+grading. `git_probe.py` is the tool copied to the machines; it holds no answer and prints facts, never a verdict.
+
+```python
+from git_repo import (Person, History, Writer, changed, repository, plain_directory, install_git_tool, install_repositories,
+                      install_exercises, restart_exercises, repo_request, account_request, file_request, play_request,
+                      read_machine, Repo, Trial, ignored_names, played, same_text, EXECUTABLE, GITLINK)
+```
+
+**In the states**
+
+| Function | Returns / does |
+|----------|----------------|
+| `History()` with `.commit(message, changes, author, date, branch=, key=)`, `.at(branch, commit)`, `.tag(name, commit, message, tagger, date, key=)` | commits, branches and tags, with the ids git gives them. *changes* = `{path: text}`, `(EXECUTABLE, text)`, `(GITLINK, id)` for a submodule, `None` to delete. With `key=` (an OpenSSH Ed25519 private key) the object carries an SSH signature made in Python: the key is never on the machine |
+| `Writer(rnd, people)` | a `History` (`.history`) whose authors and dates are drawn: `.commit(message, changes, branch=, author=)` |
+| `repository(path, history, refs=, branch=, bare=, config=, reflog=, files=, ops=, late_files=, owner=, identity=)` / `plain_directory(path, files)` | the description of a repository to build: its references, its settings, what `git reflog` shows, the files modified after the checkout, git commands to run then |
+| `install_git_tool(ns, m)`, then `install_repositories(ns, m, [descriptions])` | the tool, then the repositories, sent as one file and built by one command. The objects travel as a pack: `git fast-import` cannot carry SSH signatures |
+| `install_exercises(ns, m, [descriptions])` | the same, and the command `restart-exercise NAME` for the students: one repository as it was given, theirs kept beside it as `NAME.1`. Keys of a description: `related` (other directories that go with it), `first` (a command to run before), `part_of` (built again with another one) |
+| `restart_exercises(ns, m, names)` | the same from a state |
+
+**In `grade()`**
+
+`read_machine(self, machine, {name: request, …}, step=1)` sends every request of a machine in one command and gives
+`{name: facts}`, `{}` for what did not answer.
+
+| Function | Returns / does |
+|----------|----------------|
+| `repo_request(path, history, files=, config=)` → `Repo(facts, history)` | a repository read without writing in it, not even its index. `Repo`: `branch`, `branches()`, `commit(rev)`, `tag(name)`, `points_at(name, commit)`, `contains(rev, commit)`, `line(rev, since)` (the commits after *since* when they form a line, else `None`), `files(rev)`, `text(rev, path)`, `holds(rev, files)`, `changes(commit)`, `status()`, `clean()`, `staged()`, `unstaged()`, `config`, `hooks`, `stash`, `doing` (a merge, a rebase… in progress), `worktrees`. Every method answers for a repository or a revision that is not there |
+| `Trial()` with `.add(*op, name=)`, `.request(copy=, guard=, list_dirs=, env=)`, `.accepted(answer, *names)`, `.refused(answer, *names)`, `.output(answer, name)` | commits and pushes **played in copies** of the student's repositories, to test hooks and servers. An operation: `git`, `input` (git with a standard input), `ssh`, `write`, `fill`, `mode`, `remove`, `mkdir`. One that did not run is neither accepted nor refused. `guard=` lists directories put back as they were if a hook writes there |
+| `account_request()`, `file_request(path)` | the settings git applies outside of any repository (the machine's and the account's); the mode, the owner and the text of a file |
+
+Grade the **result**, never the commands: `Repo.holds()` and `line()` give the same points to `commit --amend` and to
+`reset --soft` followed by `commit`. Measured with git 2.47.3 in a lab machine: git makes up an identity when it has none
+(`root <root@localhost>`), so a commit is no proof that the student gave theirs; a bare repository made by root is refused
+to the account that owns the server (`dubious ownership`); a bare repository never deletes the branch its `HEAD` names, with
+or without `receive.denyDeletes`; `git diff --cached --check` also refuses blanks at the end of a line and a title underlined
+with `=`; `%G?` is `G` for any known key, even when it is not the one of the author.
+
 ### CI/CD helpers (from `/opt/sre/lib/forgejo.py` and `/opt/sre/lib/forgejo_tool.py`)
 
 A machine of the image `sysreseval/devops13` (1.42 and later) can be a **Forgejo** forge (15 LTS: repositories,
@@ -3046,7 +3229,7 @@ of cookie (`cookieName`); a portal reads a new configuration a second or two aft
 with one restarts Apache; mod_auth_openidc answers 401 to a user whose claim is refused (403 with
 `AuthzSendForbiddenOnFailure on`), mod_auth_mellon 403; without `MellonUser` the login is a random identifier; Debian's
 Firefox reads `/etc/firefox/policies`, not `/etc/firefox-esr/policies`; a provider uses 170 MiB, an Apache client 60 to
-190. Example: `lab/sre/_DRAFT_dummy/sso.py`.
+190. Example: `lab/sre/_DRAFT_misc/sso.py`.
 
 ### NTP and chrony helpers (from `/opt/sre/lib/ntp.py` and `/opt/sre/lib/ntp_probe.py`)
 
@@ -3594,7 +3777,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 | `shared_path` | `bool` | `False` | Create `/home/sre/{running_lab_name}/` (mode `0o777`) and bind-mount it into each container for file exchange between host and containers |
 | `export_kathara_project` | `bool` | not set | `True` enables **File → Export Kathara Project** in the GUI; `False` disables it and refuses `sre export` for this lab. A lab that does not set it has the entry of the GUI disabled, while `sre export` accepts it. The exported project never holds the `hidden` machines; when one of them is part of the network the students work on (a router they do not see), the exported lab lacks it |
 | `export_schema_pdf` | `bool` | `True` | If `False`, disable **File → Export Schema to PDF** in the GUI: the drawing of the *Schema* tab (the visible machines only, with the tab's lines / spacing / order / icons settings) written to a PDF by graphviz. See [Exporting a project](gui.md#exporting-a-project) |
-| `allow_save_restore` | `bool` | `False` | If `True`, students may save a running project to a file (**File → Save Project**, `sre save`) and restore it later as a new instance (**File → Restore Project**, `sre restore`); on the web site, when it has the saved projects, the project page gets its **Save Project** button and the saves are kept by the pool hosts (see *Saved projects* in [Web front-end](web.md)). Both lab pickers mark such a lab with the word *save* when their **Details** button is pressed, once `sre make-titles` has been run on its directory (see *The details of a lab* above). The save file holds `data.json` and `.private/files` — in clear unless `save_key` is set — so enable it only for labs whose `Data` holds nothing the student must not read, or set `save_key`. Without `save_key` the student may also **change** them before restoring: the restored project is built from that `Data` and those host files. A lab that uses them in what it does on the host (`host_cmd()`, `host_callback()`, `cp_from_host()` of a file of its host directory, `test_host()`) must therefore set `save_key`: `sre check` refuses it otherwise. What a file says of the machines is checked with or without a key: a file a student gives brings no image of its own (whole images are refused, and each machine is restored on an image of the repository the lab gives it; see `sre restore` in the [CLI Reference](cli.md)) |
+| `allow_save_restore` | `bool` | `False` | If `True`, students may save a running project to a file (**File → Save Project**, `sre save`) and restore it later as a new instance (**File → Restore Project**, `sre restore`); on the web site, when it has the saved projects, the project page gets its **Save Project** button and the saves are kept by the pool hosts (see [Saved projects](web-configuration.md#saved-projects)). Both lab pickers mark such a lab with the word *save* when their **Details** button is pressed, once `sre make-titles` has been run on its directory (see *The details of a lab* above). The save file holds `data.json` and `.private/files` — in clear unless `save_key` is set — so enable it only for labs whose `Data` holds nothing the student must not read, or set `save_key`. Without `save_key` the student may also **change** them before restoring: the restored project is built from that `Data` and those host files. A lab that uses them in what it does on the host (`host_cmd()`, `host_callback()`, `cp_from_host()` of a file of its host directory, `test_host()`) must therefore set `save_key`: `sre check` refuses it otherwise. What a file says of the machines is checked with or without a key: a file a student gives brings no image of its own (whole images are refused, and each machine is restored on an image of the repository the lab gives it; see `sre restore` in the [CLI Reference](cli.md)) |
 | `allow_local_save_restore` | `bool` | `True` | Only read with `allow_save_restore = True`. If `False`, the lab is saved and restored through the saved projects of the web site only (the web site, and **File → Save Project** / **Restore Project** of the GUI on a workstation that has them: `sre save --store`, `sre restore --store`): a student neither saves it to a file nor restores it from one, so they never hold a save file they could change or pass on. `sre check` then accepts a lab that works on the host without `save_key`. On a workstation without saved projects such a lab is not saved at all. Privileged callers (`sre save -o`, `sre restore <file>` as root) are not concerned |
 | `save_key` | `str` | _(unset)_ | Non-empty secret string. When set, the payload of every save file is encrypted (AES-256-GCM, key derived from `save_key`); only a lab with the same key can restore it, and students cannot restore cleartext files. Keep the lab file unreadable by students |
 

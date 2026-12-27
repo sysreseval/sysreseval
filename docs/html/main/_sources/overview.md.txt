@@ -111,8 +111,9 @@ chosen students: what they do on their own page is shown at once on the students
 
 Exams run on the portal too: its **Exams** page programs an exam for chosen students and groups,
 wherever their projects run, and for chosen workstations, where the students take it in the GUI
-(*Exams* in [Web portal](web.md#exams)). See [Web portal](web.md), and for its installation
-[The web portal](installation.md#the-web-portal) in *Installation and Setup*.
+([Exams](web-configuration.md#exams)). See [Web portal](web.md), for its installation
+[The web portal](installation.md#the-web-portal) in *Installation and Setup*, and for its
+configuration [Web portal configuration](web-configuration.md).
 
 
 [^2]: The word *lab* comes from Kathara (and Netkit). We use *lab* and *project* interchangeably in this documentation.

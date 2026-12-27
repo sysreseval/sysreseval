@@ -257,27 +257,9 @@
 </li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="labs.html">Current labs</a></li>
 <li class="toctree-l1"><a class="reference internal" href="web.html">Web portal</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="web.html#architecture">Architecture</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web.html#installation">Installation</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web.html#configuration">Configuration</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="web.html#agent-toml"><code class="docutils literal notranslate"><span class="pre">agent.toml</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#web-toml"><code class="docutils literal notranslate"><span class="pre">web.toml</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#under-a-sub-path">Under a sub-path</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#authentication-by-the-reverse-proxy">Authentication by the reverse proxy</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#the-connection-log">The connection log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#the-archives-of-the-evaluations">The archives of the evaluations</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#re-evaluated-archives">Re-evaluated archives</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#sending-the-reports-to-moodle">Sending the reports to Moodle</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#user-groups">User groups</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#saved-projects">Saved projects</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#shared-projects">Shared projects</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#exams">Exams</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#web-conference-bigbluebutton">Web conference (BigBlueButton)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#a-pool-of-workstations">A pool of workstations</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#a-pool-of-virtual-machines">A pool of virtual machines</a></li>
-</ul>
-</li>
 <li class="toctree-l2"><a class="reference internal" href="web.html#what-the-users-see">What the users see</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="web.html#instructors">Instructors</a></li>
 <li class="toctree-l3"><a class="reference internal" href="web.html#administrators">Administrators</a></li>
@@ -292,6 +274,77 @@
 <li class="toctree-l3"><a class="reference internal" href="web.html#stage-2-the-production-pool">Stage 2: the production pool</a></li>
 </ul>
 </li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Installation and Setup</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation and Setup</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#prerequisites">Prerequisites</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#deployment-layout">Deployment layout</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#debian-package">Debian package</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#updating">Updating</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#running-the-installer">Running the installer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#install-manually">Install manually</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#post-install-steps">Post-install steps</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#deploy-and-verify">1. Deploy and verify</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#enable-x11-access-for-lab-virtual-machines">2. Enable X11 access for lab virtual machines</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#restricting-student-access-to-docker">3. Restricting student access to Docker</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#sharing-evaluation-archives-for-sre-watch">4. Sharing evaluation archives for <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#pre-loading-docker-images">5. Pre-loading Docker images</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#stopping-the-projects-when-the-machine-halts">6. Stopping the projects when the machine halts</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#the-web-portal">The web portal</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#guided-set-up-scripts-install-web-sh">Guided set-up (<code class="docutils literal notranslate"><span class="pre">scripts/install-web.sh</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#by-hand-from-a-checkout">By hand, from a checkout</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#debian-packages-of-the-web-site">Debian packages of the web site</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#securing-the-pool-mutual-tls">Securing the pool (mutual TLS)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#a-whole-site-at-once-scripts-make-web-hosts-sh">A whole site at once (<code class="docutils literal notranslate"><span class="pre">scripts/make-web-hosts.sh</span></code>)</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#reference">Reference</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#build-targets">Build targets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#tests">Tests</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#building-the-documentation">Building the documentation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#network-plugin-for-the-switch-types">Network plugin for the switch types</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#podman-engine-rootless-containers">Podman engine (rootless containers)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#kathara-kvm-engine-docker-in-a-virtual-machine">kathara-kvm engine (Docker in a virtual machine)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#dependencies">Dependencies</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="web-configuration.html">Web portal configuration</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#agent-toml"><code class="docutils literal notranslate"><span class="pre">agent.toml</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#web-toml"><code class="docutils literal notranslate"><span class="pre">web.toml</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#under-a-sub-path">Under a sub-path</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#authentication-by-the-reverse-proxy">Authentication by the reverse proxy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-connection-log">The connection log</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-archives-of-the-evaluations">The archives of the evaluations</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#the-archive-files">The archive files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#re-evaluated-archives">Re-evaluated archives</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-hosts-that-build-the-reports">The hosts that build the reports</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#sending-the-reports-to-moodle">Sending the reports to Moodle</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#with-files">With files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#user-groups">User groups</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#saved-projects">Saved projects</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#shared-projects">Shared projects</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#exams">Exams</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#the-recordings-of-the-terminals">The recordings of the terminals</a></li>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#on-the-workstations">On the workstations</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#web-conference-bigbluebutton">Web conference (BigBlueButton)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#private-conversations">Private conversations</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#a-pool-of-workstations">A pool of workstations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#a-pool-of-virtual-machines">A pool of virtual machines</a></li>
 </ul>
 </li>
 </ul>
@@ -364,6 +417,8 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#forward-proxy-helpers-from-opt-sre-lib-squid-py">Forward proxy helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/squid.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-hosting-helpers-from-opt-sre-lib-web-hosting-py">Web hosting helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_hosting.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mariadb-helpers-from-opt-sre-lib-mariadb-py">MariaDB helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mariadb.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#postgresql-helpers-from-opt-sre-lib-postgresql-py">PostgreSQL helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/postgresql.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#pacemaker-and-corosync-helpers-from-opt-sre-lib-pacemaker-py-opt-sre-lib-cluster-probe-py-and-opt-sre-lib-redfish-bmc-py">Pacemaker and Corosync helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pacemaker.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/cluster_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/redfish_bmc.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#file-services-helpers-from-opt-sre-lib-samba-py-opt-sre-lib-ftp-py-and-opt-sre-lib-pxe-py">File services helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ftp.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pxe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#active-directory-helpers-from-opt-sre-lib-samba-ad-py-and-opt-sre-lib-ad-probe-py">Active Directory helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba_ad.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ad_probe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vrrp-keepalived-helpers-from-opt-sre-lib-vrrp-py">VRRP / keepalived helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vrrp.py</span></code>)</a></li>
@@ -378,6 +433,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#observability-helpers-from-opt-sre-lib-observability-py">Observability helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/observability.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#netflow-helpers-from-opt-sre-lib-netflow-py">NetFlow helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/netflow.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mqtt-helpers-from-opt-sre-lib-mqtt-py">MQTT helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mqtt.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#rabbitmq-helpers-from-opt-sre-lib-rabbitmq-py-opt-sre-lib-rabbitmq-probe-py-and-opt-sre-lib-rabbitmq-app-py">RabbitMQ helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq_app.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#traffic-generator-from-opt-sre-lib-traffic-py">Traffic generator (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/traffic.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#tcp-port-helpers-from-opt-sre-lib-grade-helpers-py">TCP port helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/grade_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ospf-helpers-from-opt-sre-lib-frr-py">OSPF helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
@@ -392,6 +448,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vxlan-and-evpn-helpers-from-opt-sre-lib-vxlan-py-and-opt-sre-lib-frr-py">VXLAN and EVPN helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vxlan.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#bgp-operations-helpers-from-opt-sre-lib-frr-py">BGP operations helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#suricata-and-fail2ban-helpers-from-opt-sre-lib-suricata-py-and-opt-sre-lib-fail2ban-py">Suricata and fail2ban helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/suricata.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/fail2ban.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#icmp-tunnel-helpers-from-opt-sre-lib-icmp-tunnel-py">ICMP tunnel helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/icmp_tunnel.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-attack-helpers-from-opt-sre-lib-web-attacks-py">Web-attack helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_attacks.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-access-control-helpers-from-opt-sre-lib-web-access-py-web-access-probe-py-and-support-desk-py">Web access-control helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_access.py</span></code>, <code class="docutils literal notranslate"><span class="pre">web_access_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">support_desk.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#zeek-and-cowrie-helpers-from-opt-sre-lib-zeek-py-opt-sre-lib-cowrie-py-and-opt-sre-lib-incident-pcap-py">Zeek and Cowrie helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/zeek.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/cowrie.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/incident_pcap.py</span></code>)</a></li>
@@ -402,6 +459,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#docker-helpers-from-opt-sre-lib-docker-helpers-py-and-opt-sre-lib-docker-app-py">Docker helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/docker_helpers.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/docker_app.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#podman-helpers-from-opt-sre-lib-podman-helpers-py">Podman helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/podman_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#kubernetes-helpers-from-opt-sre-lib-kube-helpers-py">Kubernetes helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/kube_helpers.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#git-helpers-from-opt-sre-lib-git-repo-py-and-opt-sre-lib-git-probe-py">Git helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/git_repo.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/git_probe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ci-cd-helpers-from-opt-sre-lib-forgejo-py-and-opt-sre-lib-forgejo-tool-py">CI/CD helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo_tool.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#opentofu-helpers-from-opt-sre-lib-tofu-helpers-py">OpenTofu helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/tofu_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#openbao-helpers-from-opt-sre-lib-bao-helpers-py-opt-sre-lib-bao-probe-py-and-opt-sre-lib-bao-app-py">OpenBao helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_helpers.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_app.py</span></code>)</a></li>
@@ -489,45 +547,6 @@
 <li class="toctree-l2"><a class="reference internal" href="translations.html#switching-the-default-language-change-default-language">Switching the default language: <code class="docutils literal notranslate"><span class="pre">--change-default-language</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="translations.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l3"><a class="reference internal" href="translations.html#example-switching-to-english-as-a-pivot-before-translating">Example: switching to English as a pivot before translating</a></li>
-</ul>
-</li>
-</ul>
-</li>
-</ul>
-<p class="caption" role="heading"><span class="caption-text">Installation and Setup</span></p>
-<ul>
-<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation and Setup</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#prerequisites">Prerequisites</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#deployment-layout">Deployment layout</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#debian-package">Debian package</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#updating">Updating</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#running-the-installer">Running the installer</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#install-manually">Install manually</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#post-install-steps">Post-install steps</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#deploy-and-verify">1. Deploy and verify</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#enable-x11-access-for-lab-virtual-machines">2. Enable X11 access for lab virtual machines</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#restricting-student-access-to-docker">3. Restricting student access to Docker</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#sharing-evaluation-archives-for-sre-watch">4. Sharing evaluation archives for <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#pre-loading-docker-images">5. Pre-loading Docker images</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#stopping-the-projects-when-the-machine-halts">6. Stopping the projects when the machine halts</a></li>
-</ul>
-</li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#the-web-portal">The web portal</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#guided-set-up-scripts-install-web-sh">Guided set-up (<code class="docutils literal notranslate"><span class="pre">scripts/install-web.sh</span></code>)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#by-hand-from-a-checkout">By hand, from a checkout</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#debian-packages-of-the-web-site">Debian packages of the web site</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#securing-the-pool-mutual-tls">Securing the pool (mutual TLS)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#a-whole-site-at-once-scripts-make-web-hosts-sh">A whole site at once (<code class="docutils literal notranslate"><span class="pre">scripts/make-web-hosts.sh</span></code>)</a></li>
-</ul>
-</li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#reference">Reference</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#build-targets">Build targets</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#tests">Tests</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#building-the-documentation">Building the documentation</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#network-plugin-for-the-switch-types">Network plugin for the switch types</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#podman-engine-rootless-containers">Podman engine (rootless containers)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#kathara-kvm-engine-docker-in-a-virtual-machine">kathara-kvm engine (Docker in a virtual machine)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#dependencies">Dependencies</a></li>
 </ul>
 </li>
 </ul>
@@ -761,27 +780,9 @@
 </li>
 </ul>
 </li>
+<li class="toctree-l1"><a class="reference internal" href="labs.html">Current labs</a></li>
 <li class="toctree-l1"><a class="reference internal" href="web.html">Web portal</a><ul>
 <li class="toctree-l2"><a class="reference internal" href="web.html#architecture">Architecture</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web.html#installation">Installation</a></li>
-<li class="toctree-l2"><a class="reference internal" href="web.html#configuration">Configuration</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="web.html#agent-toml"><code class="docutils literal notranslate"><span class="pre">agent.toml</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#web-toml"><code class="docutils literal notranslate"><span class="pre">web.toml</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#under-a-sub-path">Under a sub-path</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#authentication-by-the-reverse-proxy">Authentication by the reverse proxy</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#the-connection-log">The connection log</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#the-archives-of-the-evaluations">The archives of the evaluations</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#re-evaluated-archives">Re-evaluated archives</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#sending-the-reports-to-moodle">Sending the reports to Moodle</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#user-groups">User groups</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#saved-projects">Saved projects</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#shared-projects">Shared projects</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#exams">Exams</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#web-conference-bigbluebutton">Web conference (BigBlueButton)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#a-pool-of-workstations">A pool of workstations</a></li>
-<li class="toctree-l3"><a class="reference internal" href="web.html#a-pool-of-virtual-machines">A pool of virtual machines</a></li>
-</ul>
-</li>
 <li class="toctree-l2"><a class="reference internal" href="web.html#what-the-users-see">What the users see</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="web.html#instructors">Instructors</a></li>
 <li class="toctree-l3"><a class="reference internal" href="web.html#administrators">Administrators</a></li>
@@ -796,6 +797,79 @@
 <li class="toctree-l3"><a class="reference internal" href="web.html#stage-2-the-production-pool">Stage 2: the production pool</a></li>
 </ul>
 </li>
+</ul>
+</li>
+</ul>
+</div>
+<div class="toctree-wrapper compound">
+<p class="caption" role="heading"><span class="caption-text">Installation and Setup</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation and Setup</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#prerequisites">Prerequisites</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#deployment-layout">Deployment layout</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#debian-package">Debian package</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#updating">Updating</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#running-the-installer">Running the installer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#install-manually">Install manually</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#post-install-steps">Post-install steps</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#deploy-and-verify">1. Deploy and verify</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#enable-x11-access-for-lab-virtual-machines">2. Enable X11 access for lab virtual machines</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#restricting-student-access-to-docker">3. Restricting student access to Docker</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#sharing-evaluation-archives-for-sre-watch">4. Sharing evaluation archives for <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#pre-loading-docker-images">5. Pre-loading Docker images</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#stopping-the-projects-when-the-machine-halts">6. Stopping the projects when the machine halts</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#the-web-portal">The web portal</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#guided-set-up-scripts-install-web-sh">Guided set-up (<code class="docutils literal notranslate"><span class="pre">scripts/install-web.sh</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#by-hand-from-a-checkout">By hand, from a checkout</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#debian-packages-of-the-web-site">Debian packages of the web site</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#securing-the-pool-mutual-tls">Securing the pool (mutual TLS)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#a-whole-site-at-once-scripts-make-web-hosts-sh">A whole site at once (<code class="docutils literal notranslate"><span class="pre">scripts/make-web-hosts.sh</span></code>)</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#reference">Reference</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#build-targets">Build targets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#tests">Tests</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#building-the-documentation">Building the documentation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#network-plugin-for-the-switch-types">Network plugin for the switch types</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#podman-engine-rootless-containers">Podman engine (rootless containers)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#kathara-kvm-engine-docker-in-a-virtual-machine">kathara-kvm engine (Docker in a virtual machine)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#dependencies">Dependencies</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="web-configuration.html">Web portal configuration</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#agent-toml"><code class="docutils literal notranslate"><span class="pre">agent.toml</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#web-toml"><code class="docutils literal notranslate"><span class="pre">web.toml</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#under-a-sub-path">Under a sub-path</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#authentication-by-the-reverse-proxy">Authentication by the reverse proxy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-connection-log">The connection log</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-archives-of-the-evaluations">The archives of the evaluations</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#the-archive-files">The archive files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#re-evaluated-archives">Re-evaluated archives</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-hosts-that-build-the-reports">The hosts that build the reports</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#sending-the-reports-to-moodle">Sending the reports to Moodle</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#with-files">With files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#user-groups">User groups</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#saved-projects">Saved projects</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#shared-projects">Shared projects</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#exams">Exams</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#the-recordings-of-the-terminals">The recordings of the terminals</a></li>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#on-the-workstations">On the workstations</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#web-conference-bigbluebutton">Web conference (BigBlueButton)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#private-conversations">Private conversations</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#a-pool-of-workstations">A pool of workstations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#a-pool-of-virtual-machines">A pool of virtual machines</a></li>
 </ul>
 </li>
 </ul>
@@ -870,6 +944,8 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#forward-proxy-helpers-from-opt-sre-lib-squid-py">Forward proxy helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/squid.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-hosting-helpers-from-opt-sre-lib-web-hosting-py">Web hosting helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_hosting.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mariadb-helpers-from-opt-sre-lib-mariadb-py">MariaDB helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mariadb.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#postgresql-helpers-from-opt-sre-lib-postgresql-py">PostgreSQL helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/postgresql.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#pacemaker-and-corosync-helpers-from-opt-sre-lib-pacemaker-py-opt-sre-lib-cluster-probe-py-and-opt-sre-lib-redfish-bmc-py">Pacemaker and Corosync helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pacemaker.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/cluster_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/redfish_bmc.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#file-services-helpers-from-opt-sre-lib-samba-py-opt-sre-lib-ftp-py-and-opt-sre-lib-pxe-py">File services helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ftp.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pxe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#active-directory-helpers-from-opt-sre-lib-samba-ad-py-and-opt-sre-lib-ad-probe-py">Active Directory helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba_ad.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ad_probe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vrrp-keepalived-helpers-from-opt-sre-lib-vrrp-py">VRRP / keepalived helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vrrp.py</span></code>)</a></li>
@@ -884,6 +960,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#observability-helpers-from-opt-sre-lib-observability-py">Observability helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/observability.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#netflow-helpers-from-opt-sre-lib-netflow-py">NetFlow helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/netflow.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mqtt-helpers-from-opt-sre-lib-mqtt-py">MQTT helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mqtt.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#rabbitmq-helpers-from-opt-sre-lib-rabbitmq-py-opt-sre-lib-rabbitmq-probe-py-and-opt-sre-lib-rabbitmq-app-py">RabbitMQ helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq_app.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#traffic-generator-from-opt-sre-lib-traffic-py">Traffic generator (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/traffic.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#tcp-port-helpers-from-opt-sre-lib-grade-helpers-py">TCP port helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/grade_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ospf-helpers-from-opt-sre-lib-frr-py">OSPF helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
@@ -898,6 +975,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vxlan-and-evpn-helpers-from-opt-sre-lib-vxlan-py-and-opt-sre-lib-frr-py">VXLAN and EVPN helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vxlan.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#bgp-operations-helpers-from-opt-sre-lib-frr-py">BGP operations helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#suricata-and-fail2ban-helpers-from-opt-sre-lib-suricata-py-and-opt-sre-lib-fail2ban-py">Suricata and fail2ban helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/suricata.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/fail2ban.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#icmp-tunnel-helpers-from-opt-sre-lib-icmp-tunnel-py">ICMP tunnel helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/icmp_tunnel.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-attack-helpers-from-opt-sre-lib-web-attacks-py">Web-attack helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_attacks.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-access-control-helpers-from-opt-sre-lib-web-access-py-web-access-probe-py-and-support-desk-py">Web access-control helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_access.py</span></code>, <code class="docutils literal notranslate"><span class="pre">web_access_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">support_desk.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#zeek-and-cowrie-helpers-from-opt-sre-lib-zeek-py-opt-sre-lib-cowrie-py-and-opt-sre-lib-incident-pcap-py">Zeek and Cowrie helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/zeek.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/cowrie.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/incident_pcap.py</span></code>)</a></li>
@@ -908,6 +986,7 @@
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#docker-helpers-from-opt-sre-lib-docker-helpers-py-and-opt-sre-lib-docker-app-py">Docker helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/docker_helpers.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/docker_app.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#podman-helpers-from-opt-sre-lib-podman-helpers-py">Podman helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/podman_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#kubernetes-helpers-from-opt-sre-lib-kube-helpers-py">Kubernetes helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/kube_helpers.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#git-helpers-from-opt-sre-lib-git-repo-py-and-opt-sre-lib-git-probe-py">Git helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/git_repo.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/git_probe.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ci-cd-helpers-from-opt-sre-lib-forgejo-py-and-opt-sre-lib-forgejo-tool-py">CI/CD helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo_tool.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#opentofu-helpers-from-opt-sre-lib-tofu-helpers-py">OpenTofu helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/tofu_helpers.py</span></code>)</a></li>
 <li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#openbao-helpers-from-opt-sre-lib-bao-helpers-py-opt-sre-lib-bao-probe-py-and-opt-sre-lib-bao-app-py">OpenBao helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_helpers.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_app.py</span></code>)</a></li>
@@ -995,47 +1074,6 @@
 <li class="toctree-l2"><a class="reference internal" href="translations.html#switching-the-default-language-change-default-language">Switching the default language: <code class="docutils literal notranslate"><span class="pre">--change-default-language</span></code></a><ul>
 <li class="toctree-l3"><a class="reference internal" href="translations.html#prerequisites">Prerequisites</a></li>
 <li class="toctree-l3"><a class="reference internal" href="translations.html#example-switching-to-english-as-a-pivot-before-translating">Example: switching to English as a pivot before translating</a></li>
-</ul>
-</li>
-</ul>
-</li>
-</ul>
-</div>
-<div class="toctree-wrapper compound">
-<p class="caption" role="heading"><span class="caption-text">Installation and Setup</span></p>
-<ul>
-<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation and Setup</a><ul>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#prerequisites">Prerequisites</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#deployment-layout">Deployment layout</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#debian-package">Debian package</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#updating">Updating</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#running-the-installer">Running the installer</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#install-manually">Install manually</a></li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#post-install-steps">Post-install steps</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#deploy-and-verify">1. Deploy and verify</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#enable-x11-access-for-lab-virtual-machines">2. Enable X11 access for lab virtual machines</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#restricting-student-access-to-docker">3. Restricting student access to Docker</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#sharing-evaluation-archives-for-sre-watch">4. Sharing evaluation archives for <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span></code></a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#pre-loading-docker-images">5. Pre-loading Docker images</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#stopping-the-projects-when-the-machine-halts">6. Stopping the projects when the machine halts</a></li>
-</ul>
-</li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#the-web-portal">The web portal</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#guided-set-up-scripts-install-web-sh">Guided set-up (<code class="docutils literal notranslate"><span class="pre">scripts/install-web.sh</span></code>)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#by-hand-from-a-checkout">By hand, from a checkout</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#debian-packages-of-the-web-site">Debian packages of the web site</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#securing-the-pool-mutual-tls">Securing the pool (mutual TLS)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#a-whole-site-at-once-scripts-make-web-hosts-sh">A whole site at once (<code class="docutils literal notranslate"><span class="pre">scripts/make-web-hosts.sh</span></code>)</a></li>
-</ul>
-</li>
-<li class="toctree-l2"><a class="reference internal" href="installation.html#reference">Reference</a><ul>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#build-targets">Build targets</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#tests">Tests</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#building-the-documentation">Building the documentation</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#network-plugin-for-the-switch-types">Network plugin for the switch types</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#podman-engine-rootless-containers">Podman engine (rootless containers)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#kathara-kvm-engine-docker-in-a-virtual-machine">kathara-kvm engine (Docker in a virtual machine)</a></li>
-<li class="toctree-l3"><a class="reference internal" href="installation.html#dependencies">Dependencies</a></li>
 </ul>
 </li>
 </ul>

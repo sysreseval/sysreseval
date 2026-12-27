@@ -27,7 +27,7 @@ The project tabs are the projects of the logged-in user, plus those started on t
 
 ### The saved projects of the web site
 
-On a workstation that has the saved projects of the [web front-end](web.md) (*Saved projects* there: a volume owned by `sre` that every pool host mounts), the same two entries offer them first:
+On a workstation that has the saved projects of the web front-end ([Saved projects](web-configuration.md#saved-projects): a volume owned by `sre` that every pool host mounts), the same two entries offer them first:
 
 - **File → Save Project** opens a small dialog. *In my saved projects* (selected; it shows how many the user has, of how many they may have) takes an optional comment and runs `sre-wrapper save --store`: the save belongs to the user, is found on every workstation and on the web site, and counts in the same limit as the saves made there. *In a file…* is the file dialog described above. At the limit, the dialog says so and **My saved projects…** lists the saves, to delete one.
 - **File → Restore Project** opens *My saved projects*: the saves of the user, made in the GUI or on the web site, the newest first (project, comment, date, size). **Restore** runs `sre-wrapper restore --store <id>`, **Delete** removes a save after a confirmation, **From a file…** is the file dialog described above. A save that cannot be restored on this workstation (its lab is not one the user can start here, it was made on another kind of machine) is listed in grey with the reason.

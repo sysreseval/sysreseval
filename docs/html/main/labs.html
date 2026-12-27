@@ -1,0 +1,1413 @@
+<!doctype html>
+<html class="no-js" lang="en" data-content_root="./">
+  <head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <meta name="color-scheme" content="light dark"><meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="index" title="Index" href="genindex.html"><link rel="search" title="Search" href="search.html"><link rel="next" title="Web portal" href="web.html"><link rel="prev" title="Features" href="features.html">
+
+    <!-- Generated with Sphinx 9.1.0 and Furo 2025.12.19 -->
+        <title>Current labs - SRE / sysreseval</title>
+      <link rel="stylesheet" type="text/css" href="_static/pygments.css?v=d111a655" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo.css?v=7bdb33bb" />
+    <link rel="stylesheet" type="text/css" href="_static/graphviz.css?v=4ae1632d" />
+    <link rel="stylesheet" type="text/css" href="_static/styles/furo-extensions.css?v=8dab3a3b" />
+    
+    
+
+
+<style>
+  body {
+    --color-code-background: #f2f2f2;
+  --color-code-foreground: #1e1e1e;
+  
+  }
+  @media not print {
+    body[data-theme="dark"] {
+      --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+    }
+    @media (prefers-color-scheme: dark) {
+      body:not([data-theme="light"]) {
+        --color-code-background: #202020;
+  --color-code-foreground: #d0d0d0;
+  
+      }
+    }
+  }
+</style></head>
+  <body>
+    
+    <script>
+      document.body.dataset.theme = localStorage.getItem("theme") || "auto";
+    </script>
+    
+
+<svg xmlns="http://www.w3.org/2000/svg" style="display: none;">
+  <symbol id="svg-toc" viewBox="0 0 24 24">
+    <title>Contents</title>
+    <svg stroke="currentColor" fill="currentColor" stroke-width="0" viewBox="0 0 1024 1024">
+      <path d="M408 442h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8zm-8 204c0 4.4 3.6 8 8 8h480c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8H408c-4.4 0-8 3.6-8 8v56zm504-486H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zm0 632H120c-4.4 0-8 3.6-8 8v56c0 4.4 3.6 8 8 8h784c4.4 0 8-3.6 8-8v-56c0-4.4-3.6-8-8-8zM115.4 518.9L271.7 642c5.8 4.6 14.4.5 14.4-6.9V388.9c0-7.4-8.5-11.5-14.4-6.9L115.4 505.1a8.74 8.74 0 0 0 0 13.8z"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-menu" viewBox="0 0 24 24">
+    <title>Menu</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-menu">
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-arrow-right" viewBox="0 0 24 24">
+    <title>Expand</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="feather-chevron-right">
+      <polyline points="9 18 15 12 9 6"></polyline>
+    </svg>
+  </symbol>
+  <symbol id="svg-sun" viewBox="0 0 24 24">
+    <title>Light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="feather-sun">
+      <circle cx="12" cy="12" r="5"></circle>
+      <line x1="12" y1="1" x2="12" y2="3"></line>
+      <line x1="12" y1="21" x2="12" y2="23"></line>
+      <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+      <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+      <line x1="1" y1="12" x2="3" y2="12"></line>
+      <line x1="21" y1="12" x2="23" y2="12"></line>
+      <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+      <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon" viewBox="0 0 24 24">
+    <title>Dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-moon">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M12 3c.132 0 .263 0 .393 0a7.5 7.5 0 0 0 7.92 12.446a9 9 0 1 1 -8.313 -12.454z" />
+    </svg>
+  </symbol>
+  <symbol id="svg-sun-with-moon" viewBox="0 0 24 24">
+    <title>Auto light/dark, in light mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path style="opacity: 50%" d="M 5.411 14.504 C 5.471 14.504 5.532 14.504 5.591 14.504 C 3.639 16.319 4.383 19.569 6.931 20.352 C 7.693 20.586 8.512 20.551 9.25 20.252 C 8.023 23.207 4.056 23.725 2.11 21.184 C 0.166 18.642 1.702 14.949 4.874 14.536 C 5.051 14.512 5.231 14.5 5.411 14.5 L 5.411 14.504 Z"/>
+      <line x1="14.5" y1="3.25" x2="14.5" y2="1.25"/>
+      <line x1="14.5" y1="15.85" x2="14.5" y2="17.85"/>
+      <line x1="10.044" y1="5.094" x2="8.63" y2="3.68"/>
+      <line x1="19" y1="14.05" x2="20.414" y2="15.464"/>
+      <line x1="8.2" y1="9.55" x2="6.2" y2="9.55"/>
+      <line x1="20.8" y1="9.55" x2="22.8" y2="9.55"/>
+      <line x1="10.044" y1="14.006" x2="8.63" y2="15.42"/>
+      <line x1="19" y1="5.05" x2="20.414" y2="3.636"/>
+      <circle cx="14.5" cy="9.55" r="3.6"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-moon-with-sun" viewBox="0 0 24 24">
+    <title>Auto light/dark, in dark mode</title>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round"
+      class="icon-custom-derived-from-feather-sun-and-tabler-moon">
+      <path d="M 8.282 7.007 C 8.385 7.007 8.494 7.007 8.595 7.007 C 5.18 10.184 6.481 15.869 10.942 17.24 C 12.275 17.648 13.706 17.589 15 17.066 C 12.851 22.236 5.91 23.143 2.505 18.696 C -0.897 14.249 1.791 7.786 7.342 7.063 C 7.652 7.021 7.965 7 8.282 7 L 8.282 7.007 Z"/>
+      <line style="opacity: 50%" x1="18" y1="3.705" x2="18" y2="2.5"/>
+      <line style="opacity: 50%" x1="18" y1="11.295" x2="18" y2="12.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="4.816" x2="14.464" y2="3.964"/>
+      <line style="opacity: 50%" x1="20.711" y1="10.212" x2="21.563" y2="11.063"/>
+      <line style="opacity: 50%" x1="14.205" y1="7.5" x2="13.001" y2="7.5"/>
+      <line style="opacity: 50%" x1="21.795" y1="7.5" x2="23" y2="7.5"/>
+      <line style="opacity: 50%" x1="15.316" y1="10.184" x2="14.464" y2="11.036"/>
+      <line style="opacity: 50%" x1="20.711" y1="4.789" x2="21.563" y2="3.937"/>
+      <circle style="opacity: 50%" cx="18" cy="7.5" r="2.169"/>
+    </svg>
+  </symbol>
+  <symbol id="svg-pencil" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-pencil-code">
+      <path d="M4 20h4l10.5 -10.5a2.828 2.828 0 1 0 -4 -4l-10.5 10.5v4" />
+      <path d="M13.5 6.5l4 4" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+  <symbol id="svg-eye" viewBox="0 0 24 24">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+      stroke-width="1" stroke-linecap="round" stroke-linejoin="round" class="icon-tabler-eye-code">
+      <path stroke="none" d="M0 0h24v24H0z" fill="none" />
+      <path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0 -4 0" />
+      <path
+        d="M11.11 17.958c-3.209 -.307 -5.91 -2.293 -8.11 -5.958c2.4 -4 5.4 -6 9 -6c3.6 0 6.6 2 9 6c-.21 .352 -.427 .688 -.647 1.008" />
+      <path d="M20 21l2 -2l-2 -2" />
+      <path d="M17 17l-2 2l2 2" />
+    </svg>
+  </symbol>
+</svg>
+
+<input type="checkbox" class="sidebar-toggle" name="__navigation" id="__navigation" aria-label="Toggle site navigation sidebar">
+<input type="checkbox" class="sidebar-toggle" name="__toc" id="__toc" aria-label="Toggle table of contents sidebar">
+<label class="overlay sidebar-overlay" for="__navigation"></label>
+<label class="overlay toc-overlay" for="__toc"></label>
+
+<a class="skip-to-content muted-link" href="#furo-main-content">Skip to content</a>
+
+
+
+<div class="page">
+  <header class="mobile-header">
+    <div class="header-left">
+      <label class="nav-overlay-icon" for="__navigation">
+        <span class="icon"><svg><use href="#svg-menu"></use></svg></span>
+      </label>
+    </div>
+    <div class="header-center">
+      <a href="index.html"><div class="brand">SRE / sysreseval</div></a>
+    </div>
+    <div class="header-right">
+      <div class="theme-toggle-container theme-toggle-header">
+        <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+          <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+          <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+          <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+          <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+        </button>
+      </div>
+      <label class="toc-overlay-icon toc-header-icon no-toc" for="__toc">
+        <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+      </label>
+    </div>
+  </header>
+  <aside class="sidebar-drawer">
+    <div class="sidebar-container">
+      
+      <div class="sidebar-sticky"><a class="sidebar-brand" href="index.html">
+  
+  <span class="sidebar-brand-text">SRE / sysreseval</span>
+  
+</a><form class="sidebar-search-container" method="get" action="search.html" role="search">
+  <input class="sidebar-search" placeholder="Search" name="q" aria-label="Search">
+  <input type="hidden" name="check_keywords" value="yes">
+  <input type="hidden" name="area" value="default">
+</form>
+<div id="searchbox"></div><div class="sidebar-scroll"><div class="sidebar-tree">
+  <p class="caption" role="heading"><span class="caption-text">Utilisation</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="overview.html">Overview</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="overview.html#student-workflow">Student Workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="overview.html#monitoring-of-a-session">Monitoring of a session</a></li>
+<li class="toctree-l2"><a class="reference internal" href="overview.html#running-exams">Running exams</a></li>
+<li class="toctree-l2"><a class="reference internal" href="overview.html#post-exam-workflow">Post-exam workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="overview.html#the-web-portal">The web portal</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="exam.html">Exam Administration</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="exam.html#lifecycle-at-a-glance">Lifecycle at a glance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="exam.html#setting-up-an-exam-sre-set-exam">Setting up an exam — <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">set-exam</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="exam.html#from-the-web-site">From the web site</a></li>
+<li class="toctree-l3"><a class="reference internal" href="exam.html#self-evaluations-during-an-exam">Self-evaluations during an exam</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="exam.html#monitoring-an-exam">Monitoring an exam</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="exam.html#clean-up-after-an-exam">Clean up after an exam</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="exam.html#exam-only-labs">Exam-only labs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="exam.html#post-exam-workflow">Post-exam workflow</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="exam.html#inspect-a-single-archive">Inspect a single archive</a></li>
+<li class="toctree-l3"><a class="reference internal" href="exam.html#re-grade-with-a-corrected-project-file">Re-grade with a corrected project file</a></li>
+<li class="toctree-l3"><a class="reference internal" href="exam.html#per-student-pdf-reports-summary-spreadsheet">Per-student PDF reports + summary spreadsheet</a></li>
+<li class="toctree-l3"><a class="reference internal" href="exam.html#export-to-a-spreadsheet">Export to a spreadsheet</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="features.html">Features</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="features.html#hints-and-penalty-hints">Hints and penalty hints</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="features.html#what-the-student-sees">What the student sees</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#hints-that-cost-points">Hints that cost points</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#the-same-labs-with-other-rules">The same labs with other rules</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#other-rules-for-some-students">Other rules for some students</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#a-lab-started-twice">A lab started twice</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#what-the-instructor-sees">What the instructor sees</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="features.html#sharing-a-project-between-students">Sharing a project between students</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="features.html#several-students-in-one-running-project">Several students in one running project</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#two-browsers-on-the-same-project">Two browsers on the same project</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#one-student-saves-another-restores">One student saves, another restores</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#what-the-instructor-sets-up">What the instructor sets up</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="features.html#organising-the-list-of-labs">Organising the list of labs</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="features.html#hidden-labs-and-directories">Hidden labs and directories</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#the-file-of-a-directory-titles-json">The file of a directory: <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#titles-order-and-groups">Titles, order and groups</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#other-rules-for-the-labs-of-a-directory-attributes">Other rules for the labs of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="features.html#the-attributes-of-a-lab">The attributes of a lab</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="features.html#in-the-lab-file">In the lab file</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#in-the-titles-json-of-a-directory">In the <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> of a directory</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#in-a-script-run-when-a-project-starts">In a script run when a project starts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#the-attributes-that-can-be-changed-in-the-three-places">The attributes that can be changed in the three places</a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#the-attributes-of-the-lab-file-only">The attributes of the lab file only</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1 current"><a class="current reference internal" href="#">Current labs</a></li>
+<li class="toctree-l1"><a class="reference internal" href="web.html">Web portal</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="web.html#architecture">Architecture</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web.html#what-the-users-see">What the users see</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web.html#instructors">Instructors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="web.html#administrators">Administrators</a></li>
+<li class="toctree-l3"><a class="reference internal" href="web.html#the-display-tab">The Display tab</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web.html#security">Security</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web.html#limitations">Limitations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web.html#development">Development</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web.html#stress-test">Stress test</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web.html#stage-1-a-fake-pool-no-docker">Stage 1: a fake pool, no Docker</a></li>
+<li class="toctree-l3"><a class="reference internal" href="web.html#stage-2-the-production-pool">Stage 2: the production pool</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Installation and Setup</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="installation.html">Installation and Setup</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#prerequisites">Prerequisites</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#deployment-layout">Deployment layout</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#debian-package">Debian package</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#updating">Updating</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#running-the-installer">Running the installer</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#install-manually">Install manually</a></li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#post-install-steps">Post-install steps</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#deploy-and-verify">1. Deploy and verify</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#enable-x11-access-for-lab-virtual-machines">2. Enable X11 access for lab virtual machines</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#restricting-student-access-to-docker">3. Restricting student access to Docker</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#sharing-evaluation-archives-for-sre-watch">4. Sharing evaluation archives for <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#pre-loading-docker-images">5. Pre-loading Docker images</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#stopping-the-projects-when-the-machine-halts">6. Stopping the projects when the machine halts</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#the-web-portal">The web portal</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#guided-set-up-scripts-install-web-sh">Guided set-up (<code class="docutils literal notranslate"><span class="pre">scripts/install-web.sh</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#by-hand-from-a-checkout">By hand, from a checkout</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#debian-packages-of-the-web-site">Debian packages of the web site</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#securing-the-pool-mutual-tls">Securing the pool (mutual TLS)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#a-whole-site-at-once-scripts-make-web-hosts-sh">A whole site at once (<code class="docutils literal notranslate"><span class="pre">scripts/make-web-hosts.sh</span></code>)</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="installation.html#reference">Reference</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#build-targets">Build targets</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#tests">Tests</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#building-the-documentation">Building the documentation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#network-plugin-for-the-switch-types">Network plugin for the switch types</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#podman-engine-rootless-containers">Podman engine (rootless containers)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#kathara-kvm-engine-docker-in-a-virtual-machine">kathara-kvm engine (Docker in a virtual machine)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="installation.html#dependencies">Dependencies</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="web-configuration.html">Web portal configuration</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#agent-toml"><code class="docutils literal notranslate"><span class="pre">agent.toml</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#web-toml"><code class="docutils literal notranslate"><span class="pre">web.toml</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#under-a-sub-path">Under a sub-path</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#authentication-by-the-reverse-proxy">Authentication by the reverse proxy</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-connection-log">The connection log</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-archives-of-the-evaluations">The archives of the evaluations</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#the-archive-files">The archive files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#re-evaluated-archives">Re-evaluated archives</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#the-hosts-that-build-the-reports">The hosts that build the reports</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#sending-the-reports-to-moodle">Sending the reports to Moodle</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#with-files">With files</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#user-groups">User groups</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#saved-projects">Saved projects</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#shared-projects">Shared projects</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#exams">Exams</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#the-recordings-of-the-terminals">The recordings of the terminals</a></li>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#on-the-workstations">On the workstations</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#web-conference-bigbluebutton">Web conference (BigBlueButton)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="web-configuration.html#private-conversations">Private conversations</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#a-pool-of-workstations">A pool of workstations</a></li>
+<li class="toctree-l2"><a class="reference internal" href="web-configuration.html#a-pool-of-virtual-machines">A pool of virtual machines</a></li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Authoring Labs</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="lab-authoring.html">Lab Authoring Guide</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#the-authoring-workflow-on-the-cli">The authoring workflow on the CLI</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#sre-check-p-lab-state"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span> <span class="pre">[-p]</span> <span class="pre">&lt;lab&gt;</span> <span class="pre">[&lt;state&gt;]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#sre-start-debug-project-p-lab-xauth-file-path"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">start</span> <span class="pre">--debug-project</span> <span class="pre">[-p]</span> <span class="pre">&lt;lab&gt;</span> <span class="pre">[--xauth-file</span> <span class="pre">&lt;path&gt;]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#sre-connect-running-lab-device-and-sre-exec-running-lab-device-command"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">connect</span> <span class="pre">&lt;running_lab&gt;</span> <span class="pre">&lt;device&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">exec</span> <span class="pre">&lt;running_lab&gt;</span> <span class="pre">&lt;device&gt;</span> <span class="pre">&lt;command…&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#sre-state-running-lab-state-name"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">state</span> <span class="pre">&lt;running_lab&gt;</span> <span class="pre">&lt;state_name&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#sre-eval-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">eval</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#sre-wipe"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">wipe</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#identifying-a-running-lab-and-where-its-files-live">Identifying a running lab and where its files live</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#the-four-classes-at-a-glance">The four classes at a glance</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#data-class"><code class="docutils literal notranslate"><span class="pre">Data</span></code> class</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ip-helper-functions-from-opt-sre-lib-ips-py">IP helper functions (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ips.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ipv6-labs">IPv6 labs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#compute-pre-generate-and-compute-post-generate"><code class="docutils literal notranslate"><span class="pre">compute_pre_generate</span></code> and <code class="docutils literal notranslate"><span class="pre">compute_post_generate</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#a-data-version">A data version</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#flavor-class"><code class="docutils literal notranslate"><span class="pre">Flavor</span></code> class</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#netscheme-class"><code class="docutils literal notranslate"><span class="pre">NetScheme</span></code> class</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#declarations-and-accessors">Declarations and accessors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#machine-constructor-parameters"><code class="docutils literal notranslate"><span class="pre">Machine</span></code> constructor parameters</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#network-parameters"><code class="docutils literal notranslate"><span class="pre">Network</span></code> parameters</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#switches-and-vlans">Switches and VLANs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#instructor-only-texts-instructor">Instructor-only texts — <code class="docutils literal notranslate"><span class="pre">instructor()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#numbered-sections-references-and-table-of-contents-info-subtitle-info-toc">Numbered sections, references and table of contents — <code class="docutils literal notranslate"><span class="pre">info_subtitle()</span></code>, <code class="docutils literal notranslate"><span class="pre">info_toc()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#what-a-text-may-hold-on-the-web-site">What a text may hold on the web site</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#state-methods">State methods</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#lifecycle-states-save-restore">Lifecycle states: <code class="docutils literal notranslate"><span class="pre">save</span></code> / <code class="docutils literal notranslate"><span class="pre">restore</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#sre-state-decorator"><code class="docutils literal notranslate"><span class="pre">&#64;sre_state</span></code> decorator</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#per-machine-operations">Per-machine operations</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#file-transfer-between-host-and-container">File transfer between host and container</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#host-side-operations">Host-side operations</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#switch-operations">Switch operations</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#multi-step-state-setup-the-step-parameter">Multi-step state setup — the <code class="docutils literal notranslate"><span class="pre">step</span></code> parameter</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#reading-command-results-multi-pass-true">Reading command results — <code class="docutils literal notranslate"><span class="pre">multi_pass=True</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#network-config-helpers-from-opt-sre-lib-net-config-py">Network config helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/net_config.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#state-helpers-from-opt-sre-lib-state-helpers-py">State helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/state_helpers.py</span></code>)</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#grade-class"><code class="docutils literal notranslate"><span class="pre">Grade</span></code> class</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-grading-lifecycle">The grading lifecycle</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#grade-parts">Grade parts</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#self-eval-vs-instructor-eval-scope">Self-eval vs instructor-eval scope</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#questions">Questions</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#hints-hint">Hints — <code class="docutils literal notranslate"><span class="pre">hint()</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-cost-of-the-hints-hint-penalties">The cost of the hints — <code class="docutils literal notranslate"><span class="pre">hint_penalties</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#cheat-answers">Cheat answers</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#letter-grades-vs-numeric-marks">Letter grades vs numeric marks</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#bonus-elements">Bonus elements</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#overriding-mark-exo-eval-to-adjust-the-overall-mark">Overriding <code class="docutils literal notranslate"><span class="pre">mark_exo_eval()</span></code> to adjust the overall mark</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#grade-methods">Grade methods</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#grading-library-reference">Grading Library Reference</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#dhcp-helpers-from-opt-sre-lib-dhcp-py">DHCP helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/dhcp.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mail-helpers-from-opt-sre-lib-smtp-py">Mail helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/smtp.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#tls-helpers-from-opt-sre-lib-tls-py">TLS helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/tls.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#dns-helpers-from-opt-sre-lib-dns-py">DNS helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/dns.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ipv6-transition-helpers-from-opt-sre-lib-nat64-py">IPv6 transition helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/nat64.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#http-proxy-helpers-from-opt-sre-lib-http-proxy-py">HTTP proxy helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/http_proxy.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#forward-proxy-helpers-from-opt-sre-lib-squid-py">Forward proxy helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/squid.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-hosting-helpers-from-opt-sre-lib-web-hosting-py">Web hosting helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_hosting.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mariadb-helpers-from-opt-sre-lib-mariadb-py">MariaDB helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mariadb.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#postgresql-helpers-from-opt-sre-lib-postgresql-py">PostgreSQL helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/postgresql.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#pacemaker-and-corosync-helpers-from-opt-sre-lib-pacemaker-py-opt-sre-lib-cluster-probe-py-and-opt-sre-lib-redfish-bmc-py">Pacemaker and Corosync helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pacemaker.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/cluster_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/redfish_bmc.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#file-services-helpers-from-opt-sre-lib-samba-py-opt-sre-lib-ftp-py-and-opt-sre-lib-pxe-py">File services helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ftp.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pxe.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#active-directory-helpers-from-opt-sre-lib-samba-ad-py-and-opt-sre-lib-ad-probe-py">Active Directory helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/samba_ad.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ad_probe.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vrrp-keepalived-helpers-from-opt-sre-lib-vrrp-py">VRRP / keepalived helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vrrp.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#voip-helpers-from-opt-sre-lib-voip-py">VoIP helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/voip.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#aaa-helpers-from-opt-sre-lib-radius-py-opt-sre-lib-dot1x-py-opt-sre-lib-kerberos-py">AAA helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/radius.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/dot1x.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/kerberos.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#isp-access-helpers-from-opt-sre-lib-isp-access-py-and-opt-sre-lib-pppoe-probe-py">ISP access helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/isp_access.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pppoe_probe.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#g-core-helpers-from-opt-sre-lib-fiveg-py-and-opt-sre-lib-fiveg-probe-py">5G core helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/fiveg.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/fiveg_probe.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#snmp-helpers-from-opt-sre-lib-snmp-py">SNMP helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/snmp.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#nagios-helpers-from-opt-sre-lib-nagios-py">Nagios helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/nagios.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#prometheus-helpers-from-opt-sre-lib-prometheus-py">Prometheus helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/prometheus.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#central-logs-helpers-from-opt-sre-lib-rsyslog-py">Central logs helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rsyslog.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#observability-helpers-from-opt-sre-lib-observability-py">Observability helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/observability.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#netflow-helpers-from-opt-sre-lib-netflow-py">NetFlow helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/netflow.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mqtt-helpers-from-opt-sre-lib-mqtt-py">MQTT helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mqtt.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#rabbitmq-helpers-from-opt-sre-lib-rabbitmq-py-opt-sre-lib-rabbitmq-probe-py-and-opt-sre-lib-rabbitmq-app-py">RabbitMQ helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rabbitmq_app.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#traffic-generator-from-opt-sre-lib-traffic-py">Traffic generator (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/traffic.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#tcp-port-helpers-from-opt-sre-lib-grade-helpers-py">TCP port helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/grade_helpers.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ospf-helpers-from-opt-sre-lib-frr-py">OSPF helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#bgp-helpers-from-opt-sre-lib-frr-py">BGP helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ospfv3-and-bgp-over-ipv6-helpers-from-opt-sre-lib-frr-py">OSPFv3 and BGP over IPv6 helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#rip-helpers-from-opt-sre-lib-frr-py-and-opt-sre-lib-rip-py">RIP helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/rip.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#multicast-helpers-from-opt-sre-lib-frr-py-opt-sre-lib-mcast-py-and-opt-sre-lib-bridging-py">Multicast helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mcast.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bridging.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#mpls-helpers-from-opt-sre-lib-mpls-py-and-opt-sre-lib-frr-py">MPLS helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/mpls.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#is-is-and-bfd-helpers-from-opt-sre-lib-frr-py">IS-IS and BFD helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#static-routing-helpers-from-opt-sre-lib-static-routes-py-and-opt-sre-lib-frr-py">Static routing helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/static_routes.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#bonding-lacp-and-lldp-helpers-from-opt-sre-lib-bonding-py-and-opt-sre-lib-lldp-py">Bonding, LACP and LLDP helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bonding.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/lldp.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vxlan-and-evpn-helpers-from-opt-sre-lib-vxlan-py-and-opt-sre-lib-frr-py">VXLAN and EVPN helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vxlan.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#bgp-operations-helpers-from-opt-sre-lib-frr-py">BGP operations helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/frr.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#suricata-and-fail2ban-helpers-from-opt-sre-lib-suricata-py-and-opt-sre-lib-fail2ban-py">Suricata and fail2ban helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/suricata.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/fail2ban.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#icmp-tunnel-helpers-from-opt-sre-lib-icmp-tunnel-py">ICMP tunnel helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/icmp_tunnel.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-attack-helpers-from-opt-sre-lib-web-attacks-py">Web-attack helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_attacks.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#web-access-control-helpers-from-opt-sre-lib-web-access-py-web-access-probe-py-and-support-desk-py">Web access-control helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/web_access.py</span></code>, <code class="docutils literal notranslate"><span class="pre">web_access_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">support_desk.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#zeek-and-cowrie-helpers-from-opt-sre-lib-zeek-py-opt-sre-lib-cowrie-py-and-opt-sre-lib-incident-pcap-py">Zeek and Cowrie helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/zeek.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/cowrie.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/incident_pcap.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ansible-helpers-from-opt-sre-lib-ansible-helpers-py-and-opt-sre-lib-ansible-trace-py">Ansible helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ansible_helpers.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ansible_trace.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#vagrant-helpers-from-opt-sre-lib-vagrant-helpers-py">Vagrant helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/vagrant_helpers.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#standard-machine-wiring-from-opt-sre-lib-std-py">Standard machine wiring (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/std.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#miscellaneous-generators-from-opt-sre-lib-utils-py">Miscellaneous generators (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/utils.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#docker-helpers-from-opt-sre-lib-docker-helpers-py-and-opt-sre-lib-docker-app-py">Docker helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/docker_helpers.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/docker_app.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#podman-helpers-from-opt-sre-lib-podman-helpers-py">Podman helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/podman_helpers.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#kubernetes-helpers-from-opt-sre-lib-kube-helpers-py">Kubernetes helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/kube_helpers.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#git-helpers-from-opt-sre-lib-git-repo-py-and-opt-sre-lib-git-probe-py">Git helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/git_repo.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/git_probe.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ci-cd-helpers-from-opt-sre-lib-forgejo-py-and-opt-sre-lib-forgejo-tool-py">CI/CD helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/forgejo_tool.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#opentofu-helpers-from-opt-sre-lib-tofu-helpers-py">OpenTofu helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/tofu_helpers.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#openbao-helpers-from-opt-sre-lib-bao-helpers-py-opt-sre-lib-bao-probe-py-and-opt-sre-lib-bao-app-py">OpenBao helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_helpers.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/bao_app.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#single-sign-on-helpers-from-opt-sre-lib-oidc-py-opt-sre-lib-oidc-probe-py-and-opt-sre-lib-oidc-app-py">Single sign-on helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/oidc.py</span></code>, <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/oidc_probe.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/oidc_app.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ntp-and-chrony-helpers-from-opt-sre-lib-ntp-py-and-opt-sre-lib-ntp-probe-py">NTP and chrony helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ntp.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ntp_probe.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#process-journal-helpers-from-opt-sre-lib-proc-journal-py">Process journal helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/proc_journal.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#nmap-helpers-from-opt-sre-lib-nmap-scan-py-and-opt-sre-lib-asset-service-py">nmap helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/nmap_scan.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/asset_service.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#denial-of-service-helpers-from-opt-sre-lib-dos-py">Denial-of-service helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/dos.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#sdn-helpers-from-opt-sre-lib-sdn-py">SDN helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/sdn.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#sd-wan-helpers-from-opt-sre-lib-sdwan-py-and-opt-sre-lib-sdwan-agent-py">SD-WAN helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/sdwan.py</span></code> and <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/sdwan_agent.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#network-inspection-helpers-from-opt-sre-lib-net-config-py">Network inspection helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/net_config.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#switch-helpers-from-opt-sre-lib-switch-py">Switch helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/switch.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ping-helper-from-opt-sre-lib-ping-py">Ping helper (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ping.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#ssh-helpers-from-opt-sre-lib-ssh-py">SSH helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/ssh.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#packet-capture-helpers-from-opt-sre-lib-pcap-gen-py">Packet capture helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/pcap_gen.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#files-a-re-evaluation-needs">Files a re-evaluation needs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#program-checking-helpers-from-opt-sre-lib-program-check-py">Program checking helpers (from <code class="docutils literal notranslate"><span class="pre">/opt/sre/lib/program_check.py</span></code>)</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#module-level-attributes">Module-level Attributes</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#lab-identity-and-presentation">Lab identity and presentation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#student-self-evaluation">Student self-evaluation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#automatic-evaluation">Automatic evaluation</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#archives-and-recordings">Archives and recordings</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#state-machine-and-flavors">State machine and flavors</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#networking">Networking</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#filesystem-and-export">Filesystem and export</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#schema-rendering">Schema rendering</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#complete-minimal-example">Complete Minimal Example</a></li>
+<li class="toctree-l2"><a class="reference internal" href="lab-authoring.html#the-list-of-labs">The list of labs</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#what-is-a-lab-and-its-name">What is a lab, and its name</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#exam-only-labs">Exam-only labs</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#titles-sre-make-titles-and-titles-json">Titles: <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span></code> and <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-title-of-a-directory">The title of a directory</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-weight-of-a-lab">The weight of a lab</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-details-of-a-lab-its-languages-save-and-restore">The details of a lab: its languages, save and restore</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#a-lab-started-from-the-web-site-only">A lab started from the web site only</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes">The flavor and the attributes of a lab in its directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;flavors&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#parameters-adjusted-at-the-start-of-a-project-adjust-parameters">Parameters adjusted at the start of a project: <code class="docutils literal notranslate"><span class="pre">adjust_parameters</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#the-order-of-a-directory-sort">The order of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;sort&quot;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#groups-of-a-manual-order-subtitles">Groups of a manual order: subtitles</a></li>
+<li class="toctree-l3"><a class="reference internal" href="lab-authoring.html#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="switches.html">Hubs, switches and VLANs</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="switches.html#in-the-gui">In the GUI</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="switches.html#the-networks-tab">The Networks tab</a></li>
+<li class="toctree-l3"><a class="reference internal" href="switches.html#the-state-of-the-links">The state of the links</a></li>
+<li class="toctree-l3"><a class="reference internal" href="switches.html#the-console-of-a-manageable-switch">The console of a manageable switch</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="switches.html#in-a-lab">In a lab</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="switches.html#declaring-the-kind-of-a-network">Declaring the kind of a network</a></li>
+<li class="toctree-l3"><a class="reference internal" href="switches.html#a-cable-between-two-machines">A cable between two machines</a></li>
+<li class="toctree-l3"><a class="reference internal" href="switches.html#running-switch-commands-from-a-state">Running switch commands from a state</a></li>
+<li class="toctree-l3"><a class="reference internal" href="switches.html#grading-the-configuration-of-a-switch">Grading the configuration of a switch</a></li>
+<li class="toctree-l3"><a class="reference internal" href="switches.html#a-complete-example">A complete example</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="switches.html#on-the-command-line">On the command line</a></li>
+<li class="toctree-l2"><a class="reference internal" href="switches.html#limits">Limits</a></li>
+<li class="toctree-l2"><a class="reference internal" href="switches.html#what-a-host-needs">What a host needs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="switches.html#tests">Tests</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="translations.html">Translating a Lab</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="translations.html#internationalization-with-tr-make-tr">Internationalization with <code class="docutils literal notranslate"><span class="pre">tr()</span></code> / <code class="docutils literal notranslate"><span class="pre">make_tr()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="translations.html#marking-strings-that-must-not-be-translated-no-tr">Marking strings that must NOT be translated: <code class="docutils literal notranslate"><span class="pre">no_tr()</span></code></a></li>
+<li class="toctree-l2"><a class="reference internal" href="translations.html#centralizing-translations-with-translations">Centralizing translations with <code class="docutils literal notranslate"><span class="pre">_TRANSLATIONS</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="translations.html#where-to-put-translations">Where to put <code class="docutils literal notranslate"><span class="pre">_TRANSLATIONS</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="translations.html#dynamic-strings-with-format-placeholders">Dynamic strings with format placeholders</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="translations.html#translation-toolchain">Translation toolchain</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="translations.html#prepare-sre-translations-migrate-and-scaffold">1. <code class="docutils literal notranslate"><span class="pre">prepare-sre-translations</span></code> — migrate and scaffold</a></li>
+<li class="toctree-l3"><a class="reference internal" href="translations.html#check-sre-translations-verify-consistency">2. <code class="docutils literal notranslate"><span class="pre">check-sre-translations</span></code> — verify consistency</a></li>
+<li class="toctree-l3"><a class="reference internal" href="translations.html#add-sre-translations-machine-translate-missing-strings">3. <code class="docutils literal notranslate"><span class="pre">add-sre-translations</span></code> — machine-translate missing strings</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="translations.html#complete-translation-workflow">Complete translation workflow</a></li>
+<li class="toctree-l2"><a class="reference internal" href="translations.html#switching-the-default-language-change-default-language">Switching the default language: <code class="docutils literal notranslate"><span class="pre">--change-default-language</span></code></a><ul>
+<li class="toctree-l3"><a class="reference internal" href="translations.html#prerequisites">Prerequisites</a></li>
+<li class="toctree-l3"><a class="reference internal" href="translations.html#example-switching-to-english-as-a-pivot-before-translating">Example: switching to English as a pivot before translating</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+<p class="caption" role="heading"><span class="caption-text">Reference</span></p>
+<ul>
+<li class="toctree-l1"><a class="reference internal" href="gui.html">GUI Reference — <code class="docutils literal notranslate"><span class="pre">sysreseval</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#launching">Launching</a></li>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#opening-a-project">Opening a project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#saving-and-restoring-a-project">Saving and restoring a project</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="gui.html#the-saved-projects-of-the-web-site">The saved projects of the web site</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#exporting-a-project">Exporting a project</a></li>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#project-tabs">Project tabs</a></li>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#searching-the-texts">Searching the texts</a></li>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#hints">Hints</a></li>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#instructor-mode">Instructor mode</a></li>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#exam-mode">Exam mode</a></li>
+<li class="toctree-l2"><a class="reference internal" href="gui.html#settings">Settings</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="gui.html#theme">Theme</a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="cli.html">CLI Reference — <code class="docutils literal notranslate"><span class="pre">sre</span></code></a><ul>
+<li class="toctree-l2"><a class="reference internal" href="cli.html#global-options">Global options</a></li>
+<li class="toctree-l2"><a class="reference internal" href="cli.html#dual-commands">Dual commands</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-start-d-data-p-flavor-flavor-json-set-flavor-name-xauth-file-file-instructor-mode-engine-engine-lab-data-version"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">start</span> <span class="pre">[-d</span> <span class="pre">data]</span> <span class="pre">[-p]</span> <span class="pre">[--flavor</span> <span class="pre">…</span> <span class="pre">|</span> <span class="pre">--flavor-json</span> <span class="pre">…</span> <span class="pre">|</span> <span class="pre">--set-flavor-name</span> <span class="pre">…]</span> <span class="pre">[--xauth-file</span> <span class="pre">&lt;file&gt;]</span> <span class="pre">[--instructor-mode]</span> <span class="pre">[--engine</span> <span class="pre">&lt;engine&gt;]</span> <span class="pre">&lt;lab&gt;</span> <span class="pre">[data_version]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-stop-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">stop</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-stop-all"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">stop-all</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-save-o-file-full-images-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">save</span> <span class="pre">[-o</span> <span class="pre">&lt;file&gt;]</span> <span class="pre">[--full-images]</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-restore-instructor-mode-engine-engine-full-images-save-file"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">restore</span> <span class="pre">[--instructor-mode]</span> <span class="pre">[--engine</span> <span class="pre">&lt;engine&gt;]</span> <span class="pre">[--full-images]</span> <span class="pre">&lt;save_file</span> <span class="pre">|</span> <span class="pre">-&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-saves-list-delete-id"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">saves</span> <span class="pre">list</span> <span class="pre">|</span> <span class="pre">delete</span> <span class="pre">&lt;id&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-wipe"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">wipe</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-wipe-local"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">wipe-local</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-connect-shell-shell-exec-argument-no-records-running-lab-device"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">connect</span> <span class="pre">[--shell</span> <span class="pre">&lt;shell&gt;]</span> <span class="pre">[--exec</span> <span class="pre">&lt;argument…&gt;]</span> <span class="pre">[--no-records]</span> <span class="pre">&lt;running_lab&gt;</span> <span class="pre">&lt;device&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-links-follow-json-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">links</span> <span class="pre">[--follow]</span> <span class="pre">[--json]</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-eval-p-path-auto-eval-save-records-if-due-now-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">eval</span> <span class="pre">[-p</span> <span class="pre">path]</span> <span class="pre">[--auto-eval]</span> <span class="pre">[--save-records</span> <span class="pre">if-due|now]</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-state-running-lab-state-name"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">state</span> <span class="pre">&lt;running_lab&gt;</span> <span class="pre">&lt;state_name&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-hint-running-lab-question-hash-level"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">hint</span> <span class="pre">&lt;running_lab&gt;</span> <span class="pre">&lt;question_hash&gt;</span> <span class="pre">&lt;level&gt;</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="cli.html#admin-only-commands">Admin-only commands</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-transfer-hints-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">transfer-hints</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-exec-shell-shell-running-lab-device-command"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">exec</span> <span class="pre">[--shell</span> <span class="pre">&lt;shell&gt;]</span> <span class="pre">&lt;running_lab&gt;</span> <span class="pre">&lt;device&gt;</span> <span class="pre">&lt;command…&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-set-instructor-mode-running-lab-and-sre-remove-instructor-mode-running-lab"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">set-instructor-mode</span> <span class="pre">&lt;running_lab&gt;</span></code> and <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">remove-instructor-mode</span> <span class="pre">&lt;running_lab&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-status"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">status</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-set-drain-and-sre-remove-drain"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">set-drain</span></code> and <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">remove-drain</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-eval-all-display-grades-no-display-grades"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">eval-all</span> <span class="pre">[--display-grades</span> <span class="pre">/</span> <span class="pre">--no-display-grades]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-check-p-lab-state-for-user-login"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check</span> <span class="pre">[-p]</span> <span class="pre">&lt;lab&gt;</span> <span class="pre">[&lt;state&gt;]</span> <span class="pre">[--for-user</span> <span class="pre">&lt;login&gt;]…</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-watch-timeout-sec-interval-sec-h-regexp-s-time-l-dir"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">watch</span> <span class="pre">[--timeout</span> <span class="pre">&lt;sec&gt;]</span> <span class="pre">[--interval</span> <span class="pre">&lt;sec&gt;]</span> <span class="pre">[-H</span> <span class="pre">&lt;regexp&gt;]</span> <span class="pre">[-S</span> <span class="pre">&lt;time&gt;]</span> <span class="pre">[-L]</span> <span class="pre">&lt;dir…&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-preload-images-random-delay-sec-progress-engine-engine-from-other-stores-uid-ranges-n-min-free-space-size-file-or-dir"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">preload-images</span> <span class="pre">[--random-delay</span> <span class="pre">&lt;sec&gt;]</span> <span class="pre">[--progress]</span> <span class="pre">[--engine</span> <span class="pre">&lt;engine&gt;]…</span> <span class="pre">[--from-other-stores]</span> <span class="pre">[--uid-ranges</span> <span class="pre">&lt;N&gt;]</span> <span class="pre">[--min-free-space</span> <span class="pre">&lt;size&gt;]</span> <span class="pre">&lt;file_or_dir…&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-make-titles-o-file-r-d-k-directory"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span> <span class="pre">[-o</span> <span class="pre">&lt;file&gt;</span> <span class="pre">|</span> <span class="pre">-r]</span> <span class="pre">[-d]</span> <span class="pre">[-k]</span> <span class="pre">&lt;directory&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-update-main-ref-tag-branch-commit-check-force-y-venv"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">update</span> <span class="pre">[--main</span> <span class="pre">|</span> <span class="pre">--ref</span> <span class="pre">&lt;tag|branch|commit&gt;]</span> <span class="pre">[--check</span> <span class="pre">|</span> <span class="pre">--force]</span> <span class="pre">[-y]</span> <span class="pre">[--venv]</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="cli.html#exam-management">Exam management</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-set-exam-options"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">set-exam</span> <span class="pre">[options]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-del-exam"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">del-exam</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-save-records-d-dir-only-last-record"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">save-records</span> <span class="pre">-d</span> <span class="pre">&lt;dir&gt;</span> <span class="pre">[--only-last-record]</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="cli.html#post-exam-management">Post-exam management</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-cat-options-file"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">cat</span> <span class="pre">[options]</span> <span class="pre">&lt;file…&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-check-eval-s-srelab-file"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">check-eval</span> <span class="pre">[-s</span> <span class="pre">&lt;srelab&gt;]</span> <span class="pre">&lt;file…&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-re-eval-s-srelab-p-prefix-d-outdir-r-update-web-file-or-dir"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">re-eval</span> <span class="pre">-s</span> <span class="pre">&lt;srelab&gt;</span> <span class="pre">-p</span> <span class="pre">&lt;prefix&gt;</span> <span class="pre">[-d</span> <span class="pre">&lt;outdir&gt;]</span> <span class="pre">[-r]</span> <span class="pre">[--update-web]</span> <span class="pre">&lt;file_or_dir…&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-sheet-o-output-ods-r-s-time-f-time-separate-instances-file-or-dir"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">sheet</span> <span class="pre">-o</span> <span class="pre">&lt;output.ods&gt;</span> <span class="pre">[-r]</span> <span class="pre">[-S</span> <span class="pre">&lt;time&gt;]</span> <span class="pre">[-F</span> <span class="pre">&lt;time&gt;]</span> <span class="pre">[--separate-instances]</span> <span class="pre">&lt;file_or_dir…&gt;</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-outline-o-summary-ods-d-pdf-dir-r-s-time-f-time-lang-lang-no-timeline-remaining-time-separate-instances-users-file-file-file-or-dir"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">outline</span> <span class="pre">[-o</span> <span class="pre">&lt;summary.ods&gt;]</span> <span class="pre">[-d</span> <span class="pre">&lt;pdf_dir&gt;]</span> <span class="pre">[-r]</span> <span class="pre">[-S</span> <span class="pre">&lt;time&gt;]</span> <span class="pre">[-F</span> <span class="pre">&lt;time&gt;]</span> <span class="pre">[--lang</span> <span class="pre">&lt;lang&gt;]</span> <span class="pre">[--no-timeline]</span> <span class="pre">[--remaining-time]</span> <span class="pre">[--separate-instances]</span> <span class="pre">[--users-file</span> <span class="pre">&lt;file&gt;]</span> <span class="pre">&lt;file_or_dir…&gt;</span></code></a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="cli.html#internal-commands-gui-only">Internal commands (GUI-only)</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-list-with-titles-with-readmes-include-exam-only"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">list</span> <span class="pre">[--with-titles</span> <span class="pre">[--with-readmes]]</span> <span class="pre">[--include-exam-only]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-export-running-lab-sep-n-curved-shapes-reverse-random-seed-n"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">export</span> <span class="pre">&lt;running_lab&gt;</span> <span class="pre">[--sep</span> <span class="pre">&lt;N&gt;]</span> <span class="pre">[--curved]</span> <span class="pre">[--shapes]</span> <span class="pre">[--reverse]</span> <span class="pre">[--random-seed</span> <span class="pre">&lt;N&gt;]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-report-sheet-outline-summary-lang-lang-separate-instances-bonus-in-prefix-no-timeline-remaining-time-no-parts-manifest-o-file"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">report</span> <span class="pre">&lt;sheet|outline|summary&gt;</span> <span class="pre">[--lang</span> <span class="pre">&lt;lang&gt;]</span> <span class="pre">[--separate-instances]</span> <span class="pre">[--bonus-in-prefix]</span> <span class="pre">[--no-timeline]</span> <span class="pre">[--remaining-time]</span> <span class="pre">[--no-parts]</span> <span class="pre">[--manifest]</span> <span class="pre">[-o</span> <span class="pre">&lt;file&gt;]</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-pre-start-exam"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">pre-start-exam</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-start-exam"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">start-exam</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-eval-exam"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">eval-exam</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="cli.html#sre-end-exam"><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">end-exam</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="exam-reference.html">Exam Reference</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="exam-reference.html#exam-json-single-source-of-truth"><code class="docutils literal notranslate"><span class="pre">exam.json</span></code> — single source of truth</a></li>
+<li class="toctree-l2"><a class="reference internal" href="exam-reference.html#gui-exam-logic">GUI exam logic</a></li>
+<li class="toctree-l2"><a class="reference internal" href="exam-reference.html#commands">Commands</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="internals.html">Runtime &amp; Internals</a><ul>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#architecture">Architecture</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#root-only-at-entry">Root only at entry</a></li>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#root-s-files-in-the-directories-of-the-account">Root’s files in the directories of the account</a></li>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#container-engine-src-sre-engine">Container engine (<code class="docutils literal notranslate"><span class="pre">src/SRE/engine/</span></code>)</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#filesystem-layout">Filesystem layout</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#running-lab-directory">Running lab directory</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#configuration">Configuration</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#constants-src-sre-params-py">Constants (<code class="docutils literal notranslate"><span class="pre">src/SRE/params.py</span></code>)</a></li>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#environment-variables">Environment variables</a></li>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#locale">Locale</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#dynamic-module-loading">Dynamic module loading</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#what-the-directory-of-a-lab-gives-it">What the directory of a lab gives it</a></li>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#what-the-script-of-a-lab-adjusts-for-a-project">What the script of a lab adjusts for a project</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#data-serialization">Data serialization</a></li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#test-execution">Test execution</a></li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#switches">Switches</a></li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#course-text-informations">Course text (<code class="docutils literal notranslate"><span class="pre">informations</span></code>)</a></li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#progress-reporting">Progress reporting</a></li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#security-model">Security model</a></li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#hints">Hints</a></li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#archive-format">Archive format</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="internals.html#the-pack-of-a-closed-project">The pack of a closed project</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="internals.html#save-file-format">Save file format</a></li>
+</ul>
+</li>
+</ul>
+
+</div>
+</div>
+
+      </div>
+      
+    </div>
+  </aside>
+  <div class="main">
+    <div class="content">
+      <div class="article-container">
+        <a href="#" class="back-to-top muted-link">
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+            <path d="M13 20h-2V8l-5.5 5.5-1.42-1.42L12 4.16l7.92 7.92-1.42 1.42L13 8v12z"></path>
+          </svg>
+          <span>Back to top</span>
+        </a>
+        <div class="content-icon-container">
+          <div class="view-this-page">
+  <a class="muted-link" href="_sources/labs.md.txt" title="View this page">
+    <svg><use href="#svg-eye"></use></svg>
+    <span class="visually-hidden">View this page</span>
+  </a>
+</div>
+<div class="theme-toggle-container theme-toggle-content">
+            <button class="theme-toggle" aria-label="Toggle Light / Dark / Auto color theme">
+              <svg class="theme-icon-when-auto-light"><use href="#svg-sun-with-moon"></use></svg>
+              <svg class="theme-icon-when-auto-dark"><use href="#svg-moon-with-sun"></use></svg>
+              <svg class="theme-icon-when-dark"><use href="#svg-moon"></use></svg>
+              <svg class="theme-icon-when-light"><use href="#svg-sun"></use></svg>
+            </button>
+          </div>
+          <label class="toc-overlay-icon toc-content-icon no-toc" for="__toc">
+            <span class="icon"><svg><use href="#svg-toc"></use></svg></span>
+          </label>
+        </div>
+        <article role="main" id="furo-main-content">
+          <section id="current-labs">
+<h1>Current labs<a class="headerlink" href="#current-labs" title="Link to this heading">¶</a></h1>
+<p>The labs that come with SysResEval, by subject. The file is the name of the lab in its directory;
+the status says which directory that is:</p>
+<ul class="simple">
+<li><p><strong>Published</strong>: in <code class="docutils literal notranslate"><span class="pre">lab/sre/</span></code>. The students find the lab in the list and start it.</p></li>
+<li><p><strong>Draft</strong>: in <code class="docutils literal notranslate"><span class="pre">lab/sre/_DRAFT_misc/</span></code>. The lab is still being written or tested, and may be
+incomplete or have errors. It is not in the list, and a student does not start it
+(<a class="reference internal" href="features.html#hidden-labs-and-directories"><span class="std std-ref">Hidden labs and directories</span></a>).</p></li>
+</ul>
+<div class="table-wrapper colwidths-auto colwidths-given docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Lab</p></th>
+<th class="head"><p>File</p></th>
+<th class="head"><p>Description</p></th>
+<th class="head"><p>Status</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><strong>Linux system administration</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p>Linux shell</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">linux-shell.py</span></code></p></td>
+<td><p>Moving around the file system, searching files and logs, copying, links, redirections and a first shell script.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Shell scripting 1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">linux-scripting1.py</span></code></p></td>
+<td><p>Bash scripts: arguments and quoting, tests and exit statuses, loops over files and lines, expansions and arrays.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Shell scripting 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">linux-scripting2.py</span></code></p></td>
+<td><p>Functions and a shared library, making a fragile script robust, a script run by a systemd timer.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>awk 1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">awk1.py</span></code></p></td>
+<td><p>Records, fields and patterns, computing with <code class="docutils literal notranslate"><span class="pre">printf</span></code>, associative arrays, on system files and logs.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>awk 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">awk2.py</span></code></p></td>
+<td><p>Strings and regular expressions, several input files, parameters, multi-line records, a complete awk script.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>sed 1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sed1.py</span></code></p></td>
+<td><p>Selecting lines with addresses and ranges, then deleting, inserting and changing them.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>sed 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sed2.py</span></code></p></td>
+<td><p>Substitutions with groups and back-references, regular expressions, editing configuration files in place.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>sed 3</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sed3.py</span></code></p></td>
+<td><p>The hold space, multi-line patterns and loops, a shell script that writes a sed script.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Linux accounts</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">linux-users.py</span></code></p></td>
+<td><p>Users and groups, password policies, sudo rights, permissions and special bits, ACLs.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Linux processes and services</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">linux-processes.py</span></code></p></td>
+<td><p>Observing and signalling processes, managing systemd services, writing a unit, repairing one that fails.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Scheduled tasks and logs</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">linux-scheduling.py</span></code></p></td>
+<td><p>cron and at, systemd timers, reading and limiting the journal, logrotate.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Debian packages</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">linux-packages.py</span></code></p></td>
+<td><p>dpkg queries and local packages, a signed APT repository, upgrades, holds and downgrades, clean removal.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Archives and backups</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">linux-backup.py</span></code></p></td>
+<td><p>tar and compression, selective restore and checksums, rsync mirrors, a backup over SSH, snapshots with hard links.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Ethernet and local networks</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p>Network bridges</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bridge.py</span></code></p></td>
+<td><p>A Linux bridge between two switches: MAC table, layer-2 filtering with nftables, an address on the bridge, spanning tree.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-even"><td><p>VLANs</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vlan.py</span></code></p></td>
+<td><p>802.1Q sub-interfaces, a router on a stick, VLANs extended by bridges, a VLAN-aware bridge, a brouter.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>LACP and LLDP</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">lacp-lldp.py</span></code></p></td>
+<td><p>Neighbour discovery with lldpd, active-backup and LACP bonds, aggregates in Linux switches.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>VRRP and keepalived</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vrrp.py</span></code></p></td>
+<td><p>A redundant gateway: virtual addresses, sync group, health checks, load sharing, VRRPv3 for IPv6.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>IP, transport and quality of service</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p>Wireshark</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">wireshark.py</span></code></p></td>
+<td><p>Capturing traffic and reading it: Ethernet, IP and TCP headers, an HTTP exchange, a DNS query, retransmissions.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>MTU</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mtu.py</span></code></p></td>
+<td><p>IPv4 fragmentation, path MTU discovery, a black hole and its repair, the MTU of a GRE tunnel.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-even"><td><p>Latency</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">latency.py</span></code></p></td>
+<td><p>Measuring the delay of an opaque network, first in total, then in each direction with a routing loop.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>IPv6</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ipv6.py</span></code></p></td>
+<td><p>Addressing, neighbour discovery and static routes, SLAAC, DHCPv6, path MTU, a 6in4 tunnel.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>IPv6 transition</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ipv6-transition.py</span></code></p></td>
+<td><p>Dual stack with a broken path, NAT64, DNS64, 464XLAT and DS-Lite.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>TCP</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">tcp.py</span></code></p></td>
+<td><p>Connection set-up and close, options, the receive window, Nagle’s algorithm, congestion control, Multipath TCP.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>QUIC and HTTP/3</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">quic.py</span></code></p></td>
+<td><p>Decrypting a QUIC capture, HTTP/3 with nginx, the fallback to TCP, connection migration, address validation, 0-RTT.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Traffic control</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">tc.py</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">tc</span></code> on Linux: netem, tbf, htb, fq_codel and cake, filters and marks, incoming traffic through ifb.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Network performance</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">network-performance.py</span></code></p></td>
+<td><p>Finding the bottleneck of a path, bandwidth-delay product and TCP buffers, CUBIC and BBR on a lossy link, bufferbloat.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Routing</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p>Static routing</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">static_routing.py</span></code></p></td>
+<td><p>IP forwarding, default and indirect routes, then the same configuration made permanent.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>Traceroute and TTL</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">traceroute.py</span></code></p></td>
+<td><p>Rebuilding a path with ping and with UDP datagrams, through a firewall too, a routing loop, asymmetric paths.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-even"><td><p>RIP</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rip.py</span></code></p></td>
+<td><p>RIP with FRR: convergence and timers, passive interfaces, default and redistributed routes, metrics, authentication, RIPng.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>OSPF</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ospf.py</span></code></p></td>
+<td><p>OSPF with FRR: costs, DR and BDR, areas and summaries, external routes, stub areas, authentication, timers.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-even"><td><p>IS-IS</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">isis.py</span></code></p></td>
+<td><p>IS-IS with FRR: levels and areas, broadcast networks and the DIS, authentication, troubleshooting.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>BGP</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bgp.py</span></code></p></td>
+<td><p>eBGP and iBGP with FRR: outbound and inbound traffic, no transit, a customer AS, a route reflector.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-even"><td><p>Policy routing</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">policy-routing.py</span></code></p></td>
+<td><p>Several routing tables and <code class="docutils literal notranslate"><span class="pre">ip</span> <span class="pre">rule</span></code>: two ISPs, marks, a server on both uplinks, multipath routes, VRFs.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>Static routing 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">static_routing2.py</span></code></p></td>
+<td><p>Longest prefix match, summaries and null routes, /31 and unnumbered links, redirects and proxy ARP, backup routes.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Static routing 3</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">static_routing3.py</span></code></p></td>
+<td><p>Static routes with FRR and vtysh: floating and recursive routes, ECMP, BFD, saving and reloading, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>IS-IS: IPv6, segment routing and BFD</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">isis-ipv6-sr-bfd.py</span></code></p></td>
+<td><p>IPv6 single and multi-topology, segment routing over MPLS, fast failure detection.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>OSPFv3 and BGP for IPv6</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ospfv3-bgp-ipv6.py</span></code></p></td>
+<td><p>An IPv6-only network with FRR: OSPFv3 areas, eBGP and iBGP, BGP policies, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>BGP security</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bgp-security.py</span></code></p></td>
+<td><p>Origin validation with RPKI, a limit on the prefixes of a neighbour, GTSM, remotely triggered black holes.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>BGP at scale</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">bgp-scaling.py</span></code></p></td>
+<td><p>Well-known communities, multipath over several sessions, confederations, route dampening.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Route redistribution</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">redistribution.py</span></code></p></td>
+<td><p>Exchanging routes between static routes, RIP, OSPF and BGP; loops at two borders and the tags that prevent them.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Anycast</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">anycast.py</span></code></p></td>
+<td><p>One DNS address announced from several sites, with OSPF and with BGP: backup instance, health check, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>IP multicast</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">multicast.py</span></code></p></td>
+<td><p>IGMP and snooping, PIM-SM with a rendezvous point, PIM-SSM, MSDP between two domains, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>MPLS, overlays and SDN</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p>MPLS</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mpls.py</span></code></p></td>
+<td><p>A label-switched path built by hand, LDP, segment routing with OSPF, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>MPLS VPN</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mpls-vpn.py</span></code></p></td>
+<td><p>BGP/MPLS layer-3 VPNs, customer routers in BGP, shared services between VPNs, traffic engineering with segment routing.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>VXLAN and EVPN</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vxlan-evpn.py</span></code></p></td>
+<td><p>Static VXLAN tunnels, the EVPN control plane with a route reflector, routing between VNIs, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>EVPN and MPLS</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">evpn-mpls.py</span></code></p></td>
+<td><p>Two data centres joined over an operator’s MPLS VPN, a gateway between EVPN and the VPN, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>SDN 1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sdn1.py</span></code></p></td>
+<td><p>A first Open vSwitch bridge, OpenFlow rules written by hand, a reactive controller, a switch managed from the network, a REST API.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>SDN 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sdn2.py</span></code></p></td>
+<td><p>A two-table pipeline against spoofing, load balancing and failover groups, a controller application in Python.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Open vSwitch</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">openvswitch.py</span></code></p></td>
+<td><p>VLAN trunks, an LACP bond, VXLAN and Geneve tunnels, a stateful firewall, port mirroring and rate limiting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>SD-WAN</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sdwan.py</span></code></p></td>
+<td><p>WireGuard tunnels over two transports, BGP on top, routing by application, local breakout, reacting to a degraded link.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Mobile networks</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p>5G core network</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">5g-core.py</span></code></p></td>
+<td><p>Open5GS and UERANSIM: subscribers, a first cell, a phone and its sessions, the user plane, a second slice, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Firewalls and NAT</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p>nftables: host firewall</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nftables-filter1.py</span></code></p></td>
+<td><p>The input chain of a machine: default policy, drop and reject, connection tracking, rule order, logging.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>nftables: network firewall</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nftables-filter2.py</span></code></p></td>
+<td><p>The firewalls of a client, of a server and of a router between the outside, a DMZ and the internal network.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-even"><td><p>nftables: NAT</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nftables-nat.py</span></code></p></td>
+<td><p>Masquerade, one-to-one NAT, port forwarding and hairpin NAT, load balancing, a transparent proxy, NAT and filtering.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>nftables: advanced features</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nftables-misc.py</span></code></p></td>
+<td><p>Named sets as block and allow lists, reject or drop, rate limiting, counters and logs.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Tunnels and VPN</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p>SSH</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ssh.py</span></code></p></td>
+<td><p>Password and key logins, the agent and its forwarding, disabling passwords, one command on several machines with <code class="docutils literal notranslate"><span class="pre">dsh</span></code>.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-even"><td><p>SSH 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ssh2.py</span></code></p></td>
+<td><p>Client configuration and jump hosts, local, remote and dynamic tunnels, host and user certificates, restricted accounts.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>OpenVPN</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">openvpn.py</span></code></p></td>
+<td><p>A point-to-point tunnel, a PKI and remote access, site to site, full tunnel with NAT, revoking a certificate.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>WireGuard</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">wireguard.py</span></code></p></td>
+<td><p>A first tunnel by hand, wg-quick, a roaming laptop behind a NAT box, site to site, full tunnel, removing a peer.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>IPsec and IKEv2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ipsec.py</span></code></p></td>
+<td><p>ESP by hand, strongSwan tunnels with a shared key then certificates, a road warrior behind NAT, a gateway’s firewall.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Security</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p>LAN attacks</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">lan-attacks.py</span></code></p></td>
+<td><p>ARP poisoning, rogue DHCP server and ICMP redirect in a closed network, and the defence against each.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Scanning and hardening</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">scan-hardening.py</span></code></p></td>
+<td><p>Auditing a network with nmap and its scripts, then reducing what four servers expose.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Suricata and fail2ban</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">suricata-fail2ban.py</span></code></p></td>
+<td><p>An intrusion detection sensor, signatures of one’s own, false positives, inline prevention, banning repeated failed logins.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Network security monitoring</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nsm-forensics.py</span></code></p></td>
+<td><p>A Zeek sensor and its scripts, the investigation of an incident in a capture, a Cowrie honeypot.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Web security 1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">web-attacks.py</span></code></p></td>
+<td><p>Injections, cross-site scripting and path traversal on a vulnerable shop, then a web application firewall in front of it.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Web security 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">web-attacks2.py</span></code></p></td>
+<td><p>Flaws a firewall does not see: access control, CSRF, SSRF, file upload, session fixation; each is shown, then repaired.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Denial of service</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">dos.py</span></code></p></td>
+<td><p>Capped attacks inside the lab and their mitigations: SYN flood, connection flood, slowloris, DNS amplification.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>ICMP tunnelling</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">icmp-tunnel.py</span></code></p></td>
+<td><p>A TCP session hidden in pings: using it, spotting it in a capture, detecting it with Suricata, blocking it.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>AAA</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">aaa.py</span></code></p></td>
+<td><p>FreeRADIUS with local users, LDAP and one-time passwords, 802.1X on a switch, Kerberos.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Single sign-on</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sso.py</span></code></p></td>
+<td><p>The OAuth 2 code flow and PKCE by hand, checking an ID token, an OpenID Connect provider and its Apache clients, single logout.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>TLS</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">tls.py</span></code></p></td>
+<td><p>A certification authority with OpenSSL, HTTPS on nginx and Apache, client certificates, revocation, ACME with step-ca.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Network services</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p>DHCP</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">dhcp.py</span></code></p></td>
+<td><p>A client, two servers with fixed addresses, a relay, a route handed out by option 121.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-even"><td><p>DNS 1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">dns1.py</span></code></p></td>
+<td><p>Querying a zone with <code class="docutils literal notranslate"><span class="pre">dig</span></code>, a caching resolver with unbound, a first authoritative zone with BIND.</p></td>
+<td><p>Published</p></td>
+</tr>
+<tr class="row-odd"><td><p>DNS 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">dns2.py</span></code></p></td>
+<td><p>A resolver on a private root, a delegated zone and its reverse, secondaries, dynamic updates, views, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>DNS 3</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">dns3.py</span></code></p></td>
+<td><p>DNSSEC: validation, signing a zone, NSEC3, DANE and SSHFP, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>DNS 4</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">dns4.py</span></code></p></td>
+<td><p>Encrypted DNS: DoT and DoH servers and clients, forwarding over TLS, zone transfers over TLS, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>NTP and chrony</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ntp.py</span></code></p></td>
+<td><p>Offset and delay by hand, public servers of which one lies, a time server for the offices, symmetric keys, NTS.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>LDAP</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ldap.py</span></code></p></td>
+<td><p>An OpenLDAP directory of Unix accounts, logins through it, access rules, TLS, replication as a bonus.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>NFS</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nfs.py</span></code></p></td>
+<td><p>Exports and access control, clients, user identities, NFSv4, permanent mounts, a server failure.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>File services</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">file-services.py</span></code></p></td>
+<td><p>A Samba server and its clients, FTP over TLS behind a firewall, network boot with DHCP, TFTP and iPXE, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Active Directory with Samba</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">samba-ad.py</span></code></p></td>
+<td><p>A domain and its accounts, a Linux workstation and a file server as members, a second controller, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Mail 1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mail1.py</span></code></p></td>
+<td><p>SMTP by hand, a Postfix server, aliases, the queue, an authenticated relay, IMAP.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Mail 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mail2.py</span></code></p></td>
+<td><p>Securing a mail service: TLS, authenticated submission, LMTP and Sieve, SPF, DKIM and DMARC, anti-spam.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Reverse proxy</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">reverse-proxy.py</span></code></p></td>
+<td><p>nginx in front of a web application, a Varnish cache, HAProxy with health checks, a virtual address with keepalived.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Forward proxy</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">forward-proxy.py</span></code></p></td>
+<td><p>Squid with authentication and filtering, HTTPS by name and by decryption, interception, automatic client configuration, cache.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Web hosting</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">web-hosting.py</span></code></p></td>
+<td><p>Virtual hosts on Apache and nginx, PHP-FPM, a MariaDB server to clean up, WordPress.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>MariaDB</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mariadb.py</span></code></p></td>
+<td><p>Configuration, securing an inherited server, schema and SQL, privileges, backups, point-in-time recovery, replication, indexes.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>PostgreSQL</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">postgresql.py</span></code></p></td>
+<td><p>Clusters and settings, roles, constraints, PL/pgSQL, indexes, WAL archive and recovery, a standby server.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Cluster with Pacemaker</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ha-cluster.py</span></code></p></td>
+<td><p>A three-node cluster, an address and a web server it owns, maintenance, fencing, a MariaDB primary that moves, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>VoIP</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">voip.py</span></code></p></td>
+<td><p>Asterisk and softphones: accounts, dialplan, RTP and codecs, voicemail and menus, a trunk between sites, NAT.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>ISP access network</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">isp-access.py</span></code></p></td>
+<td><p>PPPoE sessions, RADIUS accounts, IPv6 prefix delegation, carrier-grade NAT, a rate per subscriber, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>MQTT</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">mqtt.py</span></code></p></td>
+<td><p>Topics and retained messages, quality of service, a sensor as a service, access rules, TLS, a bridge to the cloud.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>RabbitMQ</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rabbitmq.py</span></code></p></td>
+<td><p>Exchanges and queues, a worker and a sender that lose nothing, policies, TLS, a cluster of three nodes, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p><strong>Monitoring and logging</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p>SNMP</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">snmp.py</span></code></p></td>
+<td><p>Querying a router, SNMPv2c and SNMPv3 agents, traps, measuring a rate from interface counters.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Nagios</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">nagios.py</span></code></p></td>
+<td><p>Hosts and services, local checks through NRPE, SNMP checks, a plugin of one’s own, notifications.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Prometheus</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">prometheus.py</span></code></p></td>
+<td><p>Exporters, PromQL queries, probes from outside, recording and alerting rules, Alertmanager.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Syslog</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">rsyslog.py</span></code></p></td>
+<td><p>A central collector with rsyslog: forwarding with a queue, application files, TLS on both sides, log rotation.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>NetFlow</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">netflow.py</span></code></p></td>
+<td><p>Exporting flows with softflowd, collecting them, finding a heavy transfer, a scan and a beacon with nfdump.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Observability</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">observability.py</span></code></p></td>
+<td><p>Logs with Alloy and Loki, Grafana as code, service level objectives and their alerts, traces with OpenTelemetry and Jaeger.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p><strong>Automation and containers</strong></p></td>
+<td><p></p></td>
+<td><p></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-odd"><td><p>Git 1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">git1.py</span></code></p></td>
+<td><p>Commits, searching the history, undoing mistakes, merging and conflicts, rewriting a branch.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Git 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">git2.py</span></code></p></td>
+<td><p>Working with a remote, a server over SSH, hooks on both sides, signed commits and tags.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Ansible</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">ansible.py</span></code></p></td>
+<td><p>Inventory and ad hoc commands, playbooks, a role, templates, Vault, a router configured by Ansible.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Vagrant</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">vagrant.py</span></code></p></td>
+<td><p>A first environment, provisioning by files, shell and Ansible, several machines, synced folders, networks.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Docker</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">docker.py</span></code></p></td>
+<td><p>Images and containers, a Dockerfile, volumes, networks and what they do in the kernel, a registry, limits and hardening.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Docker Compose</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">docker-compose.py</span></code></p></td>
+<td><p>Applications of several containers: networks, volumes, configuration and secrets, health checks, replicas.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Podman 1</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">podman1.py</span></code></p></td>
+<td><p>Containers without a daemon, registries and short names, skopeo, building and signing images, user namespaces.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Podman 2</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">podman2.py</span></code></p></td>
+<td><p>Rootless containers: subordinate ids, networks and low ports, file ownership, pods, limits.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>Podman 3</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">podman3.py</span></code></p></td>
+<td><p>Containers as systemd services with Quadlet, health checks, automatic updates, Kubernetes YAML, the API.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>Kubernetes</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">kubernetes.py</span></code></p></td>
+<td><p>A k3s cluster: deployments and updates, configuration, probes, exposed services, storage, network policies, scheduling.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>CI/CD</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">cicd.py</span></code></p></td>
+<td><p>A Forgejo forge: reviews, tests on every push, images in a registry, deployments over SSH, a rollback, a leaked token.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-even"><td><p>OpenTofu</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">opentofu.py</span></code></p></td>
+<td><p>Infrastructure as code on Docker: variables, modules, the state and its drift, workspaces, secrets, troubleshooting.</p></td>
+<td><p>Draft</p></td>
+</tr>
+<tr class="row-odd"><td><p>OpenBao</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">openbao.py</span></code></p></td>
+<td><p>A secrets manager: set-up, versioned secrets, policies, database accounts on demand, an application’s identity, encryption.</p></td>
+<td><p>Draft</p></td>
+</tr>
+</tbody>
+</table>
+</div>
+</section>
+
+        </article>
+      </div>
+      <footer>
+        
+        <div class="related-pages">
+          <a class="next-page" href="web.html">
+              <div class="page-info">
+                <div class="context">
+                  <span>Next</span>
+                </div>
+                <div class="title">Web portal</div>
+              </div>
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+            </a>
+          <a class="prev-page" href="features.html">
+              <svg class="furo-related-icon"><use href="#svg-arrow-right"></use></svg>
+              <div class="page-info">
+                <div class="context">
+                  <span>Previous</span>
+                </div>
+                
+                <div class="title">Features</div>
+                
+              </div>
+            </a>
+        </div>
+        <div class="bottom-of-page">
+          <div class="left-details">
+            <div class="copyright">
+                Copyright &#169; 
+            </div>
+            Made with <a href="https://www.sphinx-doc.org/">Sphinx</a> and <a class="muted-link" href="https://pradyunsg.me">@pradyunsg</a>'s
+            
+            <a href="https://github.com/pradyunsg/furo">Furo</a>
+            
+          </div>
+          <div class="right-details">
+            
+          </div>
+        </div>
+        
+      </footer>
+    </div>
+    <aside class="toc-drawer no-toc">
+      
+      
+      
+    </aside>
+  </div>
+</div><script src="_static/documentation_options.js?v=5929fcd5"></script>
+    <script src="_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <script src="_static/scripts/furo.js?v=46bd48cc"></script>
+    </body>
+</html>
