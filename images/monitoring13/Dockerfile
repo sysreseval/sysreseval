@@ -12,7 +12,8 @@ LABEL org.opencontainers.image.authors="SysResEval"
 # NRPE, Prometheus with its node / blackbox / SNMP exporters and Alertmanager, the TLS driver of
 # rsyslog, softflowd and nfdump, on top of the init13 image so that the daemons run under a genuine
 # systemd (systemctl restart, journalctl).  Since 1.37, the telemetry of the MQTT lab: the
-# Mosquitto broker and clients, paho-mqtt and the libcoap tools.  The configuration files are those
+# Mosquitto broker and clients, paho-mqtt and the libcoap tools.  Since 1.52, RabbitMQ and pika (the
+# RabbitMQ lab).  The configuration files are those
 # of the Debian packages: the students start from them.  Declare the machines like the init ones:
 #
 #   _machine_specs = {
@@ -127,6 +128,34 @@ RUN apt-get update && apt-get install -y \
  && command -v mosquitto_rr >/dev/null \
  && python3 -c "import paho.mqtt.client" \
  && coap-client -h 2>&1 | grep -qi "coap-client"
+
+# RabbitMQ (the RabbitMQ lab, lab/sre/_DRAFT_misc/rabbitmq.py; added in 1.52): Debian's rabbitmq-server 4.0
+# with Erlang 27, python3-pika (the students' programs, the lab's applications and the grader's probe,
+# lib/rabbitmq_probe.py) and amqp-tools.  A layer of its own after the others (about 65 MB more).
+# - Nothing starts by itself: the unit of the broker and the socket of epmd, the port mapper of Erlang
+#   (rabbitmq-server.service asks for it when it starts), are disabled again, and the build fails if
+#   anything enabled differs from before (the other labs of this image start as they did).
+# - No Erlang cookie: the package draws one when it is installed, so all the machines made from this image
+#   would share it, and with the cookie of a broker one administers it from anywhere.  The states of a lab
+#   write one per broker.  Without the file, Erlang draws a weaker one at the first start.
+# - No database of the build host either (its node name is not the one of the machine).
+RUN set -e; \
+    enabled() { find /etc/systemd/system -type l | sort; ls -A /etc/cron.d /etc/cron.daily; }; \
+    enabled > /tmp/enabled.before; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        rabbitmq-server \
+        python3-pika \
+        amqp-tools; \
+    systemctl disable rabbitmq-server.service epmd.socket epmd.service >/dev/null 2>&1; \
+    apt-get clean; \
+    enabled > /tmp/enabled.after; \
+    diff /tmp/enabled.before /tmp/enabled.after; \
+    rm -rf /var/lib/rabbitmq/.erlang.cookie /var/lib/rabbitmq/mnesia/* /var/log/rabbitmq/*; \
+    python3 -c "import pika"; \
+    command -v rabbitmqctl rabbitmqadmin rabbitmq-plugins rabbitmq-queues amqp-publish >/dev/null; \
+    dpkg-query -W -f '${Version}\n' rabbitmq-server | grep -q '^4\.0\.'; \
+    rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
 
 WORKDIR /
 

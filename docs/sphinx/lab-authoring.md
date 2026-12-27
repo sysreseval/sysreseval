@@ -2068,6 +2068,64 @@ from mqtt import (install_mqtt_probe, start_simulator, device, publication, conn
 
 Helpers of the MQTT lab (`lab/sre/_DRAFT_misc/mqtt.py`). The image `monitoring13` (since 1.37) holds Debian 13's Mosquitto 2.0.21 and its clients (`mosquitto_pub`, `_sub`, `_rr`, `mosquitto_passwd`), python3-paho-mqtt 2.1 and the libcoap 4.3.4 tools (`coap-client`, `coap-server`: links to the `-openssl` programs, Debian ships suffixed names only); a broker is a privileged init machine. `lib/mqtt_probe.py` (paho-mqtt) is copied into the machines: `start_simulator(net_scheme, machine, [device(conn_spec(...), publish=[publication(topic, fmt, qos=)], subscribe=, responder=)])` runs simulated devices that reconnect forever (a responder answers MQTT 5 requests on their response topic), and `mqtt_probe_check(grade, 'probe', [scenario(id, watcher_conn, filters=, publish=[pub_spec(...)], wait=)])` runs grading scenarios concurrently: a watcher connects (its CONNACK: `connected()` / `answered()` / `refused()`) and subscribes, publications are made by their own connections, the messages received are returned (`find_messages()`, `retained_message()`, `user_property()`). Every `NONCE` (`{nonce}`) of the scenarios is replaced by a token drawn at each run (`res['_nonce']`), so the command stays the same across the passes of `grade()`; `publish_first` + `cleanup_if_new` test a persistent session without leaving one behind; `watch_cmd()` / `collect_cmd()` watch in the background while a later step kills a device (its last will). `tls_spec(ca, cert, key, check_hostname, san_only)` (`san_only`: no fall back to the CN). `parse_connection_log()` reads the `New client|bridge connected from A as ID (pN, cN, kN, u'user')` lines of the broker's log (protocol, clean session, keepalive, user name: the identity of a client certificate with `use_identity_as_username`). Facts (s13, 2026-11-28): **mosquitto 2.0 reads the password file, the ACL file and the TLS keys after dropping to the user `mosquitto`**, so a root 0600 file (what `mosquitto_passwd -c` creates) stops it (`passwd_file_cmd()` gives the file to mosquitto); without any `listener` line it runs in local only mode; an ACL denial is silent (SUBACK granted, PUBACK success in MQTT 3.1.1, 0x87 only in MQTT 5); SIGHUP reloads the password and ACL files; Python 3.13's X.509 strict mode (the probe turns it off) refuses CAs that OpenSSL accepts; libcoap takes an address without a broadcast address (Kathara sets none) for a broadcast one: its server answers nothing sent there (the lab adds `brd +`).
 
+### RabbitMQ helpers (from `/opt/sre/lib/rabbitmq.py`, `/opt/sre/lib/rabbitmq_probe.py` and `/opt/sre/lib/rabbitmq_app.py`)
+
+Since version 1.52 a machine of the image `sysreseval/monitoring13` has RabbitMQ 4.0 with Erlang 27 (`rabbitmqctl`,
+`rabbitmq-plugins`, `rabbitmq-queues`, `rabbitmq-diagnostics` and the older `rabbitmqadmin`, a Python script), the Python
+client `python3-pika` and `amqp-tools`; nothing of it starts by itself. A broker needs systemd: give its machine
+`"privileged": True` and `"entrypoint": "/sbin/init"`. The image has **no Erlang cookie**: whoever has the cookie of a
+broker administers it, so a state writes one per broker (`COOKIE_FILE`, mode 400, owner `rabbitmq:rabbitmq`).
+
+```python
+from rabbitmq import (Definitions, password_hash, exact, amqp_uri, plugins_text, start_broker_cmd, app_config, app_source,
+                      probe_source, probe_cmd, parse_probe, at, policies_in_force, SERVICE_CMD, parse_service,
+                      CLUSTER_CMD, running_nodes, PARTITIONS_CMD, partition_handling, queues_cmd, parse_queues,
+                      STATUS_CMD, parse_status)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `Definitions()` with `.vhost(*names)`, `.user(name, password, tags, vhost, permissions)`, `.permission(...)`, `.exchange(vhost, name, kind, **arguments)`, `.queue(vhost, name, kind, **arguments)`, `.binding(vhost, exchange, queue, key)`, `.policy(vhost, name, pattern, definition, priority)` | the objects of a broker, loaded in one go; every method returns the object, `.text()` is the file to write in `DEFINITIONS_FILE` (mode 600, owner `rabbitmq:rabbitmq`). It holds the hashes of the passwords, never the passwords |
+| `start_broker_cmd(definitions=True, keep_guest=False)` | the command that enables and starts the broker, loads that file, removes it, and removes the account `guest` |
+| `plugins_text(*names)`, `ENV_TEXT` | the file `PLUGINS_FILE`; the file `ENV_FILE` of a small broker (two threads: 139 MiB in place of 159) |
+| `password_hash(password, salt=None)` | the hash RabbitMQ keeps, always the same for the same password |
+| `exact(*names)` | the regular expression of a permission or of a policy that matches these names and no other |
+| `amqp_uri(host, vhost, user, password)` | an address for a shovel, its special characters written with their codes |
+| `probe_cmd({part: spec})` / `parse_probe(out)` / `at(document, *path, default=None)` | the command that runs the grader's client for some parts, its document, and a value of that document read without ever raising |
+| `policies_in_force(policies, queue, kind="classic")` | the definitions of the policies that apply to a queue: one, or several when the same priority leaves the choice open |
+| `parse_service(out)` of `SERVICE_CMD`, `running_nodes(out)` of `CLUSTER_CMD`, `partition_handling(out)` of `PARTITIONS_CMD`, `parse_queues(out)` of `queues_cmd(vhost)`, `parse_status(out)` of `STATUS_CMD` | `(enabled, active)`; the names of the nodes that run; the setting for a network cut in two; `{queue: {type, durable, members, online}}`; the alarms and the limits of memory and disk |
+
+**The grader's client, `rabbitmq_probe.py`** (pika), runs on a hidden machine, and on the machine of the students' programs
+for the part `jobs`. The parts asked for run at the same time, one thread each, because the commands of one machine run
+one after the other: one command for all the parts keeps an evaluation under ten seconds. It prints **one JSON document**
+`{part: facts}`, never a verdict; a step that failed is missing and its reason is under `errors`. An action is `"ok"`,
+`"refused"` (the broker said no: 403 or 530), `"absent"` (404) or `"failed: …"`. Each message carries a mark drawn at
+each run and is taken away afterwards; the messages of the students go back to their queues.
+
+| Part | Facts |
+|------|-------|
+| `broker` | what each of four accounts may do (declare, read, publish elsewhere), the pages it sees, a message from the producer to the consumer, the tags of the accounts |
+| `routing` | which queue received which routing key, the exchanges and queues with their arguments |
+| `jobs` | the students' `worker.py` and `submit.py` run on queues of the evaluation: a job done, the jobs shared by two workers, the job of a worker killed in the middle, bad messages, a queue that is missing or full |
+| `failures` | the deliveries of a message that always comes back, the seconds before an expiry and a retry, what a full queue keeps and refuses, the policies. **The queues of this part are emptied** |
+| `tls` | the ports open, the sign-ins with and without a certificate, by password and by certificate, what the machine may do, the pages by HTTPS |
+| `cluster` | a message published on one node and read on another |
+| `tickets` | what each application needs, done with its own account, and what it must not be able to do |
+| `shovel` | a message left on one broker that arrives on another; the shovels and their settings, without their addresses (they hold a password) |
+
+**The given applications, `rabbitmq_app.py`** (pika), are configured by an INI file (`app_config()`; the docstring lists the
+settings): `send`, `work`, `hold` (takes messages and never acknowledges them) and `fill` (puts the first messages in the
+queues, then ends). They write what the broker answers in the journal.
+
+Measured with RabbitMQ 4.0.5 (Kathara, Podman and kathara-kvm, 2026-12-27): `rabbitmqctl` becomes the user `rabbitmq` and
+cannot read a file of root, and `import_definitions` refuses the standard input; why a broker did not start is in
+`/var/log/rabbitmq/rabbitmq-server.log`, not in the journal; for a quorum queue the management API shows the policy of
+before for several seconds, so the grader reads the policies and works out the one in force; `delivery-limit: n` gives
+n + 1 deliveries, and without one a message returned 20 times is dropped, so the messages a student leaves in a quorum
+queue disappear after about twenty evaluations; `rabbitmqadmin publish` sends messages that a restart loses;
+`rabbitmqctl shovel_status` does not exist with Debian's package. A broker uses 121 to 163 MiB. Example:
+`lab/sre/_DRAFT_misc/rabbitmq.py`.
+
 ### Traffic generator (from `/opt/sre/lib/traffic.py`)
 
 ```python

@@ -61,6 +61,7 @@
     "postgresql.py": 187,
     "prometheus.py": 58,
     "quic.py": 52,
+    "rabbitmq.py": 406,
     "redistribution.py": 164,
     "reverse-proxy.py": 45,
     "rsyslog.py": 43,
@@ -367,6 +368,9 @@
     ],
     "quic.py": [
       "fr",
+      "en"
+    ],
+    "rabbitmq.py": [
       "en"
     ],
     "redistribution.py": [
@@ -808,6 +812,9 @@
   "mqtt.py": {
     "en": "MQTT: IoT messaging with Mosquitto (and CoAP)",
     "fr": "MQTT : messagerie IoT avec Mosquitto (et CoAP)"
+  },
+  "rabbitmq.py": {
+    "en": "RabbitMQ: message queues, routing, reliability, TLS and clustering"
   },
   "@subtitle monitoring": {
     "en": "Monitoring and logging",

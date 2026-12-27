@@ -24,9 +24,13 @@ VERSION_web13 := 1.53
 # (podman1.py, podman2.py, podman3.py); 1.45: OpenTofu with its Docker provider and OpenBao for the
 # labs opentofu.py and openbao.py; nothing is built FROM devops13
 VERSION_devops13 := 1.45
+# monitoring13 1.52: RabbitMQ 4.0 (Erlang 27), python3-pika and amqp-tools for the RabbitMQ lab
+# (lab/sre/_DRAFT_misc/rabbitmq.py); observability13 is built FROM it and takes a new version with it
+VERSION_monitoring13 := 1.52
 # observability13 1.43: Grafana, Loki, Alloy, otelcol and Jaeger for the observability lab
-# (lab/sre/_DRAFT_misc/observability.py), FROM monitoring13; nothing is built FROM observability13
-VERSION_observability13 := 1.43
+# (lab/sre/_DRAFT_misc/observability.py), FROM monitoring13; 1.52: the same on monitoring13 1.52;
+# nothing is built FROM observability13
+VERSION_observability13 := 1.52
 # identity13 1.46: Samba as a file server, smbclient, cifs-utils, vsftpd, lftp, tftpd-hpa, tftp-hpa
 # and the iPXE boot files for the file services lab (lab/sre/_DRAFT_misc/file-services.py), and the
 # /etc/rc*.d links of its mail and AAA units kept (2026-12-23); 1.47: ppp, pppoe (pppoe-server),
