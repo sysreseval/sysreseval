@@ -19,6 +19,8 @@
     "evpn-mpls.py": 116,
     "file-services.py": 79,
     "forward-proxy.py": 23,
+    "git1.py": 5,
+    "git2.py": 7,
     "ipsec.py": 53,
     "ipv6-transition.py": 45,
     "ipv6.py": 22,
@@ -198,6 +200,12 @@
     ],
     "forward-proxy.py": [
       "fr",
+      "en"
+    ],
+    "git1.py": [
+      "en"
+    ],
+    "git2.py": [
       "en"
     ],
     "ipsec.py": [
@@ -847,6 +855,12 @@
   "@subtitle automation": {
     "en": "Automation and containers",
     "fr": "Automatisation et conteneurs"
+  },
+  "git1.py": {
+    "en": "Git 1: commits, history, undoing, branches and rewriting"
+  },
+  "git2.py": {
+    "en": "Git 2: remotes, a server over SSH, hooks and signatures"
   },
   "ansible.py": {
     "en": "Ansible: configuration automation",

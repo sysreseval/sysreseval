@@ -2894,6 +2894,47 @@ effect was measured on the labs that bridge or delay traffic (`bridge.py`, `vlan
 same grades with and without the module, 19 runs each way for `tc.py`); a lab whose machine both bridges and
 filters in the `ip` / `inet` families is the case to check.
 
+### Git helpers (from `/opt/sre/lib/git_repo.py` and `/opt/sre/lib/git_probe.py`)
+
+Helpers of the two git labs (`lab/sre/_DRAFT_misc/git1.py`, `git2.py`). They run on `base13` as it is (git 2.47). A
+repository is **described in Python**: the lab knows the id of every commit without running git, for the states and for the
+grading. `git_probe.py` is the tool copied to the machines; it holds no answer and prints facts, never a verdict.
+
+```python
+from git_repo import (Person, History, Writer, changed, repository, plain_directory, install_git_tool, install_repositories,
+                      install_exercises, restart_exercises, repo_request, account_request, file_request, play_request,
+                      read_machine, Repo, Trial, ignored_names, played, same_text, EXECUTABLE, GITLINK)
+```
+
+**In the states**
+
+| Function | Returns / does |
+|----------|----------------|
+| `History()` with `.commit(message, changes, author, date, branch=, key=)`, `.at(branch, commit)`, `.tag(name, commit, message, tagger, date, key=)` | commits, branches and tags, with the ids git gives them. *changes* = `{path: text}`, `(EXECUTABLE, text)`, `(GITLINK, id)` for a submodule, `None` to delete. With `key=` (an OpenSSH Ed25519 private key) the object carries an SSH signature made in Python: the key is never on the machine |
+| `Writer(rnd, people)` | a `History` (`.history`) whose authors and dates are drawn: `.commit(message, changes, branch=, author=)` |
+| `repository(path, history, refs=, branch=, bare=, config=, reflog=, files=, ops=, late_files=, owner=, identity=)` / `plain_directory(path, files)` | the description of a repository to build: its references, its settings, what `git reflog` shows, the files modified after the checkout, git commands to run then |
+| `install_git_tool(ns, m)`, then `install_repositories(ns, m, [descriptions])` | the tool, then the repositories, sent as one file and built by one command. The objects travel as a pack: `git fast-import` cannot carry SSH signatures |
+| `install_exercises(ns, m, [descriptions])` | the same, and the command `restart-exercise NAME` for the students: one repository as it was given, theirs kept beside it as `NAME.1`. Keys of a description: `related` (other directories that go with it), `first` (a command to run before), `part_of` (built again with another one) |
+| `restart_exercises(ns, m, names)` | the same from a state |
+
+**In `grade()`**
+
+`read_machine(self, machine, {name: request, …}, step=1)` sends every request of a machine in one command and gives
+`{name: facts}`, `{}` for what did not answer.
+
+| Function | Returns / does |
+|----------|----------------|
+| `repo_request(path, history, files=, config=)` → `Repo(facts, history)` | a repository read without writing in it, not even its index. `Repo`: `branch`, `branches()`, `commit(rev)`, `tag(name)`, `points_at(name, commit)`, `contains(rev, commit)`, `line(rev, since)` (the commits after *since* when they form a line, else `None`), `files(rev)`, `text(rev, path)`, `holds(rev, files)`, `changes(commit)`, `status()`, `clean()`, `staged()`, `unstaged()`, `config`, `hooks`, `stash`, `doing` (a merge, a rebase… in progress), `worktrees`. Every method answers for a repository or a revision that is not there |
+| `Trial()` with `.add(*op, name=)`, `.request(copy=, guard=, list_dirs=, env=)`, `.accepted(answer, *names)`, `.refused(answer, *names)`, `.output(answer, name)` | commits and pushes **played in copies** of the student's repositories, to test hooks and servers. An operation: `git`, `input` (git with a standard input), `ssh`, `write`, `fill`, `mode`, `remove`, `mkdir`. One that did not run is neither accepted nor refused. `guard=` lists directories put back as they were if a hook writes there |
+| `account_request()`, `file_request(path)` | the settings git applies outside of any repository (the machine's and the account's); the mode, the owner and the text of a file |
+
+Grade the **result**, never the commands: `Repo.holds()` and `line()` give the same points to `commit --amend` and to
+`reset --soft` followed by `commit`. Measured with git 2.47.3 in a lab machine: git makes up an identity when it has none
+(`root <root@localhost>`), so a commit is no proof that the student gave theirs; a bare repository made by root is refused
+to the account that owns the server (`dubious ownership`); a bare repository never deletes the branch its `HEAD` names, with
+or without `receive.denyDeletes`; `git diff --cached --check` also refuses blanks at the end of a line and a title underlined
+with `=`; `%G?` is `G` for any known key, even when it is not the one of the author.
+
 ### CI/CD helpers (from `/opt/sre/lib/forgejo.py` and `/opt/sre/lib/forgejo_tool.py`)
 
 A machine of the image `sysreseval/devops13` (1.42 and later) can be a **Forgejo** forge (15 LTS: repositories,
