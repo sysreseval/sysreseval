@@ -16,6 +16,8 @@ on the command line (``-`` reads the raw JSON from stdin):
          "interval": 0.5, "sport": 42000, "at": 2.0},
         {"kind": "icmp", "src": "203.0.113.7", "dst": "10.1.2.3", "payload": "SRE-SENSOR",
          "count": 1, "at": 3.0}
+         # icmp also takes "itype" (8 = echo-request, the default; 0 = echo-reply), "interval"
+         # (seconds between packets, default 0.5) and "ident" (the ICMP identifier, default 0x5352)
      ]}
 
 Every event starts *at* seconds after ``start``; the packets of all the events are sorted by time.
@@ -85,8 +87,10 @@ def udp(src: str, dst: str, sport: int, dport: int, payload: bytes) -> bytes:
     return datagram[:6] + struct.pack("!H", csum) + datagram[8:]
 
 
-def icmp_echo(ident: int, seq: int, payload: bytes) -> bytes:
-    message = struct.pack("!BBHHH", 8, 0, 0, ident & 0xFFFF, seq & 0xFFFF) + payload
+def icmp_echo(ident: int, seq: int, payload: bytes, itype: int = 8) -> bytes:
+    """An ICMP echo message: *itype* 8 is an echo-request (the default), 0 an echo-reply (both
+    carry an identifier, a sequence number and a payload; an ICMP tunnel rides both)."""
+    message = struct.pack("!BBHHH", itype & 0xFF, 0, 0, ident & 0xFFFF, seq & 0xFFFF) + payload
     return message[:2] + struct.pack("!H", checksum(message)) + message[4:]
 
 
@@ -165,8 +169,12 @@ class Capture:
 
     def icmp(self, t: float, ev: dict) -> None:
         payload = ev.get("payload", "").encode("latin-1")
+        itype = int(ev.get("itype", 8))
+        ident = int(ev.get("ident", 0x5352))
+        interval = float(ev.get("interval", 0.5))
         for i in range(int(ev.get("count", 1))):
-            self.add(t + i * 0.5, ev["src"], ev["dst"], PROTO_ICMP, icmp_echo(0x5352, i + 1, payload))
+            self.add(t + i * interval, ev["src"], ev["dst"], PROTO_ICMP,
+                     icmp_echo(ident, i + 1, payload, itype))
 
     def pcap(self) -> bytes:
         out = [struct.pack("<IHHiIII", 0xA1B2C3D4, 2, 4, 0, 0, 65535, 1)]

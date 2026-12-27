@@ -1,0 +1,66 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"tunnel_token\": \"f6526006aa\", \"relay_token\": \"7003ce7a8f\", \"capture_token\": \"553792b97a\", \"payload_size\": 501, \"ips\": {\"client\": \"10.209.252.10/24\", \"fw_open\": \"10.209.252.1/24\", \"sensor\": \"10.209.252.20/24\", \"fw_open_out\": \"172.22.142.1/24\", \"server\": \"172.22.142.100/24\", \"host_b\": \"172.27.143.10/24\", \"fw\": \"172.27.143.1/24\", \"probe_b\": \"172.27.143.9/24\", \"fw_out\": \"10.154.146.1/24\", \"server_b\": \"10.154.146.100/24\", \"host_c\": \"172.24.116.10/24\", \"edge\": \"172.24.116.1/24\", \"probe_c\": \"172.24.116.9/24\", \"sensor_b\": \"172.24.116.20/24\", \"edge_mid\": \"192.168.65.1/24\", \"core\": \"192.168.65.2/24\", \"core_out\": \"172.22.87.1/24\", \"server_c\": \"172.22.87.100/24\"}, \"nets\": {\"in_a\": \"10.209.252.0/24\", \"out_a\": \"172.22.142.0/24\", \"in_b\": \"172.27.143.0/24\", \"out_b\": \"10.154.146.0/24\", \"in_c\": \"172.24.116.0/24\", \"mid_c\": \"192.168.65.0/24\", \"out_c\": \"172.22.87.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-icmp/lab/sre/_DRAFT_misc/icmp-tunnel.py\"}}",
+ "outputs": {
+  "edge 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:41953\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:53886\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 41953 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 53886 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "fw 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:35647\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:53128\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 35647 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 53128 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\ntable inet gate {\n\tchain forward {\n\t\ttype filter hook forward priority filter; policy accept;\n\t\tip protocol tcp drop\n\t\tip protocol udp drop\n\t}\n}\n",
+    0
+   ]
+  },
+  "probe 1": {
+   "if ping -n -q -c 3 -i 0.3 -W 2 10.154.146.100 >/dev/null 2>&1; then echo 'PING4 UP'; else echo 'PING4 DOWN'; fi": [
+    "PING4 UP\n",
+    0
+   ],
+   "if ping -n -q -c 3 -i 0.3 -W 2 172.22.87.100 >/dev/null 2>&1; then echo 'PING5 UP'; else echo 'PING5 DOWN'; fi": [
+    "PING5 UP\n",
+    0
+   ],
+   "out=$(ping -n -c 2 -W 2 -M do -s 1400 172.22.87.100 2>&1); if printf %s \"$out\" | grep -qiE 'frag needed|message too long|mtu[= ]'; then echo 'PMTU UP'; else echo 'PMTU DOWN'; fi": [
+    "PMTU UP\n",
+    0
+   ],
+   "out=$(tracepath -n -m 5 172.22.87.100 2>/dev/null); if printf %s \"$out\" | grep -qF 192.168.65.2; then echo 'HOP UP'; else echo 'HOP DOWN'; fi": [
+    "HOP UP\n",
+    0
+   ],
+   "ptunnel-ng -p10.154.146.100 -l8000 -r10.154.146.100 -R7 -d/run/sre_ptunnel.pid >/dev/null 2>&1; sleep 4; out=$(timeout 6 nc -w 5 127.0.0.1 8000 2>/dev/null); kill $(cat /run/sre_ptunnel.pid 2>/dev/null) 2>/dev/null; case \"$out\" in *TOKEN=*) echo \"TUNNEL $out\" ;; *) echo \"TUNNEL DOWN\" ;; esac": [
+    "TUNNEL TOKEN=7003ce7a8f\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n# lab payload padding, ignore\n",
+    0
+   ]
+  },
+  "sensor 1": {
+   "rm -rf /tmp/sre-suricata-offline/p3ping; mkdir -p /tmp/sre-suricata-offline/p3ping; : > /tmp/sre-suricata-offline/p3ping/empty.threshold; python3 /usr/local/sbin/sre_suricata_pcap.py eyJldmVudHMiOlt7ImtpbmQiOiJpY21wIiwic3JjIjoiMTAuMjA5LjI1Mi4xMCIsImRzdCI6IjE3Mi4yMi4xNDIuMTAwIiwiaXR5cGUiOjgsInBheWxvYWQiOiJ4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eCIsImNvdW50Ijo1LCJpbnRlcnZhbCI6MS4wLCJhdCI6MC4wfV19 /tmp/sre-suricata-offline/p3ping/probe.pcap && suricata -c /usr/local/share/sre/suricata-offline.yaml --runmode single -r /tmp/sre-suricata-offline/p3ping/probe.pcap -S /etc/suricata/rules/local.rules -l /tmp/sre-suricata-offline/p3ping -k none --set unix-command.enabled=no --set threshold-file=/tmp/sre-suricata-offline/p3ping/empty.threshold --set 'vars.address-groups.HOME_NET=[10.209.252.0/24]' > /tmp/sre-suricata-offline/p3ping/stdout 2>&1; echo SRE-RC=$?; jq -c 'select(.event_type==\"alert\") | {sid: .alert.signature_id, src: .src_ip, dst: .dest_ip, action: .alert.action}' /tmp/sre-suricata-offline/p3ping/eve.json 2>/dev/null | sed 's/^/SRE-ALERT /'; grep -h -E 'Error|error' /tmp/sre-suricata-offline/p3ping/suricata.log /tmp/sre-suricata-offline/p3ping/stdout 2>/dev/null | head -8 | sed 's/^/SRE-ERROR /'; rm -rf /tmp/sre-suricata-offline/p3ping": [
+    "SRE-RC=0\n",
+    0
+   ],
+   "rm -rf /tmp/sre-suricata-offline/p3tunnel; mkdir -p /tmp/sre-suricata-offline/p3tunnel; : > /tmp/sre-suricata-offline/p3tunnel/empty.threshold; python3 /usr/local/sbin/sre_suricata_pcap.py eyJldmVudHMiOlt7ImtpbmQiOiJpY21wIiwic3JjIjoiMTAuMjA5LjI1Mi4xMCIsImRzdCI6IjE3Mi4yMi4xNDIuMTAwIiwiaXR5cGUiOjgsInBheWxvYWQiOiJTUkUtVFVOTkVMIE5UVXpOemt5WWprM1lRPT0geHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHgiLCJjb3VudCI6MjQsImludGVydmFsIjowLjAyLCJhdCI6MC4wfV19 /tmp/sre-suricata-offline/p3tunnel/probe.pcap && suricata -c /usr/local/share/sre/suricata-offline.yaml --runmode single -r /tmp/sre-suricata-offline/p3tunnel/probe.pcap -S /etc/suricata/rules/local.rules -l /tmp/sre-suricata-offline/p3tunnel -k none --set unix-command.enabled=no --set threshold-file=/tmp/sre-suricata-offline/p3tunnel/empty.threshold --set 'vars.address-groups.HOME_NET=[10.209.252.0/24]' > /tmp/sre-suricata-offline/p3tunnel/stdout 2>&1; echo SRE-RC=$?; jq -c 'select(.event_type==\"alert\") | {sid: .alert.signature_id, src: .src_ip, dst: .dest_ip, action: .alert.action}' /tmp/sre-suricata-offline/p3tunnel/eve.json 2>/dev/null | sed 's/^/SRE-ALERT /'; grep -h -E 'Error|error' /tmp/sre-suricata-offline/p3tunnel/suricata.log /tmp/sre-suricata-offline/p3tunnel/stdout 2>/dev/null | head -8 | sed 's/^/SRE-ERROR /'; rm -rf /tmp/sre-suricata-offline/p3tunnel": [
+    "SRE-RC=0\n",
+    0
+   ]
+  },
+  "sensor_b 1": {
+   "rm -rf /tmp/sre-suricata-offline/bonusping; mkdir -p /tmp/sre-suricata-offline/bonusping; : > /tmp/sre-suricata-offline/bonusping/empty.threshold; python3 /usr/local/sbin/sre_suricata_pcap.py eyJldmVudHMiOlt7ImtpbmQiOiJpY21wIiwic3JjIjoiMTcyLjIyLjg3LjEwMCIsImRzdCI6IjE3Mi4yNC4xMTYuMTAiLCJpdHlwZSI6MCwicGF5bG9hZCI6Inh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4IiwiY291bnQiOjUsImludGVydmFsIjoxLjAsImF0IjowLjB9XX0= /tmp/sre-suricata-offline/bonusping/probe.pcap && suricata -c /usr/local/share/sre/suricata-offline.yaml --runmode single -r /tmp/sre-suricata-offline/bonusping/probe.pcap -S /etc/suricata/rules/local.rules -l /tmp/sre-suricata-offline/bonusping -k none --set unix-command.enabled=no --set threshold-file=/tmp/sre-suricata-offline/bonusping/empty.threshold --set 'vars.address-groups.HOME_NET=[172.24.116.0/24]' > /tmp/sre-suricata-offline/bonusping/stdout 2>&1; echo SRE-RC=$?; jq -c 'select(.event_type==\"alert\") | {sid: .alert.signature_id, src: .src_ip, dst: .dest_ip, action: .alert.action}' /tmp/sre-suricata-offline/bonusping/eve.json 2>/dev/null | sed 's/^/SRE-ALERT /'; grep -h -E 'Error|error' /tmp/sre-suricata-offline/bonusping/suricata.log /tmp/sre-suricata-offline/bonusping/stdout 2>/dev/null | head -8 | sed 's/^/SRE-ERROR /'; rm -rf /tmp/sre-suricata-offline/bonusping": [
+    "SRE-RC=0\n",
+    0
+   ],
+   "rm -rf /tmp/sre-suricata-offline/bonusreply; mkdir -p /tmp/sre-suricata-offline/bonusreply; : > /tmp/sre-suricata-offline/bonusreply/empty.threshold; python3 /usr/local/sbin/sre_suricata_pcap.py eyJldmVudHMiOlt7ImtpbmQiOiJpY21wIiwic3JjIjoiMTcyLjIyLjg3LjEwMCIsImRzdCI6IjE3Mi4yNC4xMTYuMTAiLCJpdHlwZSI6MCwicGF5bG9hZCI6IlNSRS1UVU5ORUwgTlRVek56a3lZamszWVE9PSB4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eCIsImNvdW50IjoyNCwiaW50ZXJ2YWwiOjAuMDIsImF0IjowLjB9XX0= /tmp/sre-suricata-offline/bonusreply/probe.pcap && suricata -c /usr/local/share/sre/suricata-offline.yaml --runmode single -r /tmp/sre-suricata-offline/bonusreply/probe.pcap -S /etc/suricata/rules/local.rules -l /tmp/sre-suricata-offline/bonusreply -k none --set unix-command.enabled=no --set threshold-file=/tmp/sre-suricata-offline/bonusreply/empty.threshold --set 'vars.address-groups.HOME_NET=[172.24.116.0/24]' > /tmp/sre-suricata-offline/bonusreply/stdout 2>&1; echo SRE-RC=$?; jq -c 'select(.event_type==\"alert\") | {sid: .alert.signature_id, src: .src_ip, dst: .dest_ip, action: .alert.action}' /tmp/sre-suricata-offline/bonusreply/eve.json 2>/dev/null | sed 's/^/SRE-ALERT /'; grep -h -E 'Error|error' /tmp/sre-suricata-offline/bonusreply/suricata.log /tmp/sre-suricata-offline/bonusreply/stdout 2>/dev/null | head -8 | sed 's/^/SRE-ERROR /'; rm -rf /tmp/sre-suricata-offline/bonusreply": [
+    "SRE-RC=0\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}

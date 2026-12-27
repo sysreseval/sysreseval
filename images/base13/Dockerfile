@@ -120,6 +120,7 @@ RUN apt-get update && \
     openssh-sftp-server \
     openssl \
     procps \
+    ptunnel-ng \
     python3-pip \
     radvd \
     rsync \
@@ -134,6 +135,11 @@ RUN apt-get update && \
     tree \
     vim \
     wget
+
+# ptunnel-ng (the TCP-over-ICMP tunnel of the ICMP tunnelling lab) ships a sysv init script; drop it
+# and its rc links so nothing autostarts (base13 has no systemd, and init13 is built FROM base13)
+RUN update-rc.d ptunnel-ng remove 2>/dev/null || true; \
+    rm -f /etc/init.d/ptunnel-ng /etc/default/ptunnel-ng /etc/rc*.d/*ptunnel-ng
 
 COPY cache/ /cache/
 

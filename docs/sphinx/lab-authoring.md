@@ -2510,6 +2510,44 @@ with `chain = f2b-forward` bans routed traffic, on every port of the jail's `pro
 ICMP still passes); `eve.json` lines are dated by the default detector. Example:
 `lab/sre/_DRAFT_misc/suricata-fail2ban.py`.
 
+### ICMP tunnel helpers (from `/opt/sre/lib/icmp_tunnel.py`)
+
+Helpers of the ICMP tunnelling lab (`lab/sre/_DRAFT_misc/icmp-tunnel.py`), where a student drives a
+capped, lab-contained TCP-over-ICMP tunnel (`ptunnel-ng`), spots it in a capture, detects it with a
+Suricata rule and caps or filters ICMP at a firewall.
+
+```python
+import icmp_tunnel as it
+```
+
+- **State side.** `install_token_service(net_scheme, machine, token, port=7)` starts a tiny TCP
+  service (`TOKEN_SERVICE_SCRIPT`) that hands `TOKEN=<token>` to whoever connects — put it on a
+  **hidden** machine so the token is reachable only by driving the tunnel; `start_ptunnel_proxy(ns,
+  machine)` runs the `ptunnel-ng` proxy (the tunnel's far end). `nft_load_cmd(ruleset)` loads an
+  nftables ruleset with `nft -f -` (piped, no file). Rulesets: `forward_icmp_only_ruleset()` (a gateway
+  that forwards ICMP but drops forwarded TCP/UDP, so the tunnel is the only way through — the `initial`
+  gateway), `icmp_cap_ruleset(max_len=128, rate=5)` (also drops oversized echo and rate-limits the rest:
+  a tunnel dies, a ping lives), `icmp_policy_ruleset()` (drops `echo-request`/`echo-reply` only, keeping
+  `destination-unreachable` for path-MTU and `time-exceeded` for traceroute). Suricata rules:
+  `detect_rule(sid)` (`itype:8; dsize:>100`), `reverse_detect_rule(sid)` (`itype:0`, the return channel
+  in echo-replies). Captures for the sensor: `tunnel_spec(src, dst, token, size)` / `ping_spec` /
+  `reply_spec` build `lib/suricata_pcap.py` specs (the tunnel carries `SRE-TUNNEL <base64(token)>` and
+  `size`-byte payloads); `install_capture(ns, machine, tunnel, ping)` drops them at
+  `/root/capture.pcap` and `/root/ping.pcap`, `install_sensor(ns, machine, home_net)` writes a minimal
+  Suricata config, the pcap tool and an empty rules file.
+- **Grade side** (a command builder + a pure parser each). `fetch_token_cmd(proxy, dest)` /
+  `parse_token` drive the tunnel and read the token (`None` once it is capped — a one-line command, as
+  a `\n`-joined one comes back empty through exetests); `ping_cmd(target, label)` / `parse_reach` a
+  legitimate ping; `traceroute_cmd(target, hop)` / `parse_reach` a `tracepath` that must still show a
+  hop beyond the gateway (`time-exceeded` forwarded); `pmtu_cmd(target, size)` / `parse_reach` a
+  don't-fragment ping that must still learn the path MTU (`frag-needed` forwarded). `ruleset_has(grade,
+  machine, *needles)` reads the live `nft list ruleset`; `sid_fired(grade, machine, spec, sid,
+  home_net, name=...)` runs the student's rules offline on a fresh capture (`suricata.offline_alerts`)
+  and says whether a signature fired (`None` when a broken rule file kept Suricata from running). The
+  mitigation elements gate the behaviour on the rule being present, so an untouched project (or a
+  tunnel that failed for another reason) scores 0. Example: `lab/sre/_DRAFT_misc/icmp-tunnel.py`
+  (base13 with `ptunnel-ng`).
+
 ### Web-attack helpers (from `/opt/sre/lib/web_attacks.py`)
 
 ```python
