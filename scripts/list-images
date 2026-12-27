@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""List the SRE images: their version, what they are built from and how many projects use them.
+"""List the SRE images: their version, their size, what they are built from and how many projects use them.
 
-usage: list-images [LAB_DIR]
+usage: list-images [--no-hub] [LAB_DIR]
 
 One line per image of IMAGES in images/Makefile, then one per image that a project uses and that is
 not built from images/ (a former name such as routing-frr, an image from elsewhere):
 
 * VERSION: the version images/Makefile gives the image (scripts/check-hub-images compares it with
   params.py and Docker Hub); for an image that is not in images/, the tag the projects name;
+* SIZE: what a host without any image downloads for it, compressed, the images it is built from
+  included: the size Docker Hub gives for that version (amd64).  "-": this version is not on Docker
+  Hub; "?": Docker Hub could not be asked (a warning says why).  On disk an image takes more;
 * DEPENDS ON: the images it is built from, the nearest first (the FROM lines of its Dockerfile), then
   those that only serve a build stage: (build: ...);
 * DEPENDENTS: how many images of images/ are built from it, directly or through another one;
@@ -22,6 +25,9 @@ The lab files are imported and their network is built, without any container, as
 does: use it on labs you trust.  A lab that cannot be built here is counted for the images its
 source names, with a warning.
 
+Docker Hub is asked through its public API (no login, no docker command); with --no-hub it is not
+asked, and the table has no SIZE column.
+
 exit status: 0, or 2 when LAB_DIR, images/Makefile or a Dockerfile cannot be read.
 """
 from __future__ import annotations
@@ -34,6 +40,8 @@ import io
 import os
 import re
 import sys
+import urllib.parse
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -48,9 +56,15 @@ CHECK_HUB_IMAGES = ROOT / "scripts" / "check-hub-images"
 EXIT_OK = 0
 EXIT_ERROR = 2
 
-HEADER = ("IMAGE", "VERSION", "DEPENDS ON", "DEPENDENTS", "PROJECTS")
-NUMBER_COLUMNS = (3, 4)
+SIZE = "SIZE"
+HEADER = ("IMAGE", "VERSION", SIZE, "DEPENDS ON", "DEPENDENTS", "PROJECTS")
+NUMBER_COLUMNS = (SIZE, "DEPENDENTS", "PROJECTS")
 NOT_BUILT_HERE = "- (not in images/)"
+NOT_ON_HUB = "-"
+SIZE_UNKNOWN = "?"
+SIZE_LEGEND = ("SIZE: the download from Docker Hub, compressed, with the images it depends on "
+               f"({NOT_ON_HUB}: this version is not there)")
+HUB_REQUESTS = 8        # requests to Docker Hub at the same time
 
 _RE_ARG = re.compile(r"^ARG[ \t]+(\w+)(?:=(\S*))?[ \t]*$")
 _RE_FROM = re.compile(r"^FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+[Aa][Ss][ \t]+(\S+))?[ \t]*$")
@@ -74,7 +88,7 @@ class Usage:
     """The images the projects of a directory use."""
     projects: int = 0
     counts: dict[str, int] = field(default_factory=dict)        # image -> projects using it
-    tags: dict[str, set[str]] = field(default_factory=dict)     # image -> the tags they name
+    references: dict[str, set[str]] = field(default_factory=dict)   # image -> what they name: `namespace/name:tag`
 
 
 def load_check_hub_images():
@@ -252,36 +266,83 @@ def read_usage(lab_dir: Path) -> Usage:
         used = {}
         for image in images:
             name, tag = split_image(image)
-            used.setdefault(short_name(name, params.sre_docker_namespace), set()).add(tag)
-        for name, tags in used.items():
+            used.setdefault(short_name(name, params.sre_docker_namespace), set()).add(f"{name}:{tag}")
+        for name, references in used.items():
             usage.counts[name] = usage.counts.get(name, 0) + 1
-            usage.tags.setdefault(name, set()).update(tags)
+            usage.references.setdefault(name, set()).update(references)
     return usage
+
+
+# --- the sizes -------------------------------------------------------------------------------------
+
+def hub_size(reference: str, hub) -> int | None:
+    """The compressed size in bytes of `namespace/name:tag` on Docker Hub, None when it is not there
+    (*hub*: the module check-hub-images).  An answer that is none raises an exception."""
+    reference = reference.removeprefix("docker.io/")
+    registry, slash, _ = reference.partition("/")
+    if slash and ("." in registry or ":" in registry or registry == "localhost"):
+        return None                     # an image of another registry
+    namespace, repository, tag = hub.split_reference(reference)
+    status, data = hub.http_get(f"{hub.HUB_API}/repositories/{namespace}/{repository}/tags/{urllib.parse.quote(tag)}")
+    if status == 404:
+        return None
+    if status != 200 or not isinstance(data, dict):
+        raise ValueError(f"HTTP {status}")
+    return next((image["size"] for image in data.get("images") or []
+                 if image.get("architecture") == hub.DEFAULT_ARCH and image.get("size")), None)
+
+
+def read_sizes(references: list[str], hub) -> dict[str, str]:
+    """The cell of the SIZE column for each reference; one warning for the requests that failed."""
+    def cell(reference: str) -> tuple[str, str | None]:
+        try:
+            size = hub_size(reference, hub)
+        except (OSError, ValueError, AttributeError, KeyError, TypeError) as error:
+            return SIZE_UNKNOWN, f"{type(error).__name__}: {error}"
+        return (NOT_ON_HUB if size is None else f"{round(size / 1e6)} MB"), None
+
+    with ThreadPoolExecutor(HUB_REQUESTS) as pool:
+        cells = dict(zip(references, pool.map(cell, references)))
+    failed = [(reference, problem) for reference, (_, problem) in cells.items() if problem]
+    if failed:
+        print(f"list-images: warning: no size from Docker Hub for {len(failed)} of {len(references)} images "
+              f"({failed[0][0]}: {failed[0][1]})", file=sys.stderr)
+    return {reference: text for reference, (text, _) in cells.items()}
 
 
 # --- the table -------------------------------------------------------------------------------------
 
-def table_rows(makefile, parents: dict[str, Parents], usage: Usage) -> list[tuple[str, ...]]:
+def references_of(makefile, usage: Usage) -> dict[str, list[str]]:
+    """The rows of the table: each image and its references (several only for an image that is not
+    built here and that the projects use under several tags)."""
+    others = sorted(set(usage.counts) - set(makefile.images))
+    return ({name: [makefile.reference(name)] for name in makefile.images}
+            | {name: sorted(usage.references[name]) for name in others})
+
+
+def table_rows(makefile, parents: dict[str, Parents], usage: Usage, sizes: dict[str, str]) -> list[tuple[str, ...]]:
     dependents = count_dependents(parents)
     rows = []
-    for name in makefile.images:
-        depends_on = " < ".join(chain_of(name, parents)) or "-"
-        if others := build_only(name, parents):
-            depends_on += f" (build: {', '.join(others)})"
-        rows.append((name, makefile.version_of(name), depends_on,
+    for name, references in references_of(makefile, usage).items():
+        if name not in parents:
+            depends_on = NOT_BUILT_HERE
+        else:
+            depends_on = " < ".join(chain_of(name, parents)) or "-"
+            if others := build_only(name, parents):
+                depends_on += f" (build: {', '.join(others)})"
+        rows.append((name, ", ".join(split_image(reference)[1] for reference in references),
+                     ", ".join(sizes.get(reference, SIZE_UNKNOWN) for reference in references), depends_on,
                      str(dependents.get(name, 0)), str(usage.counts.get(name, 0))))
-    for name in sorted(set(usage.counts) - set(makefile.images)):
-        rows.append((name, ", ".join(sorted(usage.tags[name])), NOT_BUILT_HERE,
-                     str(dependents.get(name, 0)), str(usage.counts[name])))
     return rows
 
 
-def print_table(rows: list[tuple[str, ...]]) -> None:
+def print_table(rows: list[tuple[str, ...]], with_sizes: bool = True) -> None:
+    columns = [i for i, title in enumerate(HEADER) if with_sizes or title != SIZE]
     table = [HEADER, *rows]
-    widths = [max(len(line[i]) for line in table) for i in range(len(HEADER))]
+    widths = {i: max(len(line[i]) for line in table) for i in columns}
     for line in table:
-        print("  ".join(cell.rjust(width) if i in NUMBER_COLUMNS else cell.ljust(width)
-                        for i, (cell, width) in enumerate(zip(line, widths))))
+        print("  ".join(line[i].rjust(widths[i]) if HEADER[i] in NUMBER_COLUMNS else line[i].ljust(widths[i])
+                        for i in columns))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -291,6 +352,7 @@ def main(argv: list[str] | None = None) -> int:
         epilog=__doc__.partition("[LAB_DIR]\n\n")[2])
     parser.add_argument("lab_dir", nargs="?", metavar="LAB_DIR", type=Path, default=DEFAULT_LAB_DIR,
                         help="count the projects of this directory (default: lab/ of this tree)")
+    parser.add_argument("--no-hub", action="store_true", help="do not ask Docker Hub: no SIZE column")
     args = parser.parse_args(argv)
     check_hub_images = load_check_hub_images()
     try:
@@ -304,8 +366,14 @@ def main(argv: list[str] | None = None) -> int:
     except ListError as error:
         print(f"list-images: {error}", file=sys.stderr)
         return EXIT_ERROR
-    print_table(table_rows(makefile, parents, usage))
+    sizes = {}
+    if not args.no_hub:
+        sizes = read_sizes([reference for references in references_of(makefile, usage).values()
+                            for reference in references], check_hub_images)
+    print_table(table_rows(makefile, parents, usage, sizes), with_sizes=not args.no_hub)
     print(f"\n{usage.projects} project{'s' if usage.projects != 1 else ''} in {args.lab_dir}")
+    if not args.no_hub:
+        print(SIZE_LEGEND)
     return EXIT_OK
 
 

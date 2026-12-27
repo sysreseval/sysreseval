@@ -1,5 +1,5 @@
 """Tests for scripts/list-images: the parents read in the Dockerfiles, the dependents, the projects
-counted in a lab directory, and the table."""
+counted in a lab directory, the sizes (Docker Hub faked), and the table."""
 import importlib.machinery
 import importlib.util
 import os
@@ -176,8 +176,8 @@ class TestReadUsage:
                                       "'c': {'image': sre_docker_image('routing-frr')}}"))
         usage = li.read_usage(lab_dir)
         assert usage.counts == {"debian": 1, "routing-frr": 1}
-        assert usage.tags["debian"] == {"11", "latest"}
-        assert usage.tags["routing-frr"] == {params.legacy_docker_image_versions["routing-frr"]}
+        assert usage.references["debian"] == {"debian:11", "debian:latest"}
+        assert usage.references["routing-frr"] == {params.sre_docker_image("routing-frr")}
 
     def test_an_image_of_ours_that_only_the_source_names(self, lab_dir):
         """The machine of another flavor; an image of the subject of the lab is none of its own."""
@@ -218,10 +218,69 @@ class TestReadUsage:
         assert "a.py" in err and problem in err and "ad13" in err
 
 
+class FakeHub:
+    """http_get() of check-hub-images: *tags* = {"namespace/repository:tag": answer}, an answer being
+    the sizes by architecture, an HTTP status, or an exception to raise; 404 for any other."""
+
+    def __init__(self, tags):
+        self.tags = tags
+        self.asked = []
+
+    def __call__(self, url):
+        path = url.removeprefix("https://hub.docker.com/v2/repositories/")
+        reference = path.replace("/tags/", ":")
+        self.asked.append(reference)
+        answer = self.tags.get(reference, 404)
+        if isinstance(answer, Exception):
+            raise answer
+        if isinstance(answer, int):
+            return answer, None
+        return 200, {"images": [{"architecture": arch, "size": size} for arch, size in answer.items()]}
+
+
+@pytest.fixture
+def hub(monkeypatch):
+    def install(tags):
+        fake = FakeHub(tags)
+        monkeypatch.setattr(li.load_check_hub_images(), "http_get", fake)
+        return fake
+    return install
+
+
+class TestReadSizes:
+
+    def _sizes(self, *references):
+        return li.read_sizes(list(references), li.load_check_hub_images())
+
+    def test_the_size_for_amd64(self, hub, capsys):
+        hub({"ns/a:1": {"arm64": 5_000_000, "amd64": 933_161_000}, "ns/b:2": {"amd64": 2_102_400_000}})
+        assert self._sizes("ns/a:1", "ns/b:2") == {"ns/a:1": "933 MB", "ns/b:2": "2102 MB"}
+        assert capsys.readouterr() == ("", "")
+
+    def test_not_on_docker_hub(self, hub, capsys):
+        hub({"ns/arm:1": {"arm64": 5_000_000}, "ns/none:1": {}})
+        assert set(self._sizes("ns/a:1", "ns/arm:1", "ns/none:1").values()) == {li.NOT_ON_HUB}
+        assert capsys.readouterr().err == ""
+
+    def test_the_repository_of_an_image_from_elsewhere(self, hub):
+        fake = hub({"library/debian:11": {"amd64": 53_000_000}, "x/y:1": {"amd64": 7_000_000}})
+        assert self._sizes("debian:11", "docker.io/x/y:1") == {"debian:11": "53 MB", "docker.io/x/y:1": "7 MB"}
+        # the images of another registry are not asked to Docker Hub
+        assert set(self._sizes("quay.io/x/y:1", "host:5000/y:1", "localhost/y:1").values()) == {li.NOT_ON_HUB}
+        assert sorted(fake.asked) == ["library/debian:11", "x/y:1"]
+
+    def test_requests_that_fail_give_one_warning(self, hub, capsys):
+        hub({"ns/a:1": OSError("no route"), "ns/b:1": 500, "ns/c:1": {"amd64": 9_000_000}})
+        assert self._sizes("ns/a:1", "ns/b:1", "ns/c:1") == {"ns/a:1": "?", "ns/b:1": "?", "ns/c:1": "9 MB"}
+        out, err = capsys.readouterr()
+        assert out == "" and len(err.splitlines()) == 1
+        assert "2 of 3 images" in err and "ns/a:1: OSError: no route" in err
+
+
 class TestMain:
 
     @pytest.fixture(autouse=True)
-    def _images(self, tmp_path, monkeypatch, lab_dir):
+    def _images(self, tmp_path, monkeypatch, lab_dir, hub):
         images = tmp_path / "images"
         _write(images / "Makefile", f"VERSION ?= 2.0\nNAMESPACE ?= {params.sre_docker_namespace}\n"
                                     "VERSION_web13 := 2.1\nIMAGES := base13 init13 web13\n")
@@ -234,6 +293,9 @@ class TestMain:
         _write(lab_dir / "a.py", _lab("{'a': {'image': sre_docker_image('web13')}, "
                                       "'b': {'image': sre_docker_image('routing-frr')}}"))
         _write(lab_dir / "sub" / "b.py", _lab())
+        namespace = params.sre_docker_namespace
+        self.hub = hub({f"{namespace}/base13:2.0": {"amd64": 933_161_000}, f"{namespace}/init13:2.0": OSError("cut"),
+                        params.sre_docker_image("routing-frr"): {"amd64": 1_009_000_000}})
 
     def test_the_table(self, lab_dir, capsys):
         assert li.main([str(lab_dir)]) == li.EXIT_OK
@@ -241,19 +303,35 @@ class TestMain:
         frr = params.legacy_docker_image_versions["routing-frr"]
         cells = [[cell.strip() for cell in line.split("  ") if cell.strip()] for line in out.splitlines()]
         assert cells == [
-            ["IMAGE", "VERSION", "DEPENDS ON", "DEPENDENTS", "PROJECTS"],
-            ["base13", "2.0", "debian:13", "2", "1"],
-            ["init13", "2.0", "base13 < debian:13", "1", "0"],
-            ["web13", "2.1", "init13 < base13 < debian:13 (build: debian:13-slim)", "0", "1"],
-            ["routing-frr", frr, "- (not in images/)", "0", "1"],
-            [], [f"2 projects in {lab_dir}"]]
+            ["IMAGE", "VERSION", "SIZE", "DEPENDS ON", "DEPENDENTS", "PROJECTS"],
+            ["base13", "2.0", "933 MB", "debian:13", "2", "1"],
+            ["init13", "2.0", "?", "base13 < debian:13", "1", "0"],
+            ["web13", "2.1", "-", "init13 < base13 < debian:13 (build: debian:13-slim)", "0", "1"],
+            ["routing-frr", frr, "1009 MB", "- (not in images/)", "0", "1"],
+            [], [f"2 projects in {lab_dir}"], [li.SIZE_LEGEND]]
         assert len({len(line) for line in out.splitlines()[:5]}) == 1       # the columns are lined up
-        assert err == ""
+        assert len(err.splitlines()) == 1 and "1 of 4 images" in err
+
+    def test_without_docker_hub(self, lab_dir, capsys):
+        assert li.main(["--no-hub", str(lab_dir)]) == li.EXIT_OK
+        out, err = capsys.readouterr()
+        cells = [[cell.strip() for cell in line.split("  ") if cell.strip()] for line in out.splitlines()]
+        assert cells[:2] == [["IMAGE", "VERSION", "DEPENDS ON", "DEPENDENTS", "PROJECTS"],
+                             ["base13", "2.0", "debian:13", "2", "1"]]
+        assert out.endswith(f"\n2 projects in {lab_dir}\n")
+        assert (self.hub.asked, err) == ([], "")
+
+    def test_an_image_used_under_two_tags(self, lab_dir, capsys):
+        self.hub.tags |= {"library/debian:11": {"amd64": 53_000_000}, "library/debian:12": {"amd64": 48_000_000}}
+        _write(lab_dir / "two" / "c.py", _lab("{'a': {'image': 'debian:12'}, 'b': {'image': 'debian:11'}}"))
+        assert li.main([str(lab_dir / "two")]) == li.EXIT_OK
+        line = next(line for line in capsys.readouterr().out.splitlines() if line.startswith("debian"))
+        assert line.split("  ")[0] == "debian" and "11, 12" in line and "53 MB, 48 MB" in line and line.endswith(" 1")
 
     def test_a_directory_below(self, lab_dir, capsys):
         assert li.main([str(lab_dir / "sub")]) == li.EXIT_OK
         out = capsys.readouterr().out
-        assert out.endswith(f"\n1 project in {lab_dir / 'sub'}\n") and "routing-frr" not in out
+        assert f"\n1 project in {lab_dir / 'sub'}\n" in out and "routing-frr" not in out
 
     def test_the_default_directory(self, lab_dir, monkeypatch, capsys):
         assert li.DEFAULT_LAB_DIR == SCRIPT.parent.parent / "lab"
