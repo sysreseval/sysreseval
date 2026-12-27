@@ -84,6 +84,7 @@ import aiohttp
 from .accessdb import DatabaseSink, TableSpec, utc_datetime, epoch, clean_text, ensure_table, transaction
 from .accesshistory import (HistoryError, escape_like, fetch, parse_epoch, DEFAULT_LIMIT, MAX_LIMIT, MAX_TEXT,
                             LIKE_ESCAPE)
+from .hostanswers import read_text
 from .roles import complete_owners
 from ..config import AccessDatabaseConfig, ArchivesConfig
 
@@ -1177,9 +1178,9 @@ class ArchiveCollector:
             async with call(f"{host.url}/v1/archives/updates", headers=self.pool.headers(host),
                             timeout=aiohttp.ClientTimeout(total=self.timeout), **kwargs) as resp:
                 if resp.status != 200:
-                    self._warn(key, f"{method} /v1/archives/updates answered {resp.status}: {(await resp.text())[:200]}")
+                    self._warn(key, f"{method} /v1/archives/updates answered {resp.status}: {await read_text(resp, 200)}")
                     return None
-                data = await resp.json()
+                data = await self.pool.read_answer(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
             self._warn(key, f"{method} /v1/archives/updates failed: {e or type(e).__name__}")
             return None
@@ -1197,9 +1198,9 @@ class ArchiveCollector:
                     self._warn(host.name, "no /v1/archives: the agent is to be updated")
                     return None
                 if resp.status != 200:
-                    self._warn(host.name, f"GET /v1/archives answered {resp.status}: {(await resp.text())[:200]}")
+                    self._warn(host.name, f"GET /v1/archives answered {resp.status}: {await read_text(resp, 200)}")
                     return None
-                data = await resp.json()
+                data = await self.pool.read_answer(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
             self._warn(host.name, f"GET /v1/archives failed: {e or type(e).__name__}")
             return None

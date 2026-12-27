@@ -15,11 +15,13 @@ import pytest
 
 pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
 
-from sreweb.config import ArchivesConfig, ConfigError, HostConfig, load_web_config, web_config_from_dict  # noqa: E402
+from fake_host_answers import Body, FakeAnswer, nested  # noqa: E402  (what an agent answers, as the portal reads it)
+from sreweb.config import (ArchivesConfig, ConfigError, HostConfig, load_web_config, web_config_from_dict,  # noqa: E402
+                           HOST_ANSWER_DEFAULT)
 from sreweb.portal import archives as R  # noqa: E402
 from sreweb.portal.accessdb import DatabaseSink, utc_datetime  # noqa: E402
 from sreweb.portal.accesshistory import HistoryError  # noqa: E402
-from sreweb.portal.pool import HostStatus  # noqa: E402
+from sreweb.portal.pool import HostStatus, Pool  # noqa: E402
 from test_web_accessdb import FakeServer, Down, Broken, config, wait_until  # noqa: E402
 
 RLN = '20261025100000@@@sre@dhcp.py@@@alice'
@@ -1170,22 +1172,9 @@ class TestUpdates:
         assert [json.loads(row[-1])['updated_from'] for row in server.committed] == ['a01', 'b02']
 
 
-class FakeResponse:
-    def __init__(self, status, data):
-        self.status = status
-        self.data = data
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def json(self):
-        return self.data
-
-    async def text(self):
-        return json.dumps(self.data)
+class FakeResponse(FakeAnswer):
+    """What an agent answers: a status and the JSON text of its data, read by the portal's own
+    reader of the answers of the hosts."""
 
 
 class FakeSession:
@@ -1220,6 +1209,9 @@ class FakePool:
         self.session = session
         self.hosts = {n: HostConfig(name=n, url=f'http://{n}:8451', token='t' * 32) for n in names}
         self.status = {n: HostStatus(reachable=True) for n in names}
+
+    host_answer_limit = HOST_ANSWER_DEFAULT
+    read_answer = Pool.read_answer
 
     @staticmethod
     def headers(host, identity=None):
@@ -1344,6 +1336,87 @@ class TestCollector:
             messages = [r.message for r in caplog.records]
             assert sum('a01: no /v1/archives' in m for m in messages) == 1
             assert sum('b02: GET /v1/archives: not a JSON object' in m for m in messages) == 1
+        run(go())
+
+    def test_a_page_the_portal_does_not_take(self, caplog):
+        """A page of the archives of a host that is too long, nested too deep, with a number
+        that is not finite or not JSON: nothing of it is stored and the cursor of that host
+        stays, the other hosts are collected, one warning per host and reason; the same for
+        the list of its re-evaluations."""
+        names = [f'2026102510010{i}_{RLN}.zst' for i in range(2)]
+        good = {'archives': [record(archive=n) for n in names], 'more': False, 'last': names[-1], 'updates': 1}
+        text = json.dumps(good).encode()
+        answers = {'a01': (200, good), 'b02': (200, good)}
+        session = FakeSession(lambda after: (200, {'archives': []}), updates=lambda after: answers['updates'])
+        pool = FakePool(session, names=('a01', 'b02'))
+        pool.host_answer_limit = 1 << 20
+
+        def page(after):
+            listed = [n for n in names if n > after]
+            return 200, {'archives': [record(archive=n) for n in listed], 'more': False,
+                         'last': listed[-1] if listed else '', 'updates': 0}
+
+        def get(url, headers=None, params=None, timeout=None):
+            if url.endswith('/v1/archives/updates'):
+                return FakeResponse(*answers['updates'])
+            answer = answers[url.split('/')[2].split(':')[0]]
+            return FakeResponse(*(answer(params['after']) if callable(answer) else answer))
+        session.get = get
+        not_taken = [(Body(text), 'answer that is not declared as JSON'), (b'{', 'answer that is not JSON'),
+                     (nested(65), 'JSON nested deeper than 64 levels'),
+                     (text.replace(b'"updates": 1', b'"updates": NaN'), 'JSON with a number that is not finite'),
+                     (text + b' ' * ((1 << 20) + 1 - len(text)),
+                      'answer longer than 1048576 bytes ([limits] max_host_answer)')]
+        assert text.count(b'"updates": 1') == 1
+
+        async def go():
+            for raw, reason in not_taken:
+                sink, reader = FakeSink(), FakeReader()
+                collector = R.ArchiveCollector(pool, sink, reader)
+                answers.update(a01=(200, raw), b02=page, updates=(200, {'updates': []}))
+                caplog.clear()
+                with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                    await collector.tick()
+                    await collector.tick()
+                assert [r.getMessage() for r in caplog.records] == [f"archives: a01: GET /v1/archives failed: {reason}"], raw
+                assert [r[1] for r in sink.rows] == ['b02', 'b02'] and collector.cursors == {'b02': names[-1]}
+                # the re-evaluations a host announces, then lists in an answer that is not taken
+                answers.update(a01=(200, {'archives': [], 'updates': 1}), updates=(200, raw))
+                caplog.clear()
+                with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                    await collector.tick()
+                    await collector.tick()
+                assert [r.getMessage() for r in caplog.records] == [
+                    f"archives: a01 (re-evaluations): GET /v1/archives/updates failed: {reason}"], raw
+                assert reader.applied == [] and collector.updated == 0
+            # an error of the host: its first characters, and no more than that is read of it
+            for path, key in (('/v1/archives', 'a01'), ('/v1/archives/updates', 'a01 (re-evaluations)')):
+                refusals = []
+                real = session.get
+
+                def get(url, real=real, path=path, refusals=refusals, **kw):
+                    if url.endswith(path) and '//a01' in url:
+                        refusals.append(FakeResponse(500, raw=b'x' * 100000, content_type='text/plain'))
+                        return refusals[-1]
+                    return real(url, **kw)
+                session.get = get
+                collector = R.ArchiveCollector(pool, FakeSink(), FakeReader())
+                answers.update(a01=(200, {'archives': [], 'updates': 1}), b02=page, updates=(200, {'updates': []}))
+                caplog.clear()
+                with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                    await collector.tick()
+                    await collector.tick()
+                session.get = real
+                assert [r.getMessage() for r in caplog.records] == [
+                    f"archives: {key}: GET {path} answered 500: " + 'x' * 200], path
+                assert [refusal.content.asked for refusal in refusals] == [800, 800], path
+            # the longest page taken: exactly the limit
+            sink = FakeSink()
+            collector = R.ArchiveCollector(pool, sink, FakeReader())
+            answers.update(a01=(200, text + b' ' * ((1 << 20) - len(text))), b02=(200, {'archives': []}),
+                           updates=(200, {'updates': []}))
+            await collector.tick()
+            assert [r[1] for r in sink.rows] == ['a01', 'a01']
         run(go())
 
     # -- the re-evaluations (`sre re-eval --update-web`) --

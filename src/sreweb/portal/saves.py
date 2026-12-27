@@ -32,6 +32,7 @@ from ..agent.runner import RESULT_CREATED
 from ..identity import Identity, IDENTITY_KEY, clean_group
 from .accesslog import ACCESS_KEY
 from .groups import KINDS, group_key, parse_group_key
+from .hostanswers import read_text
 from .pool import PoolError
 from .relay import LEFT_KEY
 
@@ -117,9 +118,9 @@ class SaveCatalog:
                                                  timeout=aiohttp.ClientTimeout(total=FETCH_TIMEOUT)) as resp:
                     if resp.status != 200:
                         log.warning("host %s: GET /v1/saves answered %s: %s", host.name, resp.status,
-                                    (await resp.text())[:300])
+                                    await read_text(resp))
                         continue
-                    body = await resp.json()
+                    body = await self.pool.read_answer(resp)
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
                 log.warning("host %s: GET /v1/saves failed: %s", host.name, e or type(e).__name__)
                 continue

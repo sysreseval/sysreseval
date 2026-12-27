@@ -508,6 +508,12 @@ class PoolConfig:
     capacity: str = CAPACITY_PROJECTS
 
 
+#: ``[limits] max_host_answer``: its default and the least it may be (0 apart: no limit).  The
+#: lab list of a site with its READMEs, or a page of archives, must pass under it.
+HOST_ANSWER_DEFAULT = 16 << 20
+HOST_ANSWER_MIN = 1 << 20
+
+
 @dataclass
 class LimitsConfig:
     eval_interval: float = 10.0        # seconds between two self-evaluations of one user
@@ -519,9 +525,16 @@ class LimitsConfig:
     max_sockets_per_user: int = 100         # a student, per login: a project page with its 16 terminals holds about 20
     max_sockets_per_instructor: int = 0     # an instructor, per login
     max_sockets_per_address: int = 0        # anonymous mode, where a login costs nothing: per client address
+    # the most the portal reads of one JSON answer of a pool host (the lists of projects, of
+    # labs, of archives and of saves, what is relayed to a browser about a project), in bytes;
+    # 0 = no limit (portal/hostanswers.py)
+    max_host_answer: int = HOST_ANSWER_DEFAULT
 
 
 def _check_limits(cfg: LimitsConfig, path: str):
+    if 0 < cfg.max_host_answer < HOST_ANSWER_MIN:       # a size already (parse_size): 0 = no limit
+        raise ConfigError(f"{path}: limits.max_host_answer must be a size of {HOST_ANSWER_MIN} bytes ('1M') or more, "
+                          f"or 0 (no limit)")
     for name in ('max_sockets_per_user', 'max_sockets_per_instructor', 'max_sockets_per_address'):
         value = getattr(cfg, name)
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
@@ -1388,7 +1401,9 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
     limits_data = _section(data, 'limits', path)
     limits = _build(LimitsConfig, limits_data, f"{path}: [limits]",
                     **{k: parse_duration(limits_data[k], f'limits.{k}') for k in
-                       ('eval_interval', 'start_interval', 'save_interval') if k in limits_data})
+                       ('eval_interval', 'start_interval', 'save_interval') if k in limits_data},
+                    **({'max_host_answer': parse_size(limits_data['max_host_answer'], 'limits.max_host_answer')}
+                       if 'max_host_answer' in limits_data else {}))
     _check_limits(limits, path)
     saves_data = _section(data, 'saves', path)
     saves = _build(WebSavesConfig, saves_data, f"{path}: [saves]",

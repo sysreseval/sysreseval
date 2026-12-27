@@ -23,7 +23,7 @@ from ..agent.usage import (STATUS_CPUS, STATUS_MEM_TOTAL, STATUS_CPU_BUSY, STATU
                            VM_CONTAINER_OVERHEAD_MB)
 from ..config import (HostConfig, Priority, host_config_from_dict, host_entry, check_priority,
                       check_usable_capacity, ConfigError, CAPACITY_PROJECTS, CAPACITY_RESOURCES,
-                      DEFAULT_USABLE_CAPACITY, USABLE_CAPACITY_KEY)
+                      DEFAULT_USABLE_CAPACITY, USABLE_CAPACITY_KEY, HOST_ANSWER_DEFAULT)
 from ..identity import (Identity, is_valid_login, running_lab_name_owner, ROLE_INSTRUCTOR, STATUS_PROJECT_NAMES,
                         STATUS_HINTS_SERIAL,
                         STATUS_ENGINES, STATUS_DEFAULT_ENGINE, CONTAINER_ENGINES, LAB_ENGINES_KEY,
@@ -35,6 +35,7 @@ from ..savestore import STATUS_SAVES, STATUS_SAVES_CONFIGURED, STATUS_SAVES_ERRO
 from .costs import (Cost, CostBook, HostLoad, Usage, host_capacity, host_load, vm_hold, vm_free, lab_key, figure,
                     DEFAULT_MEMORY_MB, DEFAULT_CPU, MAX_NAME)
 from .grouppriority import GroupPriorities, GroupPriority, MAX_GROUP_PRIORITIES
+from .hostanswers import read_json, read_text, STATUS_ANSWER_LIMIT, HOST_ANSWER_SETTING
 
 log = logging.getLogger('sreweb.portal')
 
@@ -153,6 +154,18 @@ def readme_of(entry: dict) -> dict:
     if not isinstance(readme, dict):
         return {}
     return {lang: html for lang, html in readme.items() if isinstance(lang, str) and isinstance(html, str) and html}
+
+
+def lab_title_of(entry: dict):
+    """The title of an entry of ``GET /v1/labs``: a string, or the texts of a
+    ``{language: text}`` table that are strings (``None`` when none is left); ``None`` for
+    anything else, as for an entry without title."""
+    title = entry.get('title')
+    if isinstance(title, str):
+        return title
+    if isinstance(title, dict):
+        return {lang: text for lang, text in title.items() if isinstance(lang, str) and isinstance(text, str)} or None
+    return None
 
 
 def subtitle_of(entry: dict):
@@ -634,6 +647,73 @@ def status_from_json(data, extra_projects: int = 0) -> HostStatus:
                       **local_drain_fields(data.get('local_drain')))
 
 
+#: The keys of a row of ``GET /v1/projects`` and ``GET /v1/evaluations`` that the portal itself
+#: reads (it sorts on them, compares them, uses them as keys of its tables), with the type each
+#: has; ``project_row`` gives every one of them that type.  The other keys are read by the
+#: pages alone and pass as the host sends them.
+ROW_NAME = 'running_lab_name'
+ROW_TEXTS = ('lab_name', 'canonical_lab', 'owner', 'started_at', 'container_engine', 'engine', 'fullname', 'group')
+ROW_FLAGS = ('debug_project', 'instructor_mode', 'managed')
+ROW_FLAGS_OR_NONE = ('owner_instructor',)
+ROW_NUMBERS = ('info_mtime', 'terminals', 'eval_interval', 'auto_eval_count')
+ROW_NUMBERS_OR_NONE = ('inactive_s',)
+ROW_OBJECTS_OR_NONE = ('exam', 'last_eval', 'hints', 'last_action')
+ROW_LISTS_OR_NONE = ('elements', 'parts')
+ROW_TITLE = 'title'
+#: What a row is refused for (``project_row``), beside the name of a key that had another type.
+ROW_NOT_AN_OBJECT, ROW_WITHOUT_NAME = 'a row that is no object', 'a row without the name of its project'
+
+
+def _row_title(value):
+    """The title of a project row: a text, or the texts of a ``{language: text}`` table."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return {lang: text for lang, text in value.items() if isinstance(lang, str) and isinstance(text, str)}
+    return ''
+
+
+def project_row(raw, host: str, faults: set | None = None) -> dict | None:
+    """A row of the project list of the agent of *host* as the portal keeps it: ``host`` set to
+    the name of the host, and every key the portal reads given its type (``ROW_TEXTS``…), as
+    ``status_from_json`` does for a status: a key that holds something else gets the empty
+    value of its type (``''``, ``False``, ``0``, ``None``).  A broken or hostile agent cannot
+    plant a list where the lists of every host are sorted by a text (the Projects and Watch
+    pages failed for everybody on the ``TypeError``).  A key the row does not hold is not
+    added (an older agent).  ``None`` for a row that is no object or does not name its
+    project.  *faults*: a set that receives what was found wrong (the names of the keys)."""
+    faults = faults if faults is not None else set()
+    if not isinstance(raw, dict):
+        faults.add(ROW_NOT_AN_OBJECT)
+        return None
+    name = raw.get(ROW_NAME)
+    if not isinstance(name, str) or not name or len(name) > MAX_NAME:
+        faults.add(ROW_WITHOUT_NAME)
+        return None
+    row = dict(raw)
+
+    def typed(keys, right, empty):
+        for key in keys:
+            if key in row and not right(row[key]):
+                faults.add(key)
+                row[key] = empty
+
+    typed(ROW_TEXTS, lambda v: isinstance(v, str), '')
+    typed(ROW_FLAGS, lambda v: isinstance(v, bool), False)
+    typed(ROW_FLAGS_OR_NONE, lambda v: v is None or isinstance(v, bool), None)
+    typed(ROW_NUMBERS, lambda v: _number(v) is not None, 0)
+    typed(ROW_NUMBERS_OR_NONE, lambda v: v is None or _number(v) is not None, None)
+    typed(ROW_OBJECTS_OR_NONE, lambda v: v is None or isinstance(v, dict), None)
+    typed(ROW_LISTS_OR_NONE, lambda v: v is None or isinstance(v, list), None)
+    if ROW_TITLE in row:
+        title = _row_title(row[ROW_TITLE])
+        if title != row[ROW_TITLE]:
+            faults.add(ROW_TITLE)
+            row[ROW_TITLE] = title
+    row['host'] = host
+    return row
+
+
 @dataclass
 class HostRuntime:
     """What the portal remembers about a host between polls."""
@@ -677,11 +757,15 @@ class Pool:
                  labs_hosts=(), report_hosts=(), restart_hold: float = RESTART_HOLD, project_memory_mb: int = 0,
                  memory_reserve_mb: int = 1024, cpu_target: float = 0.7, weight_memory_mb: float = 5.0,
                  weight_cpu: float = 0.001, costs_file: str = '', capacity: str = CAPACITY_PROJECTS,
-                 vm_memory_reserve_mb: int = 1024):
+                 vm_memory_reserve_mb: int = 1024, host_answer_limit: int = HOST_ANSWER_DEFAULT):
         self.hosts: dict[str, HostConfig] = {}
         self.status: dict[str, HostStatus] = {}
         self.runtime: dict[str, HostRuntime] = {}
         self.session = session
+        #: [limits] max_host_answer: the most that is read of one JSON answer of a host, the
+        #: status and the answers to an order apart (``read_answer``); 0 = no limit.
+        self.host_answer_limit = host_answer_limit
+        self._row_faults: dict[tuple, tuple] = {}   # (host, path) -> what was last said wrong of its rows
         self.poll_interval = poll_interval
         self.wake_timeout = wake_timeout
         self.restart_hold = restart_hold
@@ -1162,21 +1246,38 @@ class Pool:
                                     if r.released_at is None or r.released_at > polled_at]
         return len(self._reservations[name])
 
-    async def refresh_host(self, host: HostConfig) -> HostStatus:
-        polled_at = time.monotonic()
+    async def read_answer(self, resp):
+        """The JSON document an agent answered in *resp*, read up to ``host_answer_limit``
+        (``hostanswers.read_json``: ``AnswerError``, a ``ValueError``, for what is not taken)."""
+        return await read_json(resp, self.host_answer_limit, setting=HOST_ANSWER_SETTING)
+
+    async def _poll(self, host: HostConfig, polled_at: float) -> HostStatus:
+        """``GET /v1/status`` of *host* as a ``HostStatus``.  Whatever the host answers, or does
+        not, gives a status that is not reachable, with the reason (``error``), and never an
+        exception: the poll of the other hosts and the start of the portal do not depend on
+        what one host says."""
         try:
             async with self.session.get(f"{host.url}/v1/status", headers=self.headers(host),
                                         timeout=aiohttp.ClientTimeout(total=STATUS_TIMEOUT)) as resp:
                 if resp.status != 200:
-                    status = HostStatus(error=f"status {resp.status}")
-                else:
-                    data = await resp.json()
-                    in_flight = self._consume(host.name, polled_at)
-                    status = status_from_json(data, in_flight)
-                    if status.reachable and host.name in self.status:
-                        self._note_projects(host.name, status.projects - in_flight)
+                    return HostStatus(error=f"status {resp.status}")
+                data = await read_json(resp, STATUS_ANSWER_LIMIT)
+            if host.name not in self._reservations:
+                return status_from_json(data)       # removed meanwhile
+            in_flight = self._consume(host.name, polled_at)
+            status = status_from_json(data, in_flight)
+            if status.reachable:
+                self._note_projects(host.name, status.projects - in_flight)
+            return status
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
-            status = HostStatus(error=str(e) or type(e).__name__)
+            return HostStatus(error=str(e) or type(e).__name__)
+        except Exception as e:
+            log.exception("host %s: its status could not be read", host.name)
+            return HostStatus(error=f"status: {type(e).__name__}")
+
+    async def refresh_host(self, host: HostConfig) -> HostStatus:
+        polled_at = time.monotonic()
+        status = await self._poll(host, polled_at)
         if host.name not in self.status:
             return status   # removed meanwhile
         runtime = self.runtime[host.name]
@@ -1315,7 +1416,16 @@ class Pool:
             runtime.restart_sent = None
 
     async def refresh(self):
-        await asyncio.gather(*(self.refresh_host(h) for h in list(self.hosts.values())))
+        """Ask every host its status.  A host whose status could not even be noted (a fault of
+        the portal's own code on what it answered) is logged and left as it was: the others
+        are noted, and what follows is done."""
+        hosts = list(self.hosts.values())
+        outcomes = await asyncio.gather(*(self.refresh_host(h) for h in hosts), return_exceptions=True)
+        for host, outcome in zip(hosts, outcomes):
+            if isinstance(outcome, asyncio.CancelledError):
+                raise outcome
+            if isinstance(outcome, BaseException):
+                log.error("host %s: its status could not be noted", host.name, exc_info=outcome)
         if self.state_file and self._state_key() != self._saved_key:
             self.save_state()       # a drain over, a wake, a power off or a restart sent since the last save
         self.save_costs()
@@ -1973,26 +2083,54 @@ class Pool:
     # -- projects -------------------------------------------------------------------------------
 
     async def _gather(self, identity: Identity, path: str, params=None) -> list:
-        """The rows of ``GET {host}/v1{path}`` on every reachable host, each with ``host`` set to
-        the host's name; a host that fails or answers something else than a list of dicts
-        contributes nothing (logged)."""
+        """The rows of ``GET {host}/v1{path}`` on every reachable host, each as ``project_row``
+        gives it (``host`` set to the host's name, the keys the portal reads of their type); a
+        host that fails, answers something else than a list, or whose answer is not taken
+        (too long, nested too deep) contributes nothing (logged), and a row that is no object
+        or names no project is left out (said once per host, ``_note_rows``): what one host
+        answers never costs the rows of the others."""
         async def one(host: HostConfig):
             try:
                 async with self.session.get(f"{host.url}/v1{path}", headers=self.headers(host, identity),
                                             params=params, timeout=aiohttp.ClientTimeout(total=STATUS_TIMEOUT)) as resp:
                     if resp.status != 200:
                         log.warning("host %s: GET /v1%s answered %s: %s", host.name, path, resp.status,
-                                    (await resp.text())[:300])
+                                    await read_text(resp))
                         return []
-                    rows = await resp.json()
+                    rows = await self.read_answer(resp)
             except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
                 log.warning("host %s: GET /v1%s failed: %s", host.name, path, e or type(e).__name__)
                 return []
             if not isinstance(rows, list):
                 return []
-            return [dict(p, host=host.name) for p in rows if isinstance(p, dict)]
-        results = await asyncio.gather(*(one(h) for h in list(self.hosts.values()) if self.status[h.name].reachable))
-        return [p for group in results for p in group]
+            faults: set = set()
+            kept = [row for row in (project_row(raw, host.name, faults) for raw in rows) if row is not None]
+            self._note_rows(host.name, path, faults)
+            return kept
+        hosts = [h for h in list(self.hosts.values()) if self.status[h.name].reachable]
+        results = await asyncio.gather(*(one(h) for h in hosts), return_exceptions=True)
+        rows = []
+        for host, group in zip(hosts, results):
+            if isinstance(group, asyncio.CancelledError):
+                raise group
+            if isinstance(group, BaseException):
+                log.error("host %s: GET /v1%s: its rows could not be read", host.name, path, exc_info=group)
+            else:
+                rows.extend(group)
+        return rows
+
+    def _note_rows(self, host: str, path: str, faults: set):
+        """Say what was wrong in the rows of a list of *host* (``project_row``), once: again
+        when it changes, nothing while the rows are right."""
+        key, found = (host, path), tuple(sorted(faults))
+        if self._row_faults.get(key, ()) == found:
+            return
+        if found:
+            self._row_faults[key] = found
+            log.warning("host %s: GET /v1%s: rows not as expected (%s): these rows or values are left out",
+                        host, path, ', '.join(found))
+        else:
+            self._row_faults.pop(key, None)
 
     async def projects_of(self, identity: Identity, *, all_projects: bool = False) -> list:
         """The projects of a user on every reachable host: ``[{host, ...project}]``; with
@@ -2128,9 +2266,9 @@ class Pool:
                                         timeout=aiohttp.ClientTimeout(total=30)) as resp:
                 if resp.status != 200:
                     log.warning("host %s: GET /v1/labs answered %s: %s", host.name, resp.status,
-                                (await resp.text())[:300])
+                                await read_text(resp))
                     return None
-                labs = await resp.json()
+                labs = await self.read_answer(resp)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError) as e:
             log.warning("host %s: GET /v1/labs failed: %s", host.name, e or type(e).__name__)
             return None
@@ -2147,7 +2285,7 @@ class Pool:
             readme = readme_of(entry) if kind == LAB_KIND_DIR else {}
             if not entry['name'] and not readme:
                 continue
-            seen[entry['name']] = {'name': entry['name'], 'title': entry.get('title'),
+            seen[entry['name']] = {'name': entry['name'], 'title': lab_title_of(entry),
                                    'kind': kind if kind in LAB_KINDS else LAB_KIND_LAB,
                                    'sort': mode if mode in LAB_SORT_MODES else LAB_SORT_NAME}
             if readme:

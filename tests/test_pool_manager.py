@@ -14,14 +14,16 @@ import aiohttp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
-from sreweb.config import HostConfig, PoolConfig, check_priority
+from fake_host_answers import Body, FakeAnswer, nested      # (what an agent answers, as the portal's reader takes it)
+from sreweb.config import HostConfig, PoolConfig, check_priority, HOST_ANSWER_DEFAULT
 from sreweb.identity import Identity, ROLE_INSTRUCTOR
 from sreweb.portal.manager import (HostView, PoolManager, free_slots, magic_packet, poweroff_plan, preload_plan,
                                    spare_capacity, wake_plan, BACKOFF_MIN, PRELOAD_REFUSED_HOLD)
 from sreweb.portal.pool import (Pool, HostStatus, PoolError, STATE_OFF, STATE_UP, STATE_WAKING,
                                 STATE_OCCUPIED, STATE_DRAINING, STATE_DISABLED, STATE_EXAM,
                                 PLACEMENT_LOAD, PLACEMENT_SESSION, PLACEMENT_NAMED, MAX_LAB_LANGUAGES,
-                                NO_ROOM_FRESH, NO_ROOM_HOLD)
+                                NO_ROOM_FRESH, NO_ROOM_HOLD, readme_of, lab_title_of, project_row)
+from sreweb.portal import pool as PL
 
 TOKEN = 't' * 32
 
@@ -321,23 +323,9 @@ class TestMagicPacket:
 
 # -- the manager on a pool of fake agents ------------------------------------------------------------
 
-class FakeResponse:
-    content_type = 'application/json'
-
-    def __init__(self, status, data):
-        self.status, self.data = status, data
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def json(self, content_type=None):
-        return self.data
-
-    async def text(self):
-        return json.dumps(self.data)
+class FakeResponse(FakeAnswer):
+    """What an agent answers: a status and the JSON text of its data, read by the portal's own
+    reader of the answers of the hosts."""
 
 
 class FakeSession:
@@ -1571,7 +1559,7 @@ class TestLabs:
         pool, session = self._pool()
         session.labs['http://a'] = [
             {'name': '', 'title': None, 'kind': 'dir', 'sort': 'name', 'readme_html': {'': '<h1>Welcome</h1>'}},
-            {'name': 's4', 'kind': 'dir', 'sort': 'name', 'readme_html': {'fr': '<p>S4</p>', 'en': '', 'de': 3, 5: 'x'}},
+            {'name': 's4', 'kind': 'dir', 'sort': 'name', 'readme_html': {'fr': '<p>S4</p>', 'en': '', 'de': 3}},
             {'name': 's4/x.py', 'kind': 'lab', 'sort': 'name', 'readme_html': {'': '<p>on a lab</p>'}},
             {'name': 's5', 'kind': 'dir', 'sort': 'name', 'readme_html': 'not a dict'},
             {'name': 's6', 'kind': 'dir', 'sort': 'name', 'readme_html': {'': ''}},
@@ -1587,6 +1575,8 @@ class TestLabs:
             {'name': 's7', 'title': None, 'kind': 'dir', 'sort': 'name'}]
         # the titles of the labs the exams read are those of the labs only
         assert pool.lab_titles() == {}
+        # (a key that is no string cannot come in JSON: the function leaves it out all the same)
+        assert readme_of({'readme_html': {'fr': '<p>S4</p>', 5: 'x'}}) == {'fr': '<p>S4</p>'}
 
     def test_languages_of_the_labs(self):
         """The languages an agent tells for a lab (`languages`: codes, the lab's own first) are
@@ -2106,3 +2096,374 @@ class TestAHostWithoutRoom:
         pool.note_no_room('a')
         pool.remove_host('a')
         assert pool._no_room == {} and 'a' not in pool._told_projects
+
+
+# -- what the agents answer, as the pool and the manager take it -----------------------------------
+
+TOO_DEEP, NOT_JSON = 'JSON nested deeper than 64 levels', 'answer that is not JSON'
+NOT_FINITE = 'JSON with a number that is not finite'
+#: Bodies the portal does not take as a JSON document, with the reason.
+NOT_TAKEN = [(Body(b'<html>'), 'answer that is not declared as JSON'), (Body(b'{"projects": 0}'), 'answer that is not declared as JSON'),
+             (b'{', NOT_JSON), (b'', NOT_JSON), ('é'.encode('latin-1'), NOT_JSON), (nested(65), TOO_DEEP),
+             (nested(65, kind='object'), TOO_DEEP), (b'{"load1": NaN}', NOT_FINITE), (b'[1e999]', NOT_FINITE)]
+
+
+class TestWhatAHostAnswers:
+    """The answers of the agents go through one reader (``hostanswers``), and what one host
+    answers costs the others nothing (the security review of 2026-12-24, findings A5 and A6);
+    the real portal in front of such a host is in ``test_web_hostile_host.py``."""
+
+    @staticmethod
+    def _pool(**kw):
+        hosts = [HostConfig(n, f'http://{n}', TOKEN, 10) for n in 'abc']
+        session = FakeSession()
+        pool = Pool(hosts, session, **kw)
+        for n in 'abc':
+            session.answers[f'http://{n}'] = up()
+        return pool, session
+
+    def test_the_limit_of_the_setting(self):
+        assert self._pool()[0].host_answer_limit == HOST_ANSWER_DEFAULT == 16 << 20
+        assert self._pool(host_answer_limit=1 << 20)[0].host_answer_limit == 1 << 20
+
+    def test_a_status_that_is_not_taken(self):
+        pool, session = self._pool()
+        run(pool.refresh())
+        assert [pool.status[n].reachable for n in 'abc'] == [True, True, True]
+        long = b'{"projects": 0' + b' ' * (1 << 20) + b'}'
+        for raw, reason in [*NOT_TAKEN, (long, 'answer longer than 1048576 bytes'), ([], 'status: not a JSON object'),
+                            ('up', 'status: not a JSON object')]:
+            session.answers['http://b'] = raw
+            run(pool.refresh())
+            assert (pool.status['b'].reachable, pool.status['b'].error) == (False, reason), raw
+            assert pool.status['a'].reachable and pool.status['c'].reachable
+            session.answers['http://b'] = up(projects=2)
+            run(pool.refresh())
+            assert pool.status['b'].reachable and pool.status['b'].projects == 2
+
+    def test_the_limit_of_a_status_is_not_the_setting(self):
+        """One mebibyte, whatever ``[limits] max_host_answer`` says: 0 (no limit) included."""
+        exactly = b'{"projects": 3' + b' ' * ((1 << 20) - 15) + b'}'
+        assert len(exactly) == 1 << 20
+        for limit in (0, 1 << 20, 64 << 20):
+            pool, session = self._pool(host_answer_limit=limit)
+            session.answers['http://b'] = exactly
+            run(pool.refresh())
+            assert pool.status['b'].reachable and pool.status['b'].projects == 3
+            session.answers['http://b'] = exactly[:-1] + b' }'
+            run(pool.refresh())
+            assert pool.status['b'].error == 'answer longer than 1048576 bytes', limit
+
+    def test_the_status_of_a_host_is_never_an_exception(self, caplog):
+        """Whatever happens while the status of one host is read, a fault of the portal's own
+        code included: that host is not reachable, for a reason, and the others are asked."""
+        pool, session = self._pool()
+        real = session.get
+
+        def get(url, **kw):
+            if url.startswith('http://b/'):
+                raise RuntimeError('a defect')
+            return real(url, **kw)
+        session.get = get
+        with caplog.at_level(logging.ERROR, logger='sreweb.portal'):
+            run(pool.refresh())
+        assert [pool.status[n].reachable for n in 'abc'] == [True, False, True]
+        assert pool.status['b'].error == 'status: RuntimeError'
+        assert [r.getMessage() for r in caplog.records] == ['host b: its status could not be read']
+        assert caplog.records[0].exc_info[0] is RuntimeError
+
+    def test_a_host_removed_while_its_status_is_asked(self, caplog):
+        """Removed from the pool (``sre-web-tool remove``) between the request and its answer:
+        nothing of it is noted, nothing is told as a fault, and the others are noted."""
+        pool, session = self._pool()
+        run(pool.refresh())
+        real = session.get
+
+        def get(url, **kw):
+            if url.startswith('http://b/'):
+                pool.remove_host('b')
+            return real(url, **kw)
+        session.get = get
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            run(pool.refresh())
+        assert 'b' not in pool.status and 'b' not in pool.hosts
+        assert pool.status['a'].reachable and pool.status['c'].reachable
+        assert [r.getMessage() for r in caplog.records] == []
+
+    def test_a_refresh_goes_past_a_host_it_cannot_note(self, tmp_path, caplog):
+        """A fault in what the pool does with the status of one host: the others are noted, and
+        the state of the pool is still saved."""
+        state = tmp_path / 'state.json'
+        pool, session = self._pool(state_file=str(state))
+        real = pool.refresh_host
+
+        async def refresh_host(host):
+            if host.name == 'b':
+                raise RuntimeError('a defect')
+            return await real(host)
+        pool.refresh_host = refresh_host
+        pool.set_enabled('c', False)
+        state.unlink()
+        pool._saved_key = None
+        with caplog.at_level(logging.ERROR, logger='sreweb.portal'):
+            run(pool.refresh())
+        assert pool.status['a'].reachable and pool.status['c'].reachable and not pool.status['b'].reachable
+        assert [r.getMessage() for r in caplog.records] == ['host b: its status could not be noted']
+        assert state.exists()
+
+    def test_a_refresh_that_is_cancelled(self):
+        pool, session = self._pool()
+
+        async def refresh_host(host):
+            await asyncio.sleep(60)
+        pool.refresh_host = refresh_host
+
+        async def go():
+            task = asyncio.ensure_future(pool.refresh())
+            await asyncio.sleep(0.01)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        run(go())
+
+    def test_a_cancellation_met_while_a_host_is_asked(self, caplog):
+        """The session closed under a refresh, when the portal stops: the refresh is cancelled, and
+        nothing is told as a fault of that host."""
+        pool, session = self._pool()
+
+        async def refresh_host(host):
+            if host.name == 'b':
+                raise asyncio.CancelledError()
+        pool.refresh_host = refresh_host
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            with pytest.raises(asyncio.CancelledError):
+                run(pool.refresh())
+        assert caplog.records == []
+
+    def test_a_row_as_an_agent_sends_it(self):
+        row = {'running_lab_name': 'x@@@sre@dhcp.py@@@bob', 'lab_name': 'sre@dhcp.py', 'owner': 'bob', 'started_at': '2026',
+               'title': {'fr': 'TP', 'en': 'Lab'}, 'debug_project': False, 'info_mtime': 1.5, 'terminals': 2,
+               'exam': {'id': '3'}, 'last_eval': None, 'inactive_s': None, 'owner_instructor': None, 'elements': [],
+               'made_up': [1, {'a': 2}]}
+        sent, faults = dict(row), set()
+        assert project_row(sent, 'a01', faults) == {**row, 'host': 'a01'} and faults == set()
+        assert sent == row                                          # the row of the answer is not written to
+        assert project_row({'running_lab_name': 'x', 'host': 'another'}, 'a01') == {'running_lab_name': 'x', 'host': 'a01'}
+
+    def test_a_row_with_values_of_another_kind(self):
+        empty = {**{key: '' for key in PL.ROW_TEXTS}, **{key: False for key in PL.ROW_FLAGS},
+                 **{key: None for key in PL.ROW_FLAGS_OR_NONE}, **{key: 0 for key in PL.ROW_NUMBERS},
+                 **{key: None for key in PL.ROW_NUMBERS_OR_NONE}, **{key: None for key in PL.ROW_OBJECTS_OR_NONE},
+                 **{key: None for key in PL.ROW_LISTS_OR_NONE}, 'title': ''}
+        assert len(empty) == 8 + 3 + 1 + 4 + 1 + 4 + 2 + 1
+        for key, value in empty.items():
+            for odd in (['x'], {'a': 1}, 5, 2.5, None, True, 'text', float('nan'), float('inf')):
+                faults = set()
+                row = project_row({'running_lab_name': 'x', key: odd}, 'a01', faults)
+                assert row['running_lab_name'] == 'x' and row['host'] == 'a01'
+                if faults and key == 'title' and isinstance(odd, dict):
+                    assert faults == {key} and row[key] == {}, odd  # a table by language without a text
+                elif faults:
+                    assert faults == {key} and row[key] == value and row[key] is not odd, (key, odd)
+                else:
+                    assert row[key] is odd, (key, odd)
+                kept = row[key]
+                # what is kept is of the kind of the key, whatever was sent
+                if key == 'title':
+                    assert isinstance(kept, (str, dict))
+                elif key in PL.ROW_TEXTS:
+                    assert isinstance(kept, str)
+                elif key in PL.ROW_FLAGS:
+                    assert isinstance(kept, bool)
+                elif key in PL.ROW_FLAGS_OR_NONE:
+                    assert kept is None or isinstance(kept, bool)
+                elif key in PL.ROW_NUMBERS:
+                    assert isinstance(kept, (int, float)) and not isinstance(kept, bool) and kept == kept \
+                        and abs(kept) != float('inf')
+                elif key in PL.ROW_NUMBERS_OR_NONE:
+                    assert kept is None or (isinstance(kept, (int, float)) and not isinstance(kept, bool)
+                                            and kept == kept and abs(kept) != float('inf'))
+                elif key in PL.ROW_OBJECTS_OR_NONE:
+                    assert kept is None or isinstance(kept, dict)
+                else:
+                    assert kept is None or isinstance(kept, list)
+        # a title by language keeps its texts
+        faults = set()
+        assert project_row({'running_lab_name': 'x', 'title': {'fr': 3, 'en': 'Lab', 'de': None}}, 'a', faults)['title'] == \
+            {'en': 'Lab'} and faults == {'title'}
+
+    def test_what_is_no_row(self):
+        for raw in (None, 3, 2.5, True, 'text', [], ['x']):
+            faults = set()
+            assert project_row(raw, 'a01', faults) is None and faults == {PL.ROW_NOT_AN_OBJECT}, raw
+        for raw in ({}, {'owner': 'bob'}, {'running_lab_name': ''}, {'running_lab_name': None},
+                    {'running_lab_name': ['x']}, {'running_lab_name': 7}, {'running_lab_name': 'x' * (PL.MAX_NAME + 1)}):
+            faults = set()
+            assert project_row(raw, 'a01', faults) is None and faults == {PL.ROW_WITHOUT_NAME}, raw
+        assert project_row({'running_lab_name': 'x' * PL.MAX_NAME}, 'a01') is not None
+        assert project_row(None, 'a01') is None                     # the faults are nobody's business
+
+    def test_the_rows_of_one_host_never_cost_those_of_the_others(self, caplog):
+        """The lists of the hosts are gathered: whatever one of them answers, or whatever fails
+        while its rows are read, the rows of the others are there, sorted."""
+        pool, session = self._pool()
+        for n in 'abc':
+            pool.status[n] = HostStatus(reachable=True)
+        rows = {'a': [{'running_lab_name': '2@@@l@@@bob', 'owner': 'bob', 'started_at': '2'}],
+                'b': [{'running_lab_name': '1@@@l@@@eve', 'owner': ['eve'], 'started_at': {'x': 1}}, None],
+                'c': [{'running_lab_name': '3@@@l@@@amy', 'owner': 'amy', 'started_at': '1'}]}
+        real = session.get
+
+        def get(url, **kw):
+            base, _, path = url.rpartition('/v1/')
+            if path in ('projects', 'evaluations'):
+                answer = rows[base.removeprefix('http://')]
+                if isinstance(answer, BaseException):
+                    raise answer
+                return answer if isinstance(answer, FakeResponse) else FakeResponse(200, answer)
+            return real(url, **kw)
+        session.get = get
+        me = Identity(login='prof', role=ROLE_INSTRUCTOR)
+
+        def names(found):
+            return [(row['host'], row['running_lab_name'].split('@@@')[0]) for row in found]
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            assert names(run(pool.projects_of(me, all_projects=True))) == [('b', '1'), ('c', '3'), ('a', '2')]
+            assert names(run(pool.evaluations_of(me, 'l'))) == [('b', '1'), ('c', '3'), ('a', '2')]
+            run(pool.projects_of(me))
+            assert [r.getMessage() for r in caplog.records] == [
+                f"host b: GET /v1{path}: rows not as expected (a row that is no object, owner, started_at): "
+                "these rows or values are left out" for path in ('/projects', '/evaluations')]
+            caplog.clear()
+            for raw, reason in [*NOT_TAKEN, (aiohttp.ClientConnectionError('down'), 'down')]:
+                rows['b'] = raw
+                assert names(run(pool.projects_of(me))) == [('c', '3'), ('a', '2')]
+                assert [r.getMessage() for r in caplog.records] == [f"host b: GET /v1/projects failed: {reason}"], raw
+                caplog.clear()
+            # a fault of the portal's own code on the rows of one host
+            rows['b'] = RuntimeError('a defect')
+            assert names(run(pool.projects_of(me))) == [('c', '3'), ('a', '2')]
+            assert [r.getMessage() for r in caplog.records] == ["host b: GET /v1/projects: its rows could not be read"]
+            caplog.clear()
+            # an error of the host: its first characters, and no more than that is read of it
+            refusal = FakeResponse(500, raw='é'.encode() * 50000, content_type='text/plain')
+            rows['b'] = refusal
+            assert names(run(pool.projects_of(me))) == [('c', '3'), ('a', '2')]
+            assert [r.getMessage() for r in caplog.records] == ['host b: GET /v1/projects answered 500: ' + 'é' * 300]
+            assert refusal.content.asked == 1200
+            caplog.clear()
+            # right again: the fault of before is said again when it comes back, once
+            rows['b'] = [{'running_lab_name': '1@@@l@@@eve', 'owner': 'eve', 'started_at': '0'}]
+            assert names(run(pool.projects_of(me))) == [('b', '1'), ('c', '3'), ('a', '2')] and caplog.records == []
+            rows['b'] = [{'running_lab_name': '1@@@l@@@eve', 'owner': ['eve'], 'started_at': {'x': 1}}, None]
+            run(pool.projects_of(me))
+            run(pool.projects_of(me))
+            assert [r.getMessage() for r in caplog.records] == [
+                "host b: GET /v1/projects: rows not as expected (a row that is no object, owner, started_at): "
+                "these rows or values are left out"]
+            caplog.clear()
+            # a cancellation met while the rows of one host are read is one, and no fault of that host
+            rows['b'] = asyncio.CancelledError()
+            with pytest.raises(asyncio.CancelledError):
+                run(pool.projects_of(me))
+            assert caplog.records == []
+
+    def test_the_longest_list_taken(self):
+        pool, session = self._pool(host_answer_limit=1 << 20)
+        pool.status['a'] = HostStatus(reachable=True)
+        row = json.dumps([{'running_lab_name': 'x'}]).encode()
+        real = session.get
+        answer = {}
+
+        def get(url, **kw):
+            if url == 'http://a/v1/projects':
+                return FakeResponse(200, answer['raw'])
+            return real(url, **kw)
+        session.get = get
+        me = Identity(login='bob')
+        answer['raw'] = row + b' ' * ((1 << 20) - len(row))
+        assert [r['running_lab_name'] for r in run(pool.projects_of(me))] == ['x']
+        answer['raw'] += b' '
+        assert run(pool.projects_of(me)) == []
+        pool.host_answer_limit = 0                                  # no limit
+        assert [r['running_lab_name'] for r in run(pool.projects_of(me))] == ['x']
+
+    def test_a_lab_list_that_is_not_taken(self, caplog):
+        pool, session = self._pool(labs_cache_ttl=0, host_answer_limit=1 << 20)
+        for n in 'abc':
+            pool.status[n] = HostStatus(reachable=True, load1=0.5)
+            session.labs[f'http://{n}'] = [{'name': f'{n}.py', 'title': n.upper(), 'kind': 'lab'}]
+        me = Identity(login='bob')
+        labs = json.dumps([{'name': 'made/up.py'}]).encode()
+        long = labs + b' ' * ((1 << 20) + 1 - len(labs))
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            for raw, reason in [*NOT_TAKEN, (long, 'answer longer than 1048576 bytes ([limits] max_host_answer)')]:
+                session.labs['http://a'] = raw
+                caplog.clear()
+                assert [lab['name'] for lab in run(pool.labs(me))] == ['b.py'], raw
+                assert [r.getMessage() for r in caplog.records] == [f"host a: GET /v1/labs failed: {reason}"], raw
+            # an error of the host: its first characters, and no more than that is read of it
+            refusal = FakeResponse(500, raw=b'x' * 100000, content_type='text/plain')
+            session.get = lambda url, **kw: refusal if url == 'http://a/v1/labs' else FakeSession.get(session, url, **kw)
+            caplog.clear()
+            assert [lab['name'] for lab in run(pool.labs(me))] == ['b.py']
+            assert [r.getMessage() for r in caplog.records] == ['host a: GET /v1/labs answered 500: ' + 'x' * 300]
+            assert refusal.content.asked == 1200
+            del session.get
+        session.labs['http://a'] = long[:-1]
+        assert [lab['name'] for lab in run(pool.labs(me))] == ['made/up.py']
+
+    def test_the_title_of_a_lab(self):
+        assert lab_title_of({'title': 'DHCP'}) == 'DHCP' and lab_title_of({'title': ''}) == ''
+        assert lab_title_of({'title': {'fr': 'TP', 'en': 'Lab'}}) == {'fr': 'TP', 'en': 'Lab'}
+        assert lab_title_of({'title': {'fr': 3, 'en': 'Lab', 'de': ['x'], 5: 'x'}}) == {'en': 'Lab'}
+        for odd in (None, 5, 2.5, True, ['x'], {}, {'fr': 3}, {'a': {'b': 1}}):
+            assert lab_title_of({'title': odd}) is None, odd
+        assert lab_title_of({}) is None
+
+    def test_the_answer_to_an_order(self, caplog):
+        """Power off, restart, preload and the local drain: the answer is an object of a few
+        bytes; anything else is no answer, and the refusal is told by its status."""
+        hosts = [HostConfig(n, f'http://{n}', TOKEN, 10) for n in 'ab']
+        session = FakeSession()
+        pool = Pool(hosts, session)
+        mgr = PoolManager(pool, PoolConfig(spare_projects=0, min_hosts_up=0, active_hours='', wake_interval=0))
+        odd = [Body(b'<html>Internal Server Error</html>'), b'not json', b'[1, 2]', b'"text"', b'null', nested(65),
+               b'{"error": NaN}', b'{"error": "' + b'x' * (64 * 1024) + b'"}']
+
+        async def go():
+            session.answers['http://a'] = session.answers['http://b'] = up(local_drain=asking(), preload=preloading('idle'))
+            await pool.refresh()
+            for raw in odd:
+                # a refusal whose body tells nothing: the status
+                for status in (409, 500):
+                    session.post_status, session.post_data = status, raw
+                    for order in (lambda: mgr.power_off('a'), lambda: mgr.restart('a'),
+                                  lambda: mgr.set_local_drain_allowed('a', False),
+                                  lambda: mgr._post(pool.hosts['a'], '/v1/preload/start')):
+                        with pytest.raises(PoolError) as e:
+                            await order()
+                        assert (e.value.status, e.value.message) == (status, f'a refused: {status}'), raw
+                assert pool.state_of('a') == STATE_UP and pool.runtime['a'].restart_sent is None
+                assert pool.status['a'].local_drain_allowed is True
+            # a refusal that says why
+            session.post_status, session.post_data = 409, {'error': 'occupied by bob'}
+            with pytest.raises(PoolError) as e:
+                await mgr.power_off('a')
+            assert e.value.message == 'a refused: occupied by bob'
+            session.post_status, session.post_data = 409, {'error': 'x' * 5000}
+            for order in (lambda: mgr.power_off('a'), lambda: mgr.restart('a'),
+                          lambda: mgr._post(pool.hosts['a'], '/v1/preload/start')):
+                with pytest.raises(PoolError) as e:
+                    await order()
+                assert e.value.message == 'a refused: ' + 'x' * 300
+            # accepted with a body that tells nothing: the order was taken
+            for raw in odd:
+                session.post_status, session.post_data = 200, raw
+                assert await mgr._post(pool.hosts['a'], '/v1/preload/start') == {}, raw
+            session.post_status, session.post_data = 200, odd[0]
+            await mgr.power_off('b')
+            assert pool.runtime['b'].power_off_sent is not None
+            await mgr.restart('a')
+            assert pool.runtime['a'].restart_sent is not None
+        run(go())

@@ -159,6 +159,60 @@ class FakePool:
 
 
 class TestCatalog:
+    def test_the_list_of_the_first_host_that_gives_one(self, caplog):
+        """``_fetch``: a host whose answer the portal does not take (too long, nested too deep,
+        with a number that is not finite, not JSON, an error, no list) is passed with a warning,
+        and the next host is asked."""
+        from types import SimpleNamespace
+        from fake_host_answers import Body, FakeAnswer, nested
+        from sreweb.portal.pool import Pool
+        entry = {'owner': 'alice', 'id': '20261123101500-0a1b2c3d', 'lab': 'sre/dhcp.py', 'size': 5}
+        good = {'saves': [entry, 'no entry', {'owner': 'alice'}], 'free_mb': 10, 'total_mb': 20}
+        text = json.dumps(good).encode()
+        answers, asked, made = {}, [], []
+
+        class Hosts(FakePool):
+            host_answer_limit = 1 << 20
+            read_answer = Pool.read_answer
+            session = SimpleNamespace(get=lambda url, headers=None, timeout=None: (
+                asked.append(url), made.append(FakeAnswer(*answers[url.split('/')[2]])), made[-1])[2])
+
+            @staticmethod
+            def headers(host, identity=None):
+                return {'Authorization': 'Bearer x'}
+        pool = Hosts()
+        pool.hosts = [SimpleNamespace(name=name, url=f'http://{name}') for name in ('a01', 'b02')]
+        catalog = W.SaveCatalog(pool, ttl=30.0)
+        answers['b02'] = (200, good)
+        not_taken = [((200, Body(text)), 'failed: answer that is not declared as JSON'),
+                     ((200, b'{'), 'failed: answer that is not JSON'),
+                     ((200, nested(65)), 'failed: JSON nested deeper than 64 levels'),
+                     ((200, text.replace(b'"free_mb": 10', b'"free_mb": NaN')), 'failed: JSON with a number that is not finite'),
+                     ((200, text + b' ' * ((1 << 20) + 1 - len(text))),
+                      'failed: answer longer than 1048576 bytes ([limits] max_host_answer)'),
+                     ((500, Body(b'<h1>500 Internal Server Error</h1>' + b'x' * 100000)),
+                      'answered 500: <h1>500 Internal Server Error</h1>' + 'x' * 266),
+                     ((200, ['a list']), 'answered something else than a list of saves'),
+                     ((200, {'saves': 'none'}), 'answered something else than a list of saves')]
+        assert text.count(b'"free_mb": 10') == 1
+        for answer, said in not_taken:
+            answers['a01'] = answer
+            asked.clear()
+            caplog.clear()
+            with caplog.at_level('WARNING', logger='sreweb.portal'):
+                saves, space = run(catalog._fetch())
+            assert asked == ['http://a01/v1/saves', 'http://b02/v1/saves'], answer
+            assert [s['id'] for s in saves] == [entry['id']] and space == {'free_mb': 10, 'total_mb': 20}
+            assert [r.getMessage() for r in caplog.records] == [f"host a01: GET /v1/saves {said}"], answer
+            if answer[0] == 500:        # no more is read of an error than what is told of it
+                assert made[-2].status == 500 and made[-2].content.asked == 1200
+        # the longest list taken: exactly the limit; and no host that gives one
+        answers['a01'] = (200, text + b' ' * ((1 << 20) - len(text)))
+        asked.clear()
+        assert [s['id'] for s in run(catalog._fetch())[0]] == [entry['id']] and asked == ['http://a01/v1/saves']
+        answers['a01'] = answers['b02'] = (200, b'{')
+        assert run(catalog._fetch()) is None
+
     def catalog(self, answers, ttl=30.0):
         """A catalog whose agent answers the next item of *answers* at each fetch (``None``: no
         host answers), on a clock the test moves."""

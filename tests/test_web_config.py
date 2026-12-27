@@ -12,7 +12,7 @@ from SRE import sizes
 from sreweb import config
 from sreweb.config import (ConfigError, parse_duration, parse_listen, parse_size, parse_base_path, web_config_from_dict,
                            load_web_config, agent_config_from_dict, load_agent_config, DEFAULT_TIMEOUTS, read_config,
-                           merge_config, import_paths)
+                           merge_config, import_paths, LimitsConfig, HOST_ANSWER_DEFAULT)
 
 ROOT = Path(__file__).resolve().parent.parent
 SECRET = 's' * 32
@@ -527,6 +527,36 @@ class TestWebConfig:
         for bad in (0, 101, -5, True, False, 50.5, '50', None, [50]):
             with pytest.raises(ConfigError, match='x must be a percentage, an integer from 1 to 100'):
                 config.check_usable_capacity(bad, 'x')
+
+    def test_the_most_read_of_an_answer_of_a_host(self, tmp_path):
+        """``[limits] max_host_answer``: 16 MiB by default, a size, 0 = no limit; under 1 MiB
+        every list of a host would be refused, so that is one (a typo must not empty the pages)."""
+        cfg = web_config_from_dict({'secret': SECRET, 'hosts': [HOST]})
+        assert cfg.limits.max_host_answer == 16 << 20 == LimitsConfig().max_host_answer == HOST_ANSWER_DEFAULT
+        assert cfg.limits.max_answer_bytes == 1 << 20              # what a browser may send: another limit
+
+        def limit_of(value):
+            return web_config_from_dict({'secret': SECRET, 'hosts': [HOST],
+                                         'limits': {'max_host_answer': value}}).limits.max_host_answer
+        assert [limit_of(value) for value in ('16M', '1M', '64M', '1G', 1048576, '1048576', 0, '0', '1.5M')] == \
+            [16 << 20, 1 << 20, 64 << 20, 1 << 30, 1 << 20, 1 << 20, 0, 0, 3 << 19]
+        for bad in ('1000K', 1048575, '1', 1, '512K', 100):
+            with pytest.raises(ConfigError, match=r"limits.max_host_answer must be a size of 1048576 bytes \('1M'\) "
+                                                  r"or more, or 0 \(no limit\)"):
+                limit_of(bad)
+        for bad in (-1, '-1M', True, 1.5, None, ['16M'], 'much', '16 M', '16MB'):
+            with pytest.raises(ConfigError, match='limits.max_host_answer'):
+                limit_of(bad)
+        # the example file: the key is there, commented out, and reads as written once it is not
+        example = ROOT / 'scripts' / 'etc' / 'web.toml'
+        text = example.read_text(encoding='utf-8')
+        assert load_web_config(str(example)).limits.max_host_answer == HOST_ANSWER_DEFAULT
+        line = '# max_host_answer = "16M"\n'
+        section = text.index('\n[limits]\n')
+        assert text.count(line) == 1 and section < text.index(line) and '\n[' not in text[section + 1:text.index(line)]
+        copy = tmp_path / 'web.toml'
+        copy.write_text(text.replace(line, 'max_host_answer = "64M"\n'), encoding='utf-8')
+        assert load_web_config(str(copy)).limits.max_host_answer == 64 << 20
 
     def test_pool_policy_and_admin(self):
         cfg = web_config_from_dict({'secret': SECRET, 'hosts': [HOST],

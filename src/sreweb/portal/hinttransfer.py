@@ -44,6 +44,7 @@ import aiohttp
 
 from . import hintstore as HS
 from .hintstore import HintStore, ProjectHints, needed, report_rows
+from .hostanswers import read_json, read_text, ACK_LIMIT
 from ..identity import HINTS_RLN, HINTS_GIVEN, HINTS_ADDED, HINTS_SKIPPED
 
 log = logging.getLogger('sreweb.portal.hints')
@@ -166,7 +167,7 @@ class HintTransfer:
                                              timeout=aiohttp.ClientTimeout(total=REPORT_TIMEOUT)) as resp:
                 if resp.status != 200:
                     return self._warn(name, f"GET /v1/hints answered {resp.status}")
-                found = report_rows(name, await resp.json())
+                found = report_rows(name, await self.pool.read_answer(resp))
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, RecursionError) as e:
             return self._warn(name, f"GET /v1/hints failed: {e or type(e).__name__}")
         if found is None:
@@ -232,8 +233,8 @@ class HintTransfer:
                                               json={HINTS_RLN: rln, HINTS_GIVEN: given},
                                               timeout=aiohttp.ClientTimeout(total=GIVE_TIMEOUT)) as resp:
                 if resp.status != 200:
-                    return self._warn(key, f"POST /v1/hints answered {resp.status}: {(await resp.text())[:200]}")
-                said = await resp.json()
+                    return self._warn(key, f"POST /v1/hints answered {resp.status}: {await read_text(resp, 200)}")
+                said = await read_json(resp, ACK_LIMIT)
         except (aiohttp.ClientError, asyncio.TimeoutError, ValueError, RecursionError) as e:
             return self._warn(key, f"POST /v1/hints failed: {e or type(e).__name__}")
         if isinstance(said, dict) and isinstance(said.get(HINTS_SKIPPED), str):

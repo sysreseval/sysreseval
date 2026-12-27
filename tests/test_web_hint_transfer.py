@@ -531,6 +531,10 @@ class TestForgetRequest:
 
 # -- the rounds, on scripted hosts -----------------------------------------------------------------
 
+#: A ``report_answer``: the report of the host as it is, with a mebibyte of spaces in it.
+TOO_LONG = 'the report, too long'
+
+
 class FakeHost:
     """The agent of a pool host as the portal asks it about the hints: ``projects`` are its
     projects with the levels taken, a hint given raises them as ``sre transfer-hints`` does."""
@@ -556,10 +560,13 @@ class FakeHost:
     async def report(self, request):
         self.tokens.add(request.headers.get('Authorization'))
         self.reports += 1
+        report = {ident.HINTS_SERIAL: self.serial(), ident.HINTS_PROJECTS: [
+            reported(rln, levels, self.labs.get(rln, LAB)) for rln, levels in self.projects.items()]}
+        if self.report_answer == TOO_LONG:      # the report itself, right but for its length
+            return self._scripted((200, json.dumps(report)[:-1] + ' ' * (1 << 20) + '}'))
         if self.report_answer is not None:
             return self._scripted(self.report_answer)
-        return web.json_response({ident.HINTS_SERIAL: self.serial(), ident.HINTS_PROJECTS: [
-            reported(rln, levels, self.labs.get(rln, LAB)) for rln, levels in self.projects.items()]})
+        return web.json_response(report)
 
     async def give(self, request):
         self.tokens.add(request.headers.get('Authorization'))
@@ -593,6 +600,9 @@ class FakeHost:
 class StubPool:
     """What the rounds read of the pool: the hosts, their last status, the session and the
     headers of a call to an agent."""
+
+    host_answer_limit = PL.HOST_ANSWER_DEFAULT
+    read_answer = PL.Pool.read_answer
 
     def __init__(self, session):
         self.hosts, self.status, self.session = {}, {}, session
@@ -847,6 +857,9 @@ class TestTheRounds:
         (500, '{"error": "sre: mock failure"}'), (404, '{}'), (200, 'not json'), (200, '[]'), (200, '{}'),
         (200, '{"added": -1}'), (200, '{"added": true}'), (200, '{"added": "1"}'), (200, '{"added": 1.5}'),
         (200, '{"skipped": 7}'),
+        # what the portal does not take as an answer: longer than an acknowledgement, nested too
+        # deep, with a number that is not finite
+        (200, '{"added": 1' + ' ' * 65536 + '}'), (200, '[' * 65 + ']' * 65), (200, '{"added": 1, "x": NaN}'),
     ])
     def test_a_call_that_failed_is_tried_again_later(self, answer):
         async def go():
@@ -907,10 +920,17 @@ class TestTheRounds:
                 assert rig.posts() == [('h2', B)] * 2 and h2.projects[B] == {'q': 2}
         run(go())
 
-    @pytest.mark.parametrize('answer', [(500, '{}'), (200, 'not json'), (200, '[]'), (200, '{"projects": 7}')])
+    @pytest.mark.parametrize('answer', [
+        (500, '{}'), (200, 'not json'), (200, '[]'), (200, '{"projects": 7}'),
+        # what the portal does not take as an answer: longer than its limit, nested too deep,
+        # with a number that is not finite
+        TOO_LONG, (200, '{"projects": ' + '[' * 65 + ']' * 65 + '}'),
+        (200, '{"serial": NaN, "projects": {}}'),
+    ])
     def test_a_report_that_cannot_be_read_keeps_the_one_of_before(self, answer):
         async def go():
             async with Rig('h1', 'h2') as rig:
+                rig.pool.host_answer_limit = 1 << 20
                 h1, h2 = rig.hosts['h1'], rig.hosts['h2']
                 h1.projects[A] = {'q': 1}
                 await rig.round()

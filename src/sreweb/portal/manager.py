@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import aiohttp
 
+from .hostanswers import read_object, refusal_of
 from .pool import (Pool, PoolError, preload_fields, STATE_UP, STATE_WAKING, STATE_OCCUPIED, STATE_EXAM,
                    STATE_DRAINING, STATE_DISABLED, STATE_OFF)
 from ..agent.runner import PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_FAILED
@@ -391,9 +392,9 @@ class PoolManager:
         try:
             async with self.pool.session.post(f"{host.url}/v1/power/off", headers=self.pool.headers(host),
                                               timeout=aiohttp.ClientTimeout(total=15)) as resp:
-                body = await resp.json(content_type=None) if resp.content_type.endswith('json') else {}
+                body = await read_object(resp)
                 if resp.status != 200:
-                    raise PoolError(resp.status, f"{name} refused: {body.get('error', resp.status)}")
+                    raise PoolError(resp.status, f"{name} refused: {refusal_of(body, resp.status)}")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             raise PoolError(502, f"{name} does not answer: {e or type(e).__name__}")
         if not rt.drain:
@@ -417,9 +418,9 @@ class PoolManager:
         try:
             async with self.pool.session.post(f"{host.url}/v1/restart", headers=self.pool.headers(host),
                                               timeout=aiohttp.ClientTimeout(total=15)) as resp:
-                body = await resp.json(content_type=None) if resp.content_type.endswith('json') else {}
+                body = await read_object(resp)
                 if resp.status != 200:
-                    raise PoolError(resp.status, f"{name} refused: {body.get('error', resp.status)}")
+                    raise PoolError(resp.status, f"{name} refused: {refusal_of(body, resp.status)}")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             raise PoolError(502, f"{name} does not answer: {e or type(e).__name__}")
         rt.restart_sent = time.monotonic()
@@ -432,11 +433,9 @@ class PoolManager:
         try:
             async with self.pool.session.post(f"{host.url}{path}", headers=self.pool.headers(host),
                                               timeout=aiohttp.ClientTimeout(total=timeout)) as resp:
-                body = await resp.json(content_type=None) if resp.content_type.endswith('json') else {}
-                if not isinstance(body, dict):
-                    body = {}
+                body = await read_object(resp)
                 if resp.status != 200:
-                    raise PoolError(resp.status, f"{host.name} refused: {body.get('error', resp.status)}")
+                    raise PoolError(resp.status, f"{host.name} refused: {refusal_of(body, resp.status)}")
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             raise PoolError(502, f"{host.name} does not answer: {e or type(e).__name__}")
         return body

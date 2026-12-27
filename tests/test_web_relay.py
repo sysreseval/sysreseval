@@ -19,10 +19,13 @@ from aiohttp.test_utils import TestClient
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
-from sreweb.config import HostConfig
+from sreweb.config import HostConfig, HOST_ANSWER_DEFAULT
 from sreweb.identity import Identity
-from sreweb.portal.pool import PoolError, Reservation
+from sreweb.portal.pool import Pool, PoolError, Reservation
+from sreweb.portal import hostanswers
+from sreweb.portal.hostanswers import agent_session
 from sreweb.portal.relay import FAILOVER_HOSTS, LEFT_KEY, Relay
+from test_web_host_answers import Site        # (a site that answers what a test says, and notes what it is asked)
 from web_server import ServerAsRun
 
 TOKEN = 't' * 32
@@ -107,6 +110,9 @@ class Agents:
 class StubPool:
     """What the relay asks of the pool, recorded."""
 
+    host_answer_limit = HOST_ANSWER_DEFAULT
+    read_answer = Pool.read_answer
+
     def __init__(self):
         self.released = []
         self.no_room = []
@@ -140,7 +146,7 @@ class Front:
     async def __aenter__(self):
         self.server = ServerAsRun(self.agents.app())
         await self.server.start_server()
-        self.session = aiohttp.ClientSession()
+        self.session = agent_session(aiohttp.TCPConnector())     # the session of the portal to its hosts
         self.relay = Relay(self.pool, self.session)
         app = web.Application()
         app.router.add_post('/start', self.start)
@@ -519,7 +525,7 @@ class FileFront:
     async def __aenter__(self):
         self.server = ServerAsRun(self.host_app.app())
         await self.server.start_server()
-        self.session = aiohttp.ClientSession()
+        self.session = agent_session(aiohttp.TCPConnector())     # the session of the portal to its hosts
         self.relay = Relay(StubPool(), self.session)
         app = web.Application()
         app.router.add_get('/file', self.file)
@@ -670,7 +676,7 @@ class TestARelayedFile:
                 assert not f.relayed and f.error is None
         run(go())
 
-    @pytest.mark.parametrize('status', [204, 302])
+    @pytest.mark.parametrize('status', [204, 300])
     def test_nothing_is_read_of_an_answer_that_is_no_error(self, status):
         """Neither an error nor the file: 502 at once, whatever body follows."""
         async def go():
@@ -688,17 +694,54 @@ class TestARelayedFile:
 
         async def go():
             async with FileFront() as f:
-                monkeypatch.setattr(relay_module, 'json', SimpleNamespace(loads=too_deep, dumps=json.dumps))
+                monkeypatch.setattr(hostanswers, 'json', SimpleNamespace(loads=too_deep))
                 resp, answer = await f.get(status=500, body=b'[[[[1]]]]')
                 assert resp.status == 500 and json.loads(answer) == {'error': '[[[[1]]]]', 'status': 500}
+        assert relay_module.parse is hostanswers.parse             # the parser the relay reads an error with
         run(go())
 
-    @pytest.mark.parametrize('status', [201, 202, 204, 206, 299, 300, 302, 304, 399])
+    @pytest.mark.parametrize('body', [b'[' * 65 + b']' * 65, b'{"error": NaN}', b'{"error": 1e999, "status": 500}'])
+    def test_an_error_the_portal_does_not_read(self, body):
+        """Nested deeper than the portal reads, or with a number no browser reads: its first
+        characters as a text, like any error that is no JSON object."""
+        async def go():
+            async with FileFront() as f:
+                resp, answer = await f.get(status=500, body=body)
+                assert resp.status == 500 and json.loads(answer) == {'error': body.decode(), 'status': 500}
+        run(go())
+
+    @pytest.mark.parametrize('status', [301, 302, 303, 307, 308])
+    def test_a_redirect_is_not_followed(self, status):
+        """The address a host names in place of a file is never asked (it was, with the headers
+        that name the user): the failure of a host that does not answer, at once, whatever
+        body follows."""
+        async def go():
+            async with Site() as elsewhere, FileFront() as f:
+                async with asyncio.timeout(10):
+                    resp, answer = await f.get(status=status, headers={'Location': elsewhere.url('/taken')},
+                                               body=b'x' * 65536, endless=True)
+                assert resp.status == 502 and json.loads(answer) == {
+                    'error': f'the host h does not answer: redirect ({status}) not followed', 'status': 502}
+                assert elsewhere.asked == [] and f.host_app.asked == 1 and not f.relayed
+                assert 'Location' not in resp.headers
+        run(go())
+
+    @pytest.mark.parametrize('encoding', ['gzip', 'deflate', 'br'])
+    def test_an_encoded_file_is_not_read(self, encoding):
+        """Nothing a host sends is inflated: a file that says it is encoded is no answer."""
+        async def go():
+            async with FileFront() as f:
+                resp, answer = await f.get(headers={'Content-Encoding': encoding, 'Content-Type': PDF})
+                assert resp.status == 502 and json.loads(answer) == {
+                    'error': 'the host h does not answer: encoded answer not read', 'status': 502}
+                assert not f.relayed
+        run(go())
+
+    @pytest.mark.parametrize('status', [201, 202, 204, 206, 299, 300, 304, 305, 399])
     def test_any_other_status_is_no_answer(self, status):
-        """Neither the file that was asked for nor an error: 502, and nothing of the body.  (A
-        redirect that names where to go is followed by the client of the portal, which is
-        another matter: these have no ``Location``.)"""
-        headers = {name: value for name, value in HOSTILE_HEADERS.items() if name != 'Location'}
+        """Neither the file that was asked for nor an error: 502, and nothing of the body.  (The
+        statuses of a redirect are another matter: ``test_a_redirect_is_not_followed``.)"""
+        headers = dict(HOSTILE_HEADERS)
 
         async def go():
             async with FileFront() as f:
@@ -719,21 +762,33 @@ class TestARelayedFile:
         run(go())
 
 
+#: Lines of a creation that are no event the portal reads: nested deeper than it reads, with a
+#: number that is not finite (a result among them), not JSON.
+ODD_LINES = (b'[' * 65 + b']' * 65, b'{"phase": "pull", "percent": NaN}', b'{"phase": "result", "status": "full", "n": 1e999}',
+             b'{"phase": "result"', b'[' * 100000)
+
+
 class HostileAgents(Agents):
     """Agents whose answer to a creation carries the headers of a page: ``page`` (200, the
-    events of a start that creates a project) and ``page500`` (an error that is a page)."""
+    events of a start that creates a project), ``page500`` (an error that is a page),
+    ``odd_lines`` (``ODD_LINES`` before the result) and ``moved:<status> <address>`` (a
+    redirect to that address)."""
 
     async def create(self, request):
         name = request.match_info['name']
         what = self.behaviour[name]
-        if what not in ('page', 'page500'):
+        if what not in ('page', 'page500', 'odd_lines') and not what.startswith('moved:'):
             return await super().create(request)
         self.asked.append(name)
         if what == 'page500':
             return web.Response(status=500, body=PAGE, headers=HOSTILE_HEADERS)
+        if what.startswith('moved:'):
+            status, _, location = what.removeprefix('moved:').partition(' ')
+            return web.Response(status=int(status), headers={'Location': location})
         response = web.StreamResponse(status=200, headers=HOSTILE_HEADERS)
         await response.prepare(request)
-        await response.write(PAGE + b'\n')
+        for line in ODD_LINES if what == 'odd_lines' else (PAGE,):
+            await response.write(line + b'\n')
         await response.write(json.dumps({'phase': 'result', 'status': 'created', 'host': 'x',
                                          'running_lab_name': f'1@@@dhcp@@@{name}'}).encode() + b'\n')
         await response.write_eof()
@@ -777,6 +832,39 @@ class TestTheEventsOfACreation:
                 for name, value in HOSTILE_HEADERS.items():
                     assert resp.headers.get(name) != value, name
                 assert f.agents.asked == ['a'] and f.results == []
+        run(go())
+
+    def test_lines_the_portal_does_not_read(self):
+        """Passed on as they are, none of them stopping the relay; the result that follows is
+        the one the portal reads."""
+        async def go():
+            async with Front({'a': 'odd_lines'}, ['a'], agents=HostileAgents) as f:
+                resp, body = await self.answer(f)
+                lines = body.splitlines()
+                assert resp.status == 200 and tuple(lines[:-1]) == ODD_LINES
+                assert json.loads(lines[-1]) == {'phase': 'result', 'status': 'created', 'host': 'a',
+                                                 'running_lab_name': '1@@@dhcp@@@a'}
+                assert f.results == [json.loads(lines[-1])] and f.refused == [] and f.pool.no_room == []
+        run(go())
+
+    @pytest.mark.parametrize('status', [301, 302, 303, 307, 308])
+    def test_a_redirect_is_not_followed(self, status):
+        """The address a host names in place of the events of a start is never asked: neither
+        the lab of the user nor the headers that name them go there."""
+        async def go():
+            async with Site() as elsewhere:
+                moved = f"moved:{status} {elsewhere.url('/v1/projects')}"
+                async with Front({'a': moved, 'b': 'created'}, ['a', 'b'], agents=HostileAgents) as f:
+                    resp, body = await self.answer(f)
+                    assert resp.status == 502 and json.loads(body) == {
+                        'error': f'the host a does not answer: redirect ({status}) not followed', 'status': 502}
+                    assert f.agents.asked == ['a'] and f.results == []
+                # after a host without room: the next one is asked, as after any host that does not answer
+                async with Front({'a': 'full', 'b': moved, 'c': 'created'}, ['a', 'b', 'c'], agents=HostileAgents) as f:
+                    resp, body = await self.answer(f)
+                    assert resp.status == 200 and f.agents.asked == ['a', 'b', 'c']
+                    assert [r['status'] for r in f.results] == ['created']
+                assert elsewhere.asked == []
         run(go())
 
     def test_the_error_of_an_agent_keeps_its_fields(self):

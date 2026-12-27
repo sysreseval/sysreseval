@@ -35,6 +35,7 @@ from .focus import Focuses
 from .sharing import Sharing, state_file_beside as sharing_file_beside
 from .hintstore import HintStore, state_dir_beside as hints_dir_beside
 from .hinttransfer import HintTransfer
+from .hostanswers import agent_session
 from .bbb import BbbClient
 from .webconf import Webconfs
 from .relay import Relay
@@ -143,7 +144,8 @@ class Portal:
                          weight_memory_mb=self.cfg.pool.weight_memory_mb, weight_cpu=self.cfg.pool.weight_cpu,
                          costs_file=costs_file_beside(self.cfg.admin.state_file),
                          capacity=self.cfg.pool.capacity,
-                         vm_memory_reserve_mb=self.cfg.pool.vm_memory_reserve_mb)
+                         vm_memory_reserve_mb=self.cfg.pool.vm_memory_reserve_mb,
+                         host_answer_limit=self.cfg.limits.max_host_answer)
         self.manager = PoolManager(self.pool, self.cfg.pool)
         self.relay = Relay(self.pool, None)
         self.presence = Presence()
@@ -240,7 +242,9 @@ class Portal:
         # or terminal socket of a browser holds one connection for as long as the page is open and
         # a full pool starved the 5 s status polls (hosts reported unreachable, starts refused)
         connector = aiohttp.TCPConnector(limit=AGENT_CONNECTION_LIMIT, ssl=context if context is not None else True)
-        self.session = aiohttp.ClientSession(connector=connector)
+        # no cookie, no redirect followed, nothing inflated: what a host answers leads nowhere
+        # else and is not held against the other hosts (hostanswers.py)
+        self.session = agent_session(connector)
         if context is not None:
             log.info("TLS to the agents: CA %s, client certificate %s", self.cfg.pool.ca or '(system store)',
                      self.cfg.pool.client_cert or '(none)')

@@ -9,7 +9,11 @@ of the route (``forward(content_type=)``, ``NDJSON`` for a creation), a file is 
 not kept by a browser, and it carries ``RELAYED_POLICY``.  An answer that is not the expected
 200 is not passed on either: the portal writes its own JSON error from it (``_refusal``).  A
 host could otherwise answer a page with a script in place of the drawing of a schema, which
-the browser of whoever opened that address would run as the site's."""
+the browser of whoever opened that address would run as the site's.
+
+What a host answers is read as ``hostanswers.py`` tells: a JSON answer up to a limit and never
+nested deeper than it allows, no redirect followed (the opening of a WebSocket included), no
+encoded body.  A file and the events of a creation are passed on as they come, not kept."""
 import asyncio
 import contextlib
 import json
@@ -20,6 +24,7 @@ import aiohttp
 from aiohttp import web, WSMsgType
 
 from .accesslog import WS_KEY
+from .hostanswers import AnswerError, TOO_LONG, parse, read_at_most, text_of
 from .pool import Pool, PoolError
 from .examsockets import WS_EXAM_REFUSED, close_text
 from .sharing import WS_SHARE_ENDED
@@ -87,35 +92,24 @@ def relayed_headers(content_type: str, filename: str = '', extra: dict | None = 
     return headers
 
 
-async def _read_at_most(stream, limit: int) -> bytes:
-    """The first *limit* bytes of *stream*; what follows is not read."""
-    chunks, size = [], 0
-    while size < limit:
-        chunk = await stream.read(limit - size)
-        if not chunk:
-            break
-        chunks.append(chunk)
-        size += len(chunk)
-    return b''.join(chunks)
-
-
 async def _refusal(upstream, host: HostConfig) -> web.Response:
     """What the browser is told when the agent of *host* answered anything but the 200 that was
     asked for: a JSON error the portal writes, as for every other call (``Routes._relay_json``),
     never the bytes nor the headers of the host.  An error (400 to 599) keeps its status and
     its JSON object (the message of the agent, ``retry_after``…), the host named as the browser
-    knows it; a body that is no JSON object (not JSON, nested too deep, or longer than the
-    ``ERROR_BODY_LIMIT`` bytes that are read of it) gives its first characters as the message.
+    knows it; a body that is no JSON object the portal takes (not JSON, nested too deep, with a
+    number that is not finite, or longer than the ``ERROR_BODY_LIMIT`` bytes that are read of
+    it) gives its first characters as the message.
     Any other status is no answer to the request: 502, and nothing of its body is read."""
     if not 400 <= upstream.status <= 599:
         return web.json_response({'error': f"the host {host.name} answered {upstream.status}", 'status': 502}, status=502)
-    raw = await _read_at_most(upstream.content, ERROR_BODY_LIMIT)
+    raw = await read_at_most(upstream.content, ERROR_BODY_LIMIT)
     try:
-        body = json.loads(raw)
-    except (ValueError, RecursionError):
+        body = parse(raw)
+    except AnswerError:
         body = None
     if not isinstance(body, dict):
-        text = raw[:4 * ERROR_TEXT_LIMIT].decode('utf-8', errors='replace')[:ERROR_TEXT_LIMIT].strip()
+        text = text_of(raw, ERROR_TEXT_LIMIT)
         body = {'error': text or f"the host {host.name} answered {upstream.status}", 'status': upstream.status}
     elif 'host' in body:
         body['host'] = host.name
@@ -160,7 +154,12 @@ class Relay:
 
     async def json(self, host: HostConfig, identity: Identity, method: str, path: str, *, json=None,
                    params=None, timeout: float = 60.0) -> tuple[int, object]:
-        """A JSON call: ``(status, body)`` (the body a dict, or ``{'error': ...}``)."""
+        """A JSON call: ``(status, body)``, the body being the JSON document of the agent, read
+        up to ``[limits] max_host_answer`` (``Pool.read_answer``).  An error of the agent (400
+        to 599) whose body is not JSON the portal takes gives ``{'error': its first
+        characters, 'status': …}``; any other answer that is not taken (too long, not JSON,
+        nested too deep), like a host that does not answer or answers a redirect, raises
+        ``PoolError`` (502): nothing of it is passed on as an answer."""
         try:
             async with self.session.request(method, self._url(host, path), headers=self.pool.headers(host, identity),
                                             json=json, params=params,
@@ -168,10 +167,12 @@ class Relay:
                 if resp.status == 204:
                     return 204, None
                 try:
-                    return resp.status, await resp.json()
-                except (ValueError, aiohttp.ContentTypeError):
-                    text = await resp.text()
-                    return resp.status, {'error': text[:500] or f"agent answered {resp.status}", 'status': resp.status}
+                    return resp.status, await self.pool.read_answer(resp)
+                except AnswerError as e:
+                    if e.kind == TOO_LONG or not 400 <= resp.status <= 599:
+                        raise PoolError(502, f"the answer of the host {host.name} is not taken: {e}")
+                    text = text_of(e.head, ERROR_TEXT_LIMIT)
+                    return resp.status, {'error': text or f"agent answered {resp.status}", 'status': resp.status}
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:
             raise PoolError(502, f"the host {host.name} does not answer: {e or type(e).__name__}")
 
@@ -314,8 +315,8 @@ class Relay:
                     if not text:
                         continue
                     try:
-                        obj = json.loads(text)
-                    except ValueError:
+                        obj = parse(text)
+                    except AnswerError:     # not an event the portal reads: passed on as it is
                         obj = None
                     if isinstance(obj, dict) and obj.get('phase') == 'result':
                         if 'host' in obj:

@@ -13,21 +13,33 @@ The policy of the pages itself (finding A2 of the same review): the three direct
 ``default-src`` does not cover, on every policy the portal writes, and the one other site a form
 may lead to, the logout address of a single sign-on.  ``CompromisedAgent`` is the other hostile
 host of these tests: a real agent whose texts and drawing a script changes on their way out
-(the browser tests of ``test_web_hostile_host_browser.py`` put it behind the portal)."""
+(the browser tests of ``test_web_hostile_host_browser.py`` put it behind the portal).
+
+What the portal itself takes of a host (findings A5 to A8 of the same review), at the end of
+the file: an ``OddHost`` beside a real agent answers a status, lists and answers the portal
+cannot read, longer than its limits, redirects and cookies; the portal starts, serves what
+the other host has, asks no address the host names and sends its cookies to nobody.  The
+reader and the session themselves are in ``test_web_host_answers.py``."""
 import asyncio
+import gzip
 import json
+import logging
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 pytest.importorskip('aiohttp')
 pytest.importorskip('aiohttp_jinja2')
+import aiohttp                                                 # noqa: E402
 from aiohttp import web                                        # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
 import test_web_portal as P                                    # noqa: E402
+from fake_host_answers import nested                           # noqa: E402
+from test_web_host_answers import Site                         # noqa: E402  (a site that answers what a test says)
 from sreweb.agent import reports as agent_reports              # noqa: E402
 from sreweb.config import web_config_from_dict                 # noqa: E402
 from sreweb.portal.archives import REPORT_FILES, REPORT_KINDS  # noqa: E402
@@ -447,4 +459,628 @@ class TestThePolicyOfThePages:
                 resp = await h.client.get(f'/api/projects/a01/{RLN}/schema.svg', headers=bob)
                 assert resp.headers['Content-Security-Policy'] == RELAYED_POLICY
                 assert 'sso.example.org' not in RELAYED_POLICY and 'sandbox' in RELAYED_POLICY
+        run(go())
+
+
+# -- a host that answers anything to the portal itself (findings A5 to A8 of the same review) ------
+#
+# The real portal with two hosts: a real agent on the fake sre (a01), and beside it a scripted
+# one (a02) that answers what each test says.  Whatever a02 answers, the portal starts, serves
+# what a01 has, reads no more than its limits, asks no address a02 names and gives a01 nothing
+# that a02 sent.
+
+ADMIN = 'a' * 32
+GOOD, ODD = 'a01', 'a02'
+JSON_TYPE = 'application/json'
+LAB, LAB_KEY = 'sre/dhcp.py', 'sre@dhcp.py'
+BOB, PROF = P.who('bob'), P.who('prof', groups=P.TEACHERS)
+QUIET_STATUS = {'projects': 0, 'load1': 0.0}
+#: Lists in lists, 200 000 deep: Python's parser gives up on it or reads it, as its version has
+#: it; the portal refuses it either way.
+DEEP = nested(200000)
+TOO_DEEP, NOT_JSON = 'JSON nested deeper than 64 levels', 'answer that is not JSON'
+NOT_FINITE = 'JSON with a number that is not finite'
+
+
+def body(raw: bytes = b'', *, status: int = 200, content_type: str = JSON_TYPE, headers=None):
+    """What an ``OddHost`` answers a path with: *raw* as it is, with that status, declared type
+    and headers."""
+    def answer(request):
+        return web.Response(status=status, body=raw, headers={'Content-Type': content_type, **(headers or {})})
+    return answer
+
+
+def moved(to: str, status: int = 302):
+    return body(status=status, headers={'Location': to})
+
+
+def packed(raw: bytes):
+    return body(gzip.compress(raw), headers={'Content-Encoding': 'gzip'})
+
+
+class OddHost(Site):
+    """In place of an agent: ``answers[path]`` is what ``/v1<path>`` answers, whatever the
+    method: a JSON value, or a function of the request that gives the response (``body()``).
+    A path the test says nothing of is answered as an agent with no project and no lab would."""
+
+    def __init__(self, **answers):
+        super().__init__(self.reply)
+        self.answers = {'/status': dict(QUIET_STATUS), '/projects': [], '/evaluations': [], '/labs': []}
+        self.answers.update({'/' + name: answer for name, answer in answers.items()})
+
+    def reply(self, request):
+        path = request.path.removeprefix('/v1')
+        if path not in self.answers:
+            return web.json_response({'error': 'nothing here'}, status=404)
+        answer = self.answers[path]
+        return answer(request) if callable(answer) else web.json_response(answer)
+
+    def paths(self) -> list:
+        return [path for method, path, headers, sent in self.asked]
+
+
+class Listening:
+    """A real agent that notes the ``Cookie`` header of every request it gets."""
+
+    def __init__(self, agent):
+        self.agent = agent
+        self.cookies = []
+
+    def __getattr__(self, name):
+        return getattr(self.agent, name)
+
+    def make_app(self) -> web.Application:
+        app = self.agent.make_app()
+        app.middlewares.insert(0, self.note)
+        return app
+
+    @web.middleware
+    async def note(self, request, handler):
+        self.cookies.append(request.headers.get('Cookie'))
+        return await handler(request)
+
+
+class Beside(P.Harness):
+    """The portal of ``test_web_portal.Harness``, in proxy mode, with two hosts: ``a01``, a real
+    agent on the fake ``sre`` (``self.agent``, which notes the cookies it is sent), and ``a02``,
+    an ``OddHost`` (``self.odd``), which comes after ``a01`` for a new project.  *limit*:
+    ``[limits] max_host_answer``."""
+
+    def __init__(self, tmp_path, odd: OddHost | None = None, *, limit=None, **kwargs):
+        limits = {'start_interval': 0, **({'max_host_answer': limit} if limit is not None else {})}
+        web_over = {**P.PROXY_OVER, 'pool': {'poll_interval': 0.1, 'labs_cache_ttl': 0}, 'limits': limits,
+                    'admin': {'token': ADMIN, 'state_file': str(tmp_path / 'pool-state.json')},
+                    **kwargs.pop('web_over', {})}
+        super().__init__(tmp_path, auth_mode='proxy', web_over=web_over, second={}, **kwargs)
+        self.agent = Listening(self.agent)
+        self.odd = odd if odd is not None else OddHost()
+        self.second_agent = self.odd        # only its make_app() is asked
+
+    @property
+    def pool(self):
+        return self.portal.pool
+
+    async def status_of(self, name: str = ODD, *, reachable: bool, timeout: float = 20.0):
+        """The status of the host *name*, once the portal finds it reachable, or not."""
+        deadline = time.monotonic() + timeout
+        while self.pool.status[name].reachable is not reachable:
+            assert time.monotonic() < deadline, (name, self.pool.status[name].error)
+            await asyncio.sleep(0.02)
+        return self.pool.status[name]
+
+    async def polled(self, times: int = 2):
+        """Once the odd host was asked its status *times* more."""
+        target = self.odd.paths().count('/v1/status') + times
+        deadline = time.monotonic() + 20
+        while self.odd.paths().count('/v1/status') < target:
+            assert time.monotonic() < deadline
+            await asyncio.sleep(0.02)
+
+    async def start_of_bob(self) -> str:
+        """A project of bob, which goes to the honest host: its running lab name, once the
+        status of that host counts it (the other host is then the first asked for the labs)."""
+        resp = await self.client.post('/api/projects', json={'lab': LAB}, headers={**BOB, **CSRF})
+        assert resp.status == 200, await resp.text()
+        result = json.loads((await resp.text()).splitlines()[-1])
+        assert (result['status'], result['host']) == ('created', GOOD), result
+        deadline = time.monotonic() + 20
+        while self.pool.status[GOOD].projects != 1 or self.pool._reservations[GOOD]:
+            assert time.monotonic() < deadline
+            await asyncio.sleep(0.02)
+        return result['running_lab_name']
+
+    async def rows(self, path: str, who: dict) -> list:
+        resp = await self.client.get(path, headers=who)
+        assert resp.status == 200, (path, resp.status, await resp.text())
+        return await resp.json()
+
+
+def reasons(reason) -> tuple:
+    return (reason,) if isinstance(reason, str) else reason
+
+
+#: What a host may answer in place of its status, and why the portal then finds it unreachable.
+STATUSES = {
+    'nested too deep': (body(DEEP), TOO_DEEP),
+    'nested and never closed': (body(b'[' * 200000), (NOT_JSON, TOO_DEEP)),
+    'objects in objects': (body(nested(65, '{"projects": 0}', 'object')), TOO_DEEP),
+    'a number that is not finite': (body(b'{"projects": 0, "load1": NaN}'), NOT_FINITE),
+    'a list': (body(b'[]'), 'status: not a JSON object'),
+    'null': (body(b'null'), 'status: not a JSON object'),
+    'a text': (body(b'"up"'), 'status: not a JSON object'),
+    'a page': (body(b'<html>up</html>', content_type='text/html'), 'answer that is not declared as JSON'),
+    'no JSON': (body(b'<html>up</html>'), NOT_JSON),
+    'not UTF-8': (body('{"hostname": "é"}'.encode('latin-1')), NOT_JSON),
+    'too long': (body(b'{"projects": 0' + b' ' * (1 << 20) + b'}'), 'answer longer than 1048576 bytes'),
+    'compressed': (packed(b'{"projects": 0}'), 'encoded answer not read'),
+    'a redirect': (moved('http://127.0.0.1:9/v1/status'), 'redirect (302) not followed'),
+    'an error': (body(b'{"error": "no"}', status=500), 'status 500'),
+}
+
+
+class TestThePortalStartsWhateverAHostSays:
+    """The start of the portal waits for the first status of every host, and its poll asks
+    them all again: one host that answers something the portal cannot read stopped the start
+    (nobody was served), or kept the status it had before (finding A5)."""
+
+    @pytest.mark.parametrize('what', sorted(STATUSES))
+    def test_at_its_start(self, tmp_path, what):
+        answer, reason = STATUSES[what]
+
+        async def go():
+            async with Beside(tmp_path, OddHost(status=answer)) as h:
+                odd = h.pool.status[ODD]
+                assert not odd.reachable and odd.error in reasons(reason), odd.error
+                assert h.pool.status[GOOD].reachable and h.pool.unreachable_hosts() == [ODD]
+                # the Pool page names the fault of that host
+                told = {row['name']: (row['reachable'], row['error']) for row in h.pool.summary()}
+                assert told == {GOOD: (True, ''), ODD: (False, odd.error)}
+                # ... and everybody is served by the other host
+                assert LAB in [lab['name'] for lab in await h.rows('/api/labs', BOB)]
+                rln = await h.start_of_bob()
+                assert [(r['host'], r['running_lab_name']) for r in await h.rows('/api/projects', BOB)] == [(GOOD, rln)]
+                assert [(r['host'], r['running_lab_name']) for r in await h.rows('/api/watch', PROF)] == [(GOOD, rln)]
+        run(go())
+
+    def test_while_it_runs(self, tmp_path):
+        """A host that was reachable does not stay so with the status of before, and it is
+        reachable again as soon as it answers a status: the poll goes on."""
+        async def go():
+            async with Beside(tmp_path) as h:
+                assert (await h.status_of(reachable=True)).projects == 0
+                for what in sorted(STATUSES):
+                    h.odd.answers['/status'] = STATUSES[what][0]
+                    status = await h.status_of(reachable=False)
+                    assert status.error in reasons(STATUSES[what][1]), (what, status.error)
+                    assert h.pool.status[GOOD].reachable, what
+                    h.odd.answers['/status'] = {'projects': 0, 'load1': 0.0, 'hostname': what}
+                    assert (await h.status_of(reachable=True)).hostname == what
+        run(go())
+
+    def test_a_status_with_values_of_another_kind(self, tmp_path):
+        """A status that is a JSON object is taken, each value as its kind or not at all: the
+        host is one of the pool like another, and nothing of it reaches a sort."""
+        odd = {'projects': ['x'], 'load1': {'a': 1}, 'hostname': 5, 'sre_version': ['1'], 'occupied_by': 'bob',
+               'engines': 'kathara', 'usage': 3, 'exam': 'yes', 'cpus': 'many', 'preload': [1], 'local_drain': 2,
+               'gui_users': {'a': 1}, 'network': 'x', 'project_names': 7, 'hints_serial': {'x': []}}
+
+        async def go():
+            async with Beside(tmp_path, OddHost(status=odd)) as h:
+                status = h.pool.status[ODD]
+                assert status.reachable and status.projects == 0 and status.load1 is None
+                rln = await h.start_of_bob()
+                assert [(r['host'], r['running_lab_name']) for r in await h.rows('/api/projects', BOB)] == [(GOOD, rln)]
+                resp = await h.client.get('/api/pool', headers={'Authorization': f'Bearer {ADMIN}'})
+                assert resp.status == 200 and [row['name'] for row in await resp.json()] == [GOOD, ODD]
+        run(go())
+
+
+#: A row as an agent gives it for the Watch page, and for a lab summary.
+CAROL = '20261224100000@@@sre@dhcp.py@@@carol'
+BASE_ROW = {'running_lab_name': CAROL, 'lab_name': LAB_KEY, 'canonical_lab': LAB_KEY, 'owner': 'carol',
+            'started_at': '20261224100000', 'title': 'DHCP lab', 'debug_project': False, 'instructor_mode': False,
+            'container_engine': 'kathara', 'info_mtime': 1798396999.25, 'terminals': 1, 'managed': True,
+            'eval_interval': 60, 'exam': None, 'fullname': 'Carol', 'group': 'INFO1', 'last_eval': None,
+            'auto_eval_count': 2, 'hints': None, 'last_action': None, 'engine': 'kathara', 'inactive_s': 12.5,
+            'owner_instructor': False, 'elements': None, 'parts': None}
+#: The keys of a row the portal itself reads, by the kind of value each has, and the value it
+#: gets when the host sends another kind.
+ROW_KINDS = {'text': ('lab_name', 'canonical_lab', 'owner', 'started_at', 'container_engine', 'engine', 'fullname',
+                      'group'),
+             'flag': ('debug_project', 'instructor_mode', 'managed'),
+             'flag or nothing': ('owner_instructor',),
+             'number': ('info_mtime', 'terminals', 'eval_interval', 'auto_eval_count'),
+             'number or nothing': ('inactive_s',),
+             'object or nothing': ('exam', 'last_eval', 'hints', 'last_action'),
+             'list or nothing': ('elements', 'parts'),
+             'title': ('title',)}
+EMPTY = {'text': '', 'flag': False, 'flag or nothing': None, 'number': 0, 'number or nothing': None,
+         'object or nothing': None, 'list or nothing': None, 'title': ''}
+ODD_VALUES = (['x'], {'a': 1}, 5, 2.5, None, True, 'text')
+
+
+def fits(kind: str, value) -> bool:
+    number = isinstance(value, (int, float)) and not isinstance(value, bool)
+    return {'text': isinstance(value, str), 'flag': isinstance(value, bool),
+            'flag or nothing': value is None or isinstance(value, bool), 'number': number,
+            'number or nothing': value is None or number, 'object or nothing': value is None or isinstance(value, dict),
+            'list or nothing': value is None or isinstance(value, list),
+            'title': isinstance(value, (str, dict))}[kind]
+
+
+def kind_of(key: str) -> str:
+    return next(kind for kind, keys in ROW_KINDS.items() if key in keys)
+
+
+def odd_rows() -> list:
+    """``(key, the value a host sends, the value the portal keeps)``: every key the portal reads
+    with every value that is not of its kind."""
+    cases = [(key, value, EMPTY[kind]) for kind, keys in ROW_KINDS.items() for key in keys for value in ODD_VALUES
+             if not fits(kind, value)]
+    # a title by language keeps its texts
+    return cases + [('title', {'fr': 3, 'en': 'DHCP', 'de': ['x']}, {'en': 'DHCP'})]
+
+
+class TestTheRowsOfAHost:
+    """The project lists of every host are put together, sorted and read by the portal: one row
+    with a list where a text is expected was a 500 for everybody on the Projects and Watch
+    pages, the lab summaries and ``close-inactive-labs`` (finding A5)."""
+
+    @staticmethod
+    async def every_list(h, rln: str, expected: dict | None):
+        """The four lists of the portal that read the rows of every host: each answers, with the
+        project of the honest host, and with the row of the odd one as *expected*."""
+        def of(rows, host):
+            return [row for row in rows if row['host'] == host]
+
+        def kept(row):
+            return {key: row[key] for key in BASE_ROW if key in row}
+        mine = await h.rows('/api/projects', BOB)
+        assert [row['running_lab_name'] for row in of(mine, GOOD)] == [rln]
+        watch = await h.rows('/api/watch', PROF)
+        assert [row['running_lab_name'] for row in of(watch, GOOD)] == [rln]
+        summary = await h.rows(f'/api/watch/evaluations?lab={LAB_KEY}', PROF)
+        assert [row['running_lab_name'] for row in of(summary, GOOD)] == [rln]
+        resp = await h.client.post('/api/pool/close-inactive', json={'inactive': 3600, 'dry_run': True},
+                                   headers={'Authorization': f'Bearer {ADMIN}'})
+        assert resp.status == 200, await resp.text()
+        answer = await resp.json()
+        assert answer['unreachable'] == [] and answer['job'] is None
+        for rows in (mine, watch, summary):
+            assert [kept(row) for row in of(rows, ODD)] == ([] if expected is None else [expected])
+            for row in rows:
+                for key in row:
+                    kind = next((kind for kind, keys in ROW_KINDS.items() if key in keys), None)
+                    assert kind is None or fits(kind, row[key]), (key, row[key])
+        return watch
+
+    def test_a_value_of_another_kind(self, tmp_path):
+        async def go():
+            async with Beside(tmp_path) as h:
+                rln = await h.start_of_bob()
+                h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = [BASE_ROW]
+                await self.every_list(h, rln, BASE_ROW)             # a row as an agent sends it passes as it is
+                for key, value, kept in odd_rows():
+                    h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = [{**BASE_ROW, key: value}]
+                    await self.every_list(h, rln, {**BASE_ROW, key: kept})
+                # every key at once
+                for value in ODD_VALUES:
+                    sent = {**BASE_ROW, **{key: value for keys in ROW_KINDS.values() for key in keys}}
+                    expected = {**BASE_ROW, **{key: value if fits(kind, value) else EMPTY[kind]
+                                               for kind, keys in ROW_KINDS.items() for key in keys}}
+                    if isinstance(value, dict):
+                        expected['title'] = {}                      # no text by language in it
+                    h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = [sent]
+                    await self.every_list(h, rln, expected)
+                # a key the portal does not read passes as the host sends it; one it does not send is not added
+                h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = [
+                    {'running_lab_name': CAROL, 'made_up': ['by', {'the': 'host'}]}]
+                watch = await self.every_list(h, rln, {'running_lab_name': CAROL})
+                assert [row['made_up'] for row in watch if row['host'] == ODD] == [['by', {'the': 'host'}]]
+                # the name of the host is the portal's, whatever the row says
+                h.odd.answers['/projects'] = [{**BASE_ROW, 'host': GOOD}]
+                watch = await h.rows('/api/watch', PROF)
+                assert sorted((row['host'], row['owner']) for row in watch) == [(GOOD, 'bob'), (ODD, 'carol')]
+        run(go())
+
+    def test_under_an_exam(self, tmp_path):
+        """The exam of a student and the page of its instructor read the same lists: the rows
+        of a host decide neither whether the student's page answers nor the instructor's."""
+        from test_web_accessdb import Down
+        from test_web_exams import FakeExamsServer, api, web_over as exam_over
+        alice = P.who('alice', 'Alice A', group='INFO1')
+        server = FakeExamsServer()
+
+        async def go():
+            async with Beside(tmp_path, web_over=exam_over(tmp_path), db_connect=(server.connect, (Down,))) as h:
+                status, exam = await api(h, 'POST', '/api/exams', PROF, {
+                    'title': 'Partiel', 'audience': ['alice'], 'labs': [LAB], 'duration': 90})
+                assert status == 201 and exam['status'] == 'running', exam
+                mine = {**BASE_ROW, 'running_lab_name': CAROL.replace('carol', 'alice'), 'owner': 'alice',
+                        'exam': {'id': str(exam['id'])}}
+                cases = [{**mine, key: value} for key, value, kept in odd_rows()]
+                cases += [{**mine, **{key: value for keys in ROW_KINDS.values() for key in keys}} for value in ODD_VALUES]
+                cases += [{**mine, 'exam': {'id': odd}} for odd in ODD_VALUES]
+                for sent in [mine, *cases]:
+                    h.odd.answers['/projects'] = [sent, None, {'owner': 'alice'}]
+                    status, data = await api(h, 'GET', '/api/exam', alice)
+                    assert status == 200 and data['exam']['title'] == 'Partiel', (sent, data)
+                    status, rows = await api(h, 'GET', '/api/projects', alice)
+                    assert status == 200 and isinstance(rows, list), (sent, rows)
+                    status, data = await api(h, 'GET', f"/api/exams/{exam['id']}", PROF)
+                    assert status == 200 and [m['login'] for m in data['members']] == ['alice'], (sent, data)
+                    status, data = await api(h, 'GET', '/api/exams', PROF)
+                    assert status == 200 and len(data['exams']) == 1, (sent, data)
+        run(go())
+
+    def test_what_is_no_row(self, tmp_path, caplog):
+        """A row that is no object, or that does not name its project, is left out, and said
+        once in the log for a host and a list, not at every request."""
+        no_rows = [None, 3, 2.5, True, 'text', [], ['x'], {}, {'owner': 'bob'}, {'running_lab_name': ''},
+                   {'running_lab_name': None}, {'running_lab_name': ['x']}, {'running_lab_name': {'a': 1}},
+                   {'running_lab_name': 7}, {'running_lab_name': 'x' * 301, 'owner': 'bob'}]
+        message = "rows not as expected"
+
+        def said() -> list:
+            return [record.getMessage() for record in caplog.records if message in record.getMessage()]
+
+        async def go():
+            async with Beside(tmp_path) as h:
+                rln = await h.start_of_bob()
+                with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                    for row in no_rows:
+                        h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = [row, BASE_ROW, row]
+                        await self.every_list(h, rln, BASE_ROW)
+                    assert sorted(said()) == sorted(
+                        f"host a02: GET /v1{path}: rows not as expected ({fault}): these rows or values are left out"
+                        for path in ('/projects', '/evaluations')
+                        for fault in ('a row that is no object', 'a row without the name of its project'))
+                    caplog.clear()
+                    # the longest name taken
+                    long_name = {**BASE_ROW, 'running_lab_name': 'x' * 300}
+                    h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = [long_name]
+                    await self.every_list(h, rln, long_name)
+                    assert said() == []                             # right again: nothing to say
+                    h.odd.answers['/projects'] = [None, {**BASE_ROW, 'owner': 3, 'exam': 'x'}]
+                    for _ in range(3):
+                        await h.rows('/api/projects', BOB)
+                    assert said() == ["host a02: GET /v1/projects: rows not as expected (a row that is no object, "
+                                      "exam, owner): these rows or values are left out"]
+                    # an answer that is no list of rows gives none
+                    for answer in ({'projects': [BASE_ROW]}, 'text', None, 5, True):
+                        h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = answer
+                        await self.every_list(h, rln, None)
+        run(go())
+
+    def test_a_list_the_portal_does_not_take(self, tmp_path, caplog):
+        """Too long, nested too deep, with a number no browser reads, compressed, not JSON, or
+        a redirect: the rows of the other hosts, and the reason in the log."""
+        row = json.dumps([BASE_ROW]).encode()
+
+        async def go():
+            async with Site() as elsewhere, Beside(tmp_path, limit='1M') as h:
+                rln = await h.start_of_bob()
+                answers = {
+                    'too long': (body(row + b' ' * ((1 << 20) + 1 - len(row))),
+                                 'answer longer than 1048576 bytes ([limits] max_host_answer)'),
+                    'nested too deep': (body(DEEP), TOO_DEEP),
+                    'at the 65th level': (body(nested(64, json.dumps(BASE_ROW))), TOO_DEEP),
+                    'a number that is not finite': (body(row.replace(b'12.5', b'NaN')), NOT_FINITE),
+                    'an exponent out of range': (body(row.replace(b'12.5', b'1e999')), NOT_FINITE),
+                    'compressed': (packed(row), 'encoded answer not read'),
+                    'a page': (body(row, content_type='text/html'), 'answer that is not declared as JSON'),
+                    'no JSON': (body(b'<html>'), NOT_JSON),
+                    'a redirect': (moved(elsewhere.url('/v1/projects')), 'redirect (302) not followed'),
+                    'a redirect that keeps the method': (moved(elsewhere.url('/v1/projects'), 307),
+                                                         'redirect (307) not followed'),
+                }
+                assert row.count(b'12.5') == 1
+                # the longest answer taken: exactly the limit
+                h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = body(row + b' ' * ((1 << 20) - len(row)))
+                await TestTheRowsOfAHost.every_list(h, rln, BASE_ROW)
+                h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = body(nested(63, json.dumps(BASE_ROW)))
+                await TestTheRowsOfAHost.every_list(h, rln, None)   # read, and no list of rows
+                for what, (answer, reason) in answers.items():
+                    h.odd.answers['/projects'] = h.odd.answers['/evaluations'] = answer
+                    caplog.clear()
+                    with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                        await TestTheRowsOfAHost.every_list(h, rln, None)
+                    failed = sorted({r.getMessage() for r in caplog.records if 'failed' in r.getMessage()})
+                    assert failed == [f"host a02: GET /v1{path} failed: {reason}"
+                                      for path in ('/evaluations', '/projects')], what
+                assert elsewhere.asked == []
+                assert h.pool.status[ODD].reachable and h.pool.status[GOOD].reachable
+        run(go())
+
+
+class TestTheLabsOfAHost:
+    def test_the_next_host_is_asked(self, tmp_path):
+        """The lab list is the one of the first host that answers one: a host that answered
+        something the portal cannot read gave no lab to anybody (a 500 on the Open page), and
+        the next host was not asked (finding A5)."""
+        labs = json.dumps([{'name': 'made/up.py', 'title': 'Made up', 'kind': 'lab'}]).encode()
+
+        async def go():
+            async with Site() as elsewhere, Beside(tmp_path, limit='1M') as h:
+                await h.start_of_bob()      # a project on a01: the other host is the first asked
+                answers = {'nested too deep': body(DEEP), 'a number that is not finite': body(b'[{"name": "x.py", "weight": NaN}]'),
+                           'too long': body(labs + b' ' * ((1 << 20) + 1 - len(labs))), 'an object': {'labs': []},
+                           'null': None, 'a page': body(labs, content_type='text/html'), 'compressed': packed(labs),
+                           'a redirect': moved(elsewhere.url('/v1/labs')), 'an error': body(b'{}', status=500)}
+                for who in (BOB, PROF):
+                    h.odd.answers['/labs'] = body(labs + b' ' * ((1 << 20) - len(labs)))
+                    assert [lab['name'] for lab in await h.rows('/api/labs', who)] == ['made/up.py']
+                    for what, answer in answers.items():
+                        h.odd.answers['/labs'] = answer
+                        h.odd.asked.clear()
+                        names = [lab['name'] for lab in await h.rows('/api/labs', who)]
+                        assert '/v1/labs' in h.odd.paths(), what            # it was asked
+                        assert LAB in names and 'made/up.py' not in names, what
+                assert elsewhere.asked == []
+        run(go())
+
+    def test_the_entries_of_a_list(self, tmp_path):
+        """A list that is taken: the title of an entry is a text, texts by language, or nothing."""
+        entries = [{'name': 'a.py', 'title': ['x']}, {'name': 'b.py', 'title': 5}, {'name': 'c.py', 'title': {'fr': 3, 'en': 'C'}},
+                   {'name': 'd.py', 'title': 'D'}, {'name': 'e.py', 'title': {'a': {'b': 1}}}, {'name': ['f.py']}, None, 7]
+
+        async def go():
+            async with Beside(tmp_path) as h:
+                await h.start_of_bob()
+                h.odd.answers['/labs'] = entries
+                for who in (BOB, PROF):
+                    labs = await h.rows('/api/labs', who)
+                    assert [(lab['name'], lab['title']) for lab in labs] == [
+                        ('a.py', None), ('b.py', None), ('c.py', {'en': 'C'}), ('d.py', 'D'), ('e.py', None)]
+                resp = await h.client.get('/api/pool/costs', headers=PROF)   # the titles, sorted for the Pool page
+                assert resp.status == 200, await resp.text()
+        run(go())
+
+
+RLN_ODD = '20261224100000@@@sre@dhcp.py@@@bob'      # a project of bob the odd host says it has
+INFO = f'/projects/{RLN_ODD}'
+
+
+def refused(reason: str) -> dict:
+    """The JSON of a 502 of the portal."""
+    return {'error': reason, 'status': 502}
+
+
+class TestWhatIsRelayedFromAHost:
+    """An answer about one project comes from its host: the portal reads no more of it than its
+    limit (finding A6), and asks no other address for it (finding A7)."""
+
+    def test_a_json_answer(self, tmp_path):
+        info = json.dumps({'running_lab_name': RLN_ODD, 'host': 'what the host calls itself'}).encode()
+        not_taken = 'the answer of the host a02 is not taken: '
+        cases = [   # what, the answer of the host, the status and the JSON the browser gets
+            ('an answer', body(info), 200, {'running_lab_name': RLN_ODD, 'host': ODD}),
+            ('exactly the limit', body(info + b' ' * ((1 << 20) - len(info))), 200,
+             {'running_lab_name': RLN_ODD, 'host': ODD}),
+            ('one byte more', body(info + b' ' * ((1 << 20) + 1 - len(info))), 502,
+             refused(not_taken + 'answer longer than 1048576 bytes ([limits] max_host_answer)')),
+            ('nested too deep', body(DEEP), 502, refused(not_taken + TOO_DEEP)),
+            ('a number that is not finite', body(b'{"grade": NaN}'), 502, refused(not_taken + NOT_FINITE)),
+            ('a page', body(PAGE, content_type='text/html'), 502,
+             refused(not_taken + 'answer that is not declared as JSON')),
+            ('no JSON', body(b'{'), 502, refused(not_taken + NOT_JSON)),
+            ('nothing', body(b''), 502, refused(not_taken + NOT_JSON)),
+            ('no content', body(status=204), 204, None),
+            ('a refusal', body(b'{"error": "no such project"}', status=404), 404, {'error': 'no such project'}),
+            ('an error that is a page', body(b'<h1>500 Internal Server Error</h1>', status=500, content_type='text/html'),
+             500, {'error': '<h1>500 Internal Server Error</h1>', 'status': 500}),
+            ('an error without a word', body(status=503, content_type='text/plain'), 503,
+             {'error': 'agent answered 503', 'status': 503}),
+            ('a long error', body(b'x' * 100000, status=500, content_type='text/plain'), 500,
+             {'error': 'x' * 500, 'status': 500}),
+            ('an error longer than the limit', body(b'x' * ((1 << 20) + 1), status=500, content_type='text/plain'), 502,
+             refused(not_taken + 'answer longer than 1048576 bytes ([limits] max_host_answer)')),
+            ('an error nested too deep', body(DEEP, status=500), 500, {'error': '[' * 500, 'status': 500}),
+            ('compressed', packed(info), 502, refused('the host a02 does not answer: encoded answer not read')),
+            # an error is a status from 400 to 599: its text is passed on; any other status is no answer
+            ('the first status of an error', body(b'bad', status=400, content_type='text/plain'), 400,
+             {'error': 'bad', 'status': 400}),
+            ('the last status of an error', body(b'odd', status=599, content_type='text/plain'), 599,
+             {'error': 'odd', 'status': 599}),
+            ('a status under those of an error', body(b'odd', status=399, content_type='text/plain'), 502,
+             refused(not_taken + 'answer that is not declared as JSON')),
+            ('a status above those of an error', body(b'odd', status=600, content_type='text/plain'), 502,
+             refused(not_taken + 'answer that is not declared as JSON')),
+        ]
+
+        async def go():
+            async with Beside(tmp_path, limit='1M') as h:
+                for what, answer, status, expected in cases:
+                    h.odd.answers[INFO] = answer
+                    resp = await h.client.get(f'/api/projects/{ODD}/{RLN_ODD}', headers=BOB)
+                    assert resp.status == status, (what, resp.status, await resp.text())
+                    if expected is None:
+                        assert await resp.read() == b''
+                    else:
+                        assert await resp.json() == expected, what
+                    assert security_of(resp) == SECURITY, what
+        run(go())
+
+    @pytest.mark.parametrize('status', [301, 302, 303, 307, 308])
+    def test_no_address_a_host_names_is_asked(self, tmp_path, status):
+        """A redirect in place of a JSON answer, of a file, of the events of a start, of what
+        the portal asks for itself and at the opening of a WebSocket: the address is never
+        asked (it was, with the headers that name the user)."""
+        async def go():
+            async with Site() as elsewhere, Beside(tmp_path) as h:
+                rln = await h.start_of_bob()
+                away = moved(elsewhere.url('/taken'), status)
+                for path in ('/status', '/projects', '/evaluations', '/labs', INFO, INFO + '/schema.svg', INFO + '/events',
+                             INFO + '/answers', INFO + '/eval'):
+                    h.odd.answers[path] = away
+                await h.polled()
+                assert not h.pool.status[ODD].reachable
+                assert h.pool.status[ODD].error == f'redirect ({status}) not followed'
+                h.odd.answers['/status'] = dict(QUIET_STATUS)
+                await h.status_of(reachable=True)
+                gone = refused(f'the host a02 does not answer: redirect ({status}) not followed')
+                for method, path, sent in (('GET', '', None), ('GET', '/schema.svg', None),
+                                           ('PUT', '/answers', {'answers': {'q': 'typed by bob'}}), ('POST', '/eval', None)):
+                    resp = await h.client.request(method, f'/api/projects/{ODD}/{RLN_ODD}{path}', json=sent,
+                                                  headers={**BOB, **CSRF})
+                    assert (resp.status, await resp.json()) == (502, gone), (method, path)
+                # the lists: the rows of the honest host
+                assert [r['host'] for r in await h.rows('/api/projects', BOB)] == [GOOD]
+                assert [r['host'] for r in await h.rows('/api/watch', PROF)] == [GOOD]
+                assert [r['host'] for r in await h.rows(f'/api/watch/evaluations?lab={LAB_KEY}', PROF)] == [GOOD]
+                assert LAB in [lab['name'] for lab in await h.rows('/api/labs', BOB)]
+                # a WebSocket: closed as for a host that does not answer
+                ws = await h.client.ws_connect(f'/api/projects/{ODD}/{RLN_ODD}/events', headers=BOB)
+                closed = await ws.receive(timeout=10)
+                assert (closed.type, closed.data, closed.extra) == (
+                    aiohttp.WSMsgType.CLOSE, 4502, 'the host a02 does not answer')
+                await ws.close()
+                asked = set(h.odd.paths())
+                assert {'/v1' + path for path in ('/status', '/projects', '/evaluations', '/labs', INFO, INFO + '/schema.svg',
+                                                  INFO + '/events', INFO + '/answers', INFO + '/eval')} <= asked
+                assert elsewhere.asked == []
+                assert [r['running_lab_name'] for r in await h.rows('/api/projects', BOB)] == [rln]
+        run(go())
+
+    def test_a_file_that_is_compressed(self, tmp_path):
+        async def go():
+            async with Beside(tmp_path) as h:
+                h.odd.answers[INFO + '/schema.svg'] = body(gzip.compress(b'<svg/>' * 100000), content_type='image/svg+xml',
+                                                         headers={'Content-Encoding': 'gzip'})
+                resp = await h.client.get(f'/api/projects/{ODD}/{RLN_ODD}/schema.svg', headers=BOB)
+                assert (resp.status, await resp.json()) == (
+                    502, refused('the host a02 does not answer: encoded answer not read'))
+        run(go())
+
+
+class TestTheCookiesOfAHost:
+    def test_none_is_kept(self, tmp_path):
+        """The portal had one cookie jar for all its hosts: the cookies one host set went to the
+        others with every call, and enough of them made the others unreachable, their agents
+        refusing the request for the size of its headers (finding A8).  Both hosts of the test
+        are named ``localhost``: a cookie is for a name, whatever the port (and aiohttp keeps
+        none for a host named by its address)."""
+        def with_cookies(request):
+            response = web.json_response(dict(QUIET_STATUS))
+            for n in range(4):
+                response.headers.add('Set-Cookie', f'c{n}={"x" * 3000}; Path=/')
+            return response
+
+        async def go():
+            async with Beside(tmp_path, OddHost(status=with_cookies)) as h:
+                rln = await h.start_of_bob()
+                for host in h.pool.hosts.values():
+                    host.url = host.url.replace('127.0.0.1', 'localhost')
+                await h.polled()
+                h.agent.cookies.clear()
+                h.odd.asked.clear()
+                for _ in range(3):
+                    await h.polled()
+                    assert h.pool.status[GOOD].reachable and h.pool.status[ODD].reachable
+                    assert [r['running_lab_name'] for r in await h.rows('/api/projects', BOB)] == [rln]
+                assert len(h.agent.cookies) > 6 and set(h.agent.cookies) == {None}
+                asked = [headers for method, path, headers, sent in h.odd.asked]
+                assert {headers['Host'].partition(':')[0] for headers in asked} == {'localhost'}
+                assert {headers.get('Cookie') for headers in asked} == {None}
+                assert len(h.portal.session.cookie_jar) == 0
         run(go())

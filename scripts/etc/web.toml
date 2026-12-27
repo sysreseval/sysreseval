@@ -455,6 +455,12 @@ max_answer_bytes = 1048576
 max_sockets_per_user = 100        # a student, per login
 max_sockets_per_instructor = 0    # an instructor, per login
 max_sockets_per_address = 0       # mode = "anonymous" (a login costs nothing): per client address
+# The most the portal reads of one JSON answer of a pool host: the list of its projects, of its
+# labs (with the READMEs of the directories), a page of its archives, the saved projects, what
+# it answers about one project.  A longer answer is refused and the portal goes on without it
+# (its log says which host and which call): raise the limit when a host of yours is refused for
+# an answer that is its own.  A size ("16M", "64M"; 1M at least), or 0 for no limit.
+# max_host_answer = "16M"
 
 # One entry per pool host: the URL of its agent, the token of its agent.toml, and how many
 # projects it takes (a classroom workstation holds about thirty).  A host with a mac (Wake-on-LAN)
