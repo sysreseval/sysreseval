@@ -165,6 +165,22 @@ def _en(text):
     return text.resolve('en') if hasattr(text, 'resolve') else str(text)
 
 
+def _fr(text):
+    return text.resolve('fr') if hasattr(text, 'resolve') else str(text)
+
+
+# what is not prose in a text: the fences, the code spans, then the messages of the programs, in italics (a message may
+# go on over the end of a line, never over an empty one)
+_CODE_RE = re.compile(r'```.*?```|`[^`]*`|(?<!\*)\*(?=\S)(?:(?!\n\n)[^*])+\*(?!\*)', re.S)
+# some of the commonest English words, none of which the French of this lab uses
+_ENGLISH_RE = re.compile(r'\b(?:the|and|with|which|this|that|are|is|of|to|for|when|from)\b')
+
+
+def _english_left(french):
+    """The lines of a French text that read as English, outside its code and the messages it quotes."""
+    return [line.strip() for line in _CODE_RE.sub(' ', french).splitlines() if _ENGLISH_RE.search(line)]
+
+
 def _word(value, text):
     """*value* as a whole word of *text*: 10.0.0.5 is not in 10.0.0.52."""
     return re.search(rf'(?<![\w.]){re.escape(str(value))}(?![\w])', text) is not None
@@ -176,9 +192,10 @@ def _word(value, text):
 
 
 class TestModule:
-    def test_english_first(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
+    def test_english_first_with_its_french(self, lab):
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
         assert _en(lab.title) == 'A cluster with Pacemaker and Corosync: quorum, resources, fencing, failover'
+        assert _fr(lab.title) == 'Un cluster avec Pacemaker et Corosync : quorum, ressources, fencing, bascule'
 
     def test_every_engine(self, lab):
         """Live-proven with the three of them: nothing is left out."""
@@ -329,6 +346,14 @@ class TestStates:
         assert not lab.NetScheme.get_user_allowed_states()
         for state in sorted(mine):
             assert _en(getattr(lab.NetScheme, state)._sre_state_description), state
+
+    def test_the_states_are_described_in_french(self, lab):
+        description = lab.NetScheme.solve_part6._sre_state_description
+        assert _en(description) == 'Part 6: solution (the three tickets)'
+        assert _fr(description) == 'Partie 6 : solution (les trois tickets)'
+        for state in sorted(STATE_MACHINES) + ['final']:
+            description = getattr(lab.NetScheme, state)._sre_state_description
+            assert _fr(description) != _en(description) and not _english_left(_fr(description)), state
 
     @pytest.mark.parametrize('state', sorted(STATE_MACHINES))
     def test_a_solve_state_works_on_its_own_machines(self, ns, state):
@@ -499,12 +524,44 @@ class TestTexts:
             for level in (1, 2, 3):
                 assert text.count(f'**Hint {level}.**') == 1, (_en(q.title), level)
 
-    def test_no_brace_is_left_in_a_text(self, lab, data, tmp_pub_dir):
+    def test_the_french_hints_have_their_label(self, questions):
+        assert hint_levels(_fr(questions[0].description)) == []
+        for q in questions[1:]:
+            text = _fr(q.description)
+            assert hint_levels(text) == [1, 2, 3], _en(q.title)
+            for level in (1, 2, 3):
+                assert text.count(f'**Indice {level}.**') == 1, (_en(q.title), level)
+            assert '**Hint ' not in text and has_solution(text), _en(q.title)
+
+    def test_no_english_is_left_in_the_french_of_a_question(self, lab, data, questions, tmp_pub_dir):
+        """The French of each question as an instructor reads it (the task, the three hints, the solution), whatever
+        fault was drawn: another text than the English one, and outside its code no line that reads as English."""
+        _instructor_mode()
+        for d in _faults(lab, data):
+            for q in _simulate(lab, d, _nothing).get_questions_ordered():
+                assert _fr(q.title) != _en(q.title) and _fr(q.description) != _en(q.description), _en(q.title)
+                assert _english_left(_fr(q.title)) == [] and _english_left(_fr(q.description)) == [], _en(q.title)
+        french = [_fr(q.title) for q in questions]
+        assert [title.split('.')[0] for title in french[1:]] == ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII']
+        assert french[7] == 'VII. Bonus : une troisième voix sans troisième nœud'
+        assert _english_left(_en(questions[1].description)) != []         # the check does see English
+
+    def test_the_french_course(self, lab, data, tmp_pub_dir):
+        """The course in French: the same sections in the same order, and no English left outside its code."""
+        text, numbering = resolve_informations(_scheme(lab, data).informations)
+        assert list(numbering.targets('fr')) == list(numbering.targets('en'))
+        french = _fr(text)
+        assert french != _en(text) and len(french) > 20000
+        assert _english_left(french) == []
+        assert '@@' not in markdown_to_html(french)
+
+    @pytest.mark.parametrize('read', [_en, _fr])
+    def test_no_brace_is_left_in_a_text(self, lab, data, tmp_pub_dir, read):
         """A text whose .format() was forgotten shows the name of its value."""
         _instructor_mode()
         for d in _faults(lab, data):
             for q in _simulate(lab, d, _nothing).get_questions_ordered():
-                prose = re.sub(r'```.*?```', ' ', _en(q.description), flags=re.S)
+                prose = re.sub(r'```.*?```', ' ', read(q.description), flags=re.S)
                 assert not re.findall(r'\{[a-z_0-9]+\}', prose), _en(q.title)
 
     def test_a_student_is_shown_the_levels_taken_only(self, questions):
@@ -581,12 +638,13 @@ class TestTexts:
                 assert _en(part).strip() in keep_fragments(text, instructor=True, hints=0)
         assert (len(before), len(after), len(solutions)) == (1, 4, 4)
 
-    def test_the_repair_of_each_fault_is_in_its_solution(self, lab, data):
+    @pytest.mark.parametrize('read', [_en, _fr])
+    def test_the_repair_of_each_fault_is_in_its_solution(self, lab, data, read):
         for d in _faults(lab, data):
-            assert all(c in _en(lab.join_text(d)) for c in lab.join_repair(d)), d.join_fault
+            assert all(c in read(lab.join_text(d)) for c in lab.join_repair(d)), d.join_fault
             both, one = lab.start_repair(d)
-            assert all(c in _en(lab.start_text(d)) for c in both + one), d.start_fault
-            assert all(c in _en(lab.place_text(d)) for c in lab.place_repair(d)), d.place_fault
+            assert all(c in read(lab.start_text(d)) for c in both + one), d.start_fault
+            assert all(c in read(lab.place_text(d)) for c in lab.place_repair(d)), d.place_fault
 
 
 # ---------------------------------------------------------------------------

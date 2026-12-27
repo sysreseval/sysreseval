@@ -213,7 +213,8 @@
       "fr"
     ],
     "ha-cluster.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "icmp-tunnel.py": [
       "en",
@@ -827,7 +828,10 @@
     "en": "PostgreSQL: administration and SQL",
     "fr": "PostgreSQL : administration et SQL"
   },
-  "ha-cluster.py": "A cluster with Pacemaker and Corosync: quorum, resources, fencing, failover",
+  "ha-cluster.py": {
+    "en": "A cluster with Pacemaker and Corosync: quorum, resources, fencing, failover",
+    "fr": "Un cluster avec Pacemaker et Corosync : quorum, ressources, fencing, bascule"
+  },
   "voip.py": {
     "en": "VoIP: SIP and RTP with Asterisk",
     "fr": "Voix sur IP : SIP et RTP avec Asterisk"
