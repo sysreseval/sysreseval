@@ -1,6 +1,6 @@
 SHELL := /bin/bash
 
-VERSION   ?= 1.38
+VERSION   ?= 1.55
 NAMESPACE ?= sysreseval
 
 # An image may have its own version: one line `VERSION_<image> := <version>` here (none by default).
@@ -13,41 +13,38 @@ NAMESPACE ?= sysreseval
 # - when VERSION is raised, remove these lines (or raise them): an image that keeps its own version
 #   is built again on the new version of its parent, under its old tag.
 # VERSION_identity13 := 1.35
+# 1.55: ptunnel-ng in base13 for the ICMP tunnelling lab (lab/sre/_DRAFT_misc/icmp-tunnel.py); every image
+# built on base13 takes this version with it.  The Debian 12 images are not concerned and stay at 1.38:
+VERSION_base12 := 1.38
+VERSION_init12 := 1.38
+# What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
 # 1.51: LemonLDAP::NG, mod_auth_openidc and mod_auth_mellon for the single sign-on lab
 # 1.53: PostgreSQL 17, PgBouncer, Patroni and etcd for the PostgreSQL lab
 # 1.54: Pacemaker, Corosync, pcs and the fencing agent for the cluster lab
 # (nothing is built FROM web13)
-VERSION_web13 := 1.54
 # devops13 1.42: Forgejo, forgejo-runner, the CI job image and actions/checkout for the CI/CD lab
 # (lab/sre/_DRAFT_misc/cicd.py); 1.44: Podman, skopeo and podman-compose for the Podman labs
 # (podman1.py, podman2.py, podman3.py); 1.45: OpenTofu with its Docker provider and OpenBao for the
 # labs opentofu.py and openbao.py; nothing is built FROM devops13
-VERSION_devops13 := 1.45
 # monitoring13 1.52: RabbitMQ 4.0 (Erlang 27), python3-pika and amqp-tools for the RabbitMQ lab
 # (lab/sre/_DRAFT_misc/rabbitmq.py); observability13 is built FROM it and takes a new version with it
-VERSION_monitoring13 := 1.52
 # observability13 1.43: Grafana, Loki, Alloy, otelcol and Jaeger for the observability lab
 # (lab/sre/_DRAFT_misc/observability.py), FROM monitoring13; 1.52: the same on monitoring13 1.52;
 # nothing is built FROM observability13
-VERSION_observability13 := 1.52
 # identity13 1.46: Samba as a file server, smbclient, cifs-utils, vsftpd, lftp, tftpd-hpa, tftp-hpa
 # and the iPXE boot files for the file services lab (lab/sre/_DRAFT_misc/file-services.py), and the
 # /etc/rc*.d links of its mail and AAA units kept (2026-12-23); 1.47: ppp, pppoe (pppoe-server),
 # kea-dhcp6-server, wide-dhcpv6-client and /etc/radiusclient for the ISP access lab
 # (lab/sre/_DRAFT_misc/isp-access.py); nothing is built FROM identity13
-VERSION_identity13 := 1.47
 # netdev13 1.48: tayga and clatd for the IPv6 transition lab (lab/sre/_DRAFT_misc/ipv6-transition.py);
 # nothing is built FROM netdev13
-VERSION_netdev13 := 1.48
 # mobile13 1.49: a new image, Open5GS (the 5G core functions), MongoDB and UERANSIM for the 5G core lab
 # (lab/sre/_DRAFT_misc/5g-core.py), FROM init13; amd64 only; nothing is built FROM mobile13
-VERSION_mobile13 := 1.49
 # ad13 1.50: a new image, Samba as an Active Directory domain controller, winbind, sssd, realmd and
 # mod_auth_gssapi for the Active Directory lab (lab/sre/_DRAFT_misc/samba-ad.py), FROM init13; nothing is
 # built FROM ad13
-VERSION_ad13 := 1.50
 
 IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 base12 init12
 
