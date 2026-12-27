@@ -3753,6 +3753,9 @@ msgstr "Niveaux d'indices pris, parmi ceux que propose le projet"
 msgid "The levels of hints the student has taken, of those the lab offers"
 msgstr "Les niveaux d'indices que l'étudiant a pris, parmi ceux que propose le projet"
 
+msgid "The levels of hints the student had taken when the evaluation ran"
+msgstr "Les niveaux d'indices que l'étudiant avait pris au moment de l'évaluation"
+
 msgid "Penalty with this hint: {cost}"
 msgstr "Pénalité avec cet indice : {cost}"
 

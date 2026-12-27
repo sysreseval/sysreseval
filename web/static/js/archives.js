@@ -6,7 +6,8 @@
 // Evaluations (GET /api/archives): newest first, one row per evaluation with its time (local
 // time), the student (login, name, group when a group source is configured), the lab, the pool
 // host, the start of the project, the grade, the mark, the errors / warnings counts, the number
-// of self-evaluations the student had run and the exam flag.  The form filters by student (a
+// of self-evaluations the student had run, the number of levels of hints the student had taken
+// (a lab with hints) and the exam flag.  The form filters by student (a
 // login prefix or a part of a name), group (exact), lab (a part of the name), host (exact), a
 // time window on the evaluation time and the exam flag, and chooses what to show: the last
 // evaluation of each project (the default), the last of each student (per lab) or every one.
@@ -18,7 +19,8 @@
 // Summary (GET /api/archives/summary): the lab summary of the Watch page for the evaluations
 // found by the same filters (a lab is required; the last evaluation of each student by default):
 // one block per lab, the matrix of the students and the elements, then the elements table
-// (watch_summary.js); a click on a matrix row opens the evaluation.  Without a lab the view
+// (watch_summary.js; its Hints column tells the levels taken when each evaluation ran); a click
+// on a matrix row opens the evaluation.  Without a lab the view
 // lists the labs of the archives (the suggestions of the Lab field), a click on one loads its
 // summary.
 //
@@ -50,7 +52,8 @@ import {renderSummaryTables} from './watch_summary.js';
 import {labKey} from './lab_key.js';
 import {createArchiveDialog, startOf} from './archive_detail.js';
 import {inExoScope} from './evaluation_rows.js';
-import {gradeWithoutHints, withoutHintsText, withoutHintsTitle} from './hints_model.js';
+import {gradeWithoutHints, withoutHintsText, withoutHintsTitle, evaluationHintsTaken, evaluationHintsText,
+        listHintsTaken} from './hints_model.js';
 import {refusedHosts, refusedText} from './re_evaluation_model.js';
 import {attachmentName, saveBlob} from './download.js';
 import {createMoodleDialog} from './moodle_dialog.js';
@@ -78,6 +81,10 @@ const groupsEnabled = table.dataset.groups === 'true';   // a group source is co
 // given without any hint (a lab whose hints cost points), so that the table of a site without
 // such a lab is the one of before.  null under a template without it.
 const withoutHintsHeader = document.getElementById('archives-without-hints');
+// The Hints column: shown while an evaluation of the page is of a lab that has hints (it tells
+// how many levels its student had taken, 0 included), so that the table of a site without such
+// a lab is the one of before.  null under a template without it.
+const hintsHeader = document.getElementById('archives-hints');
 // the portal has the archive files themselves ([archives] directory of web.toml): the dialog of
 // an evaluation offers their content
 const detail = createArchiveDialog({files: table.dataset.files === 'true'});
@@ -345,6 +352,10 @@ function renderRow(row) {
       : null,
     el('td', {class: 'num', title: _('errors / warnings')}, errorsText(row)),
     el('td', {class: 'num'}, row.auto_eval_count === null || row.auto_eval_count === undefined ? '' : String(row.auto_eval_count)),
+    // the levels of hints taken when the evaluation ran; blank for a lab without hints
+    hintsHeader
+      ? el('td', {class: 'num hints', hidden: hintsHeader.hidden}, evaluationHintsText(row))
+      : null,
     el('td', {}, row.exam ? _('Yes') : ''));
   tr.addEventListener('click', (event) => {
     if (event.target.closest('td.link, td.select')) {
@@ -367,8 +378,11 @@ function entryOf(row) {
     part: e.part || null, bonus: Boolean(e.bonus), grade: e.grade, max_grade: e.max_grade, grade_letter: e.grade_letter,
   }));
   const parts = (details.parts || []).map((p) => ({title: p.title, label: resolveText(p.description, language) || p.title}));
+  // the levels of hints taken when the evaluation ran, counted in its list (null: a lab without
+  // hints); an archive does not tell how many levels its lab offers
+  const taken = listHintsTaken(details.hints);
   return {id: row.id, owner: row.login, fullname: row.fullname, group: row.group, host: row.host,
-          running_lab_name: row.rln, elements, parts, row,
+          running_lab_name: row.rln, elements, parts, row, hints: taken === null ? null : {used: taken},
           last_eval: {grade: row.grade, max_grade: row.max_grade, mark: row.mark, maximum_mark: row.maximum_mark,
                       grade_without_hints: details.grade_without_hints, mark_without_hints: details.mark_without_hints,
                       archive: row.archive}};
@@ -391,7 +405,10 @@ function renderSummary() {
   for (const [lab, entries] of byLab) {
     summaryRoot.append(el('h2', {}, lab), el('p', {class: 'muted'}, format(_('{n} evaluation(s)'), {n: entries.length})));
     const tables = el('div', {class: 'watch-summary-tables'});
-    renderSummaryTables(tables, entries, {onRow: (entry) => detail.open(entry.row)});
+    renderSummaryTables(tables, entries, {
+      onRow: (entry) => detail.open(entry.row),
+      hintsTitle: _('The levels of hints the student had taken when the evaluation ran'),
+    });
     summaryRoot.append(tables);
   }
 }
@@ -445,6 +462,9 @@ function render() {
   clear(tbody);
   if (withoutHintsHeader) {
     withoutHintsHeader.hidden = !state.rows.some((row) => gradeWithoutHints(row) !== null);
+  }
+  if (hintsHeader) {
+    hintsHeader.hidden = !state.rows.some((row) => evaluationHintsTaken(row) !== null);
   }
   if (!state.rows.length) {
     tbody.append(el('tr', {}, el('td', {colspan: columnCount(), class: 'muted'}, _('No evaluation matches the filters.'))));

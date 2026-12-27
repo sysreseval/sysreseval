@@ -436,8 +436,9 @@ class TestTemplates:
         assert 'id="archives-older"' in html and 'id="archives-newer"' in html and 'id="archives-reset"' in html
         assert 'data-view="evaluations" aria-pressed="true"' in html and 'data-view="summary" aria-pressed="false"' in html
         assert '<div id="archives-summary" class="archives-summary" hidden>' in html
-        # (the Grade without hints header is there hidden: the page shows it when a row has the value)
-        assert len(re.findall(r'<th[ >]', html)) == 14 and 'colspan="13"' in html
+        # (the Grade without hints and Hints headers are there hidden: the page shows each when a
+        # row has the value)
+        assert len(re.findall(r'<th[ >]', html)) == 15 and 'colspan="13"' in html
         assert '<th hidden>Group</th>' in html and '<label hidden>Group' in html
         assert 'id="archives-notice" class="muted">' in html and 'not stored in a database' in html
         # the selection and its reports: the checkbox column, the bar (hidden without a database)
@@ -4345,7 +4346,8 @@ const {init, resolveText} = await import('./i18n.js');
 await init();
 const {hintsOf, hintsOfProject, hintButtonText, hintsNote, watchHintsText, watchHintsRank, hintEntries,
        hintsElsewhere, hintsElsewhereNote, gradeWithoutHints, withoutHintsText, withoutHintsTitle,
-       withoutHintsRank} = await import('./hints_model.js');
+       withoutHintsRank, evaluationHintsTaken, evaluationHintsText, listHintsTaken, summaryHints,
+       summaryHintsText, summaryHintsStats} = await import('./hints_model.js');
 
 const questions = [{hints: 2, hints_used: 1}, {hints: 1, hints_used: 0}, {}, {hints: 3, hints_used: 3}];
 const taken = [
@@ -4374,7 +4376,25 @@ const evaluations = [
   {grade_without_hints: NaN}, {grade_without_hints: Infinity}, {grade_without_hints: true}, {}, null, undefined, 'x', 7,
 ];
 const number = (value) => String(Math.round(value * 10) / 10);
+// what a row of the Archives page tells of the hints its student had taken (`hints_taken`, the
+// count the portal has the database make), and the lists of hints of the details of such rows
+const counted = [{hints_taken: 3}, {hints_taken: 0}, {hints_taken: null}, {}, {hints_taken: '3'}, {hints_taken: -1},
+                 {hints_taken: 2.5}, {hints_taken: true}, {hints_taken: NaN}, {hints_taken: Infinity}, {hints: [1, 2]},
+                 null, undefined, 'x', 7, [3]];
+const lists = [taken, taken.slice(0, 2), [], null, undefined, {}, 'x', 3, [null, 'x', {level: 1}]];
+// the hints of an entry of a lab summary: of a row of the Watch page, or the count of an archive
+const told = [{used: 2, levels: 5}, {used: 0, levels: 3}, {used: 9, levels: 3}, {levels: 3}, {used: -1, levels: 3},
+              {used: 3}, {used: 0}, {used: 1, levels: 0}, {used: 1, levels: '3'}, {used: '1'}, {used: 1.5}, {used: -1},
+              {}, null, undefined, 'x', 7, [1]];
 process.stdout.write(JSON.stringify({
+  counted: counted.map(evaluationHintsTaken),
+  countedText: counted.map(evaluationHintsText),
+  listed: lists.map(listHintsTaken),
+  summary: told.map(summaryHints),
+  summaryText: told.map(summaryHintsText),
+  summaryStats: [told, [{used: 2, levels: 5}, {used: 1, levels: 5}, null, {used: 0, levels: 4}],
+                 [{used: 3}, {used: 0}, null, {used: 1}], [{used: 0}], [null, undefined, {}], [], null, 'x']
+    .map(summaryHintsStats),
   without: evaluations.map(gradeWithoutHints),
   withoutText: evaluations.map((evaluation) => withoutHintsText(evaluation, number)),
   withoutTitle: evaluations.map((evaluation) => withoutHintsTitle(evaluation, number)),
@@ -4473,6 +4493,34 @@ class TestHints:
                                        'Mark without hints: 12.5', 'Mark without hints: 20 / 0', None, *nothing]
         # the column sorts on the share of the maximum; an evaluation that tells none comes last
         assert out['withoutRank'] == [0.75, 0.782, 0, 3, 6, 0.5, *['last'] * 11]
+
+    def test_the_hints_taken_of_an_evaluation(self, tmp_path, js):
+        """How many levels of hints a student had taken when an archived evaluation ran: the
+        count a row of the Archives page tells, a whole number from 0 (a lab with hints, none
+        taken), else nothing (a lab without hints, an older portal); the same number from the
+        list of the details; and what an entry of a lab summary says of its hints."""
+        out = self.run(tmp_path, js, 'en')
+        # a row of the table: the number as the portal gives it, never a text nor a part of one
+        assert out['counted'] == [3, 0, *[None] * 14]
+        assert out['countedText'] == ['3', '0', *[''] * 14]             # 0 is said, nothing is blank
+        # the list of an evaluation: as many as the dialog of the evaluation lists; no list, no number
+        assert out['listed'] == [3, 2, 0, None, None, None, None, None, 1]
+        # an entry of a summary: of the levels of the lab when it tells them (a running project),
+        # never more taken than there are; the levels taken alone otherwise (an archive)
+        nothing = [None] * 9
+        assert out['summary'] == [
+            {'taken': 2, 'levels': 5}, {'taken': 0, 'levels': 3}, {'taken': 3, 'levels': 3}, {'taken': 0, 'levels': 3},
+            {'taken': 0, 'levels': 3}, {'taken': 3, 'levels': 0}, {'taken': 0, 'levels': 0}, {'taken': 1, 'levels': 0},
+            {'taken': 1, 'levels': 0}, *nothing]
+        assert out['summaryText'] == ['2 / 5', '0 / 3', '3 / 3', '0 / 3', '0 / 3', '3', '0', '1', '1', *[''] * 9]
+        # the statistics of the column: the most levels a project is offered when the entries tell
+        # it, and the mean of the levels taken over the entries that tell their hints
+        stats = out['summaryStats']
+        assert stats[0]['max'] == 5 and stats[0]['average'] == pytest.approx(10 / 9)
+        assert stats[1] == {'max': 5, 'average': 1}                    # the entry without hints is not counted
+        assert stats[2]['max'] is None and stats[2]['average'] == pytest.approx(4 / 3)     # archives: no maximum
+        assert stats[3] == {'max': None, 'average': 0}
+        assert stats[4:] == [{'max': None, 'average': None}] * 4
 
     @pytest.mark.parametrize('lang, index', [('fr', 0), ('de', 1)])
     def test_the_grade_without_hints_in_the_language_of_the_page(self, tmp_path, js, lang, index):
@@ -4600,6 +4648,97 @@ class TestHints:
                 '"grade_without_hints"', '').replace("'grade_without_hints'", ''), name
         templates = {path.name for path in TEMPLATES.glob('*.html') if 'without hints' in path.read_text(encoding='utf-8')}
         assert templates == {'watch.html', 'archives.html'}
+
+    #: what the header of the Hints column says on the Archives page (the levels taken when the
+    #: evaluation ran) and on the Watch page (those taken now, of those the lab offers)
+    HINTS_TITLES = {
+        'The levels of hints the student had taken when the evaluation ran': (
+            "Les niveaux d'indices que l'étudiant avait pris au moment de l'évaluation",
+            'Die Hinweisstufen, die die oder der Studierende zum Zeitpunkt der Bewertung genutzt hatte'),
+        'The levels of hints the student has taken, of those the lab offers': (
+            "Les niveaux d'indices que l'étudiant a pris, parmi ceux que propose le projet",
+            'Die Hinweisstufen, die die oder der Studierende genutzt hat, von denen, die das Labor bietet'),
+    }
+
+    def test_the_archives_page_has_the_hints_column_only_when_an_evaluation_tells_its_hints(self):
+        """The Archives table has a *Hints* column between the self-evaluations and the exam
+        flag, where the Watch table has its own: hidden in the template, shown by the page
+        while a row tells how many levels its student had taken (a lab with hints, 0 included).
+        The summary of a lab has a last column *Hints* on the same condition, on both pages:
+        the levels taken when each evaluation ran (Archives), those taken now of those the lab
+        offers (Watch, from the rows of its table: the agents are asked nothing more)."""
+        html = render('archives.html', instructor=True, archives_database=True)
+        heads = re.findall(r'<th[^>]*>(.*?)</th>', html[:html.index('</thead>')], re.S)
+        at = heads.index('Hints')
+        assert heads[at - 1] == 'Self-evaluations' and heads[at + 1] == 'Exam' and heads.count('Hints') == 1
+        header = re.search(r'<th id="archives-hints"[^>]*>', html).group(0)
+        assert header.endswith(' hidden>')
+        assert 'title="The levels of hints the student had taken when the evaluation ran"' in header
+
+        archives = (JS / 'archives.js').read_text(encoding='utf-8')
+        assert "const hintsHeader = document.getElementById('archives-hints');" in archives
+        # shown as soon as one row of the page tells its hints; a template of before has no such
+        # header and no cell
+        assert re.search(r"if \(hintsHeader\) \{\s*hintsHeader\.hidden = "
+                         r"!state\.rows\.some\(\(row\) => evaluationHintsTaken\(row\) !== null\);\s*\}", archives)
+        assert re.search(r"hintsHeader\s*\? el\('td', \{class: 'num hints', hidden: hintsHeader\.hidden\}, "
+                         r"evaluationHintsText\(row\)\)\s*: null,", archives)
+        # the cell follows the one of the self-evaluations, as its header does
+        assert archives.index('String(row.auto_eval_count)),') < archives.index("class: 'num hints'") \
+            < archives.index("el('td', {}, row.exam ? _('Yes') : ''));")
+        # the header is set before the rows are drawn: a cell copies its `hidden`
+        assert archives.index('hintsHeader.hidden = ') < archives.index('tbody.append(renderRow(row));')
+        # the summary of a lab: the count of the list of each evaluation, nothing for a lab without hints
+        assert 'const taken = listHintsTaken(details.hints);' in archives
+        assert 'hints: taken === null ? null : {used: taken},' in archives
+        assert re.search(r"renderSummaryTables\(tables, entries, \{\s*onRow: \(entry\) => detail\.open\(entry\.row\),\s*"
+                         r"hintsTitle: _\('The levels of hints the student had taken when the evaluation ran'\),\s*\}\);",
+                         archives)
+
+        summary = (JS / 'watch_summary.js').read_text(encoding='utf-8')
+        assert "const withHints = entries.some((entry) => summaryHintsText(entry.hints) !== '');" in summary
+        assert summary.count('if (withHints) {') == 3
+        assert "head1.append(el('th', {rowspan: 2, class: 'hints', title: hintsTitle}, _('Hints')));" in summary
+        assert "tr.append(el('td', {class: 'num hints'}, summaryHintsText(entry.hints)));" in summary
+        # after the total without hints, in the head, in each row and in the three rows of statistics
+        for without, hints in (("_('Total without hints')", "_('Hints')"),
+                               ("class: 'num without-hints'", "class: 'num hints'"),
+                               ('totals.map(gradeWithoutHints)', 'summaryHintsStats(')):
+            assert summary.index(without) < summary.index(hints), hints
+        assert 'const stats = summaryHintsStats(entries.map((entry) => entry.hints));' in summary
+        assert "maxRow.append(el('td', {class: 'num'}, stats.max === null ? '' : String(stats.max)));" in summary
+        assert "avgRow.append(el('td', {class: 'num'}, avgText(stats.average)));" in summary
+        assert 'export function renderSummaryTables(container, entries, {onRow = null, hintsTitle = null} = {}) {' in summary
+        # the dialog of the Watch page: each project with the hints of its row of the table, and
+        # shown again when a student takes a hint (no archive changes then)
+        assert 'return entry ? {...entry, hints: watchHintsText(r.hints) ? r.hints : null} : null;' in summary
+        signature = summary[summary.index('function signatureOf(rows) {'):]
+        signature = signature[:signature.index('\n  }\n')]
+        assert '`:${watchHintsText(r.hints)}`' in signature and 'r.last_eval.archive' in signature
+        assert re.search(r"renderSummaryTables\(c\.body, entries, \{\s*hintsTitle: "
+                         r"_\('The levels of hints the student has taken, of those the lab offers'\),\s*\}\);", summary)
+        watch_html = render('watch.html', role='instructor')
+        assert 'title="The levels of hints the student has taken, of those the lab offers"' in re.search(
+            r'<th class="sortable" data-sort="hints"[^>]*>', watch_html).group(0)
+
+        # one definition of the count, in hints_model.js: no page reads the key of a row by itself,
+        # and no page of a student has it
+        users = {path.relative_to(JS).as_posix() for path in JS.rglob('*.js') if 'vendor' not in path.parts
+                 and 'hints_taken' in path.read_text(encoding='utf-8')}
+        assert users == {'hints_model.js'}
+        callers = {path.relative_to(JS).as_posix() for path in JS.rglob('*.js') if 'vendor' not in path.parts
+                   and re.search(r'\b(evaluationHints\w+|listHintsTaken|summaryHints\w*)\(', path.read_text(encoding='utf-8'))}
+        assert callers == {'hints_model.js', 'archives.js', 'watch_summary.js'}
+        assert not [path.name for path in TEMPLATES.glob('*.html') if 'archives-hints' in path.read_text(encoding='utf-8')
+                    and path.name != 'archives.html']
+
+    @pytest.mark.parametrize('lang, index', [('fr', 0), ('de', 1)])
+    def test_the_hints_column_in_the_language_of_the_page(self, lang, index):
+        import gettext
+        translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+        for msgid, texts in self.HINTS_TITLES.items():
+            assert translation.gettext(msgid) == texts[index], msgid
+        assert translation.gettext('Hints') == ('Indices', 'Hinweise')[index]
 
     def test_wiring(self):
         questions = (JS / 'tabs' / 'questions.js').read_text(encoding='utf-8')

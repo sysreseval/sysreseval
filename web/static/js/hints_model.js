@@ -85,6 +85,67 @@ export function watchHintsRank(hints) {
   return watchHintsText(hints) ? Math.min(count(hints.used), hints.levels) : -1;
 }
 
+// a number of levels taken as the API tells it: a whole number from 0, else null
+function taken(value) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null;
+}
+
+// How many levels of hints the student had taken when an archived evaluation ran: `hints_taken`
+// of a row of the Archives page (the portal counts the list of the archive).  null for the
+// evaluation of a lab without hints, and for a row that does not tell.  An archive lists the
+// hints taken and not how many its lab offers: there is no "of 5" here.
+export function evaluationHintsTaken(row) {
+  return row && typeof row === 'object' ? taken(row.hints_taken) : null;
+}
+
+// the text of its cell: "3", "0" for a lab with hints none of which was taken, '' when it tells none
+export function evaluationHintsText(row) {
+  const number = evaluationHintsTaken(row);
+  return number === null ? '' : String(number);
+}
+
+// The same number from the list of an archive (the details of a row: hintEntries below, so that
+// the number is the one of the rows the dialog of the evaluation lists); null for no list.
+export function listHintsTaken(hints) {
+  const entries = hintEntries(hints, () => '');
+  return entries === null ? null : entries.length;
+}
+
+// The hints of an entry of a lab summary: {used, levels} as a row of the Watch page tells them
+// (the levels taken now, of those the lab offers), or {used} alone (an archived evaluation: the
+// levels taken then).  {taken, levels} with levels 0 when the entry does not tell how many the
+// lab offers; null for an entry that tells nothing (a lab without hints).
+export function summaryHints(hints) {
+  if (!hints || typeof hints !== 'object') {
+    return null;
+  }
+  const levels = count(hints.levels);
+  const used = taken(hints.used);
+  if (levels) {
+    return {taken: Math.min(used === null ? 0 : used, levels), levels};
+  }
+  return used === null ? null : {taken: used, levels: 0};
+}
+
+// the text of its cell: "2 / 5", "3" when the levels of the lab are not known, '' for none
+export function summaryHintsText(hints) {
+  const told = summaryHints(hints);
+  if (told === null) {
+    return '';
+  }
+  return told.levels ? `${told.taken} / ${told.levels}` : String(told.taken);
+}
+
+// The statistics of that column over the hints of the entries of a summary: `max`, the most
+// levels a project is offered (null when no entry tells), and `average`, the mean of the levels
+// taken over the entries that tell their hints (null when none does).
+export function summaryHintsStats(list) {
+  const told = (Array.isArray(list) ? list : []).map(summaryHints).filter((hints) => hints !== null);
+  const levels = told.map((hints) => hints.levels).filter((number) => number > 0);
+  return {max: levels.length ? Math.max(...levels) : null,
+          average: told.length ? told.reduce((sum, hints) => sum + hints.taken, 0) / told.length : null};
+}
+
 // What an evaluation would have given without any hint: `grade_without_hints` and
 // `mark_without_hints` beside its `max_grade` and `maximum_mark` (the last evaluation of a row of
 // the Watch page, a row of the Archives page).  An evaluation tells them only when the hints of

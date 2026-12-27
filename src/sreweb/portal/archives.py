@@ -114,6 +114,10 @@ DETAIL_KEYS = ('elements', 'parts', 'errors', 'self_grade', 'self_max_grade', 's
                'adjusted_parameters')
 #: Those of them a page of the table shows: read out of the details by the statement of the page.
 WITHOUT_HINTS_KEYS = ('grade_without_hints', 'mark_without_hints')
+#: The key of a row of a page of the table that tells how many levels of hints the student had
+#: taken when the evaluation ran: the length of the ``hints`` list of its details, counted by the
+#: statement of the page (``None`` for a row without the list: a lab without hints).
+HINTS_TAKEN = 'hints_taken'
 #: The lab summary (the matrix of the students): the rows with their details, at most.
 MAX_SUMMARY_ROWS = 500
 #: ``GET /v1/archives``: archives asked per call, and calls per host and tick.
@@ -227,18 +231,25 @@ REMAINING_COLUMN = "JSON_VALUE(t.details, '$.exam_time_remaining') AS exam_time_
 #: The grade and the mark without hints of a row out of its details, for a page of the table;
 #: NULL for a row whose details have no such key.
 WITHOUT_HINTS_COLUMNS = ', '.join(f"JSON_VALUE(t.details, '$.{key}') AS {key}" for key in WITHOUT_HINTS_KEYS)
+#: How many hints a row lists in its details (``HINTS_TAKEN``), for a page of the table: the
+#: length of the list, NULL for a row whose details have no ``hints`` key.  The details hold what
+#: a host sent under that key, and ``JSON_LENGTH`` answers 1 for a scalar and the number of
+#: members of an object: only a list is counted (NULL for anything else, a JSON null included).
+#: MariaDB >= 10.2.3, MySQL >= 5.7: older than what ``JSON_VALUE`` asks.
+HINTS_TAKEN_COLUMN = ("CASE WHEN JSON_TYPE(JSON_EXTRACT(t.details, '$.hints')) = 'ARRAY' "
+                      "THEN JSON_LENGTH(t.details, '$.hints') END AS " + HINTS_TAKEN)
 #: The ids of the rows of a page, chosen from the columns alone (the filters and the order are
 #: added by ``build_archives_select``).
 SELECT_PAGE_IDS = "SELECT t.id FROM `{table}` t"
 #: A page of the table: its rows are chosen first (``{page}``, a ``SELECT_PAGE_IDS`` statement
-#: with its filters and its limit), then read with the two values of their details, ``limit +
+#: with its filters and its limit), then read with the values of their details, ``limit +
 #: 1`` rows at most.  One statement that both filters and names the details has the server read
 #: the details of every row it examines to find the page, not of the page alone: measured on
 #: MariaDB 11.8 with 15 000 rows whose details have 14 KiB, the 20 evaluations of one student
 #: (a filter no index serves) took 7 ms without the two values and 890 ms with them, 6 ms this
 #: way.  ``STRAIGHT_JOIN``: the page first, whatever the optimizer makes of the sizes; ``t``
 #: inside the parentheses is the table as the filters name it, another ``t`` than outside.
-SELECT_PAGE = (SELECT_ROWS.replace(" FROM `{table}` t", ", " + WITHOUT_HINTS_COLUMNS, 1)
+SELECT_PAGE = (SELECT_ROWS.replace(" FROM `{table}` t", ", " + WITHOUT_HINTS_COLUMNS + ", " + HINTS_TAKEN_COLUMN, 1)
                + " FROM ({page}) p STRAIGHT_JOIN `{table}` t ON t.id = p.id ORDER BY t.id DESC")
 CURSORS = "SELECT host, MAX(archive) AS archive FROM `{table}` GROUP BY host"
 #: A re-evaluation (``sre re-eval --update-web``) replaces the results of the row of its archive
@@ -387,9 +398,18 @@ def _json_number(value):
     return None if isinstance(value, bool) else _float(value)
 
 
+def _json_count(value):
+    """The count of a column the server computed (``HINTS_TAKEN_COLUMN``; an integer, which a
+    driver may also give as a text, as bytes or as a decimal): a whole number from 0, ``None``
+    for NULL and for anything else."""
+    number = _json_number(value)
+    return int(number) if number is not None and number >= 0 and number == int(number) else None
+
+
 def row_to_dict(names: list, row: tuple) -> dict:
     """A JSON-able row: ``ts`` as seconds since the epoch, ``group`` for the ``grp`` column,
-    ``exam`` a bool, ``details`` a dict when selected (``{}`` when unreadable)."""
+    ``exam`` a bool, ``details`` a dict when selected (``{}`` when unreadable); of a page of the
+    table, the two values without hints as numbers and ``hints_taken`` as a count, or ``None``."""
     data = dict(zip(names, row))
     ts = data.get('ts')
     if isinstance(ts, datetime):
@@ -403,6 +423,8 @@ def row_to_dict(names: list, row: tuple) -> dict:
     for key in WITHOUT_HINTS_KEYS:
         if key in data:
             data[key] = _json_number(data[key])
+    if HINTS_TAKEN in data:
+        data[HINTS_TAKEN] = _json_count(data[HINTS_TAKEN])
     if 'details' in data:
         details = data['details']
         if isinstance(details, (bytes, bytearray)):
@@ -806,8 +828,9 @@ def build_archives_where(table: str, filters: dict) -> tuple:
 def build_archives_select(table: str, filters: dict) -> tuple:
     """``(sql, params)`` of a page of the table: the rows of *filters* without their details,
     newest first, ``limit + 1`` of them (the extra one tells there are older rows), each with
-    its grade and mark without hints read out of the details (``WITHOUT_HINTS_COLUMNS``), which
-    the server reads for the rows of the page alone (``SELECT_PAGE``)."""
+    its grade and mark without hints read out of the details (``WITHOUT_HINTS_COLUMNS``) and
+    the number of hints they list (``HINTS_TAKEN_COLUMN``), which the server reads for the rows
+    of the page alone (``SELECT_PAGE``)."""
     parts, params = build_archives_where(table, filters)
     page = SELECT_PAGE_IDS.format(table=table)
     if parts:

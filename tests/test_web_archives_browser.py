@@ -281,9 +281,10 @@ class TestTheGradeWithoutHints:
                     'cells': [['7.5 / 10', 'Mark without hints: 15 / 20', True], ['', '', True],
                               ['10 / 10', 'Mark without hints: 20 / 20', True]],
                     'aligned': True, 'logins': ['bob', 'carol', 'dave']}
-                # the grade and the mark of the row are those after the hints, as before
+                # the grade and the mark of the row are those after the hints, as before (the last
+                # cell: the levels of hints taken, which this evaluation does not tell)
                 assert await page.evaluate(texts('#archives tbody tr:first-child td.num')) == \
-                    ['5.1 / 10', '10.2 / 20', '7.5 / 10', '2 / 1', '']
+                    ['5.1 / 10', '10.2 / 20', '7.5 / 10', '2 / 1', '', '']
                 # a row still opens its evaluation, whose table tells nothing more than before
                 await page.click('#archives tbody tr td.without-hints')
                 await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
@@ -331,6 +332,143 @@ class TestTheGradeWithoutHints:
                 await page.wait_for(count('#archives-summary table.matrix tfoot tr'), what="the matrix of the lab")
                 found = await page.evaluate(MATRIX)
                 assert found['head'] == ['Owner', 'Name', 'Part 1', 'Total', 'Mark'] and found['titles'] == []
+                assert all(len(row) == 5 for row in found['rows']) and [len(row) for row in found['stats']] == [4, 4, 4]
+                assert page.errors == []
+        P.run(go())
+
+
+#: the Hints column of the table: its header (shown or not, its text, its tooltip, the headers
+#: around it), the cell of each row (its text, whether it is drawn, its classes), whether every
+#: row has a cell per header, and whether the numbers of the column end where the header does
+HINTS_COLUMN = """(() => { const th = document.getElementById('archives-hints');
+  const heads = [...document.querySelectorAll('#archives thead th')], at = heads.indexOf(th);
+  const rows = [...document.querySelectorAll('#archives tbody tr')];
+  const drawn = (element) => getComputedStyle(element).display !== 'none';
+  return {shown: !th.hidden && drawn(th), header: th.textContent, title: th.title,
+          after: heads[at - 1].textContent, before: heads[at + 1].textContent,
+          cells: rows.map((tr) => [tr.children[at].textContent, drawn(tr.children[at]), tr.children[at].className]),
+          aligned: rows.every((tr) => tr.children.length === heads.length),
+          under: rows.every((tr) => Math.abs(tr.children[at].getBoundingClientRect().right
+                                             - th.getBoundingClientRect().right) < 1),
+          logins: rows.map((tr) => tr.children[2].textContent)}; })()"""
+#: the matrix of the summary of a lab with its Hints column: the first header row, the tooltip of
+#: the header of the column (null without it), the rows and the statistics rows
+HINTS_MATRIX = """(() => { const table = document.querySelector('#archives-summary table.matrix');
+  const cells = (tr) => [...tr.children].map((td) => td.textContent);
+  const th = table.querySelector('thead th.hints');
+  return {head: cells(table.querySelector('thead tr')), title: th ? th.title : null,
+          rows: [...table.querySelectorAll('tbody tr')].map(cells),
+          stats: [...table.querySelectorAll('tfoot tr')].map(cells)}; })()"""
+HINTS_TITLE = 'The levels of hints the student had taken when the evaluation ran'
+
+
+class TestTheHintsColumn:
+    """How many levels of hints the student had taken when each evaluation ran: a column of the
+    table, there only while a row of the page is of a lab with hints, and a column of the summary
+    of a lab.  The number is the length of the list the dialog of the evaluation shows."""
+
+    free = staticmethod(TestTheGradeWithoutHints.free)
+
+    def test_the_column_of_the_table(self, tmp_path):
+        async def go():
+            others = [self.free('carol', hints=[]), self.free('dave'), self.free('erin', hints=TAKEN[:1])]
+            async with browser_of(tmp_path, raw=archive(hints=TAKEN), more=others) as (_path, browser, url):
+                page = await browser.page(f'{url}/archives')
+                await page.wait_for(f"{count('#archives tbody tr')} === 4", what="the four rows")
+                found = await page.evaluate(HINTS_COLUMN)
+                assert found == {
+                    'shown': True, 'header': 'Hints', 'title': HINTS_TITLE, 'after': 'Self-evaluations', 'before': 'Exam',
+                    # the levels taken; 0 for a lab with hints none of which was taken; nothing for
+                    # a lab without hints
+                    'cells': [['3', True, 'num hints'], ['0', True, 'num hints'], ['', True, 'num hints'],
+                              ['1', True, 'num hints']],
+                    'aligned': True, 'under': True, 'logins': ['bob', 'carol', 'dave', 'erin']}
+                # the other numbers of the row are those of before
+                assert await page.evaluate(texts('#archives tbody tr:first-child td.num')) == \
+                    ['1 / 2', '10 / 20', '', '2 / 1', '', '3']
+                # the cell opens the evaluation as the others do: the hints it counts are listed there
+                await page.click('#archives tbody tr td.hints')
+                await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
+                box = await page.evaluate(HINTS_BOX)
+                assert box['shown'] is True and len(box['rows']) == 3
+                assert page.errors == []
+        P.run(go())
+
+    def test_no_column_while_no_evaluation_of_the_page_tells_its_hints(self, tmp_path):
+        """The table of a site whose labs have no hints is the one of before."""
+        async def go():
+            async with browser_of(tmp_path, more=[self.free('carol')]) as (_path, browser, url):
+                page = await browser.page(f'{url}/archives')
+                await page.wait_for(f"{count('#archives tbody tr')} === 2", what="the two rows")
+                found = await page.evaluate(HINTS_COLUMN)
+                assert found['shown'] is False and found['aligned'] is True
+                assert found['cells'] == [['', False, 'num hints'], ['', False, 'num hints']]
+                shown = "[...document.querySelectorAll('#archives thead th')].filter((th) => getComputedStyle(th).display !== 'none')"
+                assert await page.evaluate(f"{shown}.map((th) => th.textContent.trim())") == [
+                    '', 'Time', 'Login', 'Name', 'Group', 'Lab', 'Host', 'Project start', 'Grade', 'Mark', 'Errors',
+                    'Self-evaluations', 'Exam']
+                assert page.errors == []
+        P.run(go())
+
+    def test_the_column_beside_the_grade_without_hints(self, tmp_path):
+        """A lab whose hints cost points has both columns, each at its place."""
+        async def go():
+            costly = {**TestTheGradeWithoutHints.COSTLY, 'hints': TAKEN[:2]}
+            async with browser_of(tmp_path, raw=archive(**costly), more=[self.free('carol')]) as (_path, browser, url):
+                page = await browser.page(f'{url}/archives')
+                await page.wait_for(f"{count('#archives tbody tr')} === 2", what="the two rows")
+                found = await page.evaluate(HINTS_COLUMN)
+                assert found['shown'] is True and found['aligned'] is True and found['under'] is True
+                assert [cell[0] for cell in found['cells']] == ['2', '']
+                assert (await page.evaluate(WITHOUT_HINTS))['cells'][0][0] == '7.5 / 10'
+                assert await page.evaluate(texts('#archives tbody tr:first-child td.num')) == \
+                    ['5.1 / 10', '10.2 / 20', '7.5 / 10', '2 / 1', '', '2']
+                assert page.errors == []
+        P.run(go())
+
+    def test_the_summary_of_the_lab(self, tmp_path):
+        async def go():
+            others = [self.free('carol', hints=[]), self.free('dave')]
+            async with browser_of(tmp_path, raw=archive(hints=TAKEN), more=others) as (_path, browser, url):
+                page = await browser.page(f'{url}/archives?view=summary&lab=sre%2Fdhcp.py')
+                await page.wait_for(count('#archives-summary table.matrix tfoot tr'), what="the matrix of the lab")
+                found = await page.evaluate(HINTS_MATRIX)
+                assert found['head'] == ['Owner', 'Name', 'Part 1', 'Total', 'Mark', 'Hints'] and found['title'] == HINTS_TITLE
+                assert [row[0] for row in found['rows']] == ['bob', 'carol', 'dave']
+                # the levels taken when each evaluation ran; nothing for the one that tells no hints
+                assert [row[-3:] for row in found['rows']] == [['1 / 2', '10 / 20', '3'], ['1 / 2', '10 / 20', '0'],
+                                                               ['1 / 2', '10 / 20', '']]
+                # no maximum (an archive does not tell how many levels its lab offers); the average
+                # over the evaluations that tell their hints; no success count
+                assert [row[-3:] for row in found['stats']] == [['2', '20', ''], ['1', '10', '1.5'], ['', '', '']]
+                # a row still opens its evaluation
+                await page.click('#archives-summary table.matrix tbody tr td.hints')
+                await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
+                assert len((await page.evaluate(HINTS_BOX))['rows']) == 3
+                assert page.errors == []
+        P.run(go())
+
+    def test_the_summary_beside_the_total_without_hints(self, tmp_path):
+        async def go():
+            costly = {**TestTheGradeWithoutHints.COSTLY, 'hints': TAKEN[:2]}
+            async with browser_of(tmp_path, raw=archive(**costly), more=[self.free('carol', hints=[])]) as (_p, browser, url):
+                page = await browser.page(f'{url}/archives?view=summary&lab=sre%2Fdhcp.py')
+                await page.wait_for(count('#archives-summary table.matrix tfoot tr'), what="the matrix of the lab")
+                found = await page.evaluate(HINTS_MATRIX)
+                assert found['head'] == ['Owner', 'Name', 'Part 1', 'Total', 'Mark', 'Total without hints', 'Hints']
+                assert [row[-2:] for row in found['rows']] == [['7.5 / 10', '2'], ['', '0']]
+                assert [row[-2:] for row in found['stats']] == [['10', ''], ['7.5', '1'], ['', '']]
+                assert all(len(row) == len(found['rows'][0]) - 1 for row in found['stats'])
+                assert page.errors == []
+        P.run(go())
+
+    def test_no_column_in_the_summary_of_a_lab_without_hints(self, tmp_path):
+        async def go():
+            async with browser_of(tmp_path, more=[self.free('carol')]) as (_path, browser, url):
+                page = await browser.page(f'{url}/archives?view=summary&lab=sre%2Fdhcp.py')
+                await page.wait_for(count('#archives-summary table.matrix tfoot tr'), what="the matrix of the lab")
+                found = await page.evaluate(HINTS_MATRIX)
+                assert found['head'] == ['Owner', 'Name', 'Part 1', 'Total', 'Mark'] and found['title'] is None
                 assert all(len(row) == 5 for row in found['rows']) and [len(row) for row in found['stats']] == [4, 4, 4]
                 assert page.errors == []
         P.run(go())

@@ -3938,6 +3938,9 @@ msgstr "Genutzte Hinweisstufen, von denen, die das Labor bietet"
 msgid "The levels of hints the student has taken, of those the lab offers"
 msgstr "Die Hinweisstufen, die die oder der Studierende genutzt hat, von denen, die das Labor bietet"
 
+msgid "The levels of hints the student had taken when the evaluation ran"
+msgstr "Die Hinweisstufen, die die oder der Studierende zum Zeitpunkt der Bewertung genutzt hatte"
+
 msgid "Penalty with this hint: {cost}"
 msgstr "Abzug mit diesem Hinweis: {cost}"
 

@@ -521,6 +521,89 @@ class TestLiveArchives:
         assert told(page(show='all')) == {**expected, names[0]: (None, None)}
         sink.close()
 
+    def test_the_hints_taken_of_a_page(self, cfg, archives_cfg):
+        """The page of the Archives table on a real server: how many levels of hints the student
+        of a row had taken is the length of the ``hints`` list of its details, counted by the
+        server: a whole number for a list (0 for an empty one: a lab with hints, none taken),
+        nothing without the key (a lab without hints) and for anything that is no list, which a
+        server would count as 1; the same under every filter, in the cursor pages and beside
+        large details; a re-evaluation replaces it."""
+        from sreweb.portal.archives import (ArchiveDatabase, row_of_record, table_spec, parse_archive_filters,
+                                            UPDATE_REPLACED)
+        from test_web_archives import record, RLN, HINTS_TAKEN
+        bob = '20261025100000@@@sre@dhcp.py@@@bob'
+        carol = '20261025100000@@@other.py@@@carol'
+        names = [f'202610251001{i:02d}_{rln}.zst' for i, rln in enumerate((RLN, RLN, bob, carol, carol, bob, bob, carol, RLN))]
+        large = [{'key': f'element {i}', 'title': {'en': 'x' * 400, 'fr': 'y' * 400}, 'description': 'z' * 400,
+                  'grade': 1.0, 'max_grade': 2.0, 'grade_letter': None, 'part': None, 'bonus': False, 'scope': 3}
+                 for i in range(500)]
+        given = dict(HINTS_TAKEN[1], level=3, levels=3, **{'from': '20261025090000@@@sre@dhcp.py@@@alice'})
+        of_bob = {'running_lab_name': bob, 'login': 'bob', 'fullname': 'Bob B', 'group': 'INFO2'}
+        of_carol = {'running_lab_name': carol, 'lab': 'other.py', 'login': 'carol', 'fullname': 'Carol C', 'group': ''}
+        told_by_hosts = [
+            ({}, [*HINTS_TAKEN, given], 3),                    # two levels, and one taken in another project
+            ({}, [], 0),                                       # a lab with hints, none taken
+            (of_bob, 'no key', None),                          # a lab without hints
+            (of_carol, None, None),                            # what a host should never send
+            (of_carol, 'two', None), (of_bob, 2, None), (of_bob, True, None),
+            (of_carol, {'question': 'q1', 'level': 1}, None),
+            ({'elements': large}, HINTS_TAKEN[:1], 1),         # beside details of 600 kB
+        ]
+        records = [record(archive=name, eval_date=f'2026-10-25T10:01:{i:02d}+02:00',
+                          **over, **({} if hints == 'no key' else {'hints': hints}))
+                   for i, (name, (over, hints, _)) in enumerate(zip(names, told_by_hosts))]
+        expected = {name: count for name, (_, _, count) in zip(names, told_by_hosts)}
+        connect, transient = connector(cfg)
+        sink = DatabaseSink(cfg, connect=connect, transient=transient, spec=table_spec(archives_cfg))
+        sink.start()
+        for r in records:
+            sink.put_row(row_of_record('a01', r))
+        assert sink.flush(10), sink.status()
+        db = ArchiveDatabase(archives_cfg.table, connect=connect)
+
+        def page(**query) -> list:
+            return db.query_sync(parse_archive_filters({k: str(v) for k, v in query.items()}))['rows']
+
+        def told(rows) -> dict:
+            return {r['archive']: r['hints_taken'] for r in rows}
+
+        every = page(show='all')
+        assert told(every) == expected
+        assert [r['id'] for r in every] == sorted((r['id'] for r in every), reverse=True)      # newest first, as before
+        assert all(type(value) is int for value in told(every).values() if value is not None)
+        assert all('details' not in r and 'hints' not in r for r in every)
+        # the same under every filter of the page, and in its cursor pages
+        for query in ({}, {'show': 'student'}, {'lab': 'dhcp', 'show': 'all'}, {'student': 'ali', 'show': 'all'},
+                      {'group': 'INFO2', 'show': 'all'}, {'host': 'a01', 'exam': 0, 'show': 'all'}):
+            rows = page(**query)
+            assert rows and told(rows) == {name: expected[name] for name in told(rows)}, query
+        assert told(page(student='ali', show='all')) == {names[0]: 3, names[1]: 0, names[8]: 1}
+        seen, order, before = {}, [], None
+        while True:
+            answer = db.query_sync(parse_archive_filters({'show': 'all', 'limit': '4',
+                                                          **({'before': str(before)} if before else {})}))
+            seen.update(told(answer['rows']))
+            order.append([r['id'] for r in answer['rows']])
+            if not answer['more']:
+                break
+            before = answer['rows'][-1]['id']
+        assert seen == expected
+        assert [len(ids) for ids in order] == [4, 4, 1] and sum(order, []) == [r['id'] for r in every]
+        # the other readers are those of before: the list is a detail of the row, kept as it came
+        ids = {r['archive']: r['id'] for r in every}
+        full = db.get_sync(ids[names[0]])
+        assert 'hints_taken' not in full and full['details']['hints'] == [*HINTS_TAKEN, given]
+        assert db.get_sync(ids[names[1]])['details']['hints'] == [] and 'hints' not in db.get_sync(ids[names[2]])['details']
+        assert len(db.get_sync(ids[names[8]])['details']['elements']) == 500
+        # a re-evaluation writes the list of its archive back; then a lab that no longer has hints
+        again = record(archive=names[0], grade=1.5, hints=HINTS_TAKEN)
+        assert db.apply_updates_sync([again], host='a01') == {names[0]: UPDATE_REPLACED}
+        assert told(page(show='all')) == {**expected, names[0]: 2}
+        without = record(archive=names[0], grade=2.5)
+        assert db.apply_updates_sync([without], host='a01') == {names[0]: UPDATE_REPLACED}
+        assert told(page(show='all')) == {**expected, names[0]: None}
+        sink.close()
+
     def test_upgrade_of_a_table_created_before_canonical_lab(self, cfg, archives_cfg, caplog):
         """A table of a release before the canonical_lab column, with a row of that release: the
         sink probes the columns, keeps its row and warns once (nothing dropped); the ALTER TABLE

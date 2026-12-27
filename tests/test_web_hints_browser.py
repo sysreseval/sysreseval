@@ -533,6 +533,66 @@ class TestInstructors:
                 assert watch.errors == []
         run(go())
 
+    def test_the_summary_of_the_lab_tells_the_hints_of_each_project(self, tmp_path):
+        """The summary of a lab on the Watch page has a last column *Hints*: the levels the
+        student of each project has taken now, of those the lab offers, as the table of the page
+        tells them (no evaluation tells them: a hint taken while the dialog is open is shown at
+        the next poll, without a new evaluation), the levels of the lab as its maximum, the
+        average over the projects."""
+        async def go():
+            async with browsing(tmp_path, ALICE, BOB, PROF, web=EVALUATED_AT_WILL,
+                                host_over={'max_projects': 6}) as (h, browser, proxies):
+                rln = await T.start_project(h, ALICE)
+                base = f'/api/projects/a01/{quote(rln, safe="")}'
+                assert (await h.client.post(f'{base}/eval', headers={**PROF, **P.CSRF})).status == 200
+                watch = await browser.page(f"{proxies['prof'].url}/watch")
+                await watch.wait_for(f"(({WATCH_HINTS}) || {{cells: []}}).cells.length === 1", what="the project")
+                assert await watch.evaluate("document.querySelector('#watch th[data-sort=\"hints\"]').title") == TAKEN_NOW
+                await watch.click('#watch tbody tr[data-rln] td.lab')
+                summary = await watch.wait_for(SUMMARY, timeout=20, what="the summary of the lab")
+                assert summary['head'][:2] == ['Owner', 'Name'] and summary['head'][-3:] == ['Total', 'Mark', 'Hints']
+                assert summary['hints'] == TAKEN_NOW and summary['tips'] == []
+                assert [row[-3:] for row in summary['rows']] == [['4.5 / 5', '18 / 20', '0 / 3']]
+                # the levels of the lab, the average of those taken, no success count
+                assert [row[-3:] for row in summary['stats']] == [['5', '20', '3'], ['4.5', '18', '0'], ['', '', '']]
+                assert all(len(row) == len(summary['rows'][0]) - 1 for row in summary['stats'])
+                # the student takes a hint, nobody evaluates: the open dialog follows the table
+                resp = await h.client.post(f'{base}/hints', json={'question': P.TEXT_HASH, 'level': 1},
+                                           headers={**ALICE, **P.CSRF})
+                assert resp.status == 200, await resp.text()
+                summary = await watch.wait_for(f"((({SUMMARY}) || {{rows: [[]]}}).rows[0].slice(-1)[0] === '1 / 3') && {SUMMARY}",
+                                               timeout=20, what="the hint taken, in the open summary")
+                assert [row[-3:] for row in summary['rows']] == [['4.5 / 5', '18 / 20', '1 / 3']]
+                assert [row[-1] for row in summary['stats']] == ['3', '1', '']
+                assert (await watch.evaluate(WATCH_HINTS))['cells'] == [{'owner': 'alice', 'text': '1 / 3', 'shown': True}]
+                # a second project, never evaluated: its hints are told all the same, and count
+                # in the average
+                await another_second(rln)
+                await T.start_project(h, BOB)
+                summary = await watch.wait_for(f"((({SUMMARY}) || {{rows: []}}).rows.length === 2) && {SUMMARY}",
+                                               timeout=20, what="the second project in the open summary")
+                rows = {row[0]: row for row in summary['rows']}
+                assert rows['alice'][-3:] == ['4.5 / 5', '18 / 20', '1 / 3'] and rows['bob'][-3:] == ['', '', '0 / 3']
+                assert [row[-1] for row in summary['stats']] == ['3', '0.5', '']
+                assert watch.errors == []
+        run(go())
+
+    def test_no_column_in_the_summary_of_a_lab_without_hints(self, tmp_path):
+        async def go():
+            async with browsing(tmp_path, ALICE, PROF, mock_env={'MOCK_HINTS': ''}) as (h, browser, proxies):
+                rln = await T.start_project(h, ALICE)
+                assert (await h.client.post(f'/api/projects/a01/{quote(rln, safe="")}/eval',
+                                            headers={**PROF, **P.CSRF})).status == 200
+                watch = await browser.page(f"{proxies['prof'].url}/watch")
+                await watch.wait_for(f"(({WATCH_HINTS}) || {{cells: []}}).cells.length === 1", what="the project")
+                await watch.click('#watch tbody tr[data-rln] td.lab')
+                summary = await watch.wait_for(SUMMARY, timeout=20, what="the summary of the lab")
+                assert summary['head'][:2] == ['Owner', 'Name'] and summary['head'][-2:] == ['Total', 'Mark']
+                assert summary['hints'] is None and 'Hints' not in summary['head']
+                assert len(summary['stats'][0]) == len(summary['rows'][0]) - 1
+                assert watch.errors == []
+        run(go())
+
     def test_no_column_on_the_watch_page_without_a_lab_that_has_hints(self, tmp_path):
         async def go():
             async with browsing(tmp_path, ALICE, PROF, mock_env={'MOCK_HINTS': ''}) as (h, browser, proxies):
@@ -616,7 +676,10 @@ SUMMARY = """(() => { const table = document.querySelector('dialog.watch-summary
   const cells = (tr) => [...tr.children].map((td) => td.textContent);
   return {head: cells(table.querySelector('thead tr')), rows: [...table.querySelectorAll('tbody tr')].map(cells),
           stats: [...table.querySelectorAll('tfoot tr')].map(cells),
-          tips: [...table.querySelectorAll('tbody td.without-hints')].map((td) => td.title)}; })()"""
+          tips: [...table.querySelectorAll('tbody td.without-hints')].map((td) => td.title),
+          hints: (table.querySelector('thead th.hints') || {title: null}).title}; })()"""
+#: the tooltip of the header of the Hints column, in the table of the Watch page and in the summary
+TAKEN_NOW = 'The levels of hints the student has taken, of those the lab offers'
 BOB = P.who('bob', 'Bob B', group='INFO1')
 EVALUATED_AT_WILL = {'limits': {'start_interval': 0, 'eval_interval': 0}}
 OWN_AND_THEIRS = ("-{own}% of the points of this question in a self-evaluation, "
@@ -738,14 +801,18 @@ class TestHintsThatCostPoints:
                     found = await watch.evaluate(WATCH_WITHOUT_HINTS)
                     assert found['shown'] is True and found['aligned'] is True
                     assert [(row['owner'], row['shown']) for row in found['rows']] == [(owner, True) for owner in owners]
-                # the summary of the lab: one more column after the mark
+                # the summary of the lab: one more column after the mark, then the hints of each
+                # project (the lab has three levels: alice took two, bob none)
                 await watch.click('#watch tbody tr[data-rln] td.lab')
                 summary = await watch.wait_for(SUMMARY, timeout=20, what="the summary of the lab")
-                assert summary['head'][:2] == ['Owner', 'Name'] and summary['head'][-3:] == ['Total', 'Mark', 'Total without hints']
+                assert summary['head'][:2] == ['Owner', 'Name']
+                assert summary['head'][-4:] == ['Total', 'Mark', 'Total without hints', 'Hints']
                 rows = {row[0]: row for row in summary['rows']}
-                assert rows['alice'][-3:] == ['3.5 / 5', '14 / 20', '4.5 / 5'] and rows['bob'][-3:] == ['', '', '']
+                assert rows['alice'][-4:] == ['3.5 / 5', '14 / 20', '4.5 / 5', '2 / 3']
+                assert rows['bob'][-4:] == ['', '', '', '0 / 3']
                 assert sorted(summary['tips']) == ['', 'Mark without hints: 18 / 20']
-                assert [row[-3:] for row in summary['stats']] == [['5', '20', '5'], ['3.5', '14', '4.5'], ['', '', '']]
+                assert [row[-4:] for row in summary['stats']] == [['5', '20', '5', '3'], ['3.5', '14', '4.5', '1'],
+                                                                  ['', '', '', '']]
                 assert watch.errors == []
         run(go())
 
@@ -769,8 +836,10 @@ class TestHintsThatCostPoints:
                                            'shown': False}]}
                 await watch.click('#watch tbody tr[data-rln] td.lab')
                 summary = await watch.wait_for(SUMMARY, timeout=20, what="the summary of the lab")
-                assert summary['head'][-2:] == ['Total', 'Mark'] and summary['tips'] == []
-                assert summary['rows'][0][-2:] == ['4.5 / 5', '18 / 20'] and len(summary['stats'][0]) == len(summary['rows'][0]) - 1
+                # (the lab has hints: its summary tells those the student has taken, and no more)
+                assert summary['head'][-3:] == ['Total', 'Mark', 'Hints'] and summary['tips'] == []
+                assert summary['rows'][0][-3:] == ['4.5 / 5', '18 / 20', '1 / 3']
+                assert len(summary['stats'][0]) == len(summary['rows'][0]) - 1
                 assert watch.errors == []
         run(go())
 

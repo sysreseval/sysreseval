@@ -87,13 +87,23 @@ def page_choice(sql: str) -> str:
     return rest[:-len(PAGE_TAIL)]
 
 
+def hints_counted(details: str):
+    """What ``HINTS_TAKEN_COLUMN`` answers on the server: the length of the ``hints`` list of the
+    details, NULL without the key and for anything that is no list (a JSON null, a scalar, an
+    object)."""
+    value = json.loads(details).get('hints')
+    return len(value) if isinstance(value, list) else None
+
+
 def page_of(rows, sql: str = None) -> tuple:
     """``(names, rows)`` the server answers a statement that reads no details but through
-    ``JSON_VALUE`` (*sql*; the statement of a page of the table by default), for the full
-    *rows* (``(id, *COLUMNS)``)."""
+    ``JSON_VALUE`` and the count of the hints (*sql*; the statement of a page of the table by
+    default), for the full *rows* (``(id, *COLUMNS)``)."""
     keys = list(R.WITHOUT_HINTS_KEYS) if sql is None else json_values(sql)
-    return (['id', *R.COLUMNS[:-1], *keys],
-            [(*row[:-1], *(json_value(row[-1], key) for key in keys)) for row in rows])
+    counted = [R.HINTS_TAKEN] if sql is None or R.HINTS_TAKEN_COLUMN in sql else []
+    return (['id', *R.COLUMNS[:-1], *keys, *counted],
+            [(*row[:-1], *(json_value(row[-1], key) for key in keys), *(hints_counted(row[-1]) for _ in counted))
+             for row in rows])
 
 
 class TestRows:
@@ -354,7 +364,9 @@ class TestReports:
         sql, params = R.build_archives_select('archives', R.parse_archive_filters({}))
         assert sql == ("SELECT " + ', '.join(f't.{column}' for column in ('id', *R.COLUMNS[:-1]))
                        + ", JSON_VALUE(t.details, '$.grade_without_hints') AS grade_without_hints, "
-                       "JSON_VALUE(t.details, '$.mark_without_hints') AS mark_without_hints "
+                       "JSON_VALUE(t.details, '$.mark_without_hints') AS mark_without_hints, "
+                       "CASE WHEN JSON_TYPE(JSON_EXTRACT(t.details, '$.hints')) = 'ARRAY' "
+                       "THEN JSON_LENGTH(t.details, '$.hints') END AS hints_taken "
                        "FROM (SELECT t.id FROM `archives` t "
                        "WHERE NOT EXISTS (SELECT 1 FROM `archives` t2 WHERE t2.rln = t.rln AND t2.id > t.id) "
                        "ORDER BY t.id DESC LIMIT %s) p STRAIGHT_JOIN `archives` t ON t.id = p.id ORDER BY t.id DESC")
@@ -385,6 +397,50 @@ class TestReports:
         # the rows of the other statements have no such key
         assert not set(WITHOUT_HINTS) & set(R.row_to_dict(['id', *R.COLUMNS[:-1]], rows[0][:-1]))
 
+    def test_a_page_of_the_table_counts_the_hints_of_each_row(self):
+        """The page of the Archives table shows how many levels of hints the student had taken
+        when each evaluation ran: the server counts the ``hints`` list of the details, which it
+        does not send.  A list is counted, an empty one included (a lab with hints, none
+        taken); a row without the key tells nothing (a lab without hints), and neither does a
+        row whose details hold anything else under that name: the details keep what a host
+        sent, and the length the server gives a scalar is 1."""
+        assert R.HINTS_TAKEN == 'hints_taken'
+        assert R.HINTS_TAKEN_COLUMN == ("CASE WHEN JSON_TYPE(JSON_EXTRACT(t.details, '$.hints')) = 'ARRAY' "
+                                        "THEN JSON_LENGTH(t.details, '$.hints') END AS hints_taken")
+        sql, _ = R.build_archives_select('archives', R.parse_archive_filters({'student': 'al', 'show': 'all'}))
+        # read from the rows of the page, once: no filter nor limit follows it
+        assert sql.count(R.HINTS_TAKEN_COLUMN) == 1 and R.HINTS_TAKEN_COLUMN not in page_choice(sql)
+        assert 'hints' not in page_choice(sql) and ', t.details' not in sql
+        others = [R.SELECT_ROWS, R.SELECT_FULL, R.build_summary_select('archives', R.parse_archive_filters({'lab': 'x'}))[0],
+                  R.build_report_select('archives', [5], all_evaluations=True, limit=10)[0],
+                  R.build_light_report_select('archives', [5], limit=10, remaining_time=True)[0],
+                  R.build_details_select('archives', [5])[0]]
+        assert not any('hints' in other or 'JSON_LENGTH' in other for other in others)
+        # through the reader, on a server that answers as the real one
+        told = [HINTS_TAKEN, [], HINTS_TAKEN[:1], None, 'two', 2, 2.5, True, {'question': 'q1', 'level': 1}]
+        rows = [(9, *R.row_of_record('a01', record())),                    # a lab without hints: no key
+                *((10 + i, *R.row_of_record('a01', record(archive=f'archive {i}', hints=hints)))
+                  for i, hints in enumerate(told))]
+        assert [json.loads(row[-1]).get('hints', 'no key') for row in rows] == ['no key', *told]     # kept as sent
+        statements = []
+        page = R.ArchiveDatabase('archives', connect=lambda: _Rows(rows, statements)).query_sync(
+            R.parse_archive_filters({'show': 'all'}))
+        assert len(statements) == 1 and R.HINTS_TAKEN_COLUMN in statements[0][0]
+        assert [(r['id'], r['hints_taken']) for r in page['rows']] == [
+            (9, None), (10, 2), (11, 0), (12, 1), (13, None), (14, None), (15, None), (16, None), (17, None), (18, None)]
+        assert all('details' not in r and 'hints' not in r for r in page['rows'])
+        assert all(type(r['hints_taken']) is int for r in page['rows'] if r['hints_taken'] is not None)
+        # what a driver may answer for such a column
+        from decimal import Decimal
+        for answered, number in ((3, 3), ('3', 3), (b'3', 3), (Decimal('3'), 3), (3.0, 3), (0, 0), ('0', 0),
+                                 (None, None), (-1, None), ('-1', None), (2.5, None), ('2.5', None), ('x', None),
+                                 ('', None), (True, None), (False, None), ('nan', None), ('inf', None), (b'\xff', None)):
+            row = R.row_to_dict(['hints_taken'], (answered,))
+            assert row['hints_taken'] == number and type(row['hints_taken']) is type(number), answered
+        # the rows of the other statements have no such key
+        assert 'hints_taken' not in R.row_to_dict(['id', *R.COLUMNS[:-1]], rows[0][:-1])
+        assert 'hints_taken' not in R.row_to_dict(['id', *R.COLUMNS], rows[1])
+
     @pytest.mark.parametrize('query', [
         {}, {'show': 'all'}, {'show': 'student'}, {'student': 'al'}, {'lab': 'dhcp', 'show': 'all'},
         {'student': 'al', 'group': 'INFO1', 'lab': 'dhcp', 'host': 'a01', 'since': '1761400000', 'until': '1761500000',
@@ -407,6 +463,7 @@ class TestReports:
         outside = sql.replace(choice, '')
         assert sql.count('%s') == choice.count('%s') == len(params)
         assert 'WHERE' not in outside and 'LIMIT' not in outside and outside.count('JSON_VALUE(t.details, ') == 2
+        assert outside.count(R.HINTS_TAKEN_COLUMN) == 1            # the count of the hints: of these rows too
         assert outside.endswith(' FROM () p STRAIGHT_JOIN `archives` t ON t.id = p.id ORDER BY t.id DESC')
         # through the reader: the limit of the choice is the one of the page
         rows = [(9 - i, *R.row_of_record('a01', record(archive=f'archive {i}', grade_without_hints=float(i))))

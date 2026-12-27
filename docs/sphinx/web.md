@@ -3263,7 +3263,9 @@ What an instructor gets:
   are one lab): a matrix with one row per project and one column
   per grade element (numbered, the element as the tooltip of the number, the parts as a header
   row; a cell is the grade, or the OK / MEH / FAIL letter, coloured like the evaluation table;
-  Total and Mark last; a project never evaluated says so), the rows *Max*, *Average* and
+  Total and Mark last, then, for a lab with hints, a **Hints** column: the levels the student of
+  each project has taken, of those the lab offers, as the column of the table tells them now; a
+  project never evaluated says so), the rows *Max*, *Average* and
   *Success* (how many of the evaluated projects got the full grade) below it, then the table of
   the elements with their maximum, minimum, average and distribution of the grades (`1.5(2)
   3(7)`), a subtotal row per part, as the lab summary of `sre watch`. The elements of the
@@ -3273,7 +3275,8 @@ What an instructor gets:
   group, whatever the text filter (the lab cell keeps the rows shown; an empty group cell opens
   the last evaluation like the other cells). Both dialogs
   follow the polls: a new evaluation of the project, or of one of the projects of the lab,
-  reloads the content, a project closed is said so. Reading the results of a student this way
+  reloads the content (so does a hint taken by a student of the lab, for its summary), a
+  project closed is said so. Reading the results of a student this way
   never counts as their activity (their project's idle clock is left alone).
 
   The page has two views, chosen by the **Projects** and **Clients** buttons of its toolbar
@@ -3328,7 +3331,9 @@ What an instructor gets:
   says so), the closed projects included. The **Evaluations** view lists them newest first, one
   row per evaluation with its time, the student (login, name, group when a group source is
   configured), the lab, the pool host, the start of the project, the grade and the mark
-  (exo-eval scope), the errors / warnings counts, how many self-evaluations the student had run
+  (exo-eval scope), the errors / warnings counts, how many self-evaluations the student had run,
+  how many levels of hints the student had taken when the evaluation ran (the **Hints** column,
+  for a lab with hints: *The hints of the students* below)
   and whether it was an exam; a row whose evaluation had errors is red. The form searches by
   *Student* (the beginning of a login, or a part of a name), *Group* (a group of the table, with
   suggestions), *Lab* (a part of its name, with suggestions), *Host*, a *From* / *To* window on
@@ -3363,7 +3368,8 @@ What an instructor gets:
   for the evaluations found: one block per lab matched (the lab file really run, as on the Watch
   page: the evaluations of the projects started through a symbolic link to a lab are in the
   lab's block, and the lab filter matches the path started as well as the file), with the matrix of the students and
-  the grade elements (Total and Mark last, the rows *Max* / *Average* / *Success* below) and the
+  the grade elements (Total and Mark last, then, for a lab with hints, the levels of hints the
+  student had taken when the evaluation ran; the rows *Max* / *Average* / *Success* below) and the
   table of the elements with their statistics; a click on a row of the matrix opens the
   evaluation. The summary is computed on the 500 newest evaluations found at most (the page
   says so: narrow the filters). Searching the results of a class group is `Group` + `Lab` +
@@ -3529,7 +3535,19 @@ What an instructor gets:
   of a project are taken by its student.*); the students watching a presentation take none
   either. The Watch page has a **Hints** column after *Self-evaluations*, *2 / 5* for two
   levels taken of the five the lab offers, live and sortable; it is shown only while a running
-  project is of a lab that has hints. The evaluation detail of the Watch page, the detail of
+  project is of a lab that has hints. The Archives page has a **Hints** column at the same
+  place: how many levels the student had taken when the evaluation ran, *3*, or *0* for a lab
+  with hints none of which was taken, and nothing for a lab without hints; there is no "of 5"
+  there, since an archive records the hints taken and not how many its lab offers. It is the
+  number of the `hints` column of `sre sheet` (a hint passed on from another project of the
+  lab counted like the others), the server counts it in the details of the rows of the page
+  (`JSON_LENGTH`, which asks nothing more of the server than the page already does), and the
+  column is shown only while an evaluation of the page is of a lab that has hints. The lab
+  summary of both pages has a last column **Hints** on the same condition: on the Watch page
+  the levels each student has taken now, of those the lab offers (the dialog follows a hint
+  taken while it is open), with the levels of the lab in the row *Max* and the average of the
+  levels taken in the row *Average*; on the Archives page the levels taken when each
+  evaluation ran, and their average. The evaluation detail of the Watch page, the detail of
   an evaluation of the Archives page and the view of an archive file (its *Hints (N)* tab)
   list the hints taken when that evaluation ran: the question, the level, the time. A hint the
   student took in another project of the lab, passed on to this one (*The hints of the other

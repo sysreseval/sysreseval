@@ -6,18 +6,21 @@
 // the elements of its last archived evaluation; the elements are matched across the projects by
 // their key (the title, whatever the language) in the order of first appearance, and drawn as a
 // matrix (one row per project, one column per element coloured OK / MEH / FAIL under a header
-// row of the parts, then Total and Mark, and Total without hints when an evaluation tells what
-// it would have given without any hint; the rows Max / Average / Success below), followed by
+// row of the parts, then Total and Mark, Total without hints when an evaluation tells what
+// it would have given without any hint, and Hints when a project is of a lab with hints: the
+// levels its student has taken, of those the lab offers, as the table of the page tells them;
+// the rows Max / Average / Success below), followed by
 // the table of the elements with their statistics (max, min, average, distribution, a subtotal
 // row per part) as `sre watch` shows them.  update() reloads the content when the rows of the
-// lab (and of the group) or their archives change.
+// lab (and of the group), their archives or the hints their students have taken change.
 
 import * as api from './api.js';
 import {el, clear, formatNumber} from './ui.js';
 import {_, format} from './i18n.js';
 import {parseKey, rowMatchesGroup} from './groups_model.js';
 import {labKey} from './lab_key.js';
-import {gradeWithoutHints, withoutHintsText, withoutHintsTitle} from './hints_model.js';
+import {gradeWithoutHints, withoutHintsText, withoutHintsTitle, watchHintsText, summaryHintsText,
+        summaryHintsStats} from './hints_model.js';
 
 const LETTER_ORDER = ['OK', 'MEH', 'FAIL'];
 const LETTER_CLASSES = {OK: 'g-ok', MEH: 'g-meh', FAIL: 'g-fail'};
@@ -193,8 +196,9 @@ function maxText(s, bonus) {
   return bonus && max ? format(_('{max} (Bonus)'), {max}) : max;
 }
 
-// onRow(entry): a click handler of the rows (the Archives page opens the evaluation)
-function renderMatrix(entries, groups, onRow) {
+// onRow(entry): a click handler of the rows (the Archives page opens the evaluation);
+// hintsTitle: the tooltip of the header of the Hints column
+function renderMatrix(entries, groups, onRow, hintsTitle) {
   const columns = groups.flatMap((g) => g.columns);
   const evaluated = entries.filter((entry) => entry.elements);
   const table = el('table', {class: 'grid matrix'});
@@ -209,6 +213,11 @@ function renderMatrix(entries, groups, onRow) {
     head1.append(el('th', {rowspan: 2, class: 'without-hints',
                            title: _('What the evaluation would have given if the student had taken no hint (a lab whose hints cost points)')},
                     _('Total without hints')));
+  }
+  // and a last one when an entry tells the hints of its student (a lab with hints)
+  const withHints = entries.some((entry) => summaryHintsText(entry.hints) !== '');
+  if (withHints) {
+    head1.append(el('th', {rowspan: 2, class: 'hints', title: hintsTitle}, _('Hints')));
   }
   const head2 = el('tr');
   columns.forEach((column, index) => head2.append(el('th', {class: 'element', title: column.label}, String(index + 1))));
@@ -233,6 +242,9 @@ function renderMatrix(entries, groups, onRow) {
     if (withoutHints) {
       tr.append(el('td', {class: 'num without-hints', title: withoutHintsTitle(last, formatNumber)},
                    withoutHintsText(last, formatNumber)));
+    }
+    if (withHints) {
+      tr.append(el('td', {class: 'num hints'}, summaryHintsText(entry.hints)));
     }
     body.append(tr);
   }
@@ -260,6 +272,14 @@ function renderMatrix(entries, groups, onRow) {
     const without = totals.map(gradeWithoutHints).filter((value) => value !== null);
     maxRow.append(el('td', {class: 'num'}, first ? formatNumber(first.max_grade) : ''));
     avgRow.append(el('td', {class: 'num'}, without.length ? avgText(mean(without)) : ''));
+    okRow.append(el('td'));
+  }
+  if (withHints) {
+    // the levels the lab offers when the entries tell them, and the average of the levels taken
+    // over every entry that tells its hints, evaluated or not; no success count
+    const stats = summaryHintsStats(entries.map((entry) => entry.hints));
+    maxRow.append(el('td', {class: 'num'}, stats.max === null ? '' : String(stats.max)));
+    avgRow.append(el('td', {class: 'num'}, avgText(stats.average)));
     okRow.append(el('td'));
   }
   table.append(el('tfoot', {}, maxRow, avgRow, okRow));
@@ -305,7 +325,10 @@ function renderElements(entries, groups) {
 // (onRow: a click handler of the matrix rows).  An entry: {owner, fullname, last_eval: {grade,
 // max_grade, mark, maximum_mark}, elements: [{key, label, part, bonus, grade, max_grade,
 // grade_letter}] (null: never evaluated), parts: [{title, label}]}.
-export function renderSummaryTables(container, entries, {onRow = null} = {}) {
+// An entry may tell the hints of its student (`hints`: {used, levels} as a row of the Watch page,
+// the levels taken now; {used} for an archived evaluation, the levels taken then): the matrix
+// then has a last column Hints, whose header has the tooltip *hintsTitle* of the caller.
+export function renderSummaryTables(container, entries, {onRow = null, hintsTitle = null} = {}) {
   clear(container);
   const evaluated = entries.filter((entry) => entry.elements);
   if (!evaluated.length) {
@@ -313,7 +336,7 @@ export function renderSummaryTables(container, entries, {onRow = null} = {}) {
     return;
   }
   const groups = groupsOf(columnsOf(evaluated), partsOf(evaluated));
-  container.append(renderMatrix(entries, groups, onRow), renderElements(entries, groups));
+  container.append(renderMatrix(entries, groups, onRow, hintsTitle), renderElements(entries, groups));
 }
 
 // -- the dialog -------------------------------------------------------------------------------
@@ -322,8 +345,10 @@ export function createSummaryDialog() {
   // the open dialog: {lab, group, source, dialog, caption, body, shown, signature}
   let current = null;
 
+  // (the hints of a row are in it: the dialog follows a hint taken, which no archive tells)
   function signatureOf(rows) {
-    return rows.map((r) => `${r.host}/${r.running_lab_name}:${r.last_eval ? r.last_eval.archive : ''}`).join('\n');
+    return rows.map((r) => `${r.host}/${r.running_lab_name}:${r.last_eval ? r.last_eval.archive : ''}`
+                           + `:${watchHintsText(r.hints)}`).join('\n');
   }
 
   // labName: the lab of the rows (labKey(row)); labTitle: as the table shows it; source: a
@@ -356,7 +381,8 @@ export function createSummaryDialog() {
     update();
   }
 
-  // after a poll: a change of the rows of the lab (and of the group) or of their archives reloads
+  // after a poll: a change of the rows of the lab (and of the group), of their archives or of
+  // the hints their students have taken reloads
   function update() {
     const c = current;
     if (!c) {
@@ -391,13 +417,21 @@ export function createSummaryDialog() {
       return;
     }
     const byId = new Map((Array.isArray(rows) ? rows : []).map((r) => [`${r.host}/${r.running_lab_name}`, r]));
-    render(c, c.shown.map((r) => byId.get(`${r.host}/${r.running_lab_name}`)).filter(Boolean));
+    // each project with the hints of its row of the table (the levels its student has taken now,
+    // of those the lab offers): the evaluations do not tell them.  A row whose cell of the table
+    // is blank tells none here either.
+    render(c, c.shown.map((r) => {
+      const entry = byId.get(`${r.host}/${r.running_lab_name}`);
+      return entry ? {...entry, hints: watchHintsText(r.hints) ? r.hints : null} : null;
+    }).filter(Boolean));
   }
 
   function render(c, entries) {
     const evaluated = entries.filter((entry) => entry.elements);
     c.caption.textContent = format(_('{n} project(s) shown, {m} evaluated'), {n: entries.length, m: evaluated.length});
-    renderSummaryTables(c.body, entries);
+    renderSummaryTables(c.body, entries, {
+      hintsTitle: _('The levels of hints the student has taken, of those the lab offers'),
+    });
   }
 
   return {open, update};
