@@ -241,7 +241,8 @@
 </li>
 <li class="toctree-l2"><a class="reference internal" href="features.html#organising-the-list-of-labs">Organising the list of labs</a><ul>
 <li class="toctree-l3"><a class="reference internal" href="features.html#hidden-labs-and-directories">Hidden labs and directories</a></li>
-<li class="toctree-l3"><a class="reference internal" href="features.html#titles-order-and-groups-titles-json">Titles, order and groups: <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#the-file-of-a-directory-titles-json">The file of a directory: <code class="docutils literal notranslate"><span class="pre">titles.json</span></code></a></li>
+<li class="toctree-l3"><a class="reference internal" href="features.html#titles-order-and-groups">Titles, order and groups</a></li>
 <li class="toctree-l3"><a class="reference internal" href="features.html#other-rules-for-the-labs-of-a-directory-attributes">Other rules for the labs of a directory: <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></a></li>
 <li class="toctree-l3"><a class="reference internal" href="features.html#a-text-for-a-directory-readme-md">A text for a directory: <code class="docutils literal notranslate"><span class="pre">README.md</span></code></a></li>
 </ul>
@@ -5832,6 +5833,48 @@ reader, the parsing done in Python, so that the commands are the same on every p
 <section id="titles-sre-make-titles-and-titles-json">
 <h3>Titles: <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span></code> and <code class="docutils literal notranslate"><span class="pre">titles.json</span></code><a class="headerlink" href="#titles-sre-make-titles-and-titles-json" title="Link to this heading">¶</a></h3>
 <p>The pickers show a lab by its <code class="docutils literal notranslate"><span class="pre">title</span></code> attribute (a string or a <code class="docutils literal notranslate"><span class="pre">tr()</span></code> text) instead of its file name once the titles are materialised: each directory of the tree may hold a <code class="docutils literal notranslate"><span class="pre">titles.json</span></code> mapping the local names of its entries (<code class="docutils literal notranslate"><span class="pre">&quot;dhcp.py&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;tp_ssh&quot;</span></code>) to a title, a plain string or a <code class="docutils literal notranslate"><span class="pre">{lang:</span> <span class="pre">text}</span></code> dict resolved in the language of the user. <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span> <span class="pre">-r</span> <span class="pre">/opt/sre/lab</span></code> (as root) imports every lab, exam-only ones included, and writes one file per directory; run it again after adding or renaming labs: a rerun keeps the options and the order of an existing file, replaces the titles of the labs found, drops the entries that name nothing on disk any more and appends the new labs by name. To keep titles written by hand in the file, run it with <code class="docutils literal notranslate"><span class="pre">-k</span></code> (<code class="docutils literal notranslate"><span class="pre">--keep-titles</span></code>): only the entries without a title get the one of their lab, and the computed options are replaced as usual. A lab without <code class="docutils literal notranslate"><span class="pre">title</span></code> is shown by its file name without <code class="docutils literal notranslate"><span class="pre">.py</span></code>. The title of a running project (the tab, the reports) comes from the lab itself through <code class="docutils literal notranslate"><span class="pre">info.json</span></code>, not from <code class="docutils literal notranslate"><span class="pre">titles.json</span></code>.</p>
+<p>Every key starting with <code class="docutils literal notranslate"><span class="pre">&#64;</span></code> is an option, never an entry. These are all of them; any other one is kept by <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span></code> and ignored, without a message:</p>
+<div class="table-wrapper colwidths-auto docutils container">
+<table class="docutils align-default">
+<thead>
+<tr class="row-odd"><th class="head"><p>Option</p></th>
+<th class="head"><p>Written by</p></th>
+<th class="head"><p>What it holds</p></th>
+</tr>
+</thead>
+<tbody>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;&#64;sort&quot;</span></code></p></td>
+<td><p>hand</p></td>
+<td><p>The order of the entries: <a class="reference internal" href="#the-order-of-a-directory-sort">The order of a directory</a></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;&#64;subtitle…&quot;</span></code></p></td>
+<td><p>hand</p></td>
+<td><p>A line of text above a group of entries: <a class="reference internal" href="#groups-of-a-manual-order-subtitles">Groups of a manual order</a></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;&#64;flavors&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;&#64;attributes&quot;</span></code></p></td>
+<td><p>hand</p></td>
+<td><p>The flavor the labs start with and the attributes the directory overwrites: <a class="reference internal" href="#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes">The flavor and the attributes of a lab in its directory</a></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;&#64;weights&quot;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span></code></p></td>
+<td><p><a class="reference internal" href="#the-weight-of-a-lab">The weight of a lab</a></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;&#64;engines&quot;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span></code></p></td>
+<td><p>The container engines of the labs that do not accept all of them, <code class="docutils literal notranslate"><span class="pre">{&quot;nfs.py&quot;:</span> <span class="pre">[&quot;kathara&quot;,</span> <span class="pre">&quot;kathara-kvm&quot;]}</span></code>: <code class="docutils literal notranslate"><span class="pre">container_engines</span></code> in <a class="reference internal" href="#module-level-attributes">Module-level Attributes</a></p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;&#64;languages&quot;</span></code>, <code class="docutils literal notranslate"><span class="pre">&quot;&#64;save_restore&quot;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span></code></p></td>
+<td><p><a class="reference internal" href="#the-details-of-a-lab-its-languages-save-and-restore">The details of a lab</a></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">&quot;&#64;disable_local_run&quot;</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span></code></p></td>
+<td><p><a class="reference internal" href="#a-lab-started-from-the-web-site-only">A lab started from the web site only</a></p></td>
+</tr>
+</tbody>
+</table>
+</div>
+<p>The options <code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">make-titles</span></code> writes are computed from the labs and replaced at every run, those written by hand are kept as they are.</p>
 </section>
 <section id="the-title-of-a-directory">
 <h3>The title of a directory<a class="headerlink" href="#the-title-of-a-directory" title="Link to this heading">¶</a></h3>
@@ -5957,7 +6000,7 @@ ln<span class="w"> </span>-s<span class="w"> </span>../sre/static_routing.py<spa
 sre<span class="w"> </span>make-titles<span class="w"> </span>/opt/sre/lab/s4<span class="w">          </span><span class="c1"># then write the two options in /opt/sre/lab/s4/titles.json</span>
 </pre></div>
 </div>
-<p>Two links to one lab file in one directory, each with its entry, give two variants of the lab. A link to a <strong>directory lab</strong> is another matter: the tree never walks a directory twice, so such a lab is listed under one of its two names only. For a variant of a directory lab, make a directory of its own holding links to its <code class="docutils literal notranslate"><span class="pre">srelab.py</span></code> and to its state directories (<code class="docutils literal notranslate"><span class="pre">mkdir</span> <span class="pre">s4/tp_ssh;</span> <span class="pre">ln</span> <span class="pre">-s</span> <span class="pre">../../sre/tp_ssh/srelab.py</span> <span class="pre">../../sre/tp_ssh/initial</span> <span class="pre">s4/tp_ssh/</span></code>). A lab started by its path (<code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">start</span> <span class="pre">-p</span></code>, <code class="docutils literal notranslate"><span class="pre">--debug-project</span></code>) is named by the real path of its file: it gets the settings of the directory the file is in.</p>
+<p>Two links to one lab file in one directory, each with its entry, give two variants of the lab. A link to a <strong>directory lab</strong> does the same (<code class="docutils literal notranslate"><span class="pre">ln</span> <span class="pre">-s</span> <span class="pre">../sre/tp_ssh</span> <span class="pre">s4/tp_ssh</span></code>): the lab is listed under each of its names, and the entry <code class="docutils literal notranslate"><span class="pre">tp_ssh</span></code> of <code class="docutils literal notranslate"><span class="pre">/opt/sre/lab/s4/titles.json</span></code> speaks of the one of <code class="docutils literal notranslate"><span class="pre">s4</span></code>. A lab started by its path (<code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">start</span> <span class="pre">-p</span></code>, <code class="docutils literal notranslate"><span class="pre">--debug-project</span></code>) is named by the real path of its file: it gets the settings of the directory the file is in.</p>
 <p><strong><code class="docutils literal notranslate"><span class="pre">&quot;&#64;flavors&quot;</span></code>: the flavor a lab starts with.</strong> The value of an entry is either the name of a preset of the <code class="docutils literal notranslate"><span class="pre">Flavor</span></code> class of the lab (<code class="docutils literal notranslate"><span class="pre">Flavor.fixed</span> <span class="pre">=</span> <span class="pre">Flavor(...)</span></code> in its file) or a table of field values, the fields left out keeping the defaults of the dataclass (<code class="docutils literal notranslate"><span class="pre">{}</span></code>: the default flavor). A lab with an entry starts with that flavor and <strong>never asks its form</strong>, whatever <code class="docutils literal notranslate"><span class="pre">flavor_form_at_startup</span></code> says, for a student in the GUI or on the web site as for a privileged caller. <code class="docutils literal notranslate"><span class="pre">allowed_by_user()</span></code> is not asked: like a preset, the entry is the choice of who wrote the file. <code class="docutils literal notranslate"><span class="pre">null</span></code> is no entry. What decides the flavor of a start, first match:</p>
 <ol class="arabic simple">
 <li><p>a preset named by a privileged caller (<code class="docutils literal notranslate"><span class="pre">--set-flavor-name</span></code>) or by an exam (<code class="docutils literal notranslate"><span class="pre">sre</span> <span class="pre">set-exam</span> <span class="pre">--labs</span> <span class="pre">lab:preset</span></code>, the preset of an exam of the web site);</p></li>
