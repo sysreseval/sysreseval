@@ -159,8 +159,8 @@ def _text(value, lang='en'):
     return value.resolve(lang) if hasattr(value, 'resolve') else str(value)
 
 
-def _texts(lab, data, **kwargs):
-    return {q.question_hash: _text(q.description) for q in _questions(lab, data, **kwargs)}
+def _texts(lab, data, lang='en', **kwargs):
+    return {q.question_hash: _text(q.description, lang) for q in _questions(lab, data, **kwargs)}
 
 
 # ---------------------------------------------------------------------------
@@ -426,7 +426,7 @@ class TestQuestions:
         student, instructor = _texts(lab, data), _texts(lab, data, instructor=True)
         for part, question_hash in PART_HASHES.items():
             solution = getattr(lab, f'sol_{part}')(data)
-            script = lab._steps(solution) if part in IN_STEPS else f"On `{MACHINE[part]}`"
+            script = _text(lab._steps(solution)) if part in IN_STEPS else f"On `{MACHINE[part]}`"
             assert script in student[question_hash], part
             if part in IN_STEPS:
                 assert instructor[question_hash].count(script) == 2, part
@@ -465,6 +465,63 @@ class TestHints:
     def test_the_hints_are_free(self, lab, tmp_pub_dir):
         taken = [entry(question_hash, n) for question_hash in PART_HASHES.values() for n in LEVELS]
         assert _totals(_replay(lab, _capture('pair-final'), hints=taken)) == (TOTAL, BONUS)
+
+
+class TestFrench:
+    """English is the source; the French is in _TRANSLATIONS['fr'] (its completeness: the shared test of the
+    English-first labs)."""
+
+    def test_the_languages(self, lab):
+        assert set(lab._TRANSLATIONS) == {'fr'}
+        assert _text(lab.title, 'fr') == "PostgreSQL : administration et SQL"
+        assert _text(lab.title) == "PostgreSQL: administration and SQL"
+
+    def test_the_course(self, lab, tmp_pub_dir):
+        a, b = (_text(lab.NetScheme(data=lab.Data.generate(), running_lab_name=_running_name()).informations, 'fr')
+                for _ in range(2))
+        assert a == b and "Un **standby** (serveur secondaire)" in a and "**Sommaire**" in a
+        assert not re.search(r'(?m)^[ \t]+```', a)
+
+    def test_the_code_of_the_course_is_the_same(self, ns):
+        """The examples differ by their comments and the words to replace alone."""
+        def code(lang):
+            blocks = re.findall(r'(?ms)^```\n(.*?)^```', _text(ns.informations, lang))
+            return [re.sub(r'(?m)\s*(#|-- ).*$', '', re.sub(r'\b[A-ZÉÔ_]+\b', '', block)) for block in blocks]
+        assert len(code('en')) > 15 and code('en') == [c.replace('PREMIER_FICHIER', '') for c in code('fr')]
+
+    def test_every_script_is_the_same_in_both_languages(self, lab, data, tmp_pub_dir):
+        for instructor in (False, True):
+            english, french = (_texts(lab, data, lang, instructor=instructor) for lang in ('en', 'fr'))
+            for question_hash, text in english.items():
+                blocks = [re.findall(r'(?ms)^```\n(.*?)^```', x) for x in (text, french[question_hash])]
+                assert blocks[0] == blocks[1], question_hash
+                assert text != french[question_hash]
+
+    def test_the_steps_name_their_machine_in_french(self, lab, data, tmp_pub_dir):
+        texts = _texts(lab, data, 'fr', instructor=True)
+        for part in IN_STEPS:
+            text = texts[PART_HASHES[part]]
+            for machine, _lines in getattr(lab, f'sol_{part}')(data):
+                assert f"\nSur `{machine}` :\n" in text, part
+        for question_hash, text in texts.items():
+            assert not re.search(r'(?m)^On `|Hint \d|\*\*Hint', text), question_hash
+
+    def test_the_hints(self, lab, data, tmp_pub_dir):
+        texts = _texts(lab, data, 'fr')
+        for part, question_hash in PART_HASHES.items():
+            text = texts[question_hash]
+            assert hint_levels(text) == list(LEVELS), part
+            assert [text.count(f"**Indice {n}.**") for n in LEVELS] == [2 if part == 'part6' else 1, 1, 1], part
+            assert '**Solution.**' not in keep_fragments(text, instructor=False, hints=3)
+
+    def test_the_answer_is_asked_in_the_same_field(self, lab, data, tmp_pub_dir):
+        fields = [re.findall(r'@@\{[^@]*\}@@', "".join(_texts(lab, data, lang).values())) for lang in ('en', 'fr')]
+        assert fields[0] == fields[1] == ['@@{xid:[0-9]+}@@']
+
+    def test_no_text_holds_a_placeholder(self, lab, data, tmp_pub_dir):
+        for question_hash, text in _texts(lab, data, 'fr', instructor=True).items():
+            text = re.sub(r'@@\{[^@]*\}@@', '', re.sub(r'(?ms)^```.*?^```', '', text))
+            assert not re.findall(r'\{[a-z_][a-z0-9_.]*\}', text), question_hash
 
 
 class TestTitles:
