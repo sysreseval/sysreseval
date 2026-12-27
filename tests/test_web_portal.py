@@ -59,6 +59,9 @@ TEMPLATES = {
     'project.html': '<html><title>Project</title>{{ host }} {{ rln }} {{ api_base }} {{ _("Schema") }}</html>',
     'watch.html': '<html><title>Watch</title>{{ identity.login }} {{ instructor }} {{ groups }}</html>',
     'pool.html': '<html><title>Pool</title>{{ identity.login }} {{ instructor }}</html>',
+    'users.html': '<html><title>Users</title>{{ identity.login }} {{ instructor }} {{ administrator }} '
+                  'directory={{ users_directory }} sessions={{ users_sessions }} '
+                  'archives={{ users_archives }} {{ group_sources }}</html>',
     'history.html': '<html><title>History</title>{{ identity.login }} {{ administrator }} {{ history_database }} '
                     '{{ events | length }}</html>',
     'archives.html': '<html><title>Archives</title>{{ identity.login }} {{ instructor }} {{ archives_database }} '

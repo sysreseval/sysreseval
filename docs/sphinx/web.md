@@ -481,6 +481,65 @@ What an instructor gets:
   eight at a time, each as its *Close* button does (the last evaluation when the lab asks for
   it, then the stop); their rows are greyed meanwhile, the page may be left, and a message says
   how many were closed, and why one was not.
+- **Users** (the link in the header, `/users`): who the site knows, one row per user, and
+  what the other pages tell of one of them, in one place. The list holds the people of the
+  directory (when one is configured: [User groups](web-configuration.md#user-groups)) and every login the site has a trace
+  of: connected now, owner of a running project, a session in the connection log during the
+  last 365 days, an evaluation in the archives table. Its columns: the login, the name, the
+  group (when a group source is configured), the **Role** the site last saw (nothing for a
+  login it never saw: a student evaluated at a workstation who never opened the site has
+  none), **Connected** (the browsers showing a page of the site, the local GUI on a pool
+  host), the running **Projects**, the end of the **Last session** (with
+  `[access_log.database]`; *now* while a session is open), the number of **Labs** the user was
+  evaluated in and their **Last evaluation** (with the archives table). The page opens on the
+  *Users seen*; the *Show* select also offers *Connected now* and, with a directory,
+  *Everybody* (who never came as well); the *Group* select keeps the members of one group of
+  any kind. Both are asked of the portal, which lists 5000 users at most and says so when
+  there are more: choose a group then. The filter (every word in the login, the name or a
+  group) and the *Role* select apply as typed, and a click on a header sorts. The page opens
+  with the connected users first, in green, then the last seen first. The Connected and
+  Projects columns follow the site every 10 s; the other columns are read again by *Refresh*
+  (the portal reads its two tables every two minutes at most, and only what was written since
+  for the sessions).
+
+  A click on a row shows that user in place of the list: a card (name, login, role, groups,
+  the e-mail address their last evaluation told, whether they are connected and since when,
+  how many running projects, labs, evaluations and saved projects) and five tabs, each read
+  when it is first shown:
+
+  - **Overview**: what they do now (their browsers with the pages they show, their local GUI,
+    their running projects) and their labs, one row per lab file: the projects running, the
+    number of projects and of evaluations, the first and the last evaluation, the best grade
+    with its mark, the last grade, the levels of hints taken, whether an exam. A click on a
+    lab opens its evaluations.
+  - **Projects**: their running projects with the columns of the Watch page (a click opens the
+    evaluation, as there), the projects of other students they take part in or asked to
+    join, and their saved projects.
+  - **Evaluations**: the table of the Archives page for that login exactly (the *Student*
+    filter of the Archives page takes the beginning of a login), with a lab, the same *Show*
+    choices, a *From* / *To* window and the exam flag; a click opens the evaluation, with its
+    archive file when the portal has them. A link opens the Archives page on that login (its
+    *Student* filter: the logins that begin with it), for the reports and Moodle.
+  - **Connections** (with `[access_log.database]`): over the last 7, 30, 90 or 365 days, the
+    time connected, the number of sessions, the first and the last time seen, the projects
+    started and used, the evaluations asked, the time on the project pages and the requests;
+    the time per lab; then the sessions one by one, those still open first, in green (start,
+    end, duration, requests, labs, what closed it).
+  - **Groups and exams**: the department, the directory groups, the custom groups with who
+    added the user and when, the group priorities of the pool that name the user or one of
+    their groups, and the exams they are in the audience of or have a record in (the window,
+    the phase, their own start and end, the extra time).
+
+  *Previous* and *Next* walk the list as it is filtered and sorted. The address of the page
+  holds the user, the tab and the filters of the list (`/users?user=amartin&tab=evaluations`):
+  a link reproduces the page, and the Back button of the browser returns from a user to the
+  list as it was. A login nobody has says so. Without a database the Evaluations and
+  Connections tabs say what to set in `web.toml`, and the list shows who is there now.
+  Nothing is changed from this page: each tab links to the page where one acts (Watch,
+  Archives, Saved projects, Groups, Pool, Exams). Two logins that differ by their case are
+  two users, here as everywhere on the site. Every instructor reads the sessions and the
+  times of any user, other instructors included; the client addresses are for the
+  administrators (*Administrators* below).
 - **Archives** (the link in the header, `/archives`): the evaluations collected into the
   database ([The archives of the evaluations](web-configuration.md#the-archives-of-the-evaluations); without `[access_log.database]` the page
   says so), the closed projects included. The **Evaluations** view lists them newest first, one
@@ -1030,6 +1089,12 @@ session without any dialog; the client address comes from `X-Forwarded-For` of t
 `trusted_proxies` peer (set in every mode: the proxy's address alone would merge the devices of
 a user); the authentications Apache refuses never reach the portal (its own log holds them).
 
+On the **Users** page (*Instructors* above) an administrator also sees where a user connects
+from: the *Address* column of their browsers and of their sessions, the number of addresses
+over the period, the address an exam recorded, and a link from the Connections tab to the
+events of that login on the History page. The portal sends none of these to another
+instructor.
+
 ### The Display tab
 
 A lab machine declared `x11_host` draws its graphical applications (Wireshark, Firefox…) on
@@ -1366,6 +1431,23 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   it, for the owner, a participant of a shared project and a student watching a presentation
   alike; the detail of an evaluation of the Archives page and the archive files are behind
   the portal's *instructors only* too.
+
+- **What the Users page tells of a user.** The page and its routes are the instructors': at
+  each of them the portal checks the role of the caller's own session (401 without one, 403
+  for a student) before it reads anything, and none is on the list of what a spectator of a
+  presentation or a participant of a shared project may call. The client addresses (of the
+  browsers, of the sessions, their number in the figures of a period, the one an exam
+  recorded) are removed by the portal from what it sends to an instructor who is no
+  administrator: the page hides nothing it was sent. The events of the connection log stay
+  on the History page, for the administrators. A user is one login as it is spelled: the
+  columns of the two tables compare without the case, so each statement that names a login
+  compares its bytes as well, and the portal's memory is searched by equality: `bob` shows
+  neither `bobby` nor `Bob`. The list reads the closing lines of the sessions only: a failed
+  sign-in writes what was typed in the login field, which may be a password, and no such
+  text becomes a row of the list. What is no login (other characters, more than 64 of them)
+  is nobody, in the path of a request as in a row of a table. Every read of the list or of a
+  user is a `users` line of the connection log, with the instructor's login and the login
+  consulted, a refused one included.
 
 - **The `Data` of a lab is never sent to a student.** `data.json` holds the secrets of a lab
   (passwords, keys, expected values). One route sends it, `GET /v1/projects/{rln}/data` of the

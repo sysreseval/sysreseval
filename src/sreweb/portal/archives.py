@@ -70,6 +70,13 @@ of the hosts (which may sleep): the rows the instructor ticked, expanded to ever
 the same projects unless asked otherwise (``build_report_select``, one statement), become the
 records of ``archive_record`` again (``record_of_row``) and one agent of the pool turns them
 into the file through ``sre report`` (``sreweb.agent.reports``).
+
+**The Users page** (``usersroutes.py``) reads the table three ways: a page of the evaluations of
+one student through the filter ``login`` (that login exactly, where ``student`` is a prefix or a
+part of a name), the labs of one student (``labs_of_login``: their rows without the details,
+grouped here by lab file), and what the list shows of everybody (``logins_summary``: the labs
+and the last evaluation of each login, one statement that walks an index and reads one row per
+login).
 """
 import asyncio
 import hashlib
@@ -83,10 +90,11 @@ import aiohttp
 
 from .accessdb import DatabaseSink, TableSpec, utc_datetime, epoch, clean_text, ensure_table, transaction
 from .accesshistory import (HistoryError, escape_like, fetch, parse_epoch, DEFAULT_LIMIT, MAX_LIMIT, MAX_TEXT,
-                            LIKE_ESCAPE)
+                            LIKE_ESCAPE, EXACT_LOGIN, EXACT_TEXT)
 from .hostanswers import read_text
 from .roles import complete_owners
 from ..config import AccessDatabaseConfig, ArchivesConfig
+from ..identity import is_valid_login
 
 log = logging.getLogger('sreweb.portal')
 
@@ -128,7 +136,8 @@ AGENT_TIMEOUT = 30.0           # seconds: the agent reads the archives of a page
 #: The ``show`` filter: every row, the newest of each project, the newest of each student and lab.
 SHOW_ALL, SHOW_PROJECT, SHOW_STUDENT = 'all', 'project', 'student'
 SHOW_MODES = (SHOW_PROJECT, SHOW_STUDENT, SHOW_ALL)
-FILTER_KEYS = ('student', 'group', 'lab', 'host', 'since', 'until', 'exam', 'show', 'before', 'limit')
+FILTER_KEYS = ('student', 'login', 'group', 'lab', 'canonical_lab', 'host', 'since', 'until', 'exam', 'show',
+               'before', 'limit')
 #: The reports (``POST /api/archives/report``): the kinds, how many rows an instructor may tick
 #: (the biggest page of the table), how many rows a request may expand to (every evaluation of
 #: the selected projects; 413 beyond), the body the agent accepts
@@ -283,6 +292,32 @@ PORTAL_DETAIL_KEYS = (UPDATED_FROM, UPDATED_AT)
 #: the last one).
 REFUSED_SHOWN = 3600.0
 LABS = "SELECT DISTINCT canonical_lab FROM `{table}` ORDER BY canonical_lab"
+#: What the Users page lists of each login: how many lab files they were evaluated in, and when
+#: last, with the name and the group of that last row.  The innermost statement gives the newest
+#: row of each login and lab file from the index ``login_canonical_id`` alone, the next one counts
+#: the labs of each login and keeps its newest row, which is then read by its id.  The logins are
+#: grouped by their bytes: the column compares without the case, and ``Bob`` and ``bob`` are two
+#: users, as they are everywhere else on the site (the lab files are counted as the table compares
+#: them).  The price is the index read whole: 0.77 s for 1.5 million rows on MariaDB 11.8, where a
+#: statement grouping by the column itself reads one entry per login and lab (0.19 s) and gives
+#: one row for the two logins.
+LOGINS_SUMMARY = ("SELECT t.login, t.fullname, t.grp, t.ts, g.labs FROM "
+                  "(SELECT MAX(m.id) AS id, COUNT(*) AS labs FROM "
+                  "(SELECT CAST(login AS BINARY) AS login, MAX(id) AS id FROM `{table}` "
+                  "GROUP BY CAST(login AS BINARY), canonical_lab) m "
+                  "GROUP BY m.login) g STRAIGHT_JOIN `{table}` t ON t.id = g.id")
+#: The evaluations of one login without their details, newest first (``labs_of_login``): the
+#: columns of a row of the page, for the two evaluations of each lab the Users page opens.
+LOGIN_COLUMNS = ('id', 'ts', 'host', 'rln', 'lab', 'canonical_lab', 'login', 'fullname', 'grp', 'grade', 'max_grade',
+                 'mark', 'maximum_mark', 'errors', 'warnings', 'exam')
+SELECT_LOGIN = ("SELECT " + ', '.join(f"t.{c}" for c in LOGIN_COLUMNS) + " FROM `{table}` t WHERE "
+                + EXACT_LOGIN.format(column='t.login') + " ORDER BY t.id DESC LIMIT %s")
+#: The evaluations of one login read at most (``truncated`` beyond: the oldest are missing).
+MAX_LOGIN_ROWS = 50000
+#: What the details of the last evaluation of each lab tell, read for those rows alone: the two
+#: values without hints, the hints taken, and the e-mail address the student had then.
+SELECT_LAST = ("SELECT t.id, " + WITHOUT_HINTS_COLUMNS + ", " + HINTS_TAKEN_COLUMN
+               + ", JSON_VALUE(t.details, '$.email') AS email FROM `{table}` t WHERE t.id IN ({ids})")
 GROUPS = "SELECT DISTINCT grp FROM `{table}` WHERE grp <> '' ORDER BY grp"
 
 
@@ -470,15 +505,21 @@ def record_of_row(row: dict) -> dict:
 
 def parse_archive_filters(query, *, default_show: str = SHOW_PROJECT) -> dict:
     """The filters of the Archives page from the query parameters (an aiohttp MultiDict or a
-    dict): ``student`` (a login prefix or a part of a name), ``group`` (exact), ``lab`` (a part
-    of the name), ``host`` (exact), ``since`` / ``until`` (seconds since the epoch, on the
-    evaluation time), ``exam`` (``1`` / ``0``), ``show`` (``SHOW_MODES``), ``before`` (the id
-    cursor) and ``limit``; ``ValueError`` on a bad value."""
+    dict): ``student`` (a login prefix or a part of a name), ``login`` (that login exactly, as it
+    is spelled: the Users page), ``group`` (exact), ``lab`` (a part of the name),
+    ``canonical_lab`` (that lab file exactly), ``host`` (exact), ``since`` / ``until`` (seconds
+    since the epoch, on the evaluation time), ``exam`` (``1`` / ``0``), ``show`` (``SHOW_MODES``),
+    ``before`` (the id cursor) and ``limit``; ``ValueError`` on a bad value."""
     filters: dict = {}
-    for key in ('student', 'group', 'lab', 'host'):
+    for key in ('student', 'group', 'lab', 'canonical_lab', 'host'):
         value = str(query.get(key, '') or '').strip()
         if value:
             filters[key] = value[:MAX_TEXT]
+    login = str(query.get('login', '') or '').strip()
+    if login:
+        if not is_valid_login(login):
+            raise ValueError("login: a login is expected")
+        filters['login'] = login
     for key in ('since', 'until'):
         value = str(query.get(key, '') or '').strip()
         if value:
@@ -804,18 +845,28 @@ def build_archives_where(table: str, filters: dict) -> tuple:
     if filters.get('student'):
         parts.append(f"(t.login {like} OR t.fullname {like})")
         params.extend([escape_like(filters['student']) + '%', '%' + escape_like(filters['student']) + '%'])
+    if filters.get('login'):
+        parts.append(EXACT_LOGIN.format(column='t.login'))
+        params.extend([filters['login']] * 2)
     if filters.get('group'):
         parts.append("t.grp = %s")
         params.append(filters['group'])
     if filters.get('lab'):
         parts.append(f"(t.lab {like} OR t.canonical_lab {like})")
         params.extend(['%' + escape_like(filters['lab']) + '%'] * 2)
+    if filters.get('canonical_lab'):
+        parts.append(EXACT_TEXT.format(column='t.canonical_lab'))
+        params.extend([filters['canonical_lab']] * 2)
     scope, scope_params = _scope_predicates(filters, 't.')
     parts.extend(scope)
     params.extend(scope_params)
     show = filters.get('show', SHOW_PROJECT)
     if show != SHOW_ALL:
         same = ["t2.rln = t.rln"] if show == SHOW_PROJECT else ["t2.login = t.login", "t2.canonical_lab = t.canonical_lab"]
+        if filters.get('login'):
+            # the newer row that hides one must be of that login as it is spelled too
+            same.append("CAST(t2.login AS BINARY) = %s")
+            params.append(filters['login'])
         inner, inner_params = _scope_predicates(filters, 't2.')
         parts.append(f"NOT EXISTS (SELECT 1 FROM `{table}` t2 WHERE " + " AND ".join([*same, "t2.id > t.id", *inner])
                      + ")")
@@ -851,6 +902,36 @@ def build_summary_select(table: str, filters: dict, limit: int = MAX_SUMMARY_ROW
     sql += " ORDER BY t.login, t.canonical_lab, t.id DESC LIMIT %s"
     params.append(int(limit) + 1)
     return sql, params
+
+
+def _best_of(row: dict, best: dict) -> dict:
+    """The better of two evaluations of a lab, *row* being the older one: the highest grade,
+    the oldest among equals (the evaluation a report keeps)."""
+    return row if float(row.get('grade') or 0) >= float(best.get('grade') or 0) else best
+
+
+def labs_of_rows(rows: list) -> list:
+    """One entry per lab file of *rows* (the evaluations of one login as ``row_to_dict`` gives
+    them, newest first), the lab evaluated last first: ``canonical_lab`` (the lab file; the lab
+    name for a row older than the column), ``lab`` (the name it was last started under),
+    ``evaluations`` and ``projects`` (how many), ``first`` (the time of the oldest one),
+    ``exam`` (one of them was an exam's), ``last`` and ``best`` (the rows of the newest
+    evaluation and of the one with the highest grade, the oldest among equals)."""
+    labs: dict = {}
+    for row in rows:
+        key = row.get('canonical_lab') or row.get('lab') or ''
+        entry = labs.get(key)
+        if entry is None:
+            entry = labs[key] = {'canonical_lab': key, 'lab': row.get('lab') or '', 'evaluations': 0, 'projects': set(),
+                                 'first': None, 'exam': False, 'last': row, 'best': row}
+        else:
+            entry['best'] = _best_of(row, entry['best'])
+        entry['evaluations'] += 1
+        entry['projects'].add(row.get('rln'))
+        if row.get('ts') is not None and (entry['first'] is None or row['ts'] < entry['first']):
+            entry['first'] = row['ts']
+        entry['exam'] = entry['exam'] or bool(row.get('exam'))
+    return [{**entry, 'projects': len(entry['projects'])} for entry in labs.values()]
 
 
 class ArchiveDatabase:
@@ -957,6 +1038,56 @@ class ArchiveDatabase:
 
     async def cursors(self) -> dict:
         return await asyncio.to_thread(self.cursors_sync)
+
+    def logins_summary_sync(self) -> dict:
+        """``{login: {'labs', 'last', 'fullname', 'group'}}`` of every login of the table: how
+        many lab files they were evaluated in, when last (seconds since the epoch), and the name
+        and the group their last row tells (``LOGINS_SUMMARY``; the list of the Users page).  A
+        row whose login is no login is left out."""
+        names, rows = fetch(self.connect, LOGINS_SUMMARY.format(table=self.table))
+        found = {}
+        for row in rows:
+            data = row_to_dict(names, row)
+            login = data.get('login')
+            if not isinstance(login, str) or not is_valid_login(login):
+                continue
+            found[login] = {'labs': _int(data.get('labs'), 0), 'last': data.get('ts'),
+                            'fullname': str(data.get('fullname') or ''), 'group': str(data.get('group') or '')}
+        return found
+
+    async def logins_summary(self) -> dict:
+        return await asyncio.to_thread(self.logins_summary_sync)
+
+    def labs_of_login_sync(self, login: str, limit: int = MAX_LOGIN_ROWS) -> dict:
+        """``{'labs', 'evaluations', 'truncated', 'email'}`` of the evaluations of exactly
+        *login*: one entry per lab file (``labs_of_rows``), whose ``last`` row also tells what
+        its details do (``SELECT_LAST``: the grade and the mark without hints, ``hints_taken``),
+        how many evaluations were read (the newest *limit* at most: ``truncated`` beyond) and
+        the e-mail address of the newest one that tells one (``''`` when none does)."""
+        names, rows = fetch(self.connect, SELECT_LOGIN.format(table=self.table), [login, login, int(limit) + 1])
+        truncated = len(rows) > limit
+        labs = labs_of_rows([row_to_dict(names, row) for row in rows[:limit]])
+        email = ''
+        ids = [entry['last']['id'] for entry in labs if entry['last'].get('id') is not None]
+        if ids:
+            names, last = fetch(self.connect, SELECT_LAST.format(table=self.table, ids=', '.join(['%s'] * len(ids))),
+                                ids)
+            told = {}
+            for row in last:
+                data = row_to_dict(names, row)
+                told[data.get('id')] = data
+            for entry in labs:
+                data = told.get(entry['last'].get('id'))
+                if data is None:
+                    continue
+                entry['last'] = {**entry['last'], **{key: data.get(key) for key in WITHOUT_HINTS_KEYS + (HINTS_TAKEN,)}}
+                if not email and isinstance(data.get('email'), (str, bytes)):
+                    value = data['email'].decode('utf-8', 'replace') if isinstance(data['email'], bytes) else data['email']
+                    email = value.strip()[:MAX_TEXT]
+        return {'labs': labs, 'evaluations': min(len(rows), limit), 'truncated': truncated, 'email': email}
+
+    async def labs_of_login(self, login: str, limit: int = MAX_LOGIN_ROWS) -> dict:
+        return await asyncio.to_thread(self.labs_of_login_sync, login, limit)
 
     def apply_updates_sync(self, records: list, *, host: str, any_host: bool = False, now: float | None = None) -> dict:
         """Replace the rows of the archives of *records* (the re-evaluations of ``sre re-eval

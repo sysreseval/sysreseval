@@ -93,6 +93,7 @@ def every_page(**extra) -> list:
 
     return [page('login.html', identity=None), page('projects.html'), page('open.html', instructor=True),
             page('project.html', host='a01', rln=RLN, api_base=API_BASE), page('watch.html', instructor=True),
+            page('users.html', instructor=True, users_directory=True, users_sessions=True, users_archives=True),
             page('pool.html', instructor=True),
             page('history.html', instructor=True, administrator=True, history_database=True, events=('login',)),
             page('archives.html', instructor=True, archives_database=True),
@@ -677,6 +678,91 @@ class TestTemplates:
         assert 'id="talk-student"' not in render('project.html', host='a01', rln=RLN, api_base=API_BASE, webconf_private=True)
         assert 'id="talk-student"' not in render('project.html', host='a01', rln=RLN, api_base=API_BASE, instructor=True,
                                                  webconf_private=True, presentation={'id': 'p1', 'presenter': 'Pr. Of'})
+
+    def test_users_page(self):
+        """The Users page of the instructors: the toolbar of the list (filter, group, show, role,
+        Refresh), its table with the columns of what the site lacks hidden, then the view of one
+        user (the bar, the card, the five tabs), hidden until a user is opened; the data
+        attributes users.js reads."""
+        html = render('users.html', instructor=True, users_directory=True, users_sessions=True, users_archives=True,
+                      groups=True, group_sources=True, archive_files=True, sharing=True)
+        for element in ('users-page', 'users-list', 'users-filter', 'users-group', 'users-show', 'users-role',
+                        'users-refresh', 'users-count', 'users-notice', 'users', 'user-view', 'user-back',
+                        'user-previous', 'user-next', 'user-position', 'user-card', 'user-tabs', 'user-panes'):
+            assert html.count(f'id="{element}"') == 1, element
+        assert ('<div id="users-page" data-administrator="false" data-groups="true" data-group-sources="true" '
+                'data-directory="true" data-sessions="true" data-archives="true" data-files="true" data-sharing="true">'
+                in html)
+        heads = re.findall(r'<th class="sortable" data-sort="(\w+)"[^>]*?( hidden)?>([^<]*)</th>', html)
+        assert heads == [('login', '', 'Login'), ('fullname', '', 'Name'), ('group', '', 'Group'), ('role', '', 'Role'),
+                         ('connected', '', 'Connected'), ('projects', '', 'Projects'),
+                         ('last_session', '', 'Last session'), ('labs', '', 'Labs'), ('last_eval', '', 'Last evaluation')]
+        assert 'colspan="9"' in html and 'class="grid watch users striped"' in html
+        assert re.findall(r'<option value="(\w*)"', html.split('id="users-show"')[1].split('</select>')[0]) == \
+            ['seen', 'connected', 'all']
+        assert re.findall(r'<option value="(\w*)"', html.split('id="users-role"')[1].split('</select>')[0]) == \
+            ['', 'student', 'instructor']
+        # the view of one user: hidden until the page opens one; the tabs in their order
+        assert '<div id="user-view" class="user-view" hidden>' in html
+        assert re.findall(r'role="tab" data-tab="(\w+)" aria-selected="(\w+)">([^<]+)<', html) == [
+            ('overview', 'true', 'Overview'), ('projects', 'false', 'Projects'), ('evaluations', 'false', 'Evaluations'),
+            ('connections', 'false', 'Connections'), ('groups', 'false', 'Groups and exams')]
+        assert '<a href="/users" id="user-back" class="button"' in html
+        assert 'id="user-previous" disabled' in html and 'id="user-next" disabled' in html
+        assert html.count('<script') == 2 and '/static/js/users.js' in html
+        # a site with neither table nor directory nor groups: their columns hidden, nobody but the
+        # users seen to list, no group to choose
+        bare = render('users.html', instructor=True, users_directory=False, users_sessions=False, users_archives=False)
+        hidden = [key for key, flag, _ in re.findall(r'<th class="sortable" data-sort="(\w+)"[^>]*?( hidden)?>([^<]*)</th>',
+                                                    bare) if flag]
+        assert hidden == ['group', 'last_session', 'labs', 'last_eval']
+        assert re.findall(r'<option value="(\w*)"', bare.split('id="users-show"')[1].split('</select>')[0]) == \
+            ['seen', 'connected']
+        assert '<select id="users-group" class="watch-group" title="Group" hidden>' in bare
+        assert 'data-directory="false" data-sessions="false" data-archives="false" data-files="false"' in bare
+        assert 'data-administrator="true"' in render('users.html', instructor=True, administrator=True)
+        # under a sub-path
+        sub = render('users.html', instructor=True, base_path='/sre')
+        assert '<a href="/sre/users" id="user-back"' in sub and 'src="/sre/static/js/users.js"' in sub
+
+    def test_the_users_link_of_the_instructors(self):
+        html = render('watch.html', instructor=True)
+        assert '<a href="/users" class="users-link">Users</a>' in html
+        # right after Watch, before the other pages of the instructors
+        assert html.index('class="watch-link"') < html.index('class="users-link"') < html.index('class="groups-link"')
+        assert 'href="/sre/users"' in render('watch.html', instructor=True, base_path='/sre')
+        for page in (render('projects.html'), render('open.html'), render('project.html', host='a01', rln=RLN,
+                                                                          api_base=API_BASE)):
+            assert 'users-link' not in page and '/users' not in page
+
+    def test_the_modules_of_the_users_page(self):
+        """What the modules of the page must keep: the view asks the portal for one login as the
+        address names it, the Address columns are those of an administrator, the dialogs are the
+        ones of the Watch and Archives pages, and nothing is changed from the page."""
+        sources = {path.relative_to(JS).as_posix(): path.read_text(encoding='utf-8')
+                   for path in [JS / 'users.js', JS / 'users_model.js', JS / 'user_view.js', *sorted((JS / 'user_tabs').glob('*.js'))]}
+        assert sorted(sources) == ['user_tabs/common.js', 'user_tabs/connections.js', 'user_tabs/evaluations.js',
+                                   'user_tabs/groups.js', 'user_tabs/overview.js', 'user_tabs/projects.js',
+                                   'user_view.js', 'users.js', 'users_model.js']
+        # read-only: no module of the page sends anything but GET requests
+        for name, source in sources.items():
+            assert not re.search(r'api\.(post|put|del|delete|patch)\(|method:', source), name
+        # every Address column is hidden unless the page is an administrator's
+        for name in ('user_tabs/overview.js', 'user_tabs/connections.js', 'user_tabs/groups.js'):
+            assert "{text: _('Address'), hidden: !ctx.administrator}" in sources[name], name
+            cells = re.findall(r"el\('td', \{hidden: !ctx\.administrator\}, [^)]*\)", sources[name])
+            assert len(cells) == 1, name
+        assert "hidden: !ctx.administrator," in sources['user_tabs/connections.js']       # the link to the events
+        # the login goes into a path encoded, and the page takes it from the address only when it is one
+        view = sources['user_view.js']
+        assert 'encodeURIComponent(' in view and "user: isLogin(user) ? user : null," in sources['users_model.js']
+        assert "import {createDetailDialog} from './watch_detail.js';" in view
+        assert "import {createArchiveDialog} from './archive_detail.js';" in view
+        # the Evaluations tab asks the archives for that login exactly, never by the prefix filter
+        evaluations = sources['user_tabs/evaluations.js']
+        assert "const query = {login: ctx.login(), show: showSelect.value || DEFAULT_SHOW, limit: String(LIMIT)};" in evaluations
+        assert 'query.canonical_lab = state.lab;' in evaluations and 'student:' not in evaluations.replace(
+            "{student: ctx.login(), show: 'all'}", '')
 
     def test_groups_page(self):
         """The Groups page of the instructors: the toolbar (filter, kind toggles, Refresh, New
@@ -1530,6 +1616,150 @@ GROUPS_MODEL_OUT = {
     'byKind': ['department:1A', 'department:2A', 'directory:x', 'custom:A', 'custom:a9', 'custom:a10', 'custom:b'],
     'byNameDesc': ['x', 'b', 'a10', 'a9', 'A', '2A', '1A'],
 }
+
+
+USERS_MODEL_RUNNER = """\
+import {isLogin, isConnected, lastSeen, haystack, matches, sortUsers, ascendingFirst, applyLive, appeared,
+        parseState, buildSearch, neighbours, labPath, labRows, periodSince, SORT_KEYS} from './users_model.js';
+
+const input = JSON.parse(process.argv[2]);
+const rows = input.rows;
+const logins = (list) => list.map((row) => row.login);
+process.stdout.write(JSON.stringify({
+  logins: input.logins.map(isLogin),
+  connected: rows.map(isConnected),
+  lastSeen: rows.map((row) => lastSeen(row, 1000)),
+  haystack: haystack(rows[0]),
+  filtered: input.filters.map((filter) => logins(rows.filter((row) => matches(row, filter)))),
+  sorted: input.sorts.map((sort) => logins(sortUsers(rows, sort, 1000))),
+  sameWord: [[{login: 'bob'}, {login: 'Bob'}, {login: 'alice'}], [{login: 'Bob'}, {login: 'alice'}, {login: 'bob'}]]
+    .map((list) => [{}, {key: 'login', asc: true}, {key: 'login', asc: false}, {key: 'labs', asc: false}]
+      .map((sort) => logins(sortUsers(list, sort, 1000)))),
+  ascendingFirst: SORT_KEYS.filter(ascendingFirst),
+  live: applyLive(rows, input.live).map((row) => [row.login, row.web, row.gui, row.projects, row.open, row.since,
+                                                  row.fullname, row.role, row.groups, row.partial === true,
+                                                  row.last_eval]),
+  liveConnected: logins(applyLive(rows, input.live, 'connected')),
+  appeared: appeared(rows, input.live),
+  states: input.searches.map(parseState),
+  searches: input.searches.map((search) => buildSearch(parseState(search))),
+  neighbours: ['alice', 'carol', 'dave', 'zoe'].map((login) => neighbours(rows, login)),
+  labPaths: ['sre@dhcp.py', 'a@b@c.py', '', null].map(labPath),
+  labRows: labRows(input.labs, input.projects).map((row) => [row.key, row.lab, row.running.length, row.projects,
+                                                             row.evaluations, row.first, row.last && row.last.id,
+                                                             row.best && row.best.id, row.exam, row.archived]),
+  periods: [7, 30, 90, 365, 12, 'x'].map((days) => periodSince(days, 1000000)),
+}));
+"""
+USERS_MODEL_IN = {
+    'logins': ['alice', 'a.b-c_d', '', 'a b', 'é', 'x' * 64, 'x' * 65, None],
+    'rows': [
+        {'login': 'alice', 'fullname': 'Alice Martin', 'group': '1A', 'role': 'student', 'web': 2, 'gui': [], 'projects': 1,
+         'open': True, 'since': 900, 'last_session': 500, 'labs': 3, 'last_eval': 800,
+         'groups': ['department:1A', 'custom:TP lundi']},
+        {'login': 'bob', 'fullname': 'Bob Dupont', 'group': '1A', 'role': 'student', 'web': 0, 'gui': ['a02'], 'projects': 0,
+         'open': False, 'since': None, 'last_session': 700, 'labs': 1, 'last_eval': 600, 'groups': ['department:1A']},
+        {'login': 'carol', 'fullname': 'Carol Leroy', 'group': '2B', 'role': '', 'web': 0, 'gui': [], 'projects': 0,
+         'open': False, 'since': None, 'last_session': None, 'labs': 2, 'last_eval': 900, 'groups': ['department:2B']},
+        {'login': 'prof', 'fullname': 'Pr. Of', 'group': '', 'role': 'instructor', 'web': 0, 'gui': [], 'projects': 2,
+         'open': True, 'since': 100, 'last_session': 950, 'labs': 0, 'last_eval': None, 'groups': []},
+        {'login': 'dave', 'fullname': '', 'group': '2B', 'role': '', 'web': 0, 'gui': [], 'projects': 0, 'open': False,
+         'since': None, 'last_session': None, 'labs': None, 'last_eval': None, 'groups': ['department:2B']},
+    ],
+    'filters': [{}, {'filter': 'ali'}, {'filter': '1a'}, {'filter': 'MARTIN alice'}, {'filter': 'lundi'},
+                {'filter': 'bob 2b'}, {'role': 'student'}, {'role': 'instructor'}, {'filter': '2b', 'role': ''},
+                {'filter': '  '}, {'filter': 'bob', 'role': 'instructor'}],
+    'sorts': [{}, {'key': 'login', 'asc': True}, {'key': 'login', 'asc': False}, {'key': 'fullname', 'asc': True},
+              {'key': 'connected', 'asc': False}, {'key': 'projects', 'asc': False}, {'key': 'last_session', 'asc': False},
+              {'key': 'labs', 'asc': True}, {'key': 'last_eval', 'asc': False}, {'key': 'role', 'asc': True},
+              {'key': 'nonsense', 'asc': True}],
+    'live': [
+        {'login': 'alice', 'web': 0, 'gui': [], 'projects': 2, 'open': True, 'since': 900, 'fullname': 'Alice M',
+         'group': '1A', 'role': 'instructor', 'groups': ['department:1A']},
+        {'login': 'carol', 'web': 1, 'gui': [], 'projects': 0, 'open': True, 'since': 990, 'fullname': 'Carol Leroy',
+         'group': '2B', 'role': 'student', 'groups': []},
+        {'login': 'erin', 'web': 1, 'gui': [], 'projects': 0, 'open': True, 'since': 995, 'fullname': 'Erin', 'group': '',
+         'role': 'student', 'groups': [], 'labs': None, 'last_session': None, 'last_eval': None},
+    ],
+    'searches': ['', '?user=amartin&tab=evaluations&lab=sre/dhcp.py', '?user=a%20b&tab=nope',
+                 '?q=ali+1a&group=1A&show=all&role=student&sort=labs&asc=1',
+                 '?group=&show=everything&role=root&sort=nope&asc=1',
+                 '?group=custom:TP%20lundi&user=bob&tab=connections&lab=x'],
+    'labs': [{'canonical_lab': 'sre/dns.py', 'lab': 'sre/dns.py', 'evaluations': 2, 'projects': 1, 'first': 10,
+              'last': {'id': 4}, 'best': {'id': 3}, 'exam': True},
+             {'canonical_lab': 'sre/dhcp.py', 'lab': 'sre/dhcp.py', 'evaluations': 3, 'projects': 2, 'first': 5,
+              'last': {'id': 9}, 'best': None, 'exam': False}],
+    'projects': [{'running_lab_name': '1@@@sre@dhcp.py@@@alice', 'lab_name': 'sre@dhcp.py', 'exam': False},
+                 {'running_lab_name': '2@@@sre@dhcp.py@@@alice', 'lab_name': 'sre@dhcp.py'},
+                 {'running_lab_name': '3@@@sre@vlan.py@@@alice', 'lab_name': 'sre@vlan.py', 'exam': True}],
+}
+USERS_MODEL_DEFAULT_STATE = {'user': None, 'tab': 'overview', 'lab': '', 'filter': '', 'group': None, 'show': 'seen',
+                             'role': '', 'sortKey': 'seen', 'sortAsc': False}
+USERS_MODEL_OUT = {
+    'logins': [True, True, False, False, False, True, False, False],
+    # a browser showing a page, or a local GUI; a session open alone is not "connected"
+    'connected': [True, True, False, False, False],
+    # who is there now (connected, a session open) was seen now; else the last session or evaluation
+    'lastSeen': [1000, 1000, 900, 1000, 0],
+    'haystack': 'alice alice martin 1a 1a tp lundi',
+    'filtered': [['alice', 'bob', 'carol', 'prof', 'dave'], ['alice'], ['alice', 'bob'], ['alice'], ['alice'], [],
+                 ['alice', 'bob'], ['prof'], ['carol', 'dave'], ['alice', 'bob', 'carol', 'prof', 'dave'], []],
+    'sorted': [['alice', 'bob', 'prof', 'carol', 'dave'],              # the connected ones, then the last seen
+               ['alice', 'bob', 'carol', 'dave', 'prof'], ['prof', 'dave', 'carol', 'bob', 'alice'],
+               ['dave', 'alice', 'bob', 'carol', 'prof'],              # no name is the smallest
+               ['alice', 'bob', 'carol', 'dave', 'prof'],              # the browsers count before a local GUI
+               ['prof', 'alice', 'bob', 'carol', 'dave'],
+               ['alice', 'prof', 'bob', 'carol', 'dave'],              # a session still open is not ended yet
+               ['dave', 'prof', 'bob', 'carol', 'alice'],              # no archives known, then no lab
+               ['carol', 'alice', 'bob', 'dave', 'prof'], ['carol', 'dave', 'prof', 'alice', 'bob'],
+               ['alice', 'bob', 'prof', 'carol', 'dave']],
+    # two logins a language takes for one word: their order never depends on the order they came in
+    'sameWord': [[['alice', 'Bob', 'bob'], ['alice', 'Bob', 'bob'], ['Bob', 'bob', 'alice'], ['alice', 'Bob', 'bob']]] * 2,
+    'ascendingFirst': ['login', 'fullname', 'group', 'role'],
+    # after a poll: the live columns replaced (nothing for who the poll does not name), the name the
+    # list had kept, the newest role, the groups the poll tells when it tells some; a new login marked
+    'live': [['alice', 0, [], 2, True, 900, 'Alice Martin', 'instructor', ['department:1A'], False, 800],
+             ['bob', 0, [], 0, False, None, 'Bob Dupont', 'student', ['department:1A'], False, 600],
+             ['carol', 1, [], 0, True, 990, 'Carol Leroy', 'student', ['department:2B'], False, 900],
+             ['prof', 0, [], 0, False, None, 'Pr. Of', 'instructor', [], False, None],
+             ['dave', 0, [], 0, False, None, '', '', ['department:2B'], False, None],
+             ['erin', 1, [], 0, True, 995, 'Erin', 'student', [], True, None]],
+    'liveConnected': ['carol', 'erin'],
+    'appeared': ['erin'],
+    'states': [USERS_MODEL_DEFAULT_STATE,
+               {**USERS_MODEL_DEFAULT_STATE, 'user': 'amartin', 'tab': 'evaluations', 'lab': 'sre/dhcp.py'},
+               USERS_MODEL_DEFAULT_STATE,                               # a user that is no login, a tab that is none
+               {**USERS_MODEL_DEFAULT_STATE, 'filter': 'ali 1a', 'group': 'department:1A', 'show': 'all',
+                'role': 'student', 'sortKey': 'labs', 'sortAsc': True},
+               {**USERS_MODEL_DEFAULT_STATE, 'group': '', 'sortAsc': True},
+               {**USERS_MODEL_DEFAULT_STATE, 'user': 'bob', 'tab': 'connections', 'lab': 'x', 'group': 'custom:TP lundi'}],
+    # the defaults are not written; the lab only with the Evaluations tab
+    'searches': ['', '?user=amartin&tab=evaluations&lab=sre%2Fdhcp.py', '',
+                 '?q=ali+1a&group=department%3A1A&show=all&role=student&sort=labs&asc=1', '?group=',
+                 '?user=bob&tab=connections&group=custom%3ATP+lundi'],
+    'neighbours': [{'index': 0, 'total': 5, 'previous': None, 'next': 'bob'},
+                   {'index': 2, 'total': 5, 'previous': 'bob', 'next': 'prof'},
+                   {'index': 4, 'total': 5, 'previous': 'prof', 'next': None},
+                   {'index': -1, 'total': 5, 'previous': None, 'next': None}],
+    'labPaths': ['sre/dhcp.py', 'a/b/c.py', '', ''],
+    # the labs evaluated in the order given, each with its running projects, then a lab that only runs
+    'labRows': [['sre/dns.py', 'sre/dns.py', 0, 1, 2, 10, 4, 3, True, True],
+                ['sre/dhcp.py', 'sre/dhcp.py', 2, 2, 3, 5, 9, None, False, True],
+                ['sre/vlan.py', 'sre/vlan.py', 1, 0, 0, None, None, None, True, False]],
+    'periods': [395200, -1592000, -6776000, -30536000, -1592000, -1592000],
+}
+
+
+class TestUsersModel:
+    """users_model.js (the list of the Users page as data, the address of the page, the labs of a
+    user) run by the ``js`` runtime, skipped without one."""
+
+    def test_the_list_the_address_and_the_labs(self, tmp_path, js):
+        runner = js_project(tmp_path, USERS_MODEL_RUNNER, 'users_model.js', 'groups_model.js', 'table_sort.js', 'i18n.js')
+        out = json.loads(js.run(tmp_path, runner, json.dumps(USERS_MODEL_IN)))
+        for key, expected in USERS_MODEL_OUT.items():
+            assert out[key] == expected, key
+        assert sorted(out) == sorted(USERS_MODEL_OUT)
 
 
 class TestGroupsModel:
@@ -4642,8 +4872,11 @@ class TestHints:
         # pages of a student (the project page and its tabs, the Projects and Open pages) not at all
         users = {path.relative_to(JS).as_posix() for path in JS.rglob('*.js') if 'vendor' not in path.parts
                  and re.search(r'[wW]ithout_?[hH]ints', path.read_text(encoding='utf-8'))}
-        assert users == {'hints_model.js', 'watch.js', 'archives.js', 'watch_summary.js'}
-        for name in ('watch.js', 'watch_summary.js'):
+        assert users == {'hints_model.js', 'watch.js', 'archives.js', 'watch_summary.js',
+                         # the view of one user (the Users page, the instructors'): its running projects
+                         # and its evaluations, through the same functions
+                         'user_tabs/projects.js', 'user_tabs/evaluations.js'}
+        for name in ('watch.js', 'watch_summary.js', 'user_tabs/projects.js', 'user_tabs/evaluations.js'):
             assert 'grade_without_hints' not in (JS / name).read_text(encoding='utf-8').replace(
                 '"grade_without_hints"', '').replace("'grade_without_hints'", ''), name
         templates = {path.name for path in TEMPLATES.glob('*.html') if 'without hints' in path.read_text(encoding='utf-8')}
@@ -4728,7 +4961,8 @@ class TestHints:
         assert users == {'hints_model.js'}
         callers = {path.relative_to(JS).as_posix() for path in JS.rglob('*.js') if 'vendor' not in path.parts
                    and re.search(r'\b(evaluationHints\w+|listHintsTaken|summaryHints\w*)\(', path.read_text(encoding='utf-8'))}
-        assert callers == {'hints_model.js', 'archives.js', 'watch_summary.js'}
+        assert callers == {'hints_model.js', 'archives.js', 'watch_summary.js',
+                           'user_tabs/overview.js', 'user_tabs/evaluations.js'}      # the Users page
         assert not [path.name for path in TEMPLATES.glob('*.html') if 'archives-hints' in path.read_text(encoding='utf-8')
                     and path.name != 'archives.html']
 

@@ -18,7 +18,12 @@ The Sessions view of the page (``GET /api/history/sessions``) is built on the sa
 row per session from its ``session_close`` line (``session_filters`` keeps the login / address
 prefixes, the time window and the cursor, and selects that event), turned into a session by
 ``session_of_row``; the sessions still open come from the portal's memory (``session_of_visit``,
-``visit_matches``)."""
+``visit_matches``).
+
+The Users page of the instructors (``usersroutes.py``) reads here too: the sessions of one user
+by the internal filter ``user`` (``USER_FILTER``: that login exactly, which no query string can
+set), and the last session of every login in one statement (``sessions_by_login``: the whole
+table once, then its new rows)."""
 import asyncio
 import json
 import math
@@ -27,15 +32,34 @@ from datetime import datetime
 from .accessdb import SELECT, HistoryError, epoch, utc_datetime   # noqa: F401  (HistoryError: re-exported)
 from .groups import group_key, parse_group_key
 from ..config import AccessDatabaseConfig
+from ..identity import is_valid_login
 
 FILTER_KEYS = ('login', 'addr', 'event', 'host', 'rln', 'lab', 'group', 'since', 'until', 'before', 'limit')
 TEXT_FILTERS = ('login', 'addr', 'host', 'rln', 'lab')
+#: The filter of the routes of one user (the Users page): the rows of exactly that login.  No
+#: query string gives it (``parse_filters`` does not read it): the route sets it.
+USER_FILTER = 'user'
 #: The filters of the Sessions view (``since`` / ``until`` bound the time the session was closed).
-SESSION_FILTER_KEYS = ('login', 'addr', 'group', 'logins', 'since', 'until', 'before', 'limit')
+SESSION_FILTER_KEYS = ('login', 'addr', 'group', 'logins', USER_FILTER, 'since', 'until', 'before', 'limit')
 #: The keys of a filters dict not logged as ``<key>_filter`` on the ``history`` line: the page
 #: size, and the logins resolved from the group (``group_filter`` names it).
 UNLOGGED_FILTERS = ('limit', 'logins')
 SESSION_CLOSE_EVENT = 'session_close'
+#: The rows of exactly one login, on a column whose collation takes ``Bob`` and ``bob`` for one
+#: text: the first comparison finds the rows by the index of the column, the second keeps those
+#: spelled as asked (a binary string compared with a text is compared byte by byte).
+EXACT_TEXT = "{column} = %s AND CAST({column} AS BINARY) = %s"
+EXACT_LOGIN = EXACT_TEXT
+#: The last session each login closed since a time, among the rows after an id: the newest
+#: ``session_close`` row of each login (the logins grouped as they are spelled) and the columns
+#: of that row.  Only the closing lines of the sessions are read: the ``login`` column of a
+#: ``login_failed`` line holds what somebody typed in the login field.  No index gives the
+#: sessions per login: asked from the id 0 the statement reads the whole table (0.5 s for 1.2
+#: million rows on MariaDB 11.8), so the Users page asks it once and then for the rows written
+#: since (the primary key: a few rows).
+SESSIONS_BY_LOGIN = ("SELECT t.id, t.login, t.ts, t.details FROM "
+                     "(SELECT MAX(id) AS id FROM `{table}` WHERE event = %s AND ts >= %s AND id > %s "
+                     "GROUP BY CAST(login AS BINARY)) s STRAIGHT_JOIN `{table}` t ON t.id = s.id")
 #: The format of the ``since`` of a ``session_close`` line (``accesslog.iso_time``: the local
 #: time of the portal with its UTC offset, ``2026-10-26T09:11:50+0100``).
 TIME_FORMAT = '%Y-%m-%dT%H:%M:%S%z'
@@ -138,6 +162,9 @@ def build_where(filters: dict) -> tuple:
     if filters.get('login'):
         parts.append(f"login {like}")
         params.append(escape_like(filters['login']) + '%')
+    if filters.get(USER_FILTER):
+        parts.append(EXACT_LOGIN.format(column='login'))
+        params.extend([str(filters[USER_FILTER])] * 2)
     if filters.get('logins') is not None:
         logins = [str(login) for login in filters['logins']]
         if logins:
@@ -251,10 +278,13 @@ def session_of_visit(visit) -> dict:
 
 
 def visit_matches(visit, filters: dict) -> bool:
-    """Whether an open session passes the login / address prefixes of *filters*, belongs to one
-    of its ``logins`` (the members of the group asked, when resolved) and overlaps its time
-    window (active after ``since``, started before ``until``)."""
+    """Whether an open session passes the login / address prefixes of *filters*, is the one of
+    its ``user`` (that login exactly), belongs to one of its ``logins`` (the members of the group
+    asked, when resolved) and overlaps its time window (active after ``since``, started before
+    ``until``)."""
     if filters.get('login') and not visit.login.startswith(filters['login']):
+        return False
+    if filters.get(USER_FILTER) and visit.login != filters[USER_FILTER]:
         return False
     logins = filters.get('logins')
     if logins is not None and visit.login not in logins:
@@ -332,3 +362,27 @@ class AccessDatabase:
 
     async def query(self, filters: dict) -> dict:
         return await asyncio.to_thread(self.query_sync, filters)
+
+    def sessions_by_login_sync(self, since: float, after: int = 0) -> tuple:
+        """``(found, top)``: ``{login: {'last', 'name', 'role', 'group'}}`` of the sessions
+        closed since *since* (seconds since the epoch) among the rows whose id is above *after*:
+        when the last one of each login was closed, and the name, role and student group it
+        told (``SESSIONS_BY_LOGIN``; the Users page); *top* is the greatest id read (*after*
+        when there is no row): the next call asks from it.  A row whose login is no login is
+        left out."""
+        names, rows = fetch(self.connect, SESSIONS_BY_LOGIN.format(table=self.table),
+                            [SESSION_CLOSE_EVENT, utc_datetime(float(since)), int(after)])
+        found, top = {}, int(after)
+        for row in rows:
+            data = row_to_dict(names, row)
+            top = max(top, _int(data.get('id')))
+            login = data.get('login')
+            if not isinstance(login, str) or not is_valid_login(login):
+                continue
+            session = session_of_row(data)
+            found[login] = {'last': data.get('ts'), 'name': session['name'], 'role': session['role'],
+                            'group': session['group']}
+        return found, top
+
+    async def sessions_by_login(self, since: float, after: int = 0) -> tuple:
+        return await asyncio.to_thread(self.sessions_by_login_sync, since, after)

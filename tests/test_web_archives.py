@@ -205,6 +205,8 @@ class TestFilters:
                                      'before': '42', 'limit': '500'})
         assert f == {'student': 'Ali', 'group': 'INFO1', 'lab': 'dhcp', 'host': 'a01', 'since': 1761400000.0,
                      'until': 1761500000.5, 'exam': True, 'show': 'all', 'before': 42, 'limit': 500}
+        assert R.FILTER_KEYS == ('student', 'login', 'group', 'lab', 'canonical_lab', 'host', 'since', 'until', 'exam',
+                                 'show', 'before', 'limit')
         assert R.parse_archive_filters({'exam': '0'})['exam'] is False
         assert R.parse_archive_filters({'exam': ''}).get('exam') is None
         assert R.parse_archive_filters({}, default_show='student')['show'] == 'student'
@@ -266,6 +268,214 @@ class TestSelect:
         assert 'UNIQUE KEY archive (archive)' in R.DDL and 'details         MEDIUMTEXT' in R.DDL
         for column in R.COLUMNS:
             assert f'\n  {column} ' in R.DDL, column
+
+
+class _Canned:
+    """A connection that answers each statement with the rows a test gave for it (``answers``:
+    the statement → ``(names, rows)``) and keeps every statement with its values; a statement
+    nobody gave an answer for is an error of the server."""
+
+    def __init__(self, answers, statements):
+        self.answers, self.statements = answers, statements
+
+    def cursor(self):
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def execute(self, sql, params=()):
+        self.statements.append((sql, list(params)))
+        if sql not in self.answers:
+            raise Broken(1064, 'a statement the test did not expect')
+        names, self.result = self.answers[sql]
+        self.description = [(n,) for n in names]
+
+    def fetchall(self):
+        return self.result
+
+    def close(self):
+        pass
+
+
+def evaluation_row(row_id, *, lab='sre/dhcp.py', canonical='sre/dhcp.py', rln='p1', ts=None, grade=None, exam=False,
+                   login='bob') -> dict:
+    """A row of ``SELECT_LOGIN`` as ``row_to_dict`` gives it."""
+    return {'id': row_id, 'ts': ts, 'host': 'a01', 'rln': rln, 'lab': lab, 'canonical_lab': canonical, 'login': login,
+            'fullname': 'Bob', 'group': '1A', 'grade': grade, 'max_grade': 10.0, 'mark': None, 'maximum_mark': 20.0,
+            'errors': 0, 'warnings': 0, 'exam': exam}
+
+
+class TestTheUsersPage:
+    """What the Users page reads of the table: a page of the evaluations of one login as it is
+    spelled, the labs of one login, and what its list shows of every login.  The column compares
+    without the case (``utf8mb4_unicode_ci``): each statement that names a login compares its
+    bytes as well.  A real server is asked by test_web_accessdb_live.py."""
+
+    def test_the_filter_of_one_login(self):
+        f = R.parse_archive_filters({'login': ' bob ', 'canonical_lab': ' sre/dhcp.py ', 'show': 'all'})
+        assert f == {'login': 'bob', 'canonical_lab': 'sre/dhcp.py', 'show': 'all', 'limit': 100}
+        assert 'login' not in R.parse_archive_filters({'login': '  '})
+        # the login and the lab file exactly: the equality the index serves, then the bytes
+        sql, params = R.build_archives_select('archives', f)
+        assert page_choice(sql) == (
+            "SELECT t.id FROM `archives` t WHERE t.login = %s AND CAST(t.login AS BINARY) = %s "
+            "AND t.canonical_lab = %s AND CAST(t.canonical_lab AS BINARY) = %s ORDER BY t.id DESC LIMIT %s")
+        assert params == ['bob', 'bob', 'sre/dhcp.py', 'sre/dhcp.py', 101]
+        # beside the filters of the Archives page, which keep their meaning (a prefix, a part)
+        both = R.build_archives_select('archives', R.parse_archive_filters(
+            {'student': 'bob', 'login': 'bob', 'lab': 'dhcp', 'show': 'all'}))
+        assert page_choice(both[0]) == (
+            "SELECT t.id FROM `archives` t WHERE (t.login LIKE %s ESCAPE '!' OR t.fullname LIKE %s ESCAPE '!') "
+            "AND t.login = %s AND CAST(t.login AS BINARY) = %s "
+            "AND (t.lab LIKE %s ESCAPE '!' OR t.canonical_lab LIKE %s ESCAPE '!') ORDER BY t.id DESC LIMIT %s")
+        assert both[1] == ['bob%', '%bob%', 'bob', 'bob', '%dhcp%', '%dhcp%', 101]
+        # the summary of the page (the rows with their details) takes the filter too
+        summary = R.build_summary_select('archives', R.parse_archive_filters({'login': 'bob', 'show': 'all'}), 10)
+        assert ' WHERE t.login = %s AND CAST(t.login AS BINARY) = %s ORDER BY ' in summary[0]
+        assert summary[1] == ['bob', 'bob', 11]
+
+    @pytest.mark.parametrize('login', ['bo b', 'bob%', "bob'", 'bob;', 'a/b', 'é', 'x' * 65, '%', 'bob*'])
+    def test_a_login_that_is_none_is_refused(self, login):
+        with pytest.raises(ValueError, match='login'):
+            R.parse_archive_filters({'login': login})
+
+    def test_the_newest_of_each_project_or_lab_of_that_login_only(self):
+        """A row is hidden by a newer one of the same project (or of the same login and lab):
+        for one login, the newer row must be of that login as it is spelled, or an evaluation of
+        ``Bob`` would hide the last one of ``bob``."""
+        project = R.build_archives_select('archives', R.parse_archive_filters({'login': 'bob'}))
+        assert page_choice(project[0]) == (
+            "SELECT t.id FROM `archives` t WHERE t.login = %s AND CAST(t.login AS BINARY) = %s "
+            "AND NOT EXISTS (SELECT 1 FROM `archives` t2 WHERE t2.rln = t.rln AND CAST(t2.login AS BINARY) = %s "
+            "AND t2.id > t.id) ORDER BY t.id DESC LIMIT %s")
+        assert project[1] == ['bob', 'bob', 'bob', 101]
+        student = R.build_archives_select('archives', R.parse_archive_filters(
+            {'login': 'bob', 'show': 'student', 'since': '1761400000'}))
+        assert page_choice(student[0]) == (
+            "SELECT t.id FROM `archives` t WHERE t.login = %s AND CAST(t.login AS BINARY) = %s AND t.ts >= %s "
+            "AND NOT EXISTS (SELECT 1 FROM `archives` t2 WHERE t2.login = t.login AND t2.canonical_lab = t.canonical_lab "
+            "AND CAST(t2.login AS BINARY) = %s AND t2.id > t.id AND t2.ts >= %s) ORDER BY t.id DESC LIMIT %s")
+        since = utc_datetime(1761400000)
+        assert student[1] == ['bob', 'bob', since, 'bob', since, 101]
+        # without the filter, the statements of the Archives page are those of before
+        plain = R.build_archives_select('archives', R.parse_archive_filters({'student': 'bob', 'show': 'student'}))
+        assert 'BINARY' not in plain[0] and plain[1] == ['bob%', '%bob%', 101]
+        assert 'BINARY' not in R.build_archives_select('archives', R.parse_archive_filters({'student': 'bob'}))[0]
+
+    def test_the_statements(self):
+        assert R.SELECT_LOGIN == (
+            "SELECT t.id, t.ts, t.host, t.rln, t.lab, t.canonical_lab, t.login, t.fullname, t.grp, t.grade, t.max_grade, "
+            "t.mark, t.maximum_mark, t.errors, t.warnings, t.exam FROM `{table}` t "
+            "WHERE t.login = %s AND CAST(t.login AS BINARY) = %s ORDER BY t.id DESC LIMIT %s")
+        assert 'details' not in R.SELECT_LOGIN and 'archive' not in R.LOGIN_COLUMNS and set(R.LOGIN_COLUMNS) < set(
+            ('id', *R.COLUMNS))
+        # the details are read for the rows named alone, by the functions of a page of the table
+        assert R.SELECT_LAST == (
+            "SELECT t.id, JSON_VALUE(t.details, '$.grade_without_hints') AS grade_without_hints, "
+            "JSON_VALUE(t.details, '$.mark_without_hints') AS mark_without_hints, "
+            "CASE WHEN JSON_TYPE(JSON_EXTRACT(t.details, '$.hints')) = 'ARRAY' THEN JSON_LENGTH(t.details, '$.hints') END "
+            "AS hints_taken, JSON_VALUE(t.details, '$.email') AS email FROM `{table}` t WHERE t.id IN ({ids})")
+        # every login of the table: grouped by its bytes (Bob and bob are two users), the newest
+        # row of each read by its id; no value from outside, nothing of the details
+        assert R.LOGINS_SUMMARY == (
+            "SELECT t.login, t.fullname, t.grp, t.ts, g.labs FROM (SELECT MAX(m.id) AS id, COUNT(*) AS labs FROM "
+            "(SELECT CAST(login AS BINARY) AS login, MAX(id) AS id FROM `{table}` "
+            "GROUP BY CAST(login AS BINARY), canonical_lab) m GROUP BY m.login) g "
+            "STRAIGHT_JOIN `{table}` t ON t.id = g.id")
+        assert '%' not in R.LOGINS_SUMMARY and 'details' not in R.LOGINS_SUMMARY
+        for statement in (R.SELECT_LOGIN, R.SELECT_LAST, R.LOGINS_SUMMARY):
+            assert not any(c == '%' and statement[i + 1] != 's' for i, c in enumerate(statement[:-1])), statement
+        assert R.MAX_LOGIN_ROWS == 50000
+
+    def test_the_labs_of_some_rows(self):
+        rows = [evaluation_row(9, ts=900.0, grade=5.0),
+                evaluation_row(8, lab='copy/dhcp.py', rln='p2', ts=800.0, grade=7.0),      # a link to the same file
+                evaluation_row(7, lab='sre/dns.py', canonical='sre/dns.py', rln='p3', ts=700.0, grade=3.0, exam=True),
+                evaluation_row(6, ts=600.0, grade=7.0),
+                evaluation_row(5, lab='old.py', canonical='', rln='p4', ts=500.0),          # a row older than the column
+                evaluation_row(4, lab='old.py', canonical=None, rln='p4')]                  # and one without time
+        assert R.labs_of_rows(rows) == [
+            # the lab evaluated last first; the name is the one it was last started under; the
+            # best evaluation is the oldest of those with the highest grade
+            {'canonical_lab': 'sre/dhcp.py', 'lab': 'sre/dhcp.py', 'evaluations': 3, 'projects': 2, 'first': 600.0,
+             'exam': False, 'last': rows[0], 'best': rows[3]},
+            {'canonical_lab': 'sre/dns.py', 'lab': 'sre/dns.py', 'evaluations': 1, 'projects': 1, 'first': 700.0,
+             'exam': True, 'last': rows[2], 'best': rows[2]},
+            {'canonical_lab': 'old.py', 'lab': 'old.py', 'evaluations': 2, 'projects': 1, 'first': 500.0,
+             'exam': False, 'last': rows[4], 'best': rows[5]},
+        ]
+        assert R.labs_of_rows([]) == []
+
+    @staticmethod
+    def reader(answers):
+        statements = []
+        return R.ArchiveDatabase('archives', connect=lambda: _Canned(answers, statements)), statements
+
+    def test_the_labs_of_one_login(self):
+        def row(row_id, lab, rln, grade, hour):
+            return (row_id, datetime(2026, 10, 25, hour, 0, 0), 'a01', rln, lab, lab, 'bob', 'Bob', '1A', grade, 10, None,
+                    20, 0, 0, 0)
+
+        rows = [row(9, 'sre/dhcp.py', 'p1', 5, 9), row(8, 'sre/dns.py', 'p2', 3, 8), row(7, 'sre/dhcp.py', 'p1', 7, 7)]
+        answers = {
+            R.SELECT_LOGIN.format(table='archives'): (list(R.LOGIN_COLUMNS), rows),
+            R.SELECT_LAST.format(table='archives', ids='%s, %s'): (
+                ['id', 'grade_without_hints', 'mark_without_hints', 'hints_taken', 'email'],
+                # the server gives them in its own order; the newest row tells no address
+                [(8, None, None, None, b' bob@example.org '), (9, '6.5', '13', 2, None)]),
+        }
+        reader, statements = self.reader(answers)
+        found = reader.labs_of_login_sync('bob')
+        assert statements == [(R.SELECT_LOGIN.format(table='archives'), ['bob', 'bob', R.MAX_LOGIN_ROWS + 1]),
+                              (R.SELECT_LAST.format(table='archives', ids='%s, %s'), [9, 8])]
+        assert found['evaluations'] == 3 and found['truncated'] is False and found['email'] == 'bob@example.org'
+        dhcp, dns = found['labs']
+        assert (dhcp['canonical_lab'], dhcp['evaluations'], dhcp['projects'], dhcp['best']['id']) == ('sre/dhcp.py', 2, 1, 7)
+        nine = datetime(2026, 10, 25, 9, tzinfo=timezone.utc).timestamp()
+        assert dhcp['last'] == {**evaluation_row(9, ts=nine, grade=5.0), 'grade_without_hints': 6.5,
+                                'mark_without_hints': 13.0, 'hints_taken': 2}
+        assert dhcp['first'] == nine - 7200
+        # a lab without hints: the three keys are there and tell nothing
+        assert dns['last']['id'] == 8 and dns['last']['hints_taken'] is None and dns['last']['grade_without_hints'] is None
+        # the rows of an evaluation that is not the last of its lab keep to the columns
+        assert 'hints_taken' not in dhcp['best'] and 'details' not in dhcp['last'] and 'email' not in dhcp['last']
+
+        # more rows than asked: the newest ones are kept, and the answer tells it
+        reader, statements = self.reader({**answers, R.SELECT_LAST.format(table='archives', ids='%s'): (['id'], [])})
+        cut = reader.labs_of_login_sync('bob', limit=1)
+        assert statements[0][1] == ['bob', 'bob', 2] and statements[1][1] == [9]
+        assert cut['evaluations'] == 1 and cut['truncated'] is True and [e['last']['id'] for e in cut['labs']] == [9]
+        assert cut['email'] == '' and 'hints_taken' not in cut['labs'][0]['last']       # a row that vanished meanwhile
+
+        # nobody of that login: one statement, no row asked by an empty list of ids
+        reader, statements = self.reader({R.SELECT_LOGIN.format(table='archives'): (list(R.LOGIN_COLUMNS), [])})
+        assert reader.labs_of_login_sync('nobody') == {'labs': [], 'evaluations': 0, 'truncated': False, 'email': ''}
+        assert len(statements) == 1
+        # a server that cannot be used
+        with pytest.raises(HistoryError):
+            self.reader({})[0].labs_of_login_sync('bob')
+
+    def test_every_login_of_the_table(self):
+        at = datetime(2026, 10, 25, 8, 1, 2)
+        seconds = at.replace(tzinfo=timezone.utc).timestamp()
+        reader, statements = self.reader({R.LOGINS_SUMMARY.format(table='archives'): (
+            ['login', 'fullname', 'grp', 'ts', 'labs'],
+            [('alice', 'Alice Martin', '1A', at, 3), ('Bob', None, None, at, 1), ('bob', 'Bob', '', None, '2'),
+             # what a host may have sent in place of a login: never a user of the list
+             ('not a login', 'X', '', at, 1), ('', 'X', '', at, 1), (None, 'X', '', at, 1), ('a/b', 'X', '', at, 1),
+             (b'carol', 'X', '', at, 1)])})
+        assert reader.logins_summary_sync() == {
+            'alice': {'labs': 3, 'last': seconds, 'fullname': 'Alice Martin', 'group': '1A'},
+            'Bob': {'labs': 1, 'last': seconds, 'fullname': '', 'group': ''},
+            'bob': {'labs': 2, 'last': None, 'fullname': 'Bob', 'group': ''},
+        }
+        assert statements == [(R.LOGINS_SUMMARY.format(table='archives'), [])]
+        with pytest.raises(HistoryError):
+            self.reader({})[0].logins_summary_sync()
 
 
 class TestReports:

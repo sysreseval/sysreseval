@@ -458,7 +458,7 @@ web-translations:
 			src/sreweb/*.py src/sreweb/portal/*.py || exit 1; \
 		xgettext --language=JavaScript --keyword=_ --join-existing --no-location --from-code=UTF-8 \
 			-o locale/$$l/LC_MESSAGES/sreweb.po \
-			web/static/js/*.js web/static/js/tabs/*.js || exit 1; \
+			web/static/js/*.js web/static/js/tabs/*.js web/static/js/user_tabs/*.js || exit 1; \
 		msgfmt -o locale/$$l/LC_MESSAGES/sreweb.mo locale/$$l/LC_MESSAGES/sreweb.po || exit 1; \
 	done
 

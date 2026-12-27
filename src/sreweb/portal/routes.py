@@ -52,6 +52,7 @@ from .relay import Relay, RELAYED_KEY, LEFT_KEY
 from .saves import SaveRoutes, keys_of
 from .sharing import Sharing, PARTICIPANT_KEY
 from .sharingroutes import SharingRoutes
+from .usersroutes import UserRoutes
 from .bulkclose import BulkClose
 from . import closeinactive as CI
 from . import hintstore as HS
@@ -319,6 +320,7 @@ class Routes:
             bound=lambda login, group: self.exams.for_login(login, group) is not None)
         self.bulk_close = BulkClose(pool, relay, on_closed=self.sharing.project_closed)
         self.shares = SharingRoutes(self)
+        self.users = UserRoutes(self)
         # the hints a student took, passed on to their other projects of the same lab
         # (hinttransfer.HintTransfer: its rounds are the portal's; here it is told at once of a
         # hint taken on a page and of a project created, and asked by sre-web-tool)
@@ -432,6 +434,7 @@ class Routes:
         r.add_post('/api/projects/{host}/{rln}/touch', self.api_touch)
         self.saves.register(r)
         self.shares.register(r)
+        self.users.register(r)
         # presentations: an instructor's project shown read-only on the students' browsers
         r.add_get('/present/{id}', self.present_page)
         r.add_get('/api/presence/ws', self.api_presence_ws)

@@ -139,6 +139,9 @@ class FakeGroupsServer(FakeServer):
             cursor._rows = sorted((login, *v) for (g, login), v in self.members.items() if g == args[0])
         elif sql.startswith('SELECT COUNT'):
             cursor._rows = [(self.count(args[0]),)]
+        elif sql.startswith('SELECT g.name, g.description'):      # the groups of one login, the bytes compared
+            cursor._rows = sorted((self.groups[g][0], self.groups[g][1], *v)
+                                  for (g, login), v in self.members.items() if login == args[0])
         elif sql.startswith('SELECT g.name'):
             rows = []
             for gid, fields in self.groups.items():
@@ -405,7 +408,7 @@ class TestDirectoryCache:
 # ---------------------------------------------------------------------------------------------
 
 STATEMENTS = (G.SELECT_GROUPS, G.SELECT_GROUP, G.SELECT_MEMBERS, G.COUNT_MEMBERS, G.SELECT_MEMBERSHIPS, G.INSERT_GROUP,
-              G.UPDATE_GROUP, G.DELETE_MEMBERS_OF, G.DELETE_GROUP, G.INSERT_MEMBER, G.DELETE_MEMBER)
+              G.UPDATE_GROUP, G.DELETE_MEMBERS_OF, G.DELETE_GROUP, G.INSERT_MEMBER, G.DELETE_MEMBER, G.SELECT_GROUPS_OF)
 
 
 class TestGroupStore:
@@ -416,6 +419,12 @@ class TestGroupStore:
         for ddl in (G.DDL_GROUPS, G.DDL_MEMBERS):
             assert set(re.findall(r'\{(\w+)\}', ddl)) == {'table'} and 'utf8mb4_bin' in ddl
         assert 'INSERT IGNORE' in G.INSERT_MEMBER and 'PRIMARY KEY (group_id, login)' in G.DDL_MEMBERS
+        # the groups of one login: an equality on a column of the members table, whose collation
+        # compares the bytes (Bob is not bob)
+        assert G.SELECT_GROUPS_OF == (
+            "SELECT g.name, g.description, m.added_by, m.added_at FROM `{members}` m "
+            "JOIN `{table}` g ON g.id = m.group_id WHERE m.login = %s ORDER BY g.name")
+        assert re.search(r'\n  login +VARCHAR\(64\) +CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,', G.DDL_MEMBERS)
 
     def test_tables_created_once(self):
         server = FakeGroupsServer(tables_exist=False)
@@ -459,6 +468,18 @@ class TestGroupStore:
             store.remove_member_sync('TP mardi', 'ghost')
         store.remove_member_sync('TP mardi', 'alice')
         assert store.memberships_sync() == {'TP mardi': frozenset({'bob', 'carol'}), 'autre': frozenset()}
+        # the groups of one login (the Users page), by name, with who added them and when
+        store.add_members_sync('autre', ['bob', 'Bob'], 'admin')
+        assert store.memberships_of_sync('bob') == [
+            {'name': 'TP mardi', 'description': 'Mardi 10h', 'added_by': 'prof', 'added_at': NOW_ISO},
+            {'name': 'autre', 'description': '', 'added_by': 'admin', 'added_at': NOW_ISO}]
+        assert [g['name'] for g in store.memberships_of_sync('Bob')] == ['autre']
+        assert store.memberships_of_sync('alice') == [] and store.memberships_of_sync('bo') == []
+        assert server.statements[-1][1:] == (G.SELECT_GROUPS_OF.format(table='user_groups', members='user_groups_members'),
+                                             ('bo',))
+        assert asyncio.run(store.memberships_of('carol')) == [
+            {'name': 'TP mardi', 'description': 'Mardi 10h', 'added_by': 'prof', 'added_at': NOW_ISO}]
+        store.remove_members_sync('autre', ['bob', 'Bob'])
         # the members of another group taken out: only those present count, in one transaction
         assert store.remove_members_sync('TP mardi', ['carol', 'alice', 'zed']) == (1, 1)
         assert [s[1] for s in server.statements if s[1].startswith('DELETE')][-1:] == \

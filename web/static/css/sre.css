@@ -1304,3 +1304,36 @@ dialog.save-dialog .buttons { align-items: center; }
 dialog.save-dialog ul.save-list { list-style: none; margin: 6px 0; padding: 0; max-height: 40vh; overflow: auto; }
 dialog.save-dialog ul.save-list li { display: flex; align-items: center; gap: 8px; padding: 3px 0; border-top: 1px solid var(--border-light); }
 dialog.save-dialog ul.save-list .save-what { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The Users page of the instructors (users.html): the list, then the view of one user in its
+   place: a bar, a card, five tabs whose panes hold tables of the other pages. */
+table.grid.users tbody tr[data-login] { cursor: pointer; }
+table.grid.users td.login a { color: inherit; text-decoration: underline dotted; }
+table.grid.users td.ts, .user-pane table.grid td.ts { white-space: nowrap; }
+.users-notice { margin: 0 8px 8px; }
+.user-nav { margin: 0 8px 8px; gap: 6px; }
+.user-nav #user-position { margin-left: 6px; }
+.user-card { margin: 0 8px 10px; padding: 10px 12px; background: var(--pane-bg); border: 1px solid var(--border); border-radius: 4px; }
+.user-card h2 { font-size: 16px; margin: 0 0 2px; }
+.user-card h2 .login { font-weight: normal; color: var(--muted); }
+.user-card .who { margin-bottom: 6px; }
+.user-card .status.connected { font-weight: bold; }
+.user-card .status.connected::before {
+  content: ""; display: inline-block; width: 9px; height: 9px; margin-right: 6px;
+  border: 1px solid var(--border); border-radius: 50%; background: var(--ok-bg);
+}
+.user-card .status.unknown { color: var(--danger); font-weight: bold; }
+.user-card .counts { margin-top: 4px; }
+.user-tabs { margin: 0 8px; border: 1px solid var(--border); border-radius: 4px 4px 0 0; }
+.user-tabs [role="tab"][data-count]::after { content: " (" attr(data-count) ")"; font-weight: normal; }
+.user-panes { margin: 0 8px 12px; padding: 2px 0 8px; background: var(--pane-bg); border: 1px solid var(--border); border-top: none; overflow-x: auto; }
+.user-pane h3 { font-size: 13px; margin: 10px 8px 4px; }
+.user-pane p { margin: 4px 8px; }
+.user-pane .user-filters { margin: 8px; }
+.user-pane .user-filters a { margin-left: auto; }
+.user-pane table.grid { margin: 4px 8px 8px; }
+.user-pane table.grid.totals { width: auto; }
+.user-pane table.grid tr.link { cursor: pointer; }
+.user-pane table.grid tr.link td.lab { text-decoration: underline dotted; }
+.user-pane table.grid td.description { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.user-pane table.grid td.pages a { white-space: nowrap; }
+.user-pane table.grid td.pages .gone { font-weight: bold; }

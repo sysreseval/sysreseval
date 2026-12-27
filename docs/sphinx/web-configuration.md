@@ -427,6 +427,13 @@ session and the request following a logout opens another one. The other events:
   `share_accept`, `share_decline`, `share_cancel`, `share_remove`, the decisions of the
   instructors `share_policy` and the bulk close of the Watch page `bulk_close`; the state of a
   sharing and the lists a page polls are keepalives;
+- the Users page ([Instructors](web.md#instructors)): `users`, one line per read of the list (`show`, the
+  group asked as `group_filter`, the `count` of rows listed) and per read of one user (`user`
+  = the login consulted; `view` = `labs`, `sessions`, `statistics` or `saves` for the parts
+  read after the card). A call the portal refused is written the same way with its status
+  (403 for a student, 401 without a session). The two polls of the page (who is connected,
+  what a user does now) are keepalives: no line, but a `denied` one when the portal refuses
+  them, as for the page itself;
 - the private conversations (*Private conversations* below): `webconf_invite` (the instructor's
   `login`, the `student` asked, the `host` and `rln` of the project they asked from, the
   `invitation`; status 409 when the student is not connected or busy), `webconf_accept` (the

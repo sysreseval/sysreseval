@@ -397,6 +397,28 @@ class TestBuildQuery:
                                         "ts < %s", "id < %s"]
         assert params == ['a%', '1%', 'x', 'h', '%r%', '%l%', utc_datetime(1.0), utc_datetime(2.0), 9, 6]
 
+    def test_the_user_of_a_route(self):
+        """The rows of one login exactly (the routes of one user of the Users page): the equality
+        the index of the column serves, then its bytes: the column compares without the case, and
+        ``Bob`` and ``bob`` are two users.  No query string sets the filter."""
+        assert H.USER_FILTER == 'user' and H.EXACT_LOGIN == "{column} = %s AND CAST({column} AS BINARY) = %s"
+        sql, params = build_select('t', {H.USER_FILTER: 'bob', 'limit': 5})
+        assert sql == ("SELECT id, ts, event, login, addr, host, rln, lab, status, duration, details FROM `t` "
+                       "WHERE login = %s AND CAST(login AS BINARY) = %s ORDER BY id DESC LIMIT %s")
+        assert params == ['bob', 'bob', 6]
+        # after the login prefix of the page, before its other filters
+        sql, params = build_select('t', {'login': 'bo', H.USER_FILTER: 'bob', 'event': ['session_close'],
+                                         'since': 1000.0, 'limit': 5})
+        where = sql.split(' WHERE ')[1].split(' ORDER BY')[0]
+        assert where == ("login LIKE %s ESCAPE '!' AND login = %s AND CAST(login AS BINARY) = %s AND event IN (%s) "
+                         "AND ts >= %s")
+        assert params == ['bo%', 'bob', 'bob', 'session_close', utc_datetime(1000.0), 6]
+        # a wildcard of LIKE in a login is a character like another here
+        assert build_select('t', {H.USER_FILTER: 'a_b', 'limit': 5})[1] == ['a_b', 'a_b', 6]
+        # the query string of a request cannot ask for it
+        assert H.USER_FILTER not in parse_filters({'user': 'bob', H.USER_FILTER: 'bob'})
+        assert 'BINARY' not in build_select('t', parse_filters({'user': 'bob', 'login': 'bob'}))[0]
+
     def test_group_logins(self):
         """The members of the group asked: an IN list on the login column, after the login
         prefix; a group without member matches no row; the key itself is not in the SQL."""
@@ -483,6 +505,13 @@ class TestSessions:
         # the members of the group asked (None = no group filter; [] = nobody)
         assert H.visit_matches(visit, {'logins': ['alice', 'bob']}) and H.visit_matches(visit, {'logins': None})
         assert not H.visit_matches(visit, {'logins': ['bob']}) and not H.visit_matches(visit, {'logins': []})
+        # the user of a route of the Users page: that login as it is spelled, never a prefix
+        assert H.visit_matches(visit, {H.USER_FILTER: 'alice'})
+        for other in ('ali', 'Alice', 'alice2', 'ALICE'):
+            assert not H.visit_matches(visit, {H.USER_FILTER: other}), other
+        assert not H.visit_matches(visit, {H.USER_FILTER: 'alice', 'since': 1300.5})
+        assert H.session_filters({H.USER_FILTER: 'alice', 'event': ['start'], 'host': 'a01', 'limit': 5}) == \
+               {H.USER_FILTER: 'alice', 'limit': 5, 'event': ['session_close']}
 
 
 # ---------------------------------------------------------------------------------------------
@@ -691,6 +720,41 @@ class TestReader:
         page = asyncio.run(db.query({'limit': 5}))
         assert page['more'] is False and len(page['rows']) == 3 and page['rows'][2]['details'] == {}
         assert page['rows'][2]['login'] == '' and page['rows'][2]['status'] == '403'
+
+    def test_the_last_session_of_each_login(self):
+        """The list of the Users page: the newest closing line of each login since a time, among
+        the rows after an id.  Only the closing lines are read: the login column of a
+        ``login_failed`` line holds what somebody typed."""
+        assert H.SESSIONS_BY_LOGIN == (
+            "SELECT t.id, t.login, t.ts, t.details FROM (SELECT MAX(id) AS id FROM `{table}` "
+            "WHERE event = %s AND ts >= %s AND id > %s GROUP BY CAST(login AS BINARY)) s "
+            "STRAIGHT_JOIN `{table}` t ON t.id = s.id")
+        assert H.SESSIONS_BY_LOGIN.count('%') == H.SESSIONS_BY_LOGIN.count('%s') == 3
+        at = datetime(2026, 10, 29, 9, 0, 0)
+        server = FakeServer(table_exists=True)
+        server.select_names = ['id', 'login', 'ts', 'details']
+        server.select_rows = [
+            (20, 'alice', at, '{"role":"student","name":"Alice Martin","group":"1A","reason":"logout"}'),
+            (31, 'Bob', at, '{"role":"instructor","name":"Bob"}'), (30, 'bob', None, 'not json'),
+            # what is no login is nobody: left out, but read (the next call asks after it)
+            (40, 'not a login', at, '{"role":"student"}'), (12, None, at, '{}'), (11, '', at, '{}'),
+        ]
+        db = AccessDatabase(config(), connect=server.connect)
+        found, top = db.sessions_by_login_sync(1000.0, 7)
+        assert found == {'alice': {'last': epoch(at), 'name': 'Alice Martin', 'role': 'student', 'group': '1A'},
+                         'Bob': {'last': epoch(at), 'name': 'Bob', 'role': 'instructor', 'group': ''},
+                         'bob': {'last': None, 'name': '', 'role': '', 'group': ''}}
+        assert top == 40
+        kind, sql, args = server.statements[-1]
+        assert sql == H.SESSIONS_BY_LOGIN.format(table='access_log')
+        assert args == ['session_close', utc_datetime(1000.0), 7] and server.connections[-1].closed
+        # nothing new: the id asked from is the one to ask from again
+        server.select_rows = []
+        assert db.sessions_by_login_sync(1000.0, 40) == ({}, 40)
+        assert asyncio.run(db.sessions_by_login(1000.0)) == ({}, 0) and server.statements[-1][2][2] == 0
+        server.down = True
+        with pytest.raises(HistoryError, match="Can't connect"):
+            db.sessions_by_login_sync(1000.0)
 
     def test_errors(self):
         server = self.server_with_rows()

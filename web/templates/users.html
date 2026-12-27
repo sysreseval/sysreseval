@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Users") }} - SRE{% endblock %}
+{% block nav %}<a href="{{ base_path }}/projects">{{ _("Running projects") }}</a> <a href="{{ base_path }}/open">{{ _("Open a lab") }}</a>{% endblock %}
+{% block content %}
+<div id="users-page" data-administrator="{{ 'true' if administrator else 'false' }}" data-groups="{{ 'true' if groups else 'false' }}" data-group-sources="{{ 'true' if group_sources else 'false' }}" data-directory="{{ 'true' if users_directory else 'false' }}" data-sessions="{{ 'true' if users_sessions else 'false' }}" data-archives="{{ 'true' if users_archives else 'false' }}" data-files="{{ 'true' if archive_files else 'false' }}" data-sharing="{{ 'true' if sharing else 'false' }}">
+<div id="users-list">
+<div class="toolbar">
+  <h1>{{ _("Users") }}</h1>
+  <input type="text" id="users-filter" class="watch-filter" placeholder="{{ _("Filter…") }}" title="{{ _("Login, name or group") }}">
+  <select id="users-group" class="watch-group" title="{{ _("Group") }}"{% if not group_sources %} hidden{% endif %}>
+    <option value="" data-kind="all">{{ _("All groups") }}</option>
+    <option value="" data-kind="none">{{ _("No group") }}</option>
+  </select>
+  <select id="users-show" title="{{ _("Which users are listed") }}">
+    <option value="seen" title="{{ _("The users the site has a trace of: connected, with a running project, a session or an evaluation") }}">{{ _("Users seen") }}</option>
+    <option value="connected">{{ _("Connected now") }}</option>
+    {% if users_directory %}<option value="all" title="{{ _("Everybody the directory lists as well") }}">{{ _("Everybody") }}</option>{% endif %}
+  </select>
+  <select id="users-role" title="{{ _("Role") }}">
+    <option value="">{{ _("All roles") }}</option>
+    <option value="student">{{ _("Students") }}</option>
+    <option value="instructor">{{ _("Instructors") }}</option>
+  </select>
+  <button type="button" id="users-refresh" title="{{ _("Read the list again") }}">{{ _("Refresh") }}</button>
+  <span id="users-count" class="muted"></span>
+</div>
+<p id="users-notice" class="users-notice muted" hidden></p>
+<table id="users" class="grid watch users striped">
+  <thead>
+    <tr>
+      <th class="sortable" data-sort="login">{{ _("Login") }}</th>
+      <th class="sortable" data-sort="fullname">{{ _("Name") }}</th>
+      <th class="sortable" data-sort="group"{% if not groups %} hidden{% endif %}>{{ _("Group") }}</th>
+      <th class="sortable" data-sort="role" title="{{ _("What the site last saw of the user; nothing for a login it never saw") }}">{{ _("Role") }}</th>
+      <th class="sortable" data-sort="connected" title="{{ _("The browsers of the user showing a page of the site, and their local GUI on a pool host") }}">{{ _("Connected") }}</th>
+      <th class="sortable" data-sort="projects" title="{{ _("The running projects of the user, as the pool hosts last told them") }}">{{ _("Projects") }}</th>
+      <th class="sortable" data-sort="last_session" title="{{ _("When the last session of the user on the site ended") }}"{% if not users_sessions %} hidden{% endif %}>{{ _("Last session") }}</th>
+      <th class="sortable" data-sort="labs" title="{{ _("The labs the user was evaluated in") }}"{% if not users_archives %} hidden{% endif %}>{{ _("Labs") }}</th>
+      <th class="sortable" data-sort="last_eval"{% if not users_archives %} hidden{% endif %}>{{ _("Last evaluation") }}</th>
+    </tr>
+  </thead>
+  <tbody><tr><td colspan="9" class="muted">{{ _("Loading…") }}</td></tr></tbody>
+</table>
+</div>
+<div id="user-view" class="user-view" hidden>
+<div class="toolbar user-nav">
+  <a href="{{ base_path }}/users" id="user-back" class="button" title="{{ _("Back to the list of the users") }}">‹ {{ _("Users") }}</a>
+  <button type="button" id="user-previous" disabled title="{{ _("The user before this one in the list shown") }}">{{ _("Previous") }}</button>
+  <button type="button" id="user-next" disabled title="{{ _("The user after this one in the list shown") }}">{{ _("Next") }}</button>
+  <span id="user-position" class="muted"></span>
+</div>
+<section id="user-card" class="user-card"></section>
+<div id="user-tabs" class="tabbar user-tabs" role="tablist">
+  <button type="button" role="tab" data-tab="overview" aria-selected="true">{{ _("Overview") }}</button>
+  <button type="button" role="tab" data-tab="projects" aria-selected="false">{{ _("Projects") }}</button>
+  <button type="button" role="tab" data-tab="evaluations" aria-selected="false">{{ _("Evaluations") }}</button>
+  <button type="button" role="tab" data-tab="connections" aria-selected="false">{{ _("Connections") }}</button>
+  <button type="button" role="tab" data-tab="groups" aria-selected="false">{{ _("Groups and exams") }}</button>
+</div>
+<div id="user-panes" class="user-panes"></div>
+</div>
+</div>
+{% endblock %}
+{% block scripts %}<script type="module" src="{{ base_path }}/static/js/users.js"></script>{% endblock %}

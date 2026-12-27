@@ -119,6 +119,16 @@ class TestEventFor:
         ('GET', '/api/pool', None),
         ('GET', '/api/watch', None),
         ('GET', '/api/watch/clients', None),
+        # the Users page: each read of the list or of a user; its two polls leave no line
+        ('GET', '/api/users', 'users'),
+        ('GET', '/api/user/{login}', 'users'),
+        ('GET', '/api/user/{login}/labs', 'users'),
+        ('GET', '/api/user/{login}/sessions', 'users'),
+        ('GET', '/api/user/{login}/statistics', 'users'),
+        ('GET', '/api/user/{login}/saves', 'users'),
+        ('GET', '/api/users/live', None),
+        ('GET', '/api/user/{login}/live', None),
+        ('GET', '/users', None),
         ('GET', '/projects/{host}/{rln}', None),
         ('GET', '/static', None),
         ('GET', '', None),
@@ -132,6 +142,12 @@ class TestEventFor:
         assert ('GET', '/api/pool') in A.KEEPALIVE and ('GET', '/api/pool/status') in A.KEEPALIVE
         assert ('GET', '/api/pool/group-priorities') in A.KEEPALIVE      # the poll of the Pool page
         assert ('GET', '/api/watch') in A.KEEPALIVE and ('GET', '/api/watch/clients') in A.KEEPALIVE   # the Watch polls
+        assert ('GET', '/api/users/live') in A.KEEPALIVE and ('GET', '/api/user/{login}/live') in A.KEEPALIVE
+        # a read of a user is no poll: every one is a line that names them
+        assert not [key for key in A.KEEPALIVE if key[1].startswith('/api/user') and not key[1].endswith('/live')]
+        assert sorted(path for (method, path), event in A.EVENTS.items() if event == 'users') == [
+            '/api/user/{login}', '/api/user/{login}/labs', '/api/user/{login}/saves', '/api/user/{login}/sessions',
+            '/api/user/{login}/statistics', '/api/users']
         assert '/static' in A.IGNORED and '' in A.IGNORED and '/i18n/{lang}.json' in A.IGNORED
         assert '/api/presence/ws' in A.IGNORED
         assert ('GET', '/api/presence') in A.KEEPALIVE and ('PUT', '/api/presentations/{id}/view') in A.KEEPALIVE
@@ -156,7 +172,7 @@ class TestEventFor:
                                                                             'share_stop', 'share_remove',
                                                                             'share_request', 'share_accept',
                                                                             'share_decline', 'share_cancel',
-                                                                            'share_policy', 'bulk_close'}
+                                                                            'share_policy', 'bulk_close', 'users'}
         # the shared projects: a project shared names it (a project of the session), the state of
         # a sharing, the lists of a student and the bulk close read back are polls
         base = '/api/projects/{host}/{rln}/sharing'

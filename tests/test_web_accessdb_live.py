@@ -121,6 +121,18 @@ def cfg(dsn):
         conn.close()
 
 
+def explain(connect, sql: str, params=()) -> list:
+    """The plan of a statement: one dict per line of ``EXPLAIN`` (the keys in lower case)."""
+    conn = connect()
+    try:
+        with conn.cursor() as cur:
+            cur.execute('EXPLAIN ' + sql, params)
+            names = [d[0].lower() for d in cur.description]
+            return [dict(zip(names, row)) for row in cur.fetchall()]
+    finally:
+        conn.close()
+
+
 def wait_until(predicate, timeout=10.0):
     deadline = time.monotonic() + timeout
     while not predicate():
@@ -186,6 +198,85 @@ class TestLive:
                 break
             before = page['rows'][-1]['id']
         assert len(seen) == len(set(seen)) == len(rows) and pages == math.ceil(len(rows) / 4)
+        sink.close()
+
+    def test_the_sessions_of_the_users_page(self, cfg):
+        """What the Users page reads of the connection log on a real server: the last session of
+        each login in one statement, then of the rows written since; the rows of one user.  The
+        column compares without the case: ``Bob`` and ``bob`` are two users in both, and
+        ``bobby`` is nobody's prefix.  What somebody typed in the login field is never a user."""
+        from sreweb.portal import accesshistory as H
+        from sreweb.portal.accessstats import statistics_query, statistics_window
+        connect, transient = connector(cfg)
+        sink = DatabaseSink(cfg, connect=connect, transient=transient)
+        sink.start()
+        now = math.floor(time.time())
+
+        def closed(at, login, **details):
+            sink.put(at, 'session_close', {'login': login, 'addr': '10.0.1.7', 'duration': 600, 'reason': 'logout',
+                                           **details})
+
+        closed(now - 5000, 'carol', role='student', name='Carol')                    # before the period asked
+        closed(now - 900, 'bob', role='student', name='Bob Before', group='1A')
+        closed(now - 800, 'Bob', role='instructor', name='Pr. Bob')
+        closed(now - 700, 'bob', role='student', name='Bob Dupont', group='1B')
+        closed(now - 600, 'bobby', role='student', name='Bobby')
+        closed(now - 500, 'alice', role='student', name='Alice Martin', group='1A')
+        closed(now - 450, 'not a login', role='student')
+        # a password typed in the login field, and the other lines of bob: no session of anybody
+        sink.put(now - 400, 'login_failed', {'login': 'S3cretTyped', 'addr': '10.0.1.9'})
+        sink.put(now - 390, 'login', {'login': 'dave', 'addr': '10.0.1.9'})
+        sink.put(now - 380, 'start', {'login': 'bob', 'addr': '10.0.1.7', 'lab': 'sre/dhcp.py', 'result': 'created'})
+        sink.put(now - 370, 'start', {'login': 'Bob', 'addr': '10.0.1.8', 'lab': 'sre/dns.py', 'result': 'created'})
+        sink.put(now - 360, 'eval', {'login': 'bobby', 'addr': '10.0.1.8', 'lab': 'sre/dns.py'})
+        assert sink.flush(10), sink.status()
+        db = AccessDatabase(cfg, connect=connect)
+
+        found, top = db.sessions_by_login_sync(now - 3600)
+        assert found == {
+            'bob': {'last': float(now - 700), 'name': 'Bob Dupont', 'role': 'student', 'group': '1B'},
+            'Bob': {'last': float(now - 800), 'name': 'Pr. Bob', 'role': 'instructor', 'group': ''},
+            'bobby': {'last': float(now - 600), 'name': 'Bobby', 'role': 'student', 'group': ''},
+            'alice': {'last': float(now - 500), 'name': 'Alice Martin', 'role': 'student', 'group': '1A'},
+        }
+        every = db.query_sync(parse_filters({'limit': '1000'}))['rows']
+        by_event = {(r['event'], r['login']): r['id'] for r in every}
+        # the greatest id read is the one of a closing line, whoever it names: what comes after is
+        # asked for from there
+        assert top == by_event[('session_close', 'not a login')] < by_event[('login_failed', 'S3cretTyped')]
+        assert db.sessions_by_login_sync(now - 3600, top) == ({}, top)
+        assert set(db.sessions_by_login_sync(now - 6000)[0]) == {'carol', 'bob', 'Bob', 'bobby', 'alice'}
+        closed(now - 100, 'Bob', role='instructor', name='Pr. Bob', group='staff')
+        assert sink.flush(10), sink.status()
+        newer, after = db.sessions_by_login_sync(now - 3600, top)
+        assert newer == {'Bob': {'last': float(now - 100), 'name': 'Pr. Bob', 'role': 'instructor', 'group': 'staff'}}
+        assert after > top
+
+        # the rows of one user: that login as it is spelled
+        def rows_of(user, **filters) -> list:
+            return db.query_sync({H.USER_FILTER: user, 'limit': 100, **filters})['rows']
+
+        assert [(r['event'], r['login']) for r in rows_of('bob')] == [
+            ('start', 'bob'), ('session_close', 'bob'), ('session_close', 'bob')]
+        assert [(r['event'], r['login']) for r in rows_of('Bob')] == [
+            ('session_close', 'Bob'), ('start', 'Bob'), ('session_close', 'Bob')]
+        assert [r['login'] for r in rows_of('bobby')] == ['bobby', 'bobby']
+        for nobody in ('BOB', 'bo', 'bob%', 'b_b', 'bob '):
+            assert rows_of(nobody) == [], nobody
+        # the History page's own filter is a prefix that ignores the case, as before
+        assert {r['login'] for r in db.query_sync(parse_filters({'login': 'bob', 'limit': '100'}))['rows']} == \
+            {'bob', 'Bob', 'bobby'}
+        # their sessions, and the rows of their statistics
+        sessions = rows_of('bob', **H.session_filters({'since': float(now - 3600)}))
+        assert [H.session_of_row(r)['name'] for r in sessions] == ['Bob Dupont', 'Bob Before']
+        window = statistics_window({H.USER_FILTER: 'Bob', 'since': float(now - 3600)}, float(now))
+        assert [(r['event'], r['login']) for r in db.query_sync(statistics_query(window))['rows']] == [
+            ('session_close', 'Bob'), ('start', 'Bob'), ('session_close', 'Bob')]
+        # the equality lets the server use the index of the column, the cast alone would not
+        sql, params = H.build_select(cfg.table, {H.USER_FILTER: 'bob', 'limit': 100})
+        assert 'login_ts' in (explain(connect, sql, params)[0]['possible_keys'] or '')
+        cast_only = sql.replace('login = %s AND ', '')
+        assert cast_only != sql and not explain(connect, cast_only, params[1:])[0]['possible_keys']
         sink.close()
 
     def test_table_definition(self, cfg):
@@ -604,6 +695,118 @@ class TestLiveArchives:
         assert told(page(show='all')) == {**expected, names[0]: None}
         sink.close()
 
+    def test_the_evaluations_of_the_users_page(self, cfg, archives_cfg):
+        """What the Users page reads of the archives table on a real server: a page of the
+        evaluations of one login as it is spelled (under each Show mode: a newer row of ``Bob``
+        hides none of ``bob``), of one lab file exactly, the labs of one login with what the
+        details of their last evaluation tell, and every login of the table with its labs and
+        its last evaluation.  The columns compare without the case."""
+        from sreweb.portal.archives import (ArchiveDatabase, row_of_record, table_spec, parse_archive_filters,
+                                            build_archives_select, LOGINS_SUMMARY, SELECT_LOGIN)
+        from test_web_archives import record, HINTS_TAKEN
+
+        def evaluation(second, login, lab='sre/dhcp.py', start='20261025100000', **over):
+            rln = f"{start}@@@{lab.replace('/', '@')}@@@{login}"
+            return record(archive=f'202610251001{second:02d}_{rln}.zst', running_lab_name=rln, lab=lab, login=login,
+                          eval_date=f'2026-10-25T10:01:{second:02d}+02:00', **{'fullname': login.title(), **over})
+
+        records = [
+            evaluation(1, 'bob', grade=1.0, email='old@example.org'),
+            evaluation(2, 'bob', grade=3.0, hints=HINTS_TAKEN, grade_without_hints=3.0, mark_without_hints=20.0,
+                       email='bob@example.org'),
+            evaluation(3, 'bob', start='20261025110000', grade=2.0, hints=[], email=''),   # another project of the lab
+            evaluation(4, 'bob', 'sre/dns.py', grade=0.5, exam=True, group='1B'),
+            # another file, on a system that tells them apart
+            evaluation(5, 'bob', 'sre/DHCP.py', start='20261025120000', grade=2.5),
+            evaluation(6, 'bobby', grade=1.0),
+            evaluation(7, 'alice', grade=1.0, group='1A', fullname='Alice Martin'),
+            # the same lab and the same start as bob's first project, later than every row of bob
+            evaluation(8, 'Bob', grade=0.0, fullname='Pr. Bob', group=''),
+            evaluation(9, 'Bob', 'sre/dns.py', grade=0.0, fullname='Pr. Bob', group=''),
+        ]
+        connect, transient = connector(cfg)
+        sink = DatabaseSink(cfg, connect=connect, transient=transient, spec=table_spec(archives_cfg))
+        sink.start()
+        for r in records:
+            sink.put_row(row_of_record('a01', r))
+        assert sink.flush(10), sink.status()
+        db = ArchiveDatabase(archives_cfg.table, connect=connect)
+
+        def seconds(**query) -> list:
+            """The second of the minute of each evaluation of a page, as the page gives them."""
+            rows = db.query_sync(parse_archive_filters({k: str(v) for k, v in query.items()}))['rows']
+            return [int(r['archive'][12:14]) for r in rows]
+
+        # that login as it is spelled, under each Show mode
+        assert seconds(login='bob', show='all') == [5, 4, 3, 2, 1]
+        assert seconds(login='bob', show='project') == [5, 4, 3, 2]         # the newest of each project
+        assert seconds(login='bob', show='student') == [5, 4]               # of each lab, as the table compares them
+        assert seconds(login='Bob', show='all') == [9, 8] and seconds(login='Bob', show='student') == [9, 8]
+        assert seconds(login='bobby', show='all') == [6] and seconds(login='alice') == [7]
+        for nobody in ('BOB', 'bo', 'ob', 'bob.', 'b_b'):
+            assert seconds(login=nobody, show='all') == [], nobody
+        # the filter of the Archives page is a prefix that ignores the case, as before
+        assert seconds(student='bob', show='all') == [9, 8, 6, 5, 4, 3, 2, 1]
+        assert seconds(student='bob', show='student') == [9, 8, 6]          # Bob's rows hide those of bob there
+        # one lab file exactly, where the lab filter takes a part of a name of any case
+        assert seconds(login='bob', canonical_lab='sre/dhcp.py', show='all') == [3, 2, 1]
+        assert seconds(login='bob', canonical_lab='sre/DHCP.py', show='all') == [5]
+        assert seconds(login='bob', canonical_lab='sre/dhcp', show='all') == []
+        assert seconds(login='bob', lab='dhcp', show='all') == [5, 3, 2, 1]
+        assert seconds(login='bob', canonical_lab='sre/dhcp.py', show='project') == [3, 2]
+        # the cursor pages of one login
+        first = db.query_sync(parse_archive_filters({'login': 'bob', 'show': 'all', 'limit': '2'}))
+        assert first['more'] is True and len(first['rows']) == 2
+        rest = db.query_sync(parse_archive_filters({'login': 'bob', 'show': 'all', 'limit': '2',
+                                                    'before': str(first['rows'][-1]['id'])}))
+        assert [int(r['archive'][12:14]) for r in first['rows'] + rest['rows']] == [5, 4, 3, 2]
+
+        # the labs of one login: grouped by lab file as it is spelled
+        told = db.labs_of_login_sync('bob')
+        assert told['evaluations'] == 5 and told['truncated'] is False and told['email'] == 'a@x.org'
+        labs = {entry['canonical_lab']: entry for entry in told['labs']}
+        assert list(labs) == ['sre/DHCP.py', 'sre/dns.py', 'sre/dhcp.py']               # the lab evaluated last first
+        dhcp = labs['sre/dhcp.py']
+        assert (dhcp['evaluations'], dhcp['projects'], dhcp['exam']) == (3, 2, False)
+        assert int(dhcp['last']['rln'][:14]) == 20261025110000 and dhcp['last']['grade'] == 2.0
+        assert dhcp['best']['grade'] == 3.0 and dhcp['first'] == dhcp['best']['ts'] - 1
+        assert (dhcp['last']['hints_taken'], dhcp['last']['grade_without_hints']) == (0, None)
+        assert labs['sre/dns.py']['exam'] is True and labs['sre/dns.py']['last']['hints_taken'] is None
+        assert all(entry['last']['login'] == 'bob' and entry['best']['login'] == 'bob' for entry in told['labs'])
+        assert 'details' not in dhcp['last'] and 'archive' not in dhcp['last']
+        # the newest evaluations only, when there are more than asked
+        cut = db.labs_of_login_sync('bob', limit=2)
+        assert cut['truncated'] is True and cut['evaluations'] == 2 and [e['canonical_lab'] for e in cut['labs']] == [
+            'sre/DHCP.py', 'sre/dns.py']
+        # the last evaluation of a lab tells what its details do
+        hinted = db.labs_of_login_sync('bob', limit=4)['labs'][-1]['last']
+        assert hinted['grade'] == 2.0 and hinted['hints_taken'] == 0
+        assert db.labs_of_login_sync('Bob')['evaluations'] == 2 and db.labs_of_login_sync('bobby')['evaluations'] == 1
+        for nobody in ('BOB', 'bo', 'nobody'):
+            assert db.labs_of_login_sync(nobody) == {'labs': [], 'evaluations': 0, 'truncated': False, 'email': ''}
+
+        # every login of the table: Bob and bob apart; the lab files counted as the table compares
+        # them (sre/DHCP.py and sre/dhcp.py are one there)
+        summary = db.logins_summary_sync()
+        at = {r['archive'][12:14]: r['ts'] for r in db.query_sync(parse_archive_filters({'show': 'all'}))['rows']}
+        assert summary == {
+            'bob': {'labs': 2, 'last': at['05'], 'fullname': 'Bob', 'group': 'INFO1'},
+            'Bob': {'labs': 2, 'last': at['09'], 'fullname': 'Pr. Bob', 'group': ''},
+            'bobby': {'labs': 1, 'last': at['06'], 'fullname': 'Bobby', 'group': 'INFO1'},
+            'alice': {'labs': 1, 'last': at['07'], 'fullname': 'Alice Martin', 'group': '1A'},
+        }
+        # the plans: the index of the logins serves the three statements
+        index = 'login_canonical_id'
+        page_sql, page_params = build_archives_select(archives_cfg.table, parse_archive_filters({'login': 'bob',
+                                                                                                'show': 'all'}))
+        assert any(index in (line['possible_keys'] or '') for line in explain(connect, page_sql, page_params))
+        plan = explain(connect, SELECT_LOGIN.format(table=archives_cfg.table), ['bob', 'bob', 10])
+        assert index in plan[0]['possible_keys']
+        plan = explain(connect, LOGINS_SUMMARY.format(table=archives_cfg.table))
+        inner = [line for line in plan if line['key'] == index]
+        assert len(inner) == 1 and 'Using index' in inner[0]['extra'], plan      # read from the index alone
+        sink.close()
+
     def test_upgrade_of_a_table_created_before_canonical_lab(self, cfg, archives_cfg, caplog):
         """A table of a release before the canonical_lab column, with a row of that release: the
         sink probes the columns, keeps its row and warns once (nothing dropped); the ALTER TABLE
@@ -779,6 +982,15 @@ class TestLiveGroups:
         with pytest.raises(GroupNotFound):
             store.remove_member_sync('TP mardi', 'Alice')
         assert store.memberships_sync() == {'TP mardi': frozenset({'alice', 'bob', 'carol'}), 'tp lundi': frozenset()}
+        # the groups of one login (the Users page): the login exactly, by name
+        assert store.add_members_sync('tp lundi', ['alice', 'ALICE'], 'admin') == (2, 2)
+        mine = store.memberships_of_sync('alice')
+        assert [(g['name'], g['description'], g['added_by']) for g in mine] == [('TP mardi', 'Mardi', 'prof'),
+                                                                                ('tp lundi', '', 'admin')]
+        assert all(g['added_at'].endswith('+00:00') for g in mine)
+        assert [g['name'] for g in store.memberships_of_sync('ALICE')] == ['tp lundi']
+        assert store.memberships_of_sync('Alice') == [] and store.memberships_of_sync('ali') == []
+        assert store.remove_members_sync('tp lundi', ['alice', 'ALICE']) == (2, 0)
         assert store.remove_members_sync('TP mardi', ['bob', 'Alice', 'zed']) == (1, 2)   # Alice gone, zed never there
         assert store.remove_members_sync('TP mardi', []) == (0, 2)
         with pytest.raises(GroupNotFound):

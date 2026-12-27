@@ -2082,13 +2082,13 @@ class Pool:
 
     # -- projects -------------------------------------------------------------------------------
 
-    async def _gather(self, identity: Identity, path: str, params=None) -> list:
-        """The rows of ``GET {host}/v1{path}`` on every reachable host, each as ``project_row``
-        gives it (``host`` set to the host's name, the keys the portal reads of their type); a
-        host that fails, answers something else than a list, or whose answer is not taken
-        (too long, nested too deep) contributes nothing (logged), and a row that is no object
-        or names no project is left out (said once per host, ``_note_rows``): what one host
-        answers never costs the rows of the others."""
+    async def _gather(self, identity: Identity, path: str, params=None, *, hosts=None) -> list:
+        """The rows of ``GET {host}/v1{path}`` on every reachable host (on those of *hosts*,
+        names, when given), each as ``project_row`` gives it (``host`` set to the host's name,
+        the keys the portal reads of their type); a host that fails, answers something else than
+        a list, or whose answer is not taken (too long, nested too deep) contributes nothing
+        (logged), and a row that is no object or names no project is left out (said once per
+        host, ``_note_rows``): what one host answers never costs the rows of the others."""
         async def one(host: HostConfig):
             try:
                 async with self.session.get(f"{host.url}/v1{path}", headers=self.headers(host, identity),
@@ -2107,10 +2107,11 @@ class Pool:
             kept = [row for row in (project_row(raw, host.name, faults) for raw in rows) if row is not None]
             self._note_rows(host.name, path, faults)
             return kept
-        hosts = [h for h in list(self.hosts.values()) if self.status[h.name].reachable]
-        results = await asyncio.gather(*(one(h) for h in hosts), return_exceptions=True)
+        asked = [h for h in list(self.hosts.values())
+                 if self.status[h.name].reachable and (hosts is None or h.name in hosts)]
+        results = await asyncio.gather(*(one(h) for h in asked), return_exceptions=True)
         rows = []
-        for host, group in zip(hosts, results):
+        for host, group in zip(asked, results):
             if isinstance(group, asyncio.CancelledError):
                 raise group
             if isinstance(group, BaseException):
@@ -2137,6 +2138,33 @@ class Pool:
         *all_projects* (an instructor's Watch page) every project of every host, with the owner's
         name and the last archived evaluation."""
         projects = await self._gather(identity, '/projects', {'all': '1'} if all_projects else None)
+        projects.sort(key=lambda p: (p.get('started_at', ''), p.get('running_lab_name', '')))
+        return projects
+
+    def hosts_of_owner(self, login: str) -> list:
+        """The names of the reachable hosts that may run a project of *login*, from their last
+        status: those whose list of running lab names holds one that ends with the login, and
+        those whose status cannot tell (an agent that sends no list, a list that was cut)."""
+        names = []
+        for h in self.hosts.values():
+            st = self.status[h.name]
+            if not st.reachable:
+                continue
+            listed = st.project_names
+            if listed is None or len(listed) >= MAX_PROJECT_NAMES \
+                    or any(running_lab_name_owner(rln) == login for rln in listed):
+                names.append(h.name)
+        return names
+
+    async def projects_of_owner(self, identity: Identity, login: str) -> list:
+        """The running projects of *login* for an instructor (the Users page): the rows of the
+        Watch page whose owner is that login, asked of the hosts of ``hosts_of_owner`` alone (a
+        project started since the last status of its host comes with the next one)."""
+        hosts = self.hosts_of_owner(login)
+        if not hosts:
+            return []
+        projects = [p for p in await self._gather(identity, '/projects', {'all': '1'}, hosts=set(hosts))
+                    if p.get('owner') == login]
         projects.sort(key=lambda p: (p.get('started_at', ''), p.get('running_lab_name', '')))
         return projects
 

@@ -3998,3 +3998,267 @@ msgstr "Parameter"
 
 msgid "Script: {script}"
 msgstr "Skript: {script}"
+
+msgid "Login, name or group"
+msgstr "Benutzername, Name oder Gruppe"
+
+msgid "Which users are listed"
+msgstr "Welche Benutzer aufgelistet werden"
+
+msgid "The users the site has a trace of: connected, with a running project, a session or an evaluation"
+msgstr "Die Benutzer, von denen die Website eine Spur hat: verbunden, mit einem laufenden Projekt, einer Sitzung oder einer Bewertung"
+
+msgid "Users seen"
+msgstr "Gesehene Benutzer"
+
+msgid "Connected now"
+msgstr "Jetzt verbunden"
+
+msgid "Everybody the directory lists as well"
+msgstr "Zusätzlich alle Personen des Verzeichnisses"
+
+msgid "All roles"
+msgstr "Alle Rollen"
+
+msgid "Read the list again"
+msgstr "Die Liste neu lesen"
+
+msgid "What the site last saw of the user; nothing for a login it never saw"
+msgstr "Was die Website zuletzt vom Benutzer gesehen hat; nichts für einen Benutzernamen, den sie nie gesehen hat"
+
+msgid "The browsers of the user showing a page of the site, and their local GUI on a pool host"
+msgstr "Die Browser des Benutzers, die eine Seite der Website anzeigen, und seine lokale Qt-GUI auf einem Rechner des Pools"
+
+msgid "The running projects of the user, as the pool hosts last told them"
+msgstr "Die laufenden Projekte des Benutzers, wie die Rechner des Pools sie zuletzt gemeldet haben"
+
+msgid "When the last session of the user on the site ended"
+msgstr "Wann die letzte Sitzung des Benutzers auf der Website endete"
+
+msgid "Last session"
+msgstr "Letzte Sitzung"
+
+msgid "The labs the user was evaluated in"
+msgstr "Die Labore, in denen der Benutzer bewertet wurde"
+
+msgid "Back to the list of the users"
+msgstr "Zurück zur Liste der Benutzer"
+
+msgid "The user before this one in the list shown"
+msgstr "Der vorherige Benutzer in der angezeigten Liste"
+
+msgid "Previous"
+msgstr "Zurück"
+
+msgid "The user after this one in the list shown"
+msgstr "Der nächste Benutzer in der angezeigten Liste"
+
+msgid "Overview"
+msgstr "Übersicht"
+
+msgid "Connections"
+msgstr "Verbindungen"
+
+msgid "Groups and exams"
+msgstr "Gruppen und Prüfungen"
+
+msgid "{n} browser(s)"
+msgstr "{n} Browser"
+
+msgid "local GUI on {hosts}"
+msgstr "lokale Qt-GUI auf {hosts}"
+
+msgid "session open since {date}"
+msgstr "Sitzung offen seit {date}"
+
+msgid "now"
+msgstr "jetzt"
+
+msgid "The list holds the first {limit} of {total} users: choose a group to see the others."
+msgstr "Die Liste enthält die ersten {limit} von {total} Benutzern: Wählen Sie eine Gruppe, um die anderen zu sehen."
+
+msgid "The sessions could not be read from the database of the connection log: the list shows what was read before."
+msgstr "Die Sitzungen konnten nicht aus der Datenbank des Verbindungsprotokolls gelesen werden: Die Liste zeigt, was zuvor gelesen wurde."
+
+msgid "The evaluations could not be read from the database: the list shows what was read before."
+msgstr "Die Bewertungen konnten nicht aus der Datenbank gelesen werden: Die Liste zeigt, was zuvor gelesen wurde."
+
+msgid "The directory could not be read: the list shows what was read before."
+msgstr "Das Verzeichnis konnte nicht gelesen werden: Die Liste zeigt, was zuvor gelesen wurde."
+
+msgid "{n} user(s)"
+msgstr "{n} Benutzer"
+
+msgid "{n} of {total} user(s)"
+msgstr "{n} von {total} Benutzern"
+
+msgid "No user to list."
+msgstr "Kein Benutzer aufzulisten."
+
+msgid "Connected: {what}"
+msgstr "Verbunden: {what}"
+
+msgid "A session is open, no page of the site is shown."
+msgstr "Eine Sitzung ist offen, es wird keine Seite der Website angezeigt."
+
+msgid "Not connected."
+msgstr "Nicht verbunden."
+
+msgid "Last session: {date}."
+msgstr "Letzte Sitzung: {date}."
+
+msgid "Last evaluation: {date}."
+msgstr "Letzte Bewertung: {date}."
+
+msgid "Running projects: {n}"
+msgstr "Laufende Projekte: {n}"
+
+msgid "Labs: {n}"
+msgstr "Labore: {n}"
+
+msgid "Evaluations: {n}"
+msgstr "Bewertungen: {n}"
+
+msgid "Saved projects: {n}"
+msgstr "Gesicherte Projekte: {n}"
+
+msgid "Nobody of that login is known to the site."
+msgstr "Die Website kennt niemanden mit diesem Benutzernamen."
+
+msgid "{n} of {total}"
+msgstr "{n} von {total}"
+
+msgid "not in the list shown"
+msgstr "nicht in der angezeigten Liste"
+
+msgid "The projects of the lab the user runs now"
+msgstr "Die Projekte des Labors, die der Benutzer gerade laufen hat"
+
+msgid "The projects of the lab that were evaluated"
+msgstr "Die Projekte des Labors, die bewertet wurden"
+
+msgid "First evaluation"
+msgstr "Erste Bewertung"
+
+msgid "Best grade"
+msgstr "Beste Punkte"
+
+msgid "The highest grade of the evaluations of the lab, the oldest among equals"
+msgstr "Die höchste Punktzahl der Bewertungen des Labors, bei Gleichstand die älteste"
+
+msgid "The mark of the evaluation with the highest grade"
+msgstr "Die Note der Bewertung mit der höchsten Punktzahl"
+
+msgid "Last grade"
+msgstr "Letzte Punkte"
+
+msgid "Now"
+msgstr "Jetzt"
+
+msgid "Local GUI on {host} since {date}"
+msgstr "Lokale Qt-GUI auf {host} seit {date}"
+
+msgid "These hosts do not answer, their projects are not listed: {hosts}"
+msgstr "Diese Rechner antworten nicht, ihre Projekte sind nicht aufgelistet: {hosts}"
+
+msgid "The evaluations of the lab"
+msgstr "Die Bewertungen des Labors"
+
+msgid "Only the newest {n} evaluations were read: the older ones are not counted."
+msgstr "Nur die {n} neuesten Bewertungen wurden gelesen: Die älteren werden nicht gezählt."
+
+msgid "No lab: no evaluation is stored and no project runs."
+msgstr "Kein Labor: Es ist keine Bewertung gespeichert und kein Projekt läuft."
+
+msgid "Closing a project and its sharing are those of the Watch page"
+msgstr "Das Schließen eines Projekts und seine Freigabe erfolgen auf der Seite Überblick"
+
+msgid "The Watch page"
+msgstr "Die Seite Überblick"
+
+msgid "Since"
+msgstr "Seit"
+
+msgid "Shared with this user"
+msgstr "Mit diesem Benutzer geteilt"
+
+msgid "The Saved projects page"
+msgstr "Die Seite Gesicherte Projekte"
+
+msgid "asked to join"
+msgstr "Beitritt angefragt"
+
+msgid "The lab file the evaluations are of"
+msgstr "Die Labordatei der Bewertungen"
+
+msgid "The last evaluation of each lab"
+msgstr "Die letzte Bewertung jedes Labors"
+
+msgid "The Archives page, for the reports and Moodle; its Student field takes the beginning of a login"
+msgstr "Die Seite Archive, für die Berichte und Moodle; ihr Feld Studierende(r) nimmt den Anfang eines Benutzernamens"
+
+msgid "Open in the Archives page"
+msgstr "In der Seite Archive öffnen"
+
+msgid "All labs"
+msgstr "Alle Labore"
+
+msgid "The period the figures and the sessions are of"
+msgstr "Der Zeitraum der Zahlen und der Sitzungen"
+
+msgid "The last {n} days"
+msgstr "Die letzten {n} Tage"
+
+msgid "The lines of the connection log of this login, on the History page"
+msgstr "Die Zeilen des Verbindungsprotokolls dieses Benutzernamens, auf der Seite Verlauf"
+
+msgid "Events in the History page"
+msgstr "Ereignisse in der Seite Verlauf"
+
+msgid "none over the period"
+msgstr "keine im Zeitraum"
+
+msgid "{n} ({open} still open)"
+msgstr "{n} ({open} noch offen)"
+
+msgid "The period holds more than {n} lines of the log: the figures are of the newest ones."
+msgstr "Der Zeitraum enthält mehr als {n} Zeilen des Protokolls: Die Zahlen beziehen sich auf die neuesten."
+
+msgid "No session over the period."
+msgstr "Keine Sitzung im Zeitraum."
+
+msgid "The Groups page"
+msgstr "Die Seite Gruppen"
+
+msgid "The hosts the projects of the user go to first"
+msgstr "Die Rechner, auf die die Projekte des Benutzers zuerst kommen"
+
+msgid "Nobody else gets a project on these hosts automatically"
+msgstr "Niemand sonst erhält automatisch ein Projekt auf diesen Rechnern"
+
+msgid "Group priorities"
+msgstr "Gruppenprioritäten"
+
+msgid "The Pool page"
+msgstr "Die Seite Pool"
+
+msgid "Where the user is in the exam"
+msgstr "Wo der Benutzer in der Prüfung steht"
+
+msgid "Ended"
+msgstr "Beendet"
+
+msgid "The extra minutes of the user"
+msgstr "Die Zusatzminuten des Benutzers"
+
+msgid "The Exams page"
+msgstr "Die Seite Prüfungen"
+
+msgid "In the directory"
+msgstr "Im Verzeichnis"
+
+msgid "In no custom group."
+msgstr "In keiner eigenen Gruppe."
+
+msgid "Not in the audience of the exam any more"
+msgstr "Gehört nicht mehr zum Publikum der Prüfung"

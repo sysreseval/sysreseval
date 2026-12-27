@@ -91,6 +91,15 @@ EVENTS = {
     ('GET', '/api/history'): 'history',
     ('GET', '/api/history/sessions'): 'history',
     ('GET', '/api/history/statistics'): 'history',
+    # the Users page: an instructor reading what the site knows of the users leaves a trace: the
+    # list (``show``, the group asked, the ``count`` of rows), and each read of one user
+    # (``user`` = the login consulted; ``view`` = labs / sessions / statistics / saves)
+    ('GET', '/api/users'): 'users',
+    ('GET', '/api/user/{login}'): 'users',
+    ('GET', '/api/user/{login}/labs'): 'users',
+    ('GET', '/api/user/{login}/sessions'): 'users',
+    ('GET', '/api/user/{login}/statistics'): 'users',
+    ('GET', '/api/user/{login}/saves'): 'users',
     # the Archives page: an instructor reading the evaluation results leaves a trace (the
     # filters asked; ``view=summary`` for the lab summary, ``archive_id`` for one evaluation);
     # a report downloaded (``kind`` = sheet / outline / summary, ``selected`` rows, ``options``, ``count``
@@ -192,7 +201,8 @@ KEEPALIVE = frozenset({('GET', '/api/projects'), ('GET', '/api/watch'), ('GET', 
                        ('GET', '/api/exam'), ('GET', '/api/exams'), ('GET', '/api/exams/{id}'),
                        ('GET', '/api/webconfs'), ('GET', '/api/webconfs/{id}'),
                        ('GET', '/api/projects/{host}/{rln}/sharing'), ('GET', '/api/shares'),
-                       ('GET', '/api/watch/close')})
+                       ('GET', '/api/watch/close'),
+                       ('GET', '/api/users/live'), ('GET', '/api/user/{login}/live')})
 #: Routes that neither touch the session nor count ('' = no route: 404 / 405).  The presence
 #: socket every page keeps open is one of them: the session expiry stays what it was; the page
 #: the BBB client lands on after *Leave meeting* (inside the iframe) too.

@@ -65,6 +65,12 @@ class TestWindow:
         assert query['logins'] == ['al', 'bo'] and query['group'] == 'department:1A'
         sql, params = build_select('t', query)
         assert 'login IN (%s, %s)' in sql and params[:2] == ['al', 'bo'] and '1A' not in sql
+        # the user of a route of the Users page: that login exactly, in the window and in its rows
+        window = ST.statistics_window({'user': 'bob', 'event': ['start'], 'host': 'a01', 'since': 500.0}, now)
+        assert window == {'user': 'bob', 'since': 500.0, 'until': now}
+        sql, params = build_select('t', ST.statistics_query(window))
+        assert ' WHERE login = %s AND CAST(login AS BINARY) = %s AND event IN (%s, %s, %s, %s) AND ' in sql
+        assert params[:2] == ['bob', 'bob']
 
     def test_empty_period_refused(self):
         with pytest.raises(ValueError, match='since'):

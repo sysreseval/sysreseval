@@ -51,6 +51,7 @@ import {el, clear, toast, formatNumber} from './ui.js';
 import {renderSummaryTables} from './watch_summary.js';
 import {labKey} from './lab_key.js';
 import {createArchiveDialog, startOf} from './archive_detail.js';
+import {gradeText, markText, errorsText} from './grade_text.js';
 import {inExoScope} from './evaluation_rows.js';
 import {gradeWithoutHints, withoutHintsText, withoutHintsTitle, evaluationHintsTaken, evaluationHintsText,
         listHintsTaken} from './hints_model.js';
@@ -313,22 +314,6 @@ function filterCell(key, value, extra) {
   }
   return el('td', {class: 'link', title: _('Click to filter on this value'), onclick: () => setFilter(key, text), ...(extra || {})},
             text);
-}
-
-function gradeText(row) {
-  return `${formatNumber(row.grade)} / ${formatNumber(row.max_grade)}`;
-}
-
-function markText(row) {
-  if (row.mark === null || row.mark === undefined) {
-    return '';
-  }
-  return row.maximum_mark === null || row.maximum_mark === undefined
-    ? formatNumber(row.mark) : `${formatNumber(row.mark)} / ${formatNumber(row.maximum_mark)}`;
-}
-
-function errorsText(row) {
-  return row.errors || row.warnings ? `${row.errors || 0} / ${row.warnings || 0}` : '';
 }
 
 function renderRow(row) {

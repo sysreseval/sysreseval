@@ -83,6 +83,9 @@ SELECT_GROUP = "SELECT id, name, description, created_by, created_at FROM `{tabl
 SELECT_MEMBERS = "SELECT login, added_by, added_at FROM `{members}` WHERE group_id = %s ORDER BY login"
 COUNT_MEMBERS = "SELECT COUNT(*) FROM `{members}` WHERE group_id = %s"
 SELECT_MEMBERSHIPS = "SELECT g.name, m.login FROM `{table}` g LEFT JOIN `{members}` m ON m.group_id = g.id"
+#: The custom groups of one login (the Users page): the column is compared byte by byte.
+SELECT_GROUPS_OF = ("SELECT g.name, g.description, m.added_by, m.added_at FROM `{members}` m "
+                    "JOIN `{table}` g ON g.id = m.group_id WHERE m.login = %s ORDER BY g.name")
 INSERT_GROUP = "INSERT INTO `{table}` (name, description, created_by, created_at) VALUES (%s, %s, %s, %s)"
 UPDATE_GROUP = "UPDATE `{table}` SET name = %s, description = %s WHERE id = %s"
 DELETE_MEMBERS_OF = "DELETE FROM `{members}` WHERE group_id = %s"
@@ -598,7 +601,20 @@ class GroupStore:
             return {name: frozenset(m) for name, m in found.items()}
         return self._run(work)
 
+    def memberships_of_sync(self, login: str) -> list:
+        """The custom groups *login* is a member of, by name: ``{'name', 'description',
+        'added_by', 'added_at'}`` (who added them to the group, and when)."""
+        def work(cur):
+            cur.execute(self._q(SELECT_GROUPS_OF), (login,))
+            return [{'name': str(r[0]), 'description': str(r[1] or ''), 'added_by': str(r[2] or '') or None,
+                     'added_at': iso_utc(epoch(r[3])) if isinstance(r[3], datetime) else None}
+                    for r in cur.fetchall()]
+        return self._run(work)
+
     # -- the async side ---------------------------------------------------------------------------
+
+    async def memberships_of(self, login: str) -> list:
+        return await asyncio.to_thread(self.memberships_of_sync, login)
 
     async def list(self) -> list:
         return await asyncio.to_thread(self.list_sync)
