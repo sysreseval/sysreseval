@@ -289,6 +289,12 @@ session_timeout = "30m"
 # rotation into dated directories).  Readable by sre-web (the archives are written 0600 for sre:
 # see the documentation); needs python3-zstandard and python3-msgpack.  Not set: no file view.
 # directory = "/srv/sre-archives"
+# update_hosts: the hosts, by their [[hosts]] names, whose re-evaluations (`sre re-eval
+# --update-web`, run as root on that host) may replace the evaluations collected from any host of
+# the pool.  Every other host replaces only the evaluations it reported itself.  Name here the
+# machine(s) the archives of the others are graded again on; empty: no host replaces an
+# evaluation of another one.
+# update_hosts = ["a01"]
 
 [groups]
 # The user groups of the Groups page of the instructors: the departments (attr_group of

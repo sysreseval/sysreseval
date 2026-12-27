@@ -548,6 +548,13 @@ class TestWebConfig:
         for bad in ('a01', ['a01', 3], [''], [['a01']], {'a01': True}, 1, True):
             with pytest.raises(ConfigError, match='labs_hosts must be a list of host names'):
                 web_config_from_dict({'secret': SECRET, 'hosts': [HOST], 'pool': {'labs_hosts': bad}})
+        # the hosts whose re-evaluations replace the evaluations of the others: none by default
+        assert cfg.archives.update_hosts == []
+        named = web_config_from_dict({'secret': SECRET, 'hosts': [HOST], 'archives': {'update_hosts': ['a01', 'later']}})
+        assert named.archives.update_hosts == ['a01', 'later']  # not compared with the pool here either
+        for bad in ('a01', ['a01', 3], [''], [['a01']], {'a01': True}, 1, True):
+            with pytest.raises(ConfigError, match='archives.update_hosts must be a list of host names'):
+                web_config_from_dict({'secret': SECRET, 'hosts': [HOST], 'archives': {'update_hosts': bad}})
         # the hosts preloading the Docker images at the same time: 2 by default, 0 = none
         assert web_config_from_dict({'secret': SECRET, 'hosts': [HOST], 'pool': {'max_preloads': 0}}).pool.max_preloads == 0
         for bad in (-1, True, '2', 1.5):

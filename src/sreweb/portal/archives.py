@@ -38,6 +38,16 @@ gives it up after a day), and one whose row is of another project is dropped.  T
 not go through the sink — the acknowledgement follows the commit — and are applied at least
 once: a failure of the database or of the agent leaves them on the host for the next round.
 
+**Which host replaces what.** A host is believed for the evaluations it reports, under its own
+name (the ``host`` column), and for nothing else: a re-evaluation is taken from the host that
+reported the row, and from another host only when ``[archives] update_hosts`` names it (the
+machine a site grades the archives of the others again on).  Any other one is dropped
+(``UPDATE_FOREIGN``) with a warning that names the setting, and counted for the Archives page
+(``ArchiveCollector.status()['refused']``): before, any host replaced the results of any
+evaluation of the site, and the row went on naming the host that first reported it.  A row
+that was replaced says from where and when in its details (``UPDATED_FROM``, ``UPDATED_AT``:
+written by the portal, never taken from what a host sends).
+
 **Storage.** The writer is a second ``accessdb.DatabaseSink`` (a queue, one thread, batches,
 backoff, the daily purge of ``keep`` days when set) with the ``TableSpec`` of the table: the
 filters of the page in columns (``ts`` = the evaluation time in UTC, ``host`` = the pool host,
@@ -227,6 +237,19 @@ REPLACE = ("REPLACE INTO `{table}` (id, " + ', '.join(COLUMNS) + ") VALUES ("
 #: What became of an update: its row replaced, no row of that archive in the table (it waits on
 #: its host), or a row of another project under that name (dropped).
 UPDATE_REPLACED, UPDATE_ABSENT, UPDATE_REFUSED = 'replaced', 'absent', 'refused'
+#: ... or a row another host reported, sent by a host ``[archives] update_hosts`` does not name
+#: (dropped as well: left on its host, it would be read again at every round, before the host's
+#: own ones).
+UPDATE_FOREIGN = 'foreign'
+#: What the portal itself writes in the details of a row it replaced: the pool host the
+#: re-evaluation came from, and when it was applied (seconds since the epoch, the portal's
+#: clock).  They are no key of a record (``DETAIL_KEYS``): what a host sends under these names
+#: is never stored, and they are left out of the records given to a host for a report.
+UPDATED_FROM, UPDATED_AT = 'updated_from', 'updated_at'
+PORTAL_DETAIL_KEYS = (UPDATED_FROM, UPDATED_AT)
+#: How long the Archives page tells that re-evaluations of a host were refused (seconds after
+#: the last one).
+REFUSED_SHOWN = 3600.0
 LABS = "SELECT DISTINCT canonical_lab FROM `{table}` ORDER BY canonical_lab"
 GROUPS = "SELECT DISTINCT grp FROM `{table}` WHERE grp <> '' ORDER BY grp"
 
@@ -288,12 +311,14 @@ def _int(value, default=None):
         return default
 
 
-def row_of_record(host: str, record: dict) -> tuple:
+def row_of_record(host: str, record: dict, *, portal: dict | None = None) -> tuple:
     """The row of an archive record of the agent (``archive_record`` + ``managed``) reported by
     the pool host *host*, in ``COLUMNS`` order; the keys of ``DETAIL_KEYS`` as JSON in
     ``details`` (the elements, parts and errors dropped with ``truncated`` when it exceeds
-    ``MAX_DETAILS``)."""
+    ``MAX_DETAILS``).  *portal*: what the portal itself adds to the details
+    (``PORTAL_DETAIL_KEYS``); a record never brings these keys, they are none of ``DETAIL_KEYS``."""
     details = {key: record.get(key) for key in DETAIL_KEYS if key in record}
+    details.update({key: value for key, value in (portal or {}).items() if key in PORTAL_DETAIL_KEYS})
     text = clean_text(json.dumps(details, ensure_ascii=False, separators=(',', ':'), default=str))
     if len(text.encode('utf-8')) > MAX_DETAILS:
         for key in ('elements', 'parts', 'errors'):
@@ -311,11 +336,13 @@ def row_of_record(host: str, record: dict) -> tuple:
             1 if record.get('exam') else 0, _int(record.get('auto_eval_count')), text)
 
 
-def updated_row(stored: dict, record: dict) -> tuple:
+def updated_row(stored: dict, record: dict, *, updated_from: str, now: float) -> tuple:
     """The row replacing *stored* (the ``_STORED_COLUMNS`` of the row of an archive) by the
     re-evaluation *record* of the same archive, in ``('id',) + COLUMNS`` order (``REPLACE``):
     the row of the record, with the ``KEPT_COLUMNS`` and the ``managed`` detail of the stored
-    row, under its id."""
+    row, under its id.  *updated_from* (the pool host that sent the re-evaluation) and *now*
+    (seconds since the epoch) go in the details: the row keeps the name of the host that
+    reported the evaluation, and these tell who changed its results since."""
     details = stored.get('details')
     if isinstance(details, (bytes, bytearray)):
         details = details.decode('utf-8', 'replace')
@@ -326,7 +353,8 @@ def updated_row(stored: dict, record: dict) -> tuple:
     record = {key: value for key, value in record.items() if key != KEPT_DETAIL}
     if isinstance(old, dict) and KEPT_DETAIL in old:
         record[KEPT_DETAIL] = old[KEPT_DETAIL]
-    row = list(row_of_record(stored.get('host'), record))
+    row = list(row_of_record(stored.get('host'), record,
+                             portal={UPDATED_FROM: _text(updated_from, WIDTHS['host']), UPDATED_AT: int(now)}))
     for column in KEPT_COLUMNS:
         row[COLUMNS.index(column)] = stored[column]
     return (stored['id'], *row)
@@ -376,7 +404,8 @@ def record_of_row(row: dict) -> dict:
     details: the inverse of ``row_of_record``, what the agent feeds ``sre report`` with for the
     rows an instructor selected.  ``eval_date`` is the UTC ``ts`` as an aware ISO string, the
     columns come back under their record names, the keys of ``details`` (``DETAIL_KEYS``,
-    ``truncated``) are spread; ``id``, ``host`` and ``archive`` are kept too."""
+    ``truncated``) are spread; ``id``, ``host`` and ``archive`` are kept too.  What the portal
+    wrote in the details for itself (``PORTAL_DETAIL_KEYS``) is no part of a record."""
     record = {}
     for key, value in row.items():
         if key == 'details':
@@ -389,7 +418,8 @@ def record_of_row(row: dict) -> dict:
     details = row.get('details')
     if isinstance(details, dict):
         for key, value in details.items():
-            record.setdefault(key, value)
+            if key not in PORTAL_DETAIL_KEYS:
+                record.setdefault(key, value)
     return record
 
 
@@ -763,15 +793,20 @@ class ArchiveDatabase:
     async def cursors(self) -> dict:
         return await asyncio.to_thread(self.cursors_sync)
 
-    def apply_updates_sync(self, records: list) -> dict:
+    def apply_updates_sync(self, records: list, *, host: str, any_host: bool = False, now: float | None = None) -> dict:
         """Replace the rows of the archives of *records* (the re-evaluations of ``sre re-eval
-        --update-web``, as records of the agent) by their new results, in one transaction:
-        ``{archive name: outcome}``.  A row is looked up by the archive name and written again
-        under the id just read (``updated_row``, ``REPLACE``); an archive without a row is
-        ``UPDATE_ABSENT`` — nothing is added: the collector takes the archives, in their order
-        — and one whose row is of another project ``UPDATE_REFUSED``.  ``HistoryError`` (and
-        nothing changed) when the server cannot be used."""
+        --update-web``, as records of the agent) sent by the pool host *host* by their new
+        results, in one transaction: ``{archive name: outcome}``.  A row is looked up by the
+        archive name and written again under the id just read (``updated_row``, ``REPLACE``);
+        an archive without a row is ``UPDATE_ABSENT`` — nothing is added: the collector takes
+        the archives, in their order —, one whose row is of another project ``UPDATE_REFUSED``,
+        and one whose row another host reported ``UPDATE_FOREIGN`` unless *any_host* (*host* is
+        one the site lets replace the evaluations of the others).  *now*: the time written in a
+        replaced row (the clock when not given).  ``HistoryError`` (and nothing changed) when
+        the server cannot be used."""
         select, replace = SELECT_STORED.format(table=self.table), REPLACE.format(table=self.table)
+        sender = _text(host, WIDTHS['host'])
+        when = time.time() if now is None else now
 
         def work(cur) -> dict:
             outcomes = {}
@@ -786,14 +821,17 @@ class ArchiveDatabase:
                 if str(stored['rln']) != _text(record.get('running_lab_name'), WIDTHS['rln']):
                     outcomes[archive] = UPDATE_REFUSED
                     continue
-                cur.execute(replace, updated_row(stored, record))
+                if not any_host and str(stored['host']) != sender:
+                    outcomes[archive] = UPDATE_FOREIGN
+                    continue
+                cur.execute(replace, updated_row(stored, record, updated_from=sender, now=when))
                 outcomes[archive] = UPDATE_REPLACED
             return outcomes
 
         return transaction(self.connect, work)
 
-    async def apply_updates(self, records: list) -> dict:
-        return await asyncio.to_thread(self.apply_updates_sync, records)
+    async def apply_updates(self, records: list, *, host: str, any_host: bool = False) -> dict:
+        return await asyncio.to_thread(self.apply_updates_sync, records, host=host, any_host=any_host)
 
 
 # -- the collector ----------------------------------------------------------------------------
@@ -801,10 +839,13 @@ class ArchiveDatabase:
 class ArchiveCollector:
     """The task pulling the archives of the pool hosts into the sink (see the module
     docstring).  *pool* gives the hosts, their reachability, the headers and the client
-    session; *roles* (``roles.RoleCache`` or ``None``) completes the student groups and names."""
+    session; *roles* (``roles.RoleCache`` or ``None``) completes the student groups and names;
+    *update_hosts* (``[archives] update_hosts``) names the hosts whose re-evaluations replace the
+    evaluations of any host, every other one replacing its own only."""
 
     def __init__(self, pool, sink: DatabaseSink, reader: ArchiveDatabase, *, interval: float = 30.0, roles=None,
-                 page: int = PAGE, calls_per_tick: int = CALLS_PER_TICK, timeout: float = AGENT_TIMEOUT):
+                 page: int = PAGE, calls_per_tick: int = CALLS_PER_TICK, timeout: float = AGENT_TIMEOUT,
+                 update_hosts=(), clock=time.time):
         self.pool = pool
         self.sink = sink
         self.reader = reader
@@ -819,6 +860,10 @@ class ArchiveCollector:
         self.ticks = 0
         self._task: asyncio.Task | None = None
         self._warned: dict = {}                # host (or 'database') -> the message warned about
+        self.update_hosts = frozenset(update_hosts)
+        self.clock = clock
+        self._refused: dict = {}               # host -> [re-evaluations refused, time of the last]
+        self._unknown_update_hosts: tuple = ()  # the names already said to be no host of the pool
 
     def start(self):
         self._task = asyncio.ensure_future(self._loop())
@@ -851,6 +896,11 @@ class ArchiveCollector:
                 return
             self._warned.pop('database', None)
             log.info("archives: collecting from the pool (%d host(s) already in the table)", len(self.cursors))
+        unknown = tuple(sorted(self.update_hosts - set(self.pool.hosts)))
+        if unknown != self._unknown_update_hosts:
+            self._unknown_update_hosts = unknown
+            if unknown:
+                log.warning("[archives] update_hosts names no host of the pool: %s", ', '.join(unknown))
         hosts = [h for h in list(self.pool.hosts.values())
                  if h.name in self.pool.status and self.pool.status[h.name].reachable]
         await asyncio.gather(*(self._collect(h) for h in hosts))
@@ -897,10 +947,12 @@ class ArchiveCollector:
         """The re-evaluations queued on *host* by ``sre re-eval --update-web`` (``GET
         /v1/archives/updates``, in pages from the first one at every tick): the row of each
         archive replaced in the table (``ArchiveDatabase.apply_updates``), then the agent told
-        which ones are settled — replaced, or refused for good — so that it forgets them
-        (``POST``).  The others stay on the host for the next tick: one whose archive has no row
-        yet (not collected so far; the agent gives it up after a day), and all of them when the
-        database or the agent fails here — applying one twice changes nothing."""
+        which ones are settled — replaced, or refused for good: the row is of another project,
+        or another host reported it and ``update_hosts`` does not name this one — so that it
+        forgets them (``POST``).  The others stay on the host for the next tick: one whose
+        archive has no row yet (not collected so far; the agent gives it up after a day), and
+        all of them when the database or the agent fails here — applying one twice changes
+        nothing."""
         key = self._updates_key(host)
         after, waiting = '', 0
         for _ in range(self.calls_per_tick):
@@ -912,11 +964,12 @@ class ArchiveCollector:
                        and e['record'].get('running_lab_name')]
             if entries:
                 try:
-                    outcomes = await self.reader.apply_updates([e['record'] for e in entries])
+                    outcomes = await self.reader.apply_updates([e['record'] for e in entries], host=host.name,
+                                                               any_host=host.name in self.update_hosts)
                 except HistoryError as e:
                     self._warn(key, f"the re-evaluations cannot be stored: {e}")
                     return
-                done, replaced = [], 0
+                done, replaced, foreign = [], 0, 0
                 for entry in entries:
                     archive = str(entry['record']['archive'])
                     outcome = outcomes.get(archive)
@@ -925,6 +978,8 @@ class ArchiveCollector:
                     elif outcome == UPDATE_REFUSED:
                         log.warning("archives: %s: the re-evaluation of %s is dropped: the evaluation stored under "
                                     "that name is the one of another project", host.name, archive)
+                    elif outcome == UPDATE_FOREIGN:
+                        foreign += 1
                     else:
                         waiting += 1
                         continue
@@ -932,6 +987,10 @@ class ArchiveCollector:
                 if replaced:
                     self.updated += replaced
                     log.info("archives: %s: %d evaluation(s) replaced by their re-evaluation", host.name, replaced)
+                if foreign:
+                    self._note_refused(host.name, foreign)
+                    log.warning("archives: %s: %d re-evaluation(s) dropped: another host reported their evaluations, "
+                                "and [archives] update_hosts does not name %s", host.name, foreign, host.name)
                 if done and await self._updates_call(host, key, body={'done': done}) is None:
                     return
             last = data.get('last') if isinstance(data.get('last'), str) else ''
@@ -992,9 +1051,29 @@ class ArchiveCollector:
             self._warned[key] = message
             log.warning("archives: %s: %s", key, message)
 
+    def _note_refused(self, name: str, count: int):
+        """*count* re-evaluations of *name* refused now: added to those of the last
+        ``REFUSED_SHOWN`` seconds, which start again from *count* after a longer pause."""
+        now = self.clock()
+        entry = self._refused.get(name)
+        if entry is None or now - entry[1] >= REFUSED_SHOWN:
+            entry = self._refused[name] = [0, now]
+        entry[0] += count
+        entry[1] = now
+
+    def refused(self) -> list:
+        """``[{'host', 'count', 'age_s'}]``, by host: the re-evaluations refused because their
+        host may not replace the evaluations of another one, as long as the last is younger
+        than ``REFUSED_SHOWN`` (the notice of the Archives page)."""
+        now = self.clock()
+        for name in [n for n, (_, at) in self._refused.items() if now - at >= REFUSED_SHOWN]:
+            del self._refused[name]
+        return [{'host': name, 'count': count, 'age_s': max(0, round(now - at))}
+                for name, (count, at) in sorted(self._refused.items())]
+
     def status(self) -> dict:
         return {'hosts': len(self.cursors or {}), 'collected': self.collected, 'updated': self.updated,
-                'ticks': self.ticks, 'cursors_known': self.cursors is not None}
+                'ticks': self.ticks, 'cursors_known': self.cursors is not None, 'refused': self.refused()}
 
 
 class ArchiveStore:
@@ -1013,7 +1092,8 @@ class ArchiveStore:
 
     def start(self, pool, roles=None):
         """Start the collector on *pool* (after its first refresh: its client session exists)."""
-        self.collector = ArchiveCollector(pool, self.sink, self.reader, interval=self.cfg.poll_interval, roles=roles)
+        self.collector = ArchiveCollector(pool, self.sink, self.reader, interval=self.cfg.poll_interval, roles=roles,
+                                          update_hosts=self.cfg.update_hosts)
         self.collector.start()
 
     async def tick(self):

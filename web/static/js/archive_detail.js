@@ -4,9 +4,11 @@
 // hints the student had taken when the archive lists them: a lab with hints, then the parameters
 // the script of the lab adjusted when the project started, when the archive tells them), the
 // student, the lab and the host in the title, the time of the evaluation and of the start of
-// the project in the caption.  With `files` (the portal has the archive files: `[archives]
-// directory` of web.toml) the button "Archive file…" opens the content of the file itself
-// (archive_file.js) over this dialog.
+// the project in the caption, then, when the results are those of a re-evaluation (`sre re-eval
+// --update-web`), since when and from which pool host (re_evaluation_model.js: the row goes on
+// naming the host that reported the evaluation).  With `files` (the portal has the archive
+// files: `[archives] directory` of web.toml) the button "Archive file…" opens the content of
+// the file itself (archive_file.js) over this dialog.
 
 import * as api from './api.js';
 import {el, clear, formatTimestamp} from './ui.js';
@@ -16,6 +18,7 @@ import {buildEvaluationRows, evaluationHeader} from './evaluation_rows.js';
 import {createArchiveFileDialog} from './archive_file.js';
 import {showHintsTaken} from './hints_list.js';
 import {showAdjustedParameters} from './adjusted_parameters.js';
+import {reEvaluationOf} from './re_evaluation_model.js';
 
 const WARNING = 'WARNING';
 
@@ -23,6 +26,15 @@ const WARNING = 'WARNING';
 export function startOf(rln) {
   const parts = String(rln || '').split('@@@');
   return parts.length >= 3 ? formatTimestamp(parts[0]) : '';
+}
+
+// What the caption says of a re-evaluation ({at, host} of reEvaluationOf).
+export function reEvaluationText(again) {
+  const date = again.at === null ? '' : new Date(again.at).toLocaleString();
+  const text = again.host
+    ? format(_('re-evaluated {date} from the host {host}'), {date, host: again.host})
+    : format(_('re-evaluated {date}'), {date});
+  return text.replace(/ {2,}/g, ' ').trim();
 }
 
 export function createArchiveDialog({files = false} = {}) {
@@ -101,6 +113,10 @@ export function createArchiveDialog({files = false} = {}) {
     const started = startOf(data.rln);
     if (started) {
       texts.push(format(_('project started {date}'), {date: started}));
+    }
+    const again = reEvaluationOf(details);
+    if (again) {
+      texts.push(reEvaluationText(again));
     }
     if (data.errors || data.warnings) {
       texts.push(format(_('{errors} error(s), {warnings} warning(s)'), {errors: data.errors || 0, warnings: data.warnings || 0}));

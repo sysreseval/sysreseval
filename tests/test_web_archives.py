@@ -9,12 +9,13 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
 
-from sreweb.config import ArchivesConfig, ConfigError, HostConfig, web_config_from_dict  # noqa: E402
+from sreweb.config import ArchivesConfig, ConfigError, HostConfig, load_web_config, web_config_from_dict  # noqa: E402
 from sreweb.portal import archives as R  # noqa: E402
 from sreweb.portal.accessdb import DatabaseSink, utc_datetime  # noqa: E402
 from sreweb.portal.accesshistory import HistoryError  # noqa: E402
@@ -133,6 +134,28 @@ class TestRows:
             if isinstance(value, str):
                 value.encode('utf-8')
         assert R._float('nan') is None and R._float('-inf', 0.0) == 0.0 and R._float(7) == 7.0
+
+    def test_what_the_portal_writes_in_the_details_is_never_a_hosts(self):
+        """Where a re-evaluation came from and when (``PORTAL_DETAIL_KEYS``) is written by the
+        portal: the same keys in a record of a host are not stored, and the records made again
+        from the rows, for a report built by a host, do not carry them."""
+        assert set(R.PORTAL_DETAIL_KEYS) == {'updated_from', 'updated_at'}
+        assert not set(R.PORTAL_DETAIL_KEYS) & set(R.DETAIL_KEYS)
+        claimed = json.loads(R.row_of_record('a01', record(updated_from='b02', updated_at=1))[-1])
+        assert not set(R.PORTAL_DETAIL_KEYS) & set(claimed) and claimed['self_mark'] == 13.3
+        row = R.row_of_record('a01', record(updated_from='liar'), portal={'updated_from': 'b02', 'updated_at': 5, 'managed': 0})
+        written = json.loads(row[-1])
+        assert (written['updated_from'], written['updated_at'], written['managed']) == ('b02', 5, True)
+        assert R.row_of_record('a01', record(), portal=None) == R.row_of_record('a01', record()) \
+            == R.row_of_record('a01', record(), portal={})
+        # details too large for the column: the elements go, what the portal wrote stays
+        big = record(elements=[dict(record()['elements'][0], description='x' * 300) for _ in range(5000)])
+        cut = json.loads(R.row_of_record('a01', big, portal={'updated_from': 'b02', 'updated_at': 5})[-1])
+        assert cut['truncated'] is True and 'elements' not in cut and (cut['updated_from'], cut['updated_at']) == ('b02', 5)
+        # the record given to the host that builds a report
+        again = R.record_of_row(R.row_to_dict(['id', *R.COLUMNS], (7, *row)))
+        assert not set(R.PORTAL_DETAIL_KEYS) & set(again)
+        assert again['self_mark'] == 13.3 and again['managed'] is True and again['host'] == 'a01'
 
     def test_record_time(self):
         assert R.record_time(record()) == datetime(2026, 10, 25, 8, 1, 2, tzinfo=timezone.utc).timestamp()
@@ -707,6 +730,15 @@ def re_evaluation(**over) -> dict:
                      'elements': [{'key': 'new', 'grade': 3.0}], **over})
 
 
+#: When the portal applies a re-evaluation, in these tests (seconds since the epoch).
+NOW = 1794300000.75
+
+
+def updated(stored_row: tuple, rec: dict, sender: str = 'a01', now: float = NOW) -> tuple:
+    """``updated_row`` for the stored columns of a row and a re-evaluation sent by *sender*."""
+    return R.updated_row(dict(zip(R._STORED_COLUMNS, stored_row)), rec, updated_from=sender, now=now)
+
+
 class TableServer(FakeServer):
     """The archives table as far as the re-evaluations go: ``rows`` maps an archive name to the
     stored columns of its row; ``SELECT_STORED`` reads one, a ``REPLACE`` joins the pending rows
@@ -742,7 +774,7 @@ class TestUpdates:
     def test_updated_row(self):
         """The results are the re-evaluation's; the id, the time, the host, the lab file, the
         student's name and group and the `managed` detail stay those of the stored row."""
-        row = dict(zip(('id',) + R.COLUMNS, R.updated_row(dict(zip(R._STORED_COLUMNS, stored())), re_evaluation())))
+        row = dict(zip(('id',) + R.COLUMNS, updated(stored(), re_evaluation())))
         details = json.loads(row.pop('details'))
         assert row == {'id': 7, 'ts': STORED_TS, 'host': 'a01', 'archive': NAME, 'rln': RLN, 'lab': 'sre/dhcp.py',
                        'canonical_lab': 'sre/dhcp.py', 'login': 'alice', 'fullname': 'Alice Directory', 'grp': 'INFO1',
@@ -750,33 +782,48 @@ class TestUpdates:
                        'errors': 0, 'warnings': 0, 'exam': 0, 'auto_eval_count': 3}
         assert details['managed'] is True and details['re_eval_date'] == '2026-11-10T09:00:00'
         assert details['elements'] == [{'key': 'new', 'grade': 3.0}] and details['errors'] == []
-        assert set(details) == set(R.DETAIL_KEYS) - OPTIONAL_DETAILS
+        assert set(details) == (set(R.DETAIL_KEYS) - OPTIONAL_DETAILS) | set(R.PORTAL_DETAIL_KEYS)
+        assert (details['updated_from'], details['updated_at']) == ('a01', int(NOW))
         # what the evaluation would have given without hints is the re-evaluation's too: written by
         # it for an archive of before the keys, gone when the lab graded again has free hints
         first = stored(details=json.dumps({'managed': True, 'elements': []}))
-        written = json.loads(R.updated_row(dict(zip(R._STORED_COLUMNS, first)), re_evaluation(**WITHOUT_HINTS))[-1])
+        written = json.loads(updated(first, re_evaluation(**WITHOUT_HINTS))[-1])
         assert {key: written[key] for key in WITHOUT_HINTS} == WITHOUT_HINTS
         first = stored(details=json.dumps({'managed': True, 'elements': [], **WITHOUT_HINTS}))
-        assert not set(WITHOUT_HINTS) & set(json.loads(R.updated_row(dict(zip(R._STORED_COLUMNS, first)), re_evaluation())[-1]))
+        assert not set(WITHOUT_HINTS) & set(json.loads(updated(first, re_evaluation())[-1]))
         # the hints are those of the archive the re-evaluation read, as its record gives them
-        again = dict(zip(('id',) + R.COLUMNS, R.updated_row(dict(zip(R._STORED_COLUMNS, stored())),
-                                                            re_evaluation(hints=HINTS_TAKEN))))
+        again = dict(zip(('id',) + R.COLUMNS, updated(stored(), re_evaluation(hints=HINTS_TAKEN))))
         assert json.loads(again['details'])['hints'] == HINTS_TAKEN
         # what the script of the lab adjusted at the start of the project is the one the
         # re-evaluation read in the archive: written for a row of before, gone when it tells none
         first = stored(details=json.dumps({'managed': True, 'elements': []}))
-        written = json.loads(R.updated_row(dict(zip(R._STORED_COLUMNS, first)),
-                                           re_evaluation(adjusted_parameters=ADJUSTED))[-1])
+        written = json.loads(updated(first, re_evaluation(adjusted_parameters=ADJUSTED))[-1])
         assert written['adjusted_parameters'] == ADJUSTED and written['managed'] is True
         first = stored(details=json.dumps({'managed': True, 'elements': [], 'adjusted_parameters': ADJUSTED}))
-        assert 'adjusted_parameters' not in json.loads(
-            R.updated_row(dict(zip(R._STORED_COLUMNS, first)), re_evaluation())[-1])
+        assert 'adjusted_parameters' not in json.loads(updated(first, re_evaluation())[-1])
+
+    def test_where_a_re_evaluation_came_from(self):
+        """A replaced row keeps the host that reported the evaluation and says, in its details,
+        which host sent the re-evaluation and when the portal applied it: the portal's own
+        knowledge, whatever the record of the host claims; the last re-evaluation's."""
+        row = dict(zip(('id',) + R.COLUMNS, updated(stored(), re_evaluation(updated_from='a01', updated_at=1), sender='b02')))
+        details = json.loads(row['details'])
+        assert row['host'] == 'a01' and (details['updated_from'], details['updated_at']) == ('b02', 1794300000)
+        once = stored(details=row['details'])
+        twice = json.loads(updated(once, re_evaluation(), sender='c03', now=NOW + 60)[-1])
+        assert (twice['updated_from'], twice['updated_at']) == ('c03', 1794300060) and twice['managed'] is True
+        # cut as the column of the host is, so that it reads as the `host` of a row does
+        assert json.loads(updated(stored(), re_evaluation(), sender='h' * 70)[-1])['updated_from'] == 'h' * 64
+        # a row whose details are too large: said all the same
+        big = re_evaluation(elements=[{'key': 'k', 'description': 'x' * 300} for _ in range(5000)])
+        cut = json.loads(updated(stored(), big, sender='b02')[-1])
+        assert cut['truncated'] is True and cut['updated_from'] == 'b02' and cut['managed'] is True
 
     def test_updated_row_of_a_row_without_the_detail(self):
         """A row whose details say nothing of `managed` (or cannot be read) gets none from the
         re-evaluating host, which never ran the project."""
         for details in (json.dumps({'elements': []}), '', 'not JSON', b'{"elements": []}', json.dumps([1])):
-            row = R.updated_row(dict(zip(R._STORED_COLUMNS, stored(details=details))), re_evaluation())
+            row = updated(stored(details=details), re_evaluation())
             assert 'managed' not in json.loads(row[-1]) and row[0] == 7
 
     def test_replaced_absent_refused(self):
@@ -784,13 +831,68 @@ class TestUpdates:
         server = TableServer({NAME: stored(), other: stored(row_id=9, rln=OTHER_RLN)})
         reader = R.ArchiveDatabase('archives', connect=server.connect)
         outcomes = reader.apply_updates_sync([re_evaluation(), re_evaluation(archive=absent),
-                                              re_evaluation(archive=other)])
+                                              re_evaluation(archive=other)], host='a01')
         assert outcomes == {NAME: R.UPDATE_REPLACED, absent: R.UPDATE_ABSENT, other: R.UPDATE_REFUSED}
         assert [(s[1].split(' ')[0], s[2][0]) for s in server.statements] == [
             ('SELECT', NAME), ('REPLACE', 7), ('SELECT', absent), ('SELECT', other)]
         assert len(server.committed) == 1 and server.committed[0][:4] == (7, STORED_TS, 'a01', NAME)
         assert server.connects == 1 and server.closed == 1               # one transaction for the batch
         assert not server.statements_of('INSERT')                        # nothing is ever added
+
+    def test_a_row_another_host_reported(self):
+        """A host replaces the evaluations it reported itself.  A re-evaluation it sends for an
+        evaluation another host reported changes nothing, whatever its record says, unless the
+        site lets that host replace the evaluations of the others (``any_host``)."""
+        mine, theirs = '20261025100202_' + RLN + '.zst', '20261025100302_' + RLN + '.zst'
+        rows = {NAME: stored(), mine: stored(row_id=8, host='b02'), theirs: stored(row_id=9, rln=OTHER_RLN, host='c03')}
+        server = TableServer(rows)
+        reader = R.ArchiveDatabase('archives', connect=server.connect)
+        batch = [re_evaluation(hostname='a01', updated_from='a01'), re_evaluation(archive=mine), re_evaluation(archive=theirs)]
+        outcomes = reader.apply_updates_sync(batch, host='b02', now=NOW)
+        # (a row of another project is refused as such, on any host)
+        assert outcomes == {NAME: R.UPDATE_FOREIGN, mine: R.UPDATE_REPLACED, theirs: R.UPDATE_REFUSED}
+        assert [(s[1].split(' ')[0], s[2][0]) for s in server.statements] == [
+            ('SELECT', NAME), ('SELECT', mine), ('REPLACE', 8), ('SELECT', theirs)]
+        assert len(server.committed) == 1 and server.committed[0][:4] == (8, STORED_TS, 'b02', mine)
+        assert json.loads(server.committed[0][-1])['updated_from'] == 'b02'
+        # the names are compared as they are written, and the one of the row is the whole of it
+        for sender in ('A01', 'a0', 'a011', '', ' a01', 'a01 '):
+            server = TableServer(rows)
+            reader = R.ArchiveDatabase('archives', connect=server.connect)
+            assert reader.apply_updates_sync([re_evaluation()], host=sender) == {NAME: R.UPDATE_FOREIGN}, sender
+            assert server.committed == [] and not server.statements_of('REPLACE')
+        # a name longer than the column of the host is known by what the column holds of it
+        server = TableServer({NAME: stored(host='h' * 64)})
+        reader = R.ArchiveDatabase('archives', connect=server.connect)
+        assert reader.apply_updates_sync([re_evaluation()], host='h' * 70) == {NAME: R.UPDATE_REPLACED}
+        assert json.loads(server.committed[0][-1])['updated_from'] == 'h' * 64
+        # a host the site names: every row, which goes on naming the host that reported it
+        server = TableServer(rows)
+        reader = R.ArchiveDatabase('archives', connect=server.connect)
+        outcomes = reader.apply_updates_sync(batch, host='b02', any_host=True, now=NOW)
+        assert outcomes == {NAME: R.UPDATE_REPLACED, mine: R.UPDATE_REPLACED, theirs: R.UPDATE_REFUSED}
+        first, second = server.committed
+        assert first[:4] == (7, STORED_TS, 'a01', NAME) and second[:4] == (8, STORED_TS, 'b02', mine)
+        details = json.loads(first[-1])
+        assert (details['updated_from'], details['updated_at']) == ('b02', int(NOW))
+
+    def test_the_sender_is_always_told(self):
+        """No call replaces a row without naming the host the re-evaluation came from; the time
+        written is the clock's when none is given."""
+        server = TableServer({NAME: stored()})
+        reader = R.ArchiveDatabase('archives', connect=server.connect)
+        with pytest.raises(TypeError):
+            reader.apply_updates_sync([re_evaluation()])
+        with pytest.raises(TypeError):
+            reader.apply_updates_sync([re_evaluation()], 'a01')
+        with pytest.raises(TypeError):
+            run(reader.apply_updates([re_evaluation()]))
+        with pytest.raises(TypeError):
+            R.updated_row(dict(zip(R._STORED_COLUMNS, stored())), re_evaluation())
+        assert server.statements == []
+        before = time.time()
+        assert reader.apply_updates_sync([re_evaluation()], host='a01') == {NAME: R.UPDATE_REPLACED}
+        assert int(before) <= json.loads(server.committed[0][-1])['updated_at'] <= time.time()
 
     def test_nothing_changed_when_a_statement_fails(self):
         later = '20261025100202_' + RLN + '.zst'
@@ -804,17 +906,20 @@ class TestUpdates:
 
         server.fail_next.append((second_replace, Broken(1142, "REPLACE command denied to user 'sre_web'")))
         with pytest.raises(HistoryError, match='REPLACE command denied'):
-            reader.apply_updates_sync([re_evaluation(), re_evaluation(archive=later)])
+            reader.apply_updates_sync([re_evaluation(), re_evaluation(archive=later)], host='a01')
         assert server.committed == [] and server.closed == 1             # the first REPLACE rolled back
         server.down = True
         with pytest.raises(HistoryError, match="Can't connect"):
-            reader.apply_updates_sync([re_evaluation()])
+            reader.apply_updates_sync([re_evaluation()], host='a01')
 
     def test_async(self):
         server = TableServer({NAME: stored()})
         reader = R.ArchiveDatabase('archives', connect=server.connect)
-        assert run(reader.apply_updates([re_evaluation()])) == {NAME: R.UPDATE_REPLACED}
-        assert run(reader.apply_updates([])) == {}
+        assert run(reader.apply_updates([re_evaluation()], host='a01')) == {NAME: R.UPDATE_REPLACED}
+        assert run(reader.apply_updates([], host='a01')) == {}
+        assert run(reader.apply_updates([re_evaluation()], host='b02')) == {NAME: R.UPDATE_FOREIGN}
+        assert run(reader.apply_updates([re_evaluation()], host='b02', any_host=True)) == {NAME: R.UPDATE_REPLACED}
+        assert [json.loads(row[-1])['updated_from'] for row in server.committed] == ['a01', 'b02']
 
 
 class FakeResponse:
@@ -884,16 +989,19 @@ class FakeSink:
 
 class FakeReader:
     """The cursors of the table, and its rows as far as the re-evaluations go: ``stored`` names
-    the archives the table holds (the others are absent), ``refused`` those of another project;
-    ``applied`` records the batches."""
+    the archives the table holds (the others are absent), ``refused`` those of another project,
+    ``foreign`` those another host reported (replaced all the same for a host that may replace
+    any); ``applied`` records the batches and ``senders`` who sent each, and whether it may."""
 
-    def __init__(self, cursors=None, fail=False, stored=(), refused=()):
+    def __init__(self, cursors=None, fail=False, stored=(), refused=(), foreign=()):
         self._cursors = cursors or {}
         self.fail = fail
         self.calls = 0
         self.stored = set(stored)
         self.refused = set(refused)
+        self.foreign = set(foreign)
         self.applied = []
+        self.senders = []
         self.fail_updates = False
 
     async def cursors(self):
@@ -902,12 +1010,14 @@ class FakeReader:
             raise HistoryError("down")
         return dict(self._cursors)
 
-    async def apply_updates(self, records):
+    async def apply_updates(self, records, *, host, any_host=False):
         if self.fail_updates:
             raise HistoryError("Can't connect to MySQL server")
         self.applied.append([r['archive'] for r in records])
+        self.senders.append((host, any_host))
         return {r['archive']: R.UPDATE_REFUSED if r['archive'] in self.refused
-                else R.UPDATE_REPLACED if r['archive'] in self.stored else R.UPDATE_ABSENT for r in records}
+                else R.UPDATE_FOREIGN if r['archive'] in self.foreign and not any_host
+                else R.UPDATE_REPLACED if r['archive'] in self.stored | self.foreign else R.UPDATE_ABSENT for r in records}
 
 
 def run(coro):
@@ -940,7 +1050,8 @@ class TestCollector:
             assert all(c[0].startswith('http://a01:') for c in session.calls)         # b02 is not reachable
             await collector.tick()                                                   # nothing new
             assert reader.calls == 1 and len(session.calls) == 3 and len(sink.rows) == 2 and collector.ticks == 2
-            assert collector.status() == {'hosts': 2, 'collected': 2, 'updated': 0, 'ticks': 2, 'cursors_known': True}
+            assert collector.status() == {'hosts': 2, 'collected': 2, 'updated': 0, 'ticks': 2, 'cursors_known': True,
+                                          'refused': []}
         run(go())
 
     def test_calls_per_tick_cap(self):
@@ -1036,6 +1147,7 @@ class TestCollector:
                     (url, [{'archive': n[0], 'token': 't-20261025100100'}, {'archive': n[1], 'token': 't-20261025100101'}]),
                     (url, [{'archive': n[3], 'token': 't-20261025100103'}])]
                 assert collector.updated == 2 and collector.status()['updated'] == 2
+                assert reader.senders == [('a01', False), ('a01', False)] and collector.status()['refused'] == []
                 assert sink.rows == [] and collector.collected == 0 and collector.cursors == {'a01': ''}
                 await collector.tick()                       # the same answers: said once
             messages = [r.message for r in caplog.records]
@@ -1043,6 +1155,99 @@ class TestCollector:
             assert sum(f'the re-evaluation of {n[1]} is dropped' in m for m in messages) == 2
             assert sum('a01 (re-evaluations): 1 re-evaluation(s) of evaluations that are not in the table' in m
                        for m in messages) == 1
+        run(go())
+
+    def test_the_sender_of_a_re_evaluation_and_what_the_site_lets_it_replace(self):
+        """Each batch is given to the table with the name of the host it came from, and the hosts
+        ``[archives] update_hosts`` names are the only ones said to replace the evaluations of
+        any host."""
+        for named, expected in (((), {('a01', False), ('b02', False)}), (('b02',), {('a01', False), ('b02', True)}),
+                                (('b02', 'a01'), {('a01', True), ('b02', True)}),
+                                (('B02', 'b0', 'b021', 'a01.example.org'), {('a01', False), ('b02', False)})):
+            session = FakeSession(self._announcing(1), updates=self._updates(self.NAMES[:1]))
+            reader = FakeReader(stored=set(self.NAMES))
+            collector = R.ArchiveCollector(FakePool(session, names=('a01', 'b02')), FakeSink(), reader, update_hosts=named)
+            run(collector.tick())
+            assert set(reader.senders) == expected and len(reader.senders) == 2, named
+        assert R.ArchiveCollector(FakePool(FakeSession(None)), FakeSink(), FakeReader()).update_hosts == frozenset()
+
+    def test_re_evaluations_of_the_evaluations_of_another_host(self, caplog):
+        """A host that may not replace the evaluations of the others sends re-evaluations of
+        some: they are settled for good (the host is told to forget them, so that its own ones
+        behind them are reached), warned about once per page with their number, and counted for
+        the Archives page for an hour after the last."""
+        n = self.NAMES
+        clock = [1000.0]
+        session = FakeSession(self._announcing(4), updates=self._updates())
+        sink, reader = FakeSink(), FakeReader(stored={n[1]}, foreign={n[0], n[2], n[3]})
+        collector = R.ArchiveCollector(FakePool(session), sink, reader, page=2, clock=lambda: clock[0])
+        url = 'http://a01:8451/v1/archives/updates'
+        dropped = 're-evaluation(s) dropped: another host reported their evaluations, and [archives] update_hosts does not name a01'
+
+        async def go():
+            with caplog.at_level(logging.INFO, logger='sreweb.portal'):
+                await collector.tick()
+                assert reader.applied == [[n[0], n[1]], [n[2], n[3]]]
+                assert session.acks == [
+                    (url, [{'archive': n[0], 'token': 't-20261025100100'}, {'archive': n[1], 'token': 't-20261025100101'}]),
+                    (url, [{'archive': n[2], 'token': 't-20261025100102'}, {'archive': n[3], 'token': 't-20261025100103'}])]
+                assert collector.updated == 1 and sink.rows == []
+            messages = [r.message for r in caplog.records]
+            assert [m for m in messages if 'dropped' in m] == [f'archives: a01: 1 {dropped}', f'archives: a01: 2 {dropped}']
+            assert all(r.levelno == logging.WARNING for r in caplog.records if 'dropped' in r.message)
+            assert not any('not in the table' in m for m in messages)          # none of them waits
+            assert collector.status()['refused'] == [{'host': 'a01', 'count': 3, 'age_s': 0}]
+            assert R.REFUSED_SHOWN == 3600
+            clock[0] += 3599.4
+            assert collector.refused() == [{'host': 'a01', 'count': 3, 'age_s': 3599}]
+            await collector.tick()                                           # the host sends them again
+            assert collector.refused() == [{'host': 'a01', 'count': 6, 'age_s': 0}]
+            clock[0] += 3600
+            await collector.tick()                                           # after an hour without one: counted anew
+            assert collector.refused() == [{'host': 'a01', 'count': 3, 'age_s': 0}]
+            clock[0] += 3599.6
+            assert collector.status()['refused'] == [{'host': 'a01', 'count': 3, 'age_s': 3600}]
+            clock[0] += 0.4                                                  # an hour after the last: no longer told
+            assert collector.refused() == [] and collector.status()['refused'] == [] and collector._refused == {}
+            await collector.tick()
+            clock[0] -= 50                                                   # (a clock set back: never a negative age)
+            assert collector.refused() == [{'host': 'a01', 'count': 3, 'age_s': 0}]
+        run(go())
+
+    def test_the_refusals_of_each_host(self):
+        """One count per host, in the order of the names; a host that may replace any is never
+        counted."""
+        n = self.NAMES
+        clock = [5000.0]
+        session = FakeSession(self._announcing(4), updates=self._updates())
+        reader = FakeReader(foreign=set(n))
+        pool = FakePool(session, names=('b02', 'a01', 'c03'))
+        collector = R.ArchiveCollector(pool, FakeSink(), reader, update_hosts=['c03'], clock=lambda: clock[0])
+        run(collector.tick())
+        assert collector.refused() == [{'host': 'a01', 'count': 4, 'age_s': 0}, {'host': 'b02', 'count': 4, 'age_s': 0}]
+        assert collector.updated == 4                                         # those of c03
+
+    def test_a_name_of_update_hosts_that_is_no_host_of_the_pool(self, caplog):
+        """Said once, and again when the names change (a host removed from the pool by hand)."""
+        session = FakeSession(self._announcing(0))
+        pool = FakePool(session, names=('a01', 'b02'))
+        collector = R.ArchiveCollector(pool, FakeSink(), FakeReader(), update_hosts=['zz9', 'b02', 'aa0'])
+        said = '[archives] update_hosts names no host of the pool: '
+
+        async def go():
+            with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                await collector.tick()
+                await collector.tick()
+                assert [r.message for r in caplog.records if said in r.message] == [said + 'aa0, zz9']
+                del pool.hosts['b02']
+                await collector.tick()
+                await collector.tick()
+                assert [r.message for r in caplog.records if said in r.message] == [said + 'aa0, zz9', said + 'aa0, b02, zz9']
+                caplog.clear()
+                known = R.ArchiveCollector(FakePool(session, names=('a01', 'b02')), FakeSink(), FakeReader(),
+                                           update_hosts=['b02'])
+                await known.tick()
+                assert not [r for r in caplog.records if said in r.message]
         run(go())
 
     def test_re_evaluations_wait_for_the_database(self, caplog):
@@ -1216,6 +1421,25 @@ class TestConfig:
         assert cfg.archives == ArchivesConfig() and cfg.archives.table == 'archives' and cfg.archives.keep == 0
         cfg = web_config_from_dict({**self.BASE, 'archives': {'table': 'evals', 'keep': 30, 'poll_interval': '2m'}})
         assert (cfg.archives.table, cfg.archives.keep, cfg.archives.poll_interval) == ('evals', 30, 120.0)
+
+    def test_the_hosts_that_replace_the_evaluations_of_the_others(self, tmp_path):
+        """``update_hosts``: none by default; names of hosts, not compared with the pool here (a
+        host may be added by hand later)."""
+        assert web_config_from_dict(dict(self.BASE)).archives.update_hosts == [] == ArchivesConfig().update_hosts
+        named = web_config_from_dict({**self.BASE, 'archives': {'update_hosts': ['a01', 'later']}})
+        assert named.archives.update_hosts == ['a01', 'later']
+        for bad in ('a01', ['a01', 3], [''], [['a01']], {'a01': True}, 1, True, [None]):
+            with pytest.raises(ConfigError, match='archives.update_hosts must be a list of host names'):
+                web_config_from_dict({**self.BASE, 'archives': {'update_hosts': bad}})
+        # the example file: the key is there, commented out, and reads as written once it is not
+        example = Path(__file__).resolve().parent.parent / 'scripts' / 'etc' / 'web.toml'
+        text = example.read_text(encoding='utf-8')
+        assert load_web_config(str(example)).archives.update_hosts == []
+        line = '# update_hosts = ["a01"]\n'
+        assert text.count(line) == 1 and text.index('[archives]') < text.index(line) < text.index('[groups]')
+        copy = tmp_path / 'web.toml'
+        copy.write_text(text.replace(line, line[2:]), encoding='utf-8')
+        assert load_web_config(str(copy)).archives.update_hosts == ['a01']
 
     def test_directory_of_the_archive_files(self, tmp_path):
         """``directory``: an absolute path, normalised; nothing is looked at when the file is

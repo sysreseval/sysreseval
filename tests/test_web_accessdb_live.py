@@ -355,7 +355,7 @@ class TestLiveArchives:
                        fullname='alice a', group='', managed=False, canonical_lab='s3/r306/dhcp.py')
         absent = record(archive=f'20261025100900_{RLN}.zst', grade=3.0)
         stolen = record(archive=names[2], grade=3.0)                # alice's project under the name of bob's archive
-        assert db.apply_updates_sync([again, absent, stolen]) == {
+        assert db.apply_updates_sync([again, absent, stolen], host='a01') == {
             names[0]: UPDATE_REPLACED, absent['archive']: UPDATE_ABSENT, names[2]: UPDATE_REFUSED}
         assert [(r['id'], r['archive']) for r in page()] == [(r['id'], r['archive']) for r in before]
         row = db.get_sync(ids[names[0]])
@@ -363,18 +363,69 @@ class TestLiveArchives:
         assert all(row[key] == old[key] for key in ('ts', 'host', 'canonical_lab', 'fullname', 'group', 'rln', 'login'))
         assert (row['host'], row['canonical_lab'], row['fullname'], row['group']) == ('a01', 'sre/dhcp.py', 'Alice A', 'INFO1')
         assert row['details']['managed'] is True and row['details']['re_eval_date'] == '2026-11-10T09:00:00'
-        assert row['details']['errors'] == []
+        assert row['details']['errors'] == [] and row['details']['updated_from'] == 'a01'
         untouched = db.get_sync(ids[names[2]])
         assert (untouched['grade'], untouched['login'], untouched['rln']) == (0.5, 'bob', bob)
         assert db.get_sync(ids[names[1]])['grade'] == 2.0
         # again: the same row; and the archive seen again by a collector changes nothing
-        assert db.apply_updates_sync([again]) == {names[0]: UPDATE_REPLACED}
+        assert db.apply_updates_sync([again], host='a01') == {names[0]: UPDATE_REPLACED}
         sink.put_row(row_of_record('b02', records[0]))
         assert sink.flush(10), sink.status()
         sink.close()
         assert [(r['id'], r['archive']) for r in page()] == [(r['id'], r['archive']) for r in before]
         assert (db.get_sync(ids[names[0]])['grade'], db.get_sync(ids[names[0]])['host']) == (3.0, 'a01')
         assert db.cursors_sync() == {'a01': max(names)}
+
+    def test_re_evaluation_sent_by_another_host(self, cfg, archives_cfg):
+        """On a real server: the rows of two hosts; a host that sends re-evaluations of both
+        replaces its own and leaves the other as it is, to the byte; the same batch from a host
+        the site lets replace any row replaces both, each row keeping the host that reported it
+        and saying, in its details, where its results came from and when."""
+        from sreweb.portal.archives import (ArchiveDatabase, row_of_record, table_spec, parse_archive_filters,
+                                            UPDATE_REPLACED, UPDATE_FOREIGN)
+        from test_web_archives import record, RLN
+        bob = '20261025100000@@@sre@dhcp.py@@@bob'
+        names = [f'20261025100102_{RLN}.zst', f'20261025100300_{bob}.zst']
+        records = [record(archive=names[0], grade=1.0),
+                   record(archive=names[1], running_lab_name=bob, login='bob', fullname='Bob B', group='INFO2',
+                          eval_date='2026-10-25T10:03:00+02:00', grade=0.5)]
+        connect, transient = connector(cfg)
+        sink = DatabaseSink(cfg, connect=connect, transient=transient, spec=table_spec(archives_cfg))
+        sink.start()
+        sink.put_row(row_of_record('a01', records[0]))
+        sink.put_row(row_of_record('b02', records[1]))
+        assert sink.flush(10), sink.status()
+        sink.close()
+        db = ArchiveDatabase(archives_cfg.table, connect=connect)
+        ids = {r['archive']: r['id'] for r in db.query_sync(parse_archive_filters({'show': 'all'}))['rows']}
+        alice_before, bob_before = db.get_sync(ids[names[0]]), db.get_sync(ids[names[1]])
+        # what the host b02 queued: better results for both, and a record that claims the other host
+        batch = [record(archive=names[0], grade=3.0, mark=20.0, hostname='a01', re_eval_date='2026-11-10T09:00:00',
+                        updated_from='a01', updated_at=1),
+                 record(archive=names[1], running_lab_name=bob, login='bob', grade=3.0, mark=20.0,
+                        re_eval_date='2026-11-10T09:00:00')]
+        assert db.apply_updates_sync(batch, host='b02', now=1794300000.4) == {
+            names[0]: UPDATE_FOREIGN, names[1]: UPDATE_REPLACED}
+        assert db.get_sync(ids[names[0]]) == alice_before                      # the whole row, its details included
+        mine = db.get_sync(ids[names[1]])
+        assert (mine['id'], mine['host'], mine['grade'], mine['mark']) == (bob_before['id'], 'b02', 3.0, 20.0)
+        assert (mine['details']['updated_from'], mine['details']['updated_at']) == ('b02', 1794300000)
+        # the same from a host that is no host of any row: nothing
+        assert db.apply_updates_sync(batch, host='c03') == {names[0]: UPDATE_FOREIGN, names[1]: UPDATE_FOREIGN}
+        assert db.get_sync(ids[names[0]]) == alice_before and db.get_sync(ids[names[1]]) == mine
+        # a host the site names: both, under the names of the hosts that reported them
+        assert db.apply_updates_sync(batch, host='c03', any_host=True, now=1794300060) == {
+            names[0]: UPDATE_REPLACED, names[1]: UPDATE_REPLACED}
+        alice_after, bob_after = db.get_sync(ids[names[0]]), db.get_sync(ids[names[1]])
+        assert (alice_after['id'], alice_after['host'], alice_after['grade']) == (alice_before['id'], 'a01', 3.0)
+        assert all(alice_after[key] == alice_before[key] for key in ('ts', 'canonical_lab', 'fullname', 'group', 'login'))
+        assert bob_after['host'] == 'b02'
+        for row in (alice_after, bob_after):
+            assert (row['details']['updated_from'], row['details']['updated_at']) == ('c03', 1794300060)
+        assert db.cursors_sync() == {'a01': names[0], 'b02': names[1]}
+        # what the page of the table reads, and the records made again for a report: no key of the portal
+        from sreweb.portal.archives import record_of_row, PORTAL_DETAIL_KEYS
+        assert not set(PORTAL_DETAIL_KEYS) & set(record_of_row(alice_after))
 
 
     def test_the_grade_without_hints_of_a_page(self, cfg, archives_cfg):
@@ -461,10 +512,10 @@ class TestLiveArchives:
         assert len(db.get_sync(ids[names[2]])['details']['elements']) == 500
         # a re-evaluation: the values of the lab as it grades now; then a lab whose hints became free
         again = record(archive=names[0], grade=1.5, grade_without_hints=2.5, mark_without_hints=16.7)
-        assert db.apply_updates_sync([again]) == {names[0]: UPDATE_REPLACED}
+        assert db.apply_updates_sync([again], host='a01') == {names[0]: UPDATE_REPLACED}
         assert told(page(show='all')) == {**expected, names[0]: (2.5, 16.7)}
         free = record(archive=names[0], grade=2.5)
-        assert db.apply_updates_sync([free]) == {names[0]: UPDATE_REPLACED}
+        assert db.apply_updates_sync([free], host='a01') == {names[0]: UPDATE_REPLACED}
         assert told(page(show='all')) == {**expected, names[0]: (None, None)}
         sink.close()
 

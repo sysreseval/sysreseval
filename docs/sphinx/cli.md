@@ -582,6 +582,11 @@ grades, marks, errors and elements of its row. See
   `error:` line each.
 - The portal only updates evaluations it holds. An update whose evaluation it has not collected yet waits on the host
   and is applied once it has; it is given up after a day.
+- The portal applies an update that comes from the host that reported the evaluation, or from a host that
+  `[archives] update_hosts` of `web.toml` names (the machine a site grades the archives of the other hosts again on,
+  with an archive directory shared by the pool). From any other host it is dropped: the command cannot tell, the
+  portal's log and the Archives page do
+  ([Re-evaluated archives](web.md#re-evaluated-archives)).
 - The command ends with the number of evaluations queued; the portal's log says when it replaced them.
 
 ```bash

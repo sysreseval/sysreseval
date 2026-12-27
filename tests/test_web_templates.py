@@ -5388,3 +5388,145 @@ class TestMarkupOfAHost:
             < body.index('return;') < body.index('window.location.assign(')
         assert "window.location.assign(target || siteUrl('/login'));" in body
         assert logout.count('form.submit()') == 1 and logout.count('window.location') == 1
+
+
+# ---------------------------------------------------------------------------------------------
+# the re-evaluations on the Archives page: where the results of an evaluation came from, and
+# the re-evaluations of a host the portal refused
+# ---------------------------------------------------------------------------------------------
+
+RE_EVALUATION_MODEL_RUNNER = """\
+// argv: {details: [...], statuses: [...]}
+const {reEvaluationOf, refusedHosts, refusedText} = await import('./re_evaluation_model.js');
+const input = JSON.parse(process.argv[2]);
+process.stdout.write(JSON.stringify({
+  found: input.details.map(reEvaluationOf),
+  nothing: [reEvaluationOf(undefined), refusedHosts(undefined)],
+  // the clock of the host that graded again, read as a local time
+  local: [new Date(2026, 10, 10, 9, 0, 0).getTime(), new Date(2026, 1, 28, 23, 59, 58).getTime()],
+  refused: input.statuses.map(refusedHosts),
+  texts: input.statuses.map((status) => refusedText(refusedHosts(status))),
+}));
+"""
+RE_EVALUATION_CAPTION_RUNNER = """\
+// argv: {lang, catalog, found}: what the caption of the dialog says of each
+const input = JSON.parse(process.argv[2]);
+globalThis.document = {documentElement: {lang: input.lang}};
+globalThis.fetch = async () => ({ok: true, json: async () => input.catalog});
+const {init} = await import('./i18n.js');
+await init();
+const {_, format} = await import('./i18n.js');
+// (archive_detail.js imports the page: its sentence is run from its source)
+const reEvaluationText = new Function('_', 'format', `return ${input.source}`)(_, format);
+process.stdout.write(JSON.stringify({
+  texts: input.found.map(reEvaluationText),
+  date: new Date(input.found[0].at).toLocaleString(),
+}));
+"""
+
+
+class TestReEvaluations:
+    """The re-evaluations on the Archives page: the pure reader of the details of a row and of
+    the state of the table under the ``js`` runtime, the sentence of the caption in each
+    language, and what the modules rely on."""
+
+    AT = 1794300000
+    #: (the details of a row, what the dialog is told) -- `local`: the index of the local time
+    DETAILS = [
+        # replaced by the portal of this version: its host and its clock, whatever the host says
+        ({'updated_from': 'a02', 'updated_at': AT, 're_eval_date': '2026-11-10T09:00:00.123456'},
+         {'at': AT * 1000, 'host': 'a02'}),
+        ({'updated_from': 'a02', 'updated_at': AT}, {'at': AT * 1000, 'host': 'a02'}),
+        # replaced before the portal wrote where from: the date of the host alone
+        ({'re_eval_date': '2026-11-10T09:00:00.123456'}, {'local': 0, 'host': ''}),
+        ({'re_eval_date': '2026-02-28T23:59:58', 'updated_from': None, 'updated_at': None}, {'local': 1, 'host': ''}),
+        # what cannot be read is no date, the re-evaluation is told all the same
+        ({'re_eval_date': 'yesterday'}, {'at': None, 'host': ''}),
+        ({'re_eval_date': '2026-11-10'}, {'at': None, 'host': ''}),
+        ({'updated_from': 'a02'}, {'at': None, 'host': 'a02'}),
+        ({'updated_from': 'a02', 'updated_at': '1794300000'}, {'at': None, 'host': 'a02'}),
+        ({'updated_from': 'a02', 'updated_at': 0, 're_eval_date': '2026-11-10T09:00:00'}, {'local': 0, 'host': 'a02'}),
+        ({'updated_from': 7, 'updated_at': AT}, {'at': AT * 1000, 'host': ''}),
+        ({'updated_from': ['a02'], 'updated_at': -5}, None),
+        # never re-evaluated
+        ({'re_eval_date': None, 'elements': []}, None), ({}, None), ({'re_eval_date': ''}, None),
+        (None, None), ('a02', None), (['updated_from'], None), (7, None),
+    ]
+    STATUSES = [
+        ({'collector': {'refused': [{'host': 'a02', 'count': 3, 'age_s': 12}, {'host': 'b01', 'count': 1, 'age_s': 0}]}},
+         [{'host': 'a02', 'count': 3}, {'host': 'b01', 'count': 1}], 'a02 (3), b01 (1)'),
+        ({'collector': {'refused': [{'host': 'a02', 'count': 1}]}, 'last_error': 'down'}, [{'host': 'a02', 'count': 1}], 'a02 (1)'),
+        # nothing refused, a portal of before, the table without a collector, anything else
+        ({'collector': {'refused': []}}, [], ''), ({'collector': {'hosts': 2}}, [], ''), ({'connected': True}, [], ''),
+        ({'collector': None}, [], ''), ({'collector': {'refused': 'a02'}}, [], ''), (None, [], ''), ('x', [], ''),
+        # entries that are none are left out
+        ({'collector': {'refused': [{'host': '', 'count': 2}, {'host': 'a02', 'count': 0}, {'host': 'a02'}, 'a02', None,
+                                    {'host': 3, 'count': 1}, {'host': 'c03', 'count': '4'}, {'host': 'd04', 'count': 2}]}},
+         [{'host': 'd04', 'count': 2}], 'd04 (2)'),
+    ]
+    MESSAGES = ('re-evaluated {date} from the host {host}', 're-evaluated {date}')
+    NOTICE = ('Re-evaluations were refused in the last hour: {hosts}. A host replaces only the evaluations it reported '
+              'itself, unless [archives] update_hosts of web.toml names it.')
+    WORDS = {
+        'fr': ("réévalué le {date} depuis l'hôte {host}", 'réévalué le {date}'),
+        'de': ('neu bewertet am {date} vom Rechner {host}', 'neu bewertet am {date}'),
+    }
+
+    def test_model(self, tmp_path, js):
+        runner = js_project(tmp_path, RE_EVALUATION_MODEL_RUNNER, 're_evaluation_model.js')
+        out = json.loads(js.run(tmp_path, runner, json.dumps({'details': [d for d, _ in self.DETAILS],
+                                                              'statuses': [s for s, _, _ in self.STATUSES]})))
+        expected = [None if e is None else {'at': out['local'][e['local']] if 'local' in e else e['at'], 'host': e['host']}
+                    for _, e in self.DETAILS]
+        assert out['found'] == expected
+        assert out['nothing'] == [None, []]
+        assert out['refused'] == [hosts for _, hosts, _ in self.STATUSES]
+        assert out['texts'] == [text for _, _, text in self.STATUSES]
+
+    def test_the_model_is_pure(self):
+        model = (JS / 're_evaluation_model.js').read_text(encoding='utf-8')
+        assert 'import ' not in model and 'document' not in model and 'fetch' not in model
+        assert re.findall(r'^export function (\w+)', model, re.M) == ['reEvaluationOf', 'refusedHosts', 'refusedText']
+
+    @pytest.mark.parametrize('lang', ['en', 'fr', 'de'])
+    def test_the_sentence_of_the_caption(self, tmp_path, js, lang):
+        import gettext
+        catalog = {}
+        if lang != 'en':
+            translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
+            catalog = {msgid: translation.gettext(msgid) for msgid in self.MESSAGES}
+            assert tuple(catalog[msgid] for msgid in self.MESSAGES) == self.WORDS[lang]
+            assert translation.gettext(self.NOTICE) != self.NOTICE and '{hosts}' in translation.gettext(self.NOTICE)
+            assert '[archives] update_hosts' in translation.gettext(self.NOTICE)
+        dialog = (JS / 'archive_detail.js').read_text(encoding='utf-8')
+        source = re.search(r'^export (function reEvaluationText\(again\) \{\n.*?\n\})\n', dialog, re.M | re.S).group(1)
+        runner = js_project(tmp_path, RE_EVALUATION_CAPTION_RUNNER, 'i18n.js')
+        found = [{'at': self.AT * 1000, 'host': 'a02'}, {'at': self.AT * 1000, 'host': ''}, {'at': None, 'host': 'a02'},
+                 {'at': None, 'host': ''}]
+        out = json.loads(js.run(tmp_path, runner, json.dumps({'lang': lang, 'catalog': catalog, 'source': source,
+                                                              'found': found})))
+        with_host, alone = self.WORDS.get(lang, self.MESSAGES)
+        date = out['date']
+        assert date and out['texts'] == [
+            with_host.format(date=date, host='a02'), alone.format(date=date),
+            ' '.join(with_host.format(date='', host='a02').split()), alone.format(date='').strip()]
+
+    def test_what_the_modules_rely_on(self):
+        dialog = (JS / 'archive_detail.js').read_text(encoding='utf-8')
+        page = (JS / 'archives.js').read_text(encoding='utf-8')
+        assert "import {reEvaluationOf} from './re_evaluation_model.js';" in dialog
+        assert "import {refusedHosts, refusedText} from './re_evaluation_model.js';" in page
+        # the caption: after the start of the project, before the errors
+        started, again, errors = (dialog.index(text) for text in (
+            "texts.push(format(_('project started {date}')", 'texts.push(reEvaluationText(again));',
+            "texts.push(format(_('{errors} error(s), {warnings} warning(s)')"))
+        assert started < again < errors and 'const again = reEvaluationOf(details);' in dialog
+        for msgid in self.MESSAGES:
+            assert f"_('{msgid}')" in dialog
+        # the notice: beside the one of a database that does not answer, never in its place
+        assert f"_('{self.NOTICE}')" in page and 'const refused = refusedHosts(status);' in page
+        assert "showNotice(texts.join(' '), {error: texts.length > 0});" in page
+        # no other module reads these details
+        users = {path.name for path in JS.glob('*.js')
+                 if re.search(r'\bupdated_(from|at)\b|collector\.refused', path.read_text(encoding='utf-8'))}
+        assert users == {'re_evaluation_model.js'}

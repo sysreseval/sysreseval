@@ -51,6 +51,7 @@ import {labKey} from './lab_key.js';
 import {createArchiveDialog, startOf} from './archive_detail.js';
 import {inExoScope} from './evaluation_rows.js';
 import {gradeWithoutHints, withoutHintsText, withoutHintsTitle} from './hints_model.js';
+import {refusedHosts, refusedText} from './re_evaluation_model.js';
 import {attachmentName, saveBlob} from './download.js';
 import {createMoodleDialog} from './moodle_dialog.js';
 
@@ -465,14 +466,22 @@ function showNotice(text, {error = false} = {}) {
   notice.classList.toggle('error', error);
 }
 
-// the writer's state: while the server refuses the rows, the last evaluations are not there yet
+// the writer's state: while the server refuses the rows, the last evaluations are not there yet;
+// and the re-evaluations the portal refused lately (a host replaces the evaluations of another
+// one only when the site names it): who ran `sre re-eval --update-web` there reads why nothing
+// changed, and anybody that a host sent what it may not
 function showDatabase(status) {
+  const texts = [];
   if (status && status.last_error) {
-    showNotice(format(_('The last evaluations may be missing: the database does not answer ({error}).'),
-                      {error: status.last_error}), {error: true});
-  } else {
-    showNotice('');
+    texts.push(format(_('The last evaluations may be missing: the database does not answer ({error}).'),
+                      {error: status.last_error}));
   }
+  const refused = refusedHosts(status);
+  if (refused.length) {
+    texts.push(format(_('Re-evaluations were refused in the last hour: {hosts}. A host replaces only the evaluations it reported itself, unless [archives] update_hosts of web.toml names it.'),
+                      {hosts: refusedText(refused)}));
+  }
+  showNotice(texts.join(' '), {error: texts.length > 0});
 }
 
 function showError(e) {

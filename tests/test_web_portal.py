@@ -3,6 +3,7 @@ identity in the headers of a trusted reverse proxy), CSRF, ownership, pool place
 limits, and the relay to a real agent running the fake sre of tests/mock_sre.py."""
 import asyncio
 import json
+import logging
 import re
 import stat
 import sys
@@ -3006,6 +3007,82 @@ class TestArchives:
                 assert [p.name for p in spool.iterdir()] == [web_updates.entry_name(missing['archive'])]
                 await store.tick()                                             # it waits: asked again, nothing written
                 assert len(server.statements_of('REPLACE INTO')) == 1 and len(list(spool.iterdir())) == 1
+        run(go())
+
+    @pytest.mark.parametrize('named', [False, True])
+    def test_re_evaluation_sent_by_another_host(self, tmp_path, caplog, named):
+        """Two pool hosts.  An evaluation of a01 is in the table; a re-evaluation of that archive
+        is queued on a02 (`sre re-eval --update-web` run there, or anything written in the spool
+        of that host).  Unless `[archives] update_hosts` names a02, the row is not touched: the
+        entry leaves the host, the portal warns and the Archives page is told; a01 itself goes on
+        replacing its row.  When the site names a02, the row is replaced, still under the name
+        of a01, and says where its results came from."""
+        from test_web_accessdb import Down
+        from test_web_archives import TableServer
+        from SRE import params, web_updates
+        from SRE.archive_summary import archive_record, read_archive
+        from sreweb.portal.archives import COLUMNS, KEPT_COLUMNS
+        server = TableServer({})
+        over = {**PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': self.DB},
+                'archives': {'poll_interval': '1h', **({'update_hosts': ['a02']} if named else {})}}
+        dropped = ('archives: a02: 1 re-evaluation(s) dropped: another host reported their evaluations, '
+                   'and [archives] update_hosts does not name a02')
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=(server.connect, (Down,)),
+                               second={}) as h:
+                store, bob, prof = h.portal.archives, who('bob', 'Bob Test', group='INFO2'), who('prof', groups=TEACHERS)
+                await TestTheNextHostWhenOneHasNoRoom.polled(h)
+                resp = await h.client.post('/api/projects', json={'lab': 'sre/dhcp.py'}, headers={**bob, **CSRF})
+                last = [json.loads(l) for l in (await resp.text()).splitlines()][-1]
+                rln = last['running_lab_name']
+                assert (await h.client.post(f'/api/projects/a01/{rln}/eval', headers={**bob, **CSRF})).status == 200
+                server.select_names, server.select_rows = ['host', 'archive'], []
+                await store.tick()                                             # the first collection, from a01
+                assert store.sink.flush(5)
+                [collected] = [r for r in server.committed if len(r) == len(COLUMNS)]
+                first = dict(zip(COLUMNS, collected))
+                assert (first['host'], first['grade'], first['login']) == ('a01', 4.5, 'bob')
+                [path] = (h.pub / 'archives').iterdir()
+                server.rows[path.name] = (5, rln, *(first[c] for c in KEPT_COLUMNS), first['details'])
+                # the spool of the second host: the same archive, other results, and what a record
+                # may claim about where it comes from
+                again = archive_record(read_archive(str(path)), str(path))
+                again.update(grade=5.0, mark=20.0, re_eval_date='2026-11-10T09:00:00', hostname='a01',
+                             host='a01', updated_from='a01', updated_at=1)
+                theirs = h.second_dir / 'pub' / params.web_updates_dir_name
+                assert web_updates.prepare(theirs) is None
+                web_updates.queue_update(again, theirs)
+                before = time.time()
+                with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                    await store.tick()
+                assert list(theirs.iterdir()) == []                            # settled either way: gone from the host
+                replaced = server.statements_of('REPLACE INTO `archives`')
+                page = await (await h.client.get('/api/archives', headers=prof)).json()
+                refused = page['database']['collector']['refused']
+                if not named:
+                    assert replaced == [] and store.collector.updated == 0
+                    assert not [r for r in server.committed if len(r) == len(COLUMNS) + 1]
+                    assert [r.message for r in caplog.records if 'dropped' in r.message] == [dropped]
+                    assert [(r['host'], r['count']) for r in refused] == [('a02', 1)] and 0 <= refused[0]['age_s'] < 60
+                    # the host that reported the evaluation replaces it, as before
+                    mine = h.pub / params.web_updates_dir_name
+                    assert web_updates.prepare(mine) is None
+                    web_updates.queue_update(again, mine)
+                    await store.tick()
+                    assert list(mine.iterdir()) == []
+                    [(kind, sql, args)] = server.statements_of('REPLACE INTO `archives`')
+                    sender = 'a01'
+                else:
+                    assert refused == [] and not [r for r in caplog.records if 'dropped' in r.message]
+                    [(kind, sql, args)] = replaced
+                    sender = 'a02'
+                row = dict(zip(('id',) + COLUMNS, args))
+                assert tuple(args) in server.committed and store.collector.updated == 1
+                assert (row['id'], row['host'], row['archive'], row['grade'], row['mark']) == (5, 'a01', path.name, 5.0, 20.0)
+                details = json.loads(row['details'])
+                assert details['updated_from'] == sender and int(before) <= details['updated_at'] <= time.time()
+                assert details['re_eval_date'] == '2026-11-10T09:00:00' and details['managed'] is True
         run(go())
 
     def test_report_download(self, tmp_path, monkeypatch):

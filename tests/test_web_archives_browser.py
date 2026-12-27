@@ -6,7 +6,9 @@ real archive files): the button of the dialog of an evaluation, the dialog of th
 six tabs (the commands and their outputs, the answers, the data, the errors, the grades, the
 saved files), a download, a file moved or removed while the page is open, and the page of a
 portal without the files; the dialog of an evaluation whose hints cost points; the column of
-what an evaluation would have given without any hint, in the table and in the summary of a lab."""
+what an evaluation would have given without any hint, in the table and in the summary of a lab;
+the re-evaluations: where the results of an evaluation came from, in its dialog, and the notice
+of the page when the portal refused the re-evaluations of a host."""
 import contextlib
 import json
 from pathlib import Path
@@ -94,22 +96,27 @@ async def open_file(page):
 
 
 @contextlib.asynccontextmanager
-async def browser_of(tmp_path, *, files: bool = True, raw=None, more=()):
+async def browser_of(tmp_path, *, files: bool = True, raw=None, more=(), portal=None, refused=None):
     """The harness (proxy mode, the real web directory, the archives table of one row whose file
     (the archive *raw*, else the one of ``archive()``) is in the directory given to the portal
     when *files*), the identity proxy making the browser an instructor, and the browser:
     ``(the path of the archive file, browser, url)``.  *more*: the archives of other rows of
-    the table, older (each with its own ``running_lab_name``; no file)."""
+    the table, older (each with its own ``running_lab_name``; no file).  *portal*: what the
+    portal wrote in the details of the row when it replaced it by a re-evaluation; *refused*:
+    ``{host: count}``, the re-evaluations the collector of the portal has just refused."""
     directory = tmp_path / 'archive-files'
     path = write(directory / 'current' / 'a12' / NAME, raw)
     others = [row_of_record('a01', archive_record(other, f"20261122143015_{other['running_lab_name']}.zst"))
               for other in more]
-    server = ArchivesServer(row_of_record('a01', archive_record(read_archive(str(path)), str(path))), others)
+    server = ArchivesServer(row_of_record('a01', archive_record(read_archive(str(path)), str(path)), portal=portal),
+                            others)
     over = {**P.PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': DB},
             'archives': {'poll_interval': '1h', **({'directory': str(directory)} if files else {})}}
     h = P.Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=(server.connect, (Down,)))
     h.web_dir = WEB
     async with h:
+        for host, number in (refused or {}).items():
+            h.portal.archives.collector._note_refused(host, number)
         proxy = IdentityProxy(f'http://127.0.0.1:{h.client.port}', PROF)
         await proxy.start()
         try:
@@ -468,4 +475,74 @@ class TestArchiveFile:
                 assert await page.evaluate(count(f'{DETAIL} .archive-file-open')) == 0
                 assert await page.evaluate(texts(f'{DETAIL} .buttons button')) == ['Close']
                 assert not page.errors
+        P.run(go())
+
+
+class TestTheReEvaluations:
+    """`sre re-eval --update-web`: the dialog of an evaluation says that its results are those of
+    a re-evaluation, since when and from which pool host (the row itself goes on naming the host
+    that reported the evaluation); the page tells that the portal refused the re-evaluations of
+    a host, and why."""
+
+    AT = 1794300000
+    CAPTION = f"document.querySelector('{DETAIL}[open] .evaluation-caption').textContent"
+    NOTICE = """(() => { const notice = document.querySelector('#archives-notice');
+      return {hidden: notice.hidden, text: notice.textContent, error: notice.classList.contains('error')}; })()"""
+
+    async def caption(self, tmp_path, **kwargs) -> tuple:
+        """The caption of the dialog of the row, the title of the dialog, and two dates as the
+        browser writes them: the one the portal applied a re-evaluation at, the one of the host."""
+        async with browser_of(tmp_path, **kwargs) as (path, browser, url):
+            page = await browser.page(f'{url}/archives')
+            await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+            await page.click('#archives tbody tr td:nth-child(2)')
+            await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
+            caption = await page.evaluate(self.CAPTION)
+            title = await page.evaluate(text(f'{DETAIL}[open] h2'))
+            dates = await page.evaluate(f"[new Date({self.AT} * 1000).toLocaleString(), "
+                                        "new Date(2026, 11, 1, 8, 30, 0).toLocaleString()]")
+            assert page.errors == []
+            return caption, title, dates
+
+    def test_the_host_and_the_time_the_portal_wrote(self, tmp_path):
+        async def go():
+            caption, title, (applied, _) = await self.caption(
+                tmp_path, raw=archive(re_eval_date='2026-12-01T08:30:00.250000'),
+                portal={'updated_from': 'a02', 'updated_at': self.AT})
+            parts = caption.split(' — ')
+            assert parts[2] == f're-evaluated {applied} from the host a02' and parts[0].startswith('Evaluation of ')
+            assert parts[1].startswith('project started ') and len(parts) == 4        # then the errors
+            assert title.endswith(' — a01')                    # the row is still the one of the host that reported it
+        P.run(go())
+
+    def test_a_row_replaced_before_the_portal_wrote_it(self, tmp_path):
+        async def go():
+            caption, _, (_, graded_again) = await self.caption(tmp_path, raw=archive(re_eval_date='2026-12-01T08:30:00.250000'))
+            assert caption.split(' — ')[2] == f're-evaluated {graded_again}'
+        P.run(go())
+
+    def test_an_evaluation_never_replaced(self, tmp_path):
+        async def go():
+            caption, _, _ = await self.caption(tmp_path)
+            assert 're-evaluated' not in caption and len(caption.split(' — ')) == 3
+        P.run(go())
+
+    def test_the_notice_of_the_page(self, tmp_path):
+        async def go():
+            async with browser_of(tmp_path, refused={'b02': 1, 'a02': 3}) as (path, browser, url):
+                page = await browser.page(f'{url}/archives')
+                await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+                assert await page.evaluate(self.NOTICE) == {
+                    'hidden': False, 'error': True,
+                    'text': 'Re-evaluations were refused in the last hour: a02 (3), b02 (1). A host replaces only the '
+                            'evaluations it reported itself, unless [archives] update_hosts of web.toml names it.'}
+                assert page.errors == []
+        P.run(go())
+
+    def test_no_notice_when_nothing_was_refused(self, tmp_path):
+        async def go():
+            async with browser_of(tmp_path) as (path, browser, url):
+                page = await browser.page(f'{url}/archives')
+                await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+                assert await page.evaluate(self.NOTICE) == {'hidden': True, 'text': '', 'error': False}
         P.run(go())

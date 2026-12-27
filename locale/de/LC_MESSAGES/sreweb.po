@@ -1860,6 +1860,9 @@ msgstr ""
 "Die letzten Bewertungen fehlen möglicherweise: die Datenbank antwortet nicht "
 "({error})."
 
+msgid "Re-evaluations were refused in the last hour: {hosts}. A host replaces only the evaluations it reported itself, unless [archives] update_hosts of web.toml names it."
+msgstr "In der letzten Stunde wurden Neubewertungen abgelehnt: {hosts}. Ein Rechner ersetzt nur die Bewertungen, die er selbst gemeldet hat, es sei denn, [archives] update_hosts in web.toml nennt ihn."
+
 msgid "Give a lab to see its summary."
 msgstr "Geben Sie ein Labor an, um seine Zusammenfassung zu sehen."
 
@@ -1876,6 +1879,12 @@ msgstr "Bewertung vom {date}"
 
 msgid "project started {date}"
 msgstr "Projekt gestartet am {date}"
+
+msgid "re-evaluated {date} from the host {host}"
+msgstr "neu bewertet am {date} vom Rechner {host}"
+
+msgid "re-evaluated {date}"
+msgstr "neu bewertet am {date}"
 
 # --- the Groups page of the instructors: groups.html, groups.js, group_members.js, groups_model.js, base.html;
 # --- the group keys of watch.js / present.js ---

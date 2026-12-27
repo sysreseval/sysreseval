@@ -611,6 +611,11 @@ class ArchivesConfig:
     keep: int = 0                       # days of rows kept (purged daily); 0 = forever
     poll_interval: float = 30.0         # seconds between two collections from the agents
     directory: str = ''                 # absolute path of the directory of the archive files; '' = no file view
+    # the hosts (names of [[hosts]]) whose re-evaluations (`sre re-eval --update-web`, queued on
+    # the host and read by the collector) may replace the evaluations collected from any host;
+    # every other host replaces only the evaluations it reported itself.  Empty: no host
+    # replaces an evaluation of another one
+    update_hosts: list = field(default_factory=list)
 
 
 @dataclass
@@ -972,6 +977,9 @@ def _check_archives(cfg: ArchivesConfig, path: str):
     if cfg.directory:
         # the entry of params.py copied as it is: the files are found by name at any depth
         cfg.directory = os.path.normpath(without_archive_dir_suffixes(cfg.directory))
+    # a host may be added to the pool by hand later: the names are not compared with [[hosts]]
+    if not isinstance(cfg.update_hosts, list) or not all(isinstance(name, str) and name for name in cfg.update_hosts):
+        raise ConfigError(f"{where}update_hosts must be a list of host names")
 
 
 def _check_groups(cfg: GroupsConfig, path: str):
