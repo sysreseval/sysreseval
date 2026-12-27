@@ -24,6 +24,7 @@
     "ssh2.py": 11,
     "static_routing.py": 13,
     "traceroute.py": 23,
+    "vlan.py": 16,
     "wireshark.py": 10
   },
   "@languages": {
@@ -111,6 +112,10 @@
       "de",
       "en"
     ],
+    "vlan.py": [
+      "fr",
+      "en"
+    ],
     "wireshark.py": [
       "fr",
       "de",
@@ -138,6 +143,10 @@
   "bridge.py": {
     "en": "Network bridges",
     "fr": "Ponts réseaux"
+  },
+  "vlan.py": {
+    "en": "VLANs: 802.1Q, router on a stick, bridges and brouter",
+    "fr": "VLAN : 802.1Q, routeur « on a stick », ponts et brouter"
   },
   "@subtitle ip-transport": {
     "de": "IP, Transport und Dienstgüte",

@@ -1,5 +1,6 @@
-"""The hints of the labs of lab/sre/_DRAFT_misc (`hint()`, rule 18 of the lab skills): every question after the
-session question has three free levels in every language of the lab.
+"""The hints of the labs of lab/sre/_DRAFT_misc, and of those that left it for lab/sre with their hints
+(`PUBLISHED_LABS`) (`hint()`, rule 18 of the lab skills): every question after the session question has three free
+levels in every language of the lab.
 
 For every lab but those of WITHOUT_HINTS, built without Docker as `sre check` does (default data, `initial`, one `grade()` pass):
 
@@ -36,13 +37,17 @@ sys.path.insert(0, str(_REPO / 'lib'))
 
 _DIR = _REPO / 'lab' / 'sre' / '_DRAFT_misc'
 WITHOUT_HINTS = ()                                   # every lab of the directory now has hints; a hint-less lab goes here
-LABS = sorted(p.name for p in _DIR.glob('*.py') if p.name not in WITHOUT_HINTS)
+# the labs moved to lab/sre with their hints (vlan.py 2026-12-27), still held to the same rules
+_PUBLISHED_DIR = _REPO / 'lab' / 'sre'
+PUBLISHED_LABS = ('vlan.py',)
+LABS = sorted([p.name for p in _DIR.glob('*.py') if p.name not in WITHOUT_HINTS] + list(PUBLISHED_LABS))
 LABELS = {'fr': 'Indice', 'en': 'Hint', 'de': 'Hinweis'}
 LEVELS = (1, 2, 3)
 
 
 def _module(name):
-    spec = importlib.util.spec_from_file_location(f"hints_{re.sub(r'[^a-z0-9]', '_', name[:-3])}", _DIR / name)
+    path = (_PUBLISHED_DIR if name in PUBLISHED_LABS else _DIR) / name
+    spec = importlib.util.spec_from_file_location(f"hints_{re.sub(r'[^a-z0-9]', '_', name[:-3])}", path)
     module = importlib.util.module_from_spec(spec)
     with contextlib.redirect_stdout(io.StringIO()), lab_module_as_srelab(module):
         spec.loader.exec_module(module)

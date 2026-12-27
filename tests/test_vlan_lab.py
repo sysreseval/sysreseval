@@ -1,4 +1,4 @@
-"""Offline tests of the VLAN lab (lab/sre/_DRAFT_misc/vlan.py): data generation for both flavors,
+"""Offline tests of the VLAN lab (lab/sre/vlan.py): data generation for both flavors,
 topology, the ops of the states, the two-pass grading contract with synthetic outputs (nothing
 done: 0, everything done: 120, tampering not rewarded), instructor texts, English identifiers.
 
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).parent / 'lab'))
 import strip_instructor  # noqa: E402
 from hint_helpers import has_solution  # noqa: E402
 
-_LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / '_DRAFT_misc' / 'vlan.py'
+_LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / 'vlan.py'
 _MOCK = Path(__file__).parent / 'mock_data' / 'vlan'
 
 

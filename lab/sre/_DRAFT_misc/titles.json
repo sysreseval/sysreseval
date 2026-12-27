@@ -79,7 +79,6 @@
     "tcp.py": 5,
     "tls.py": 17,
     "vagrant.py": 121,
-    "vlan.py": 16,
     "voip.py": 46,
     "vrrp.py": 54,
     "vxlan-evpn.py": 130,
@@ -442,10 +441,6 @@
       "fr",
       "en"
     ],
-    "vlan.py": [
-      "fr",
-      "en"
-    ],
     "voip.py": [
       "fr",
       "en"
@@ -537,10 +532,6 @@
   "@subtitle lan": {
     "en": "Ethernet and local networks",
     "fr": "Ethernet et réseaux locaux"
-  },
-  "vlan.py": {
-    "en": "VLANs: 802.1Q, router on a stick, bridges and brouter",
-    "fr": "VLAN : 802.1Q, routeur « on a stick », ponts et brouter"
   },
   "lacp-lldp.py": {
     "en": "LACP and LLDP: link aggregation (bonding) and neighbour discovery",
