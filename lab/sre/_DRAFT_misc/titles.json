@@ -204,10 +204,12 @@
       "en"
     ],
     "git1.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "git2.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "icmp-tunnel.py": [
       "en"
@@ -866,10 +868,12 @@
     "fr": "Automatisation et conteneurs"
   },
   "git1.py": {
-    "en": "Git 1: commits, history, undoing, branches and rewriting"
+    "en": "Git 1: commits, history, undoing, branches and rewriting",
+    "fr": "Git 1 : commits, historique, annulations, branches et réécriture"
   },
   "git2.py": {
-    "en": "Git 2: remotes, a server over SSH, hooks and signatures"
+    "en": "Git 2: remotes, a server over SSH, hooks and signatures",
+    "fr": "Git 2 : dépôts distants, serveur par SSH, hooks et signatures"
   },
   "ansible.py": {
     "en": "Ansible: configuration automation",
