@@ -1,5 +1,6 @@
 {
   "@sort": "manual",
+  "@#####COMMENTED#####attributes": {"*": {"max_hint_level": 2}},
   "@weights": {
     "bgp.py": 46,
     "bridge.py": 21,
