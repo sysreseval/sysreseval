@@ -164,6 +164,32 @@ def test_broute_rules_for():
     assert len(broute_rules_for(rules)) == 2
 
 
+def test_broute_rules_for_a_source_named_by_its_mac_address():
+    """``ether saddr`` in place of ``ip saddr`` (listed so by nft on b2, live 2026-12-27: the traffic of m3 is
+    routed by b2 with it)."""
+    mac = '72:c0:71:76:3a:fc'
+    act = f"meta pkttype set host ether daddr set {BRODD_MAC}"
+    text = f"""table bridge brouter {{
+	chain prerouting {{
+		type filter hook prerouting priority dstnat; policy accept;
+		iifname "eth1" ether saddr {mac} meta protocol ip {act}
+		iifname "eth1" ether saddr {mac} ip saddr 192.168.100.3 {act}
+		iifname "eth1" ether saddr {mac} ip saddr 192.168.100.5 {act}
+		iifname "eth1" ether saddr 02:00:00:00:00:05 meta protocol ip {act}
+		iifname "eth1" ip saddr 192.168.100.3 {act}
+		iifname "eth1" ether saddr {mac} meta protocol ip ether daddr set {BRODD_MAC}
+	}}
+}}
+"""
+    rules = parse_broute_rules(text)
+    assert [r['ether_saddr'] for r in rules] == [mac, mac, mac, '02:00:00:00:00:05', None, mac]
+    assert broute_rules_for(rules, src='192.168.100.3', src_mac=mac.upper()) == [rules[0], rules[1], rules[4]]
+    assert broute_rules_for(rules, src_mac=mac) == [rules[0], rules[1], rules[2], rules[4]]
+    # without the MAC address (an archive that has not read it): by the IP address alone, as before
+    assert broute_rules_for(rules, src='192.168.100.3') == broute_rules_for(rules, src='192.168.100.3', src_mac='') == [
+        rules[1], rules[4]]
+
+
 def test_broute_rule_variants():
     text = """table bridge br {
 	chain pre {
@@ -373,7 +399,7 @@ def test_parse_bridge_rules_keeps_the_broute_projection():
     rules = parse_bridge_rules(fixture('nft_ruleset_b2.txt'))
     assert len(rules) == 2 and rules[0]['pkttype_host'] and rules[0]['daddr_mac'] == BRODD_MAC and rules[0]['verdict'] is None
     projected = parse_broute_rules(fixture('nft_ruleset_b2.txt'))
-    assert set(projected[0]) == {'table', 'chain', 'hook', 'iif', 'saddr', 'daddr', 'l4proto', 'dport', 'pkttype_host',
+    assert set(projected[0]) == {'table', 'chain', 'hook', 'iif', 'ether_saddr', 'saddr', 'daddr', 'l4proto', 'dport', 'pkttype_host',
                                  'daddr_mac', 'broute', 'text'}
     assert all(projected[i][k] == rules[i][k] for i in range(2) for k in projected[i])
 

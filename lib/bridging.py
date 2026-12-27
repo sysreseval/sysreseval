@@ -559,8 +559,8 @@ def parse_bridge_rules(ruleset: str) -> List[Dict[str, Any]]:
     return rules
 
 
-_BROUTE_KEYS = ('table', 'chain', 'hook', 'iif', 'saddr', 'daddr', 'l4proto', 'dport', 'pkttype_host', 'daddr_mac',
-                'broute', 'text')
+_BROUTE_KEYS = ('table', 'chain', 'hook', 'iif', 'ether_saddr', 'saddr', 'daddr', 'l4proto', 'dport', 'pkttype_host',
+                'daddr_mac', 'broute', 'text')
 
 
 def parse_broute_rules(ruleset: str) -> List[Dict[str, Any]]:
@@ -569,9 +569,10 @@ def parse_broute_rules(ruleset: str) -> List[Dict[str, Any]]:
     or ``meta broute set 1`` (nftables >= 1.0.7).
 
     One dict per such rule: ``table``, ``chain``, ``hook`` (``'prerouting'``...), ``iif``,
-    ``saddr``, ``daddr`` (as written: an address or a prefix, ``None`` when absent), ``l4proto``
-    and ``dport`` (``'tcp'``, 8080), ``pkttype_host``, ``daddr_mac`` (the MAC set, lower case),
-    ``broute`` (``meta broute set 1`` seen), ``text`` (the line).  The *ip* and *inet* families
+    ``ether_saddr`` (the source MAC matched, normalised), ``saddr``, ``daddr`` (as written: an
+    address or a prefix, ``None`` when absent), ``l4proto`` and ``dport`` (``'tcp'``, 8080),
+    ``pkttype_host``, ``daddr_mac`` (the MAC set, lower case), ``broute`` (``meta broute set 1``
+    seen), ``text`` (the line).  The *ip* and *inet* families
     (the NAT and mangle tables of the routers) are ignored.  A projection of
     :func:`parse_bridge_rules` on the rules carrying one of the three actions.
     """
@@ -600,16 +601,22 @@ def _covers(written: Optional[str], address) -> bool:
 
 
 def broute_rules_for(rules: List[Dict[str, Any]], src=None, dst=None, dport: int = None,
-                     diverting: bool = True) -> List[Dict[str, Any]]:
+                     diverting: bool = True, src_mac=None) -> List[Dict[str, Any]]:
     """The rules of :func:`parse_broute_rules` matching the given source address, destination
     address and destination port (an absent match in the rule is not a constraint; a given
-    *src* / *dst* must be covered by the rule's prefix).  *diverting* keeps the complete rules
-    only (:func:`rule_diverts`)."""
+    *src* / *dst* must be covered by the rule's prefix).  With *src_mac* (a string or an ``EUI``)
+    beside *src*, a rule may name the source by its MAC address instead (``ether saddr``); one
+    that names both must name both right.  *diverting* keeps the complete rules only
+    (:func:`rule_diverts`)."""
+    wanted_mac = normalize_mac(src_mac) if src_mac else None
     result = []
     for rule in rules:
         if diverting and not rule_diverts(rule):
             continue
-        if src is not None and not _covers(rule['saddr'], src):
+        if wanted_mac and rule['ether_saddr']:
+            if rule['ether_saddr'] != wanted_mac or (rule['saddr'] and src is not None and not _covers(rule['saddr'], src)):
+                continue
+        elif src is not None and not _covers(rule['saddr'], src):
             continue
         if dst is not None and not _covers(rule['daddr'], dst):
             continue

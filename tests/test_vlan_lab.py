@@ -38,6 +38,8 @@ def lab():
 @pytest.fixture(scope='module')
 def data(lab):
     d = lab.Data.generate()
+    if d.ttl_m5 == lab.TTL_M5:
+        d.ttl_m5 += 1               # never the value of the handout: a lab that uses it in place of the drawn one fails
     d.compute_post_generate()
     return d
 
@@ -227,7 +229,7 @@ def _synthetic(lab, ns, machine, command):
     if command == 'cat /proc/sys/net/ipv4/ip_forward':
         return "1\n", 0
     if command == 'cat /proc/sys/net/ipv4/ip_default_ttl':
-        return (f"{lab.TTL_M5}\n" if machine == 'm5' else "64\n"), 0
+        return (f"{d.ttl_m5}\n" if machine == 'm5' else "64\n"), 0
     if machine == 'trunk':
         return _switch_output(lab, command, lab.VLAN_ODD), 0
     if command.startswith('ping '):
@@ -239,7 +241,7 @@ def _synthetic(lab, ns, machine, command):
         server = 'ext1' if host == _ip(d.ips.ext1) else 'ext2'
         via_router2 = machine in ('b2', 'm3') or (machine == 'm5' and server == 'ext2' and port == lab.HTTP_PORTS[1])
         client = d.ips.router2_ext if via_router2 else d.ips.router_ext
-        ttl = lab.TTL_M5 - 1 if machine == 'm5' else lab.DEFAULT_TTL - 1   # m3: routed by b2 (-1) + TTL +1
+        ttl = d.ttl_m5 - 1 if machine == 'm5' else lab.DEFAULT_TTL - 1   # m3: routed by b2 (-1) + TTL +1
         return _echo(server, host, port, _ip(client), ttl), 0
     if command == 'nft list ruleset':
         return (_nft_done(lab, d) if machine == 'b2' else ""), 0
@@ -332,6 +334,20 @@ def test_data_generation_and_round_trip(lab, data):
     assert d.ips.ext1 in d.nets.ext and d.ips.router2_ext in d.nets.ext and d.ips.router_trunk in d.nets.trunk
     js = d.to_json()
     assert lab.Data.from_json(js).to_json() == js and lab.Data.unpack(d.pack()).to_json() == js
+
+
+def test_the_ttl_of_m5_is_drawn(lab, data):
+    """One value per project, away from the default TTL and from every number of the course; 90 with the networks of
+    the handout and in a project started before the value was drawn."""
+    drawn = {lab.Data.generate().ttl_m5 for _ in range(200)}
+    assert len(drawn) > 10 and drawn <= set(lab.TTL_M5_RANGE)
+    course = _text(lab.NetScheme(data=data, running_lab_name=_running_name()).informations)
+    numbers = {int(n) for n in re.findall(r'\b\d+\b', course)}
+    assert not numbers & {n - k for n in lab.TTL_M5_RANGE for k in (0, 1)}
+    assert lab.Data.generate(flavor=lab.Flavor.fixed).ttl_m5 == 90
+    old = data.to_dict()
+    del old['ttl_m5']
+    assert lab.Data.from_dict(old).ttl_m5 == 90
 
 
 def test_fixed_flavor_uses_the_handout_networks(lab):
@@ -480,7 +496,7 @@ def test_final_ops(lab, data):
     assert any(f'ip daddr {_ip(d.ips.ext2)} tcp dport 8080 meta pkttype set host' in c for c in b2)
     assert f"iptables -t mangle -A PREROUTING -s {_ip(d.ips.m3)} -j TTL --ttl-inc 1" in b2
     assert b2.index("nft add table bridge brouter") > b2.index("nft delete table bridge brouter 2>/dev/null; iptables -t mangle -F PREROUTING; true")
-    assert _cmds(ops, 1, 'm5') == [f"sysctl -w net.ipv4.ip_default_ttl={lab.TTL_M5}"]
+    assert _cmds(ops, 1, 'm5') == [f"sysctl -w net.ipv4.ip_default_ttl={d.ttl_m5}"]
     assert not any('brodd' in c or 'nft' in c for c in _cmds(ops, 1, 'b1') if 'nft' in c)
     for name in ('initial', 'final'):
         assert not getattr(lab.NetScheme, name)._sre_state_user_allowed
@@ -653,17 +669,109 @@ def test_grading_router2_joined_through_the_brouter(lab, data, tmp_pub_dir):
     assert _grades(grade)['router2_vlan_interfaces'] == (4, 4)
 
 
-def test_only_choice_answers_are_exo_only(lab, data, tmp_pub_dir):
-    # an answer picked from a short list is hidden from the self-evaluation (every choice could be
-    # tried), a typed answer is not
-    choices = {'q_capture_tag', 'q_ttl_observed'}
+def test_every_answer_is_typed(lab, data, tmp_pub_dir):
+    """No dropdown (its right answer was the first option until 2026-12-27): a typed answer counts in a
+    self-evaluation too."""
     grade, _ = _simulate(lab, data, tmp_pub_dir, _synthetic)
-    for e in grade.get_grade_list():
-        expected = params.EXO_EVAL_SCOPE if str(e.title) in choices else params.BOTH_EVAL_SCOPE
-        assert e.scope == expected, e.title
-    # a split element keeps its points: the typed half then the dropdown half
+    forms = [q for q in grade.get_questions_ordered() if getattr(q, 'fields', None)]
+    assert [[f['name'] for f in q.fields] for q in forms] == [
+        ['len_eth0', 'len_sub', 'vid', 'tag_size'], ['ttl_m5', 'ttl_m3', 'routers_m3', 'ttl_m5_after']]
+    assert not any('choices' in f for q in forms for f in q.fields)
+    assert {e.scope for e in grade.get_grade_list()} == {params.BOTH_EVAL_SCOPE}
+
+
+def _form_grades(lab, data, tmp_pub_dir, **answers):
+    """The points of the two forms with these answers in place of the right ones."""
+    grade, _ = _simulate(lab, data, tmp_pub_dir, _synthetic)
+    for question_hash, stored in list(grade._answers.items()):
+        stored = json.loads(stored)
+        grade._answers[question_hash] = json.dumps({k: answers.get(k, v) for k, v in stored.items()})
+    grade.reset_before_grade()
+    grade.grade()
     grades = _grades(grade)
-    assert [(grades[f'{t}_typed'][1], grades[t][1]) for t in sorted(choices)] == [(2, 3), (2, 3)]
+    return tuple(grades[t][0] for t in ('q_capture_tag_typed', 'q_capture_tag', 'q_ttl_observed_typed', 'q_ttl_observed',
+                                        'q_ttl_after'))
+
+
+@pytest.mark.parametrize('answers, expected', [
+    ({}, (2, 3, 2, 3, 1)),
+    ({'len_eth0': '102 octets', 'routers_m3': 'B2, router2'}, (2, 3, 2, 3, 1)),
+    ({'routers_m3': 'b2 puis router2'}, (2, 3, 2, 3, 1)),
+    ({'len_eth0': '98', 'len_sub': '102'}, (2, 0, 2, 3, 1)),       # the two captures exchanged
+    ({'len_eth0': '64', 'len_sub': '64'}, (2, 0, 2, 3, 1)),        # the length of the ICMP message
+    ({'len_eth0': '102', 'len_sub': '102'}, (2, 2, 2, 3, 1)),
+    ({'routers_m3': 'router2 b2'}, (2, 3, 2, 0, 1)),
+    ({'routers_m3': 'router2'}, (2, 3, 2, 0, 1)),
+    ({'routers_m3': 'b2 router router2'}, (2, 3, 2, 0, 1)),
+    ({'routers_m3': ''}, (2, 3, 2, 0, 1)),
+    ({'ttl_m5_after': '63'}, (2, 3, 2, 3, 0)),
+])
+def test_the_typed_answers(lab, data, tmp_pub_dir, answers, expected):
+    assert _form_grades(lab, data, tmp_pub_dir, **answers) == expected
+
+
+def test_the_lengths_are_those_of_the_captures(lab):
+    """The two captures made on b1 (live 2026-10-09): the first length of each line."""
+    for name, expected in (('tcpdump_e_eth0_tagged.txt', lab.PING_FRAME + lab.TAG_SIZE), ('tcpdump_e_eth0_111.txt', lab.PING_FRAME)):
+        lines = [line for line in (_MOCK / name).read_text().splitlines() if 'ICMP echo' in line]
+        assert lines and {int(re.search(r'length (\d+)', line)[1]) for line in lines} == {expected}
+
+
+PART6 = ('router2_nat', 'b2_default_route', 'router2_vlan_interfaces', 'b2_forwarding', 'brouter_m3', 'brouter_rules',
+         'brouter_port_8080')
+
+
+def _part6(lab, data, tmp_pub_dir, by_router2, rules=None, router2_done=True):
+    """The points of part 6 when only the requests of *by_router2* (``(machine, server, port)``) leave by router2,
+    with *rules* in the ruleset of b2."""
+    d = data
+
+    def outputs(lab_, ns, machine, command):
+        if command.startswith('curl '):
+            host, port = re.search(r'http://([^:/]+):(\d+)/', command).groups()
+            server = 'ext1' if host == _ip(d.ips.ext1) else 'ext2'
+            client = d.ips.router2_ext if (machine, server, int(port)) in by_router2 else d.ips.router_ext
+            return _echo(server, host, port, _ip(client), 63), 0
+        if machine == 'b2' and command == 'nft list ruleset' and rules is not None:
+            return rules, 0
+        if not router2_done and (machine == 'router2' or machine == 'b2' and (command == 'ip route' or 'ip_forward' in command)
+                                 or command.startswith('ping ') and command.split()[-1] in (_ip(d.ips.router2_odd), _ip(d.ips.router2_even))):
+            return _nothing(lab_, ns, machine, command)
+        return _synthetic(lab_, ns, machine, command)
+
+    grades = _grades(_simulate(lab, data, tmp_pub_dir, outputs)[0])
+    return tuple(grades[t][0] for t in PART6)
+
+
+def test_part_6_gives_nothing_before_the_brouter(lab, data, tmp_pub_dir):
+    """Once question 6 is done everything leaves by router: a student who stops at question 7 had 7 of the 28
+    points (live 2026-12-27), for what the brouter must leave alone."""
+    assert _part6(lab, data, tmp_pub_dir, set(), rules='', router2_done=False) == (0, 0, 0, 0, 0, 0, 0)
+    # (a) and (b) alone: their own points, none of the brouter's
+    assert _part6(lab, data, tmp_pub_dir, {('b2', 'ext1', 80)}, rules='') == (4, 2, 4, 1, 0, 0, 0)
+
+
+def test_the_two_flows_of_the_brouter(lab, data, tmp_pub_dir):
+    b2, m3, web = ('b2', 'ext1', 80), ('m3', 'ext1', 80), ('m5', 'ext2', 8080)
+    assert _part6(lab, data, tmp_pub_dir, {b2, m3, web}) == (4, 2, 4, 1, 6, 2, 9)
+    assert _part6(lab, data, tmp_pub_dir, {b2, m3})[4:] == (6, 2, 0)
+    assert _part6(lab, data, tmp_pub_dir, {b2, web})[4:] == (0, 2, 9)
+    # too much is diverted: the flows that had to stay lose their points
+    assert _part6(lab, data, tmp_pub_dir, {b2, m3, web, ('m5', 'ext1', 80)})[4:] == (4, 2, 9)
+    assert _part6(lab, data, tmp_pub_dir, {b2, m3, web, ('m5', 'ext2', 80)})[4:] == (6, 2, 7)
+    assert _part6(lab, data, tmp_pub_dir, {b2, m3, web, ('m5', 'ext1', 8080)})[4:] == (6, 2, 7)
+    assert _part6(lab, data, tmp_pub_dir, {b2, m3, web, ('m4', 'ext2', 8080)})[4:] == (6, 2, 8)
+
+
+def test_a_brouter_rule_may_name_m3_by_its_mac_address(lab, data, tmp_pub_dir):
+    flows = {('b2', 'ext1', 80), ('m3', 'ext1', 80), ('m5', 'ext2', 8080)}
+    by_ip = f"ip saddr {_ip(data.ips.m3)} "
+    rules = _nft_done(lab, data)
+    assert rules.count(by_ip + 'meta') == 1
+    mac = _links_nothing('m3')[1]['address']                       # what `ip link` says of m3 here
+    for named, points in ((mac, 2), ('02:00:00:00:00:05', 1)):
+        written = rules.replace(by_ip + 'meta', f"ether saddr {named} meta protocol ip meta")
+        assert _part6(lab, data, tmp_pub_dir, flows, rules=written)[4:] == (6, points, 9), named
 
 
 def test_tampering_is_not_rewarded(lab, data, tmp_pub_dir):
@@ -682,7 +790,7 @@ def test_tampering_is_not_rewarded(lab, data, tmp_pub_dir):
         return _synthetic(l, n, machine, command)
 
     grades = _grades(_simulate(lab, data, tmp_pub_dir, outputs)[0])
-    assert grades['brouter_rules'] == (0, 2) and grades['brouter_m3'] == (2, 6) and grades['ttl_increment'] == (2, 6)
+    assert grades['brouter_rules'] == (0, 2) and grades['brouter_m3'] == (0, 6) and grades['ttl_increment'] == (2, 6)
     assert grades['brodd_addresses'] == (2, 4) and grades['m9_port_vlan'] == (0, 5)
     assert grades['brouter_port_8080'] == (9, 9) and grades['snat_router'] == (6, 6)
 
@@ -696,8 +804,7 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     grade, ns = _simulate(lab, data, tmp_pub_dir, _synthetic, instructor_mode=True)
     info = _text(ns.informations)
     assert info.count('\n## ') == 11 and 'bridge vlan add dev br0 vid 30 self' in info and 'meta pkttype set host' in info and '0x8100' in info
-    # instance data belongs to the first question: the course is the same text for every instance (its
-    # examples are the addresses of the handout, which a random draw gives now and then)
+    # instance data belongs to the first question: the course is the same text for every instance
     for flavor in (lab.Flavor.fixed, lab.Flavor.random):
         other = lab.Data.generate(flavor)
         other.compute_post_generate()
@@ -720,6 +827,27 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     grade2, ns2 = _simulate(lab, data, tmp_pub_dir, _synthetic, instructor_mode=False)
     student_text = _text(ns2.informations) + "".join(_text(q.description) for q in grade2.get_questions_ordered())
     assert not has_solution(student_text) and 'Pour l\'enseignant' not in student_text
+
+
+def test_the_course_does_not_use_the_values_of_the_lab(lab, data, tmp_pub_dir):
+    """Its examples have a VLAN, addresses and bridges of their own: none can be copied as an answer."""
+    ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+    for lang in ('fr', 'en'):
+        info = _text(ns.informations, lang)
+        for value in (str(lab.VLAN_ODD), str(lab.VLAN_EVEN), 'brodd', 'breven', 'brimpair', 'brpair', '192.168.', '10.10.10.',
+                      '--ttl-inc 1', 'saddr {', str(lab.PING_FRAME + lab.TAG_SIZE)):
+            assert value not in info, (lang, value)
+        # the addresses of the examples are in a network no random draw takes
+        for address in re.findall(r'\b\d+\.\d+\.\d+\.\d+\b', info):
+            assert address.startswith('10.0.'), (lang, address)
+        assert info.count('\n### ') == 1          # what is not needed for the lab has a section of its own
+
+
+def test_the_address_to_ping_has_no_prefix(lab, data, tmp_pub_dir):
+    """`ping` refuses 192.0.2.1/24 (Name or service not known): question 4 gives the address of b2 without it."""
+    question = list(_simulate(lab, data, tmp_pub_dir, _synthetic)[0].get_questions_ordered())[4]
+    assert f"`m1` joint `b2` (`{_ip(data.ips.b2_odd)}`)" in _text(question.description)
+    assert f"`m1` reaches `b2` (`{_ip(data.ips.b2_odd)}`)" in _text(question.description, 'en')
 
 
 def test_cheat_answers_fill_every_form(lab, data, tmp_pub_dir):
@@ -770,3 +898,61 @@ def test_english_identifiers(lab, data):
     names += [str(e.title) for e in grade.get_grade_list()] + [str(p.title) for p in grade._grade_parts]
     bad = [n for n in names if french.search(n) or not re.fullmatch(r'[a-z0-9_.]+', n)]
     assert not bad, bad
+
+
+# ---------------------------------------------------------------------------
+# what the grader read on two real projects
+# ---------------------------------------------------------------------------
+
+
+def _replay(lab, tmp_pub_dir, kind, change=lambda machine, command, out: out):
+    """The evaluation of a capture (tests/mock_data/vlan/<kind>.json, base13 1.38 with the Podman engine, 2026-12-27:
+    {"data", "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}}, "answers", "total"}), the output of a
+    command changed by *change*."""
+    captured = json.loads((_MOCK / f'{kind}.json').read_text())
+    stored = json.loads(captured['data'])
+    stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"       # the lab ran as `srelab`
+    stored['data']['flavor']['__flavor_type__'] = f"{lab.Flavor.__module__}.{lab.Flavor.__qualname__}"
+    data = lab.Data.from_json(json.dumps(stored))
+    steps = {}
+    for key, commands in captured['outputs'].items():
+        for command, result in commands.items():
+            steps.setdefault((key.split()[0], command), result)
+
+    def outputs(lab_, ns, machine, command):
+        out, code = steps[machine, command]                  # a KeyError: a command the capture does not have
+        return change(machine, command, out), code
+
+    grade, _ = _simulate(lab, data, tmp_pub_dir, outputs, cheat=kind != 'untouched')
+    return grade, captured
+
+
+def test_replay_of_an_untouched_project(lab, tmp_pub_dir):
+    grade, captured = _replay(lab, tmp_pub_dir, 'untouched')
+    assert sum(g for g, _ in _grades(grade).values()) == 0 == captured['total'][0]
+
+
+def test_replay_of_the_final_state(lab, tmp_pub_dir):
+    grade, captured = _replay(lab, tmp_pub_dir, 'final')
+    assert {t: g for t, g in _grades(grade).items() if g[0] != g[1]} == {}
+    assert sum(g for g, _ in _grades(grade).values()) == 120 == captured['total'][0]
+    # the answers of the capture are those the lab computes for that project
+    answers = {h: json.loads(a) for h, a in captured['answers'].items() if isinstance(a, str)}
+    assert answers == {h: json.loads(a) for h, a in grade.get_cheat_answers('final').items()}
+
+
+def test_replay_with_a_rule_by_mac_address(lab, tmp_pub_dir):
+    """The rule of m3 names its MAC address, as `ip link` of the capture gives it (120 live on 2026-12-27)."""
+    links = json.loads((_MOCK / 'final.json').read_text())['outputs']['m3 1']
+    mac = next(link['address'] for out, _ in links.values() if out.startswith('[')
+               for link in json.loads(out) if link['ifname'] == 'eth0')
+
+    def by_mac(machine, command, out):
+        if (machine, command) != ('b2', 'nft list ruleset'):
+            return out
+        changed, n = re.subn(r'ip saddr \S+ meta', f'ether saddr {mac} meta protocol ip meta', out)
+        assert n == 1
+        return changed
+
+    grade, _ = _replay(lab, tmp_pub_dir, 'final', by_mac)
+    assert _grades(grade)['brouter_rules'] == (2, 2)

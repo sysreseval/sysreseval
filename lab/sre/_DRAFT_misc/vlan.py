@@ -33,7 +33,8 @@ Every machine runs an HTTP echo server on ports 80 and 8080
 which the students and the grader use to tell which router a request went through.
 
 The addressing is chosen by a startup form (``Flavor``): random private networks (default) or the
-networks of the handout; the host parts are those of the handout in both cases.  The ``final``
+networks of the handout; the host parts are those of the handout in both cases.  The TTL of question
+11 is drawn with the networks (90 with those of the handout).  The ``final``
 state applies the reference solution.  Every question ends with its solution in an
 instructor-only block.  Texts are French (``tr()``) with their English in ``_TRANSLATIONS``,
 identifiers English.
@@ -47,11 +48,12 @@ Verified live on 2026-10-09 on the Debian 12 image (ebtables 1.8.9, the nft flav
 ``meta broute set 1`` of nftables 1.1.3 hands the frame to the stack on the port, not on the
 bridge: with it in place of the rule above the reference solution loses points).
 """
+import random
+import re
 from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network
 from typing import Dict, List
 
-from SRE import params
 from SRE.lib_sre import Data0, Flavor0, Grade0, NetScheme0, hint, instructor, make_tr, no_tr, sre_state, info_subtitle, info_toc
 from firewall import get_ruleset
 from ips import random_ipv4networks
@@ -61,7 +63,7 @@ from switch import get_switch_ports
 from server_echo_helpers import get_http_echo, install_echo_server
 from bridging import (
     addresses_of, bridge_ports, broute_rules_for, get_bridge_vlans, get_ip_addresses_json, get_ip_links,
-    get_mangle_rules, get_sysctl_int, interface_of_address, is_access_port, is_tagged_port, link_up,
+    get_mangle_rules, get_sysctl_int, interface_of_address, is_access_port, is_tagged_port, link_address, link_up,
     parse_broute_rules, ttl_rules, vlan_filtering, vlan_links,
 )
 
@@ -87,7 +89,11 @@ VLAN_EVEN = 222
 HTTP_PORTS = (80, 8080)
 DOMAIN = "lab"
 DEFAULT_TTL = 64
-TTL_M5 = 90          # question 11c: the default TTL set on m5
+TTL_M5 = 90          # question 11c: the default TTL set on m5 (the handout; drawn from TTL_M5_RANGE otherwise)
+TTL_M5_RANGE = range(70, 100)    # away from 64 and from the values of the course
+ROUTERS_M3 = ['b2', 'router2']   # question 11a: what routes the packets of m3 once b2 is a brouter
+PING_FRAME = 98      # question 2: a frame of `ping` (14 of Ethernet, 20 of IP, 8 of ICMP, 56 of data)
+TAG_SIZE = 4         # the 802.1Q tag
 B3_BRIDGE = "br0"    # questions 8 and 9: the VLAN-aware bridge of b3
 BROUTER_TABLE = "brouter"
 BROUTER_CHAIN = "prerouting"
@@ -110,9 +116,6 @@ SINGLE_HOMED = ('m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'ext1', 'e
 # configured by initial with their gateway (m9 is left to the students)
 ODD_MACHINES = ('m1', 'm3', 'm5', 'm7')
 EVEN_MACHINES = ('m2', 'm4', 'm6', 'm8')
-# A form answer picked from a short list is graded for the instructor only: shown in a
-# self-evaluation, its grade would let a student try every choice. Typed answers count in both.
-CHOICE_SCOPE = params.EXO_EVAL_SCOPE
 
 _TOPOLOGY = {
     'ext': {'router': 0, 'router2': 0, 'ext1': 0, 'ext2': 0},
@@ -169,6 +172,8 @@ def _ips_key(machine: str, net: str) -> str:
 
 @dataclass(slots=True)
 class Data(Data0):
+    ttl_m5: int = TTL_M5
+
     @classmethod
     def generate(cls, flavor: Flavor = None):
         if flavor is None:
@@ -181,6 +186,7 @@ class Data(Data0):
                 masks=[24, 24, 24, 24], from_private_network=True,
                 exclude=[IPv4Network("172.17.0.0/16"), IPv4Network("10.0.0.0/16")])
             nets = {'odd': odd, 'even': even, 'trunk': trunk, 'ext': ext}
+            data.ttl_m5 = random.choice(TTL_M5_RANGE)
         for name, net in nets.items():
             setattr(data.nets, name, net)
         for machine, net in ADDRESSED:
@@ -239,7 +245,7 @@ branchées (sa *table MAC*, ou table de commutation) et ne transmet une trame qu
 son destinataire ; les trames de diffusion (*broadcast*, `ff:ff:ff:ff:ff:ff`, par exemple les
 requêtes ARP) et celles dont le destinataire est inconnu sont envoyées sur tous les ports. Toutes
 les machines reliées par des hubs et des switchs forment un seul **domaine de diffusion** : un
-réseau IP (un préfixe, `192.168.11.0/24`) occupe normalement un domaine de diffusion. Pour
+réseau IP (un préfixe, `10.0.30.0/24`) occupe normalement un domaine de diffusion. Pour
 séparer deux réseaux IP, il faut soit deux switchs physiques, soit... des VLAN.
 """)
             + info_subtitle(tr("Les VLAN et l'étiquetage 802.1Q"), tag="vlans")
@@ -283,25 +289,34 @@ MAC...) par une console ; un switch non administrable n'a qu'un seul VLAN.
 Linux sait étiqueter et désétiqueter lui-même (module `8021q`) : une **sous-interface** VLAN
 est une interface virtuelle au-dessus d'une interface physique, qui émet des trames étiquetées
 d'un VLAN donné et ne reçoit que celles de ce VLAN, désétiquetées. Elle se configure comme une
-interface ordinaire (adresse IP, routes, pont...) :
+interface ordinaire (adresse IP, routes, pont...). La commande qui la crée, en général :
 
 ```
-ip link add link eth0 name eth0.111 type vlan id 111   # crée eth0.111 (VLAN 111 sur eth0)
-ip link set eth0.111 up
-ip address add 192.168.11.101/24 dev eth0.111
-ip -d link show eth0.111                               # vlan protocol 802.1Q id 111
-ip link del eth0.111                                   # supprime la sous-interface
+ip link add link <interface physique> name <nom> type vlan id <numéro du VLAN>
 ```
 
-Le nom `eth0.111` n'est qu'une convention (c'est l'option `id` qui compte). L'interface
+et un exemple, pour le VLAN 30 :
+
+```
+ip link add link eth0 name eth0.30 type vlan id 30   # crée eth0.30 (VLAN 30 sur eth0)
+ip link set eth0.30 up
+ip address add 10.0.30.2/24 dev eth0.30
+ip -d link show eth0.30                              # vlan protocol 802.1Q id 30
+ip link del eth0.30                                  # supprime la sous-interface
+```
+
+Le nom `eth0.30` n'est qu'une convention (c'est l'option `id` qui compte). L'interface
 physique `eth0` reste utilisable pour le trafic **non étiqueté** (VLAN natif du port en face).
 
 On observe l'étiquette avec `tcpdump -e` (`-e` affiche l'en-tête Ethernet) : sur `eth0`,
-`tcpdump -e -n -i eth0` montre les trames avec `ethertype 802.1Q (0x8100), ... vlan 111, p 0,
-ethertype IPv4` ; sur `eth0.111`, les mêmes trames apparaissent sans étiquette. Dans Wireshark,
-filtre `vlan` et champ *802.1Q Virtual LAN* ; le module `vlan` de Debian permet aussi la
-configuration persistante dans `/etc/network/interfaces` (`iface eth0.111 inet static` avec
-`vlan-raw-device eth0`).
+`tcpdump -e -n -i eth0` montre les trames avec `ethertype 802.1Q (0x8100), length ...: vlan 30, p 0,
+ethertype IPv4` ; sur `eth0.30`, les mêmes trames apparaissent sans étiquette. Le premier `length`
+de la ligne est la longueur de la **trame**, en-tête Ethernet compris ; celui de la fin de la ligne
+est la longueur du message transporté. Dans Wireshark, filtre `vlan` et champ *802.1Q Virtual LAN*.
+
+**Configuration persistante.** Dans `/etc/network/interfaces`, une interface dont le nom a cette
+forme (`iface eth0.30 inet static`) suffit : `ifup` crée la sous-interface du VLAN 30 sur `eth0`, sans
+paquet supplémentaire.
 """)
             + info_subtitle(tr("Les ponts (*bridges*) Linux"), tag="bridges")
             + tr("""
@@ -311,27 +326,34 @@ des **ports** (des interfaces physiques ou virtuelles). Les trames reçues sur u
 commutées vers les autres selon la table MAC du pont, apprise comme sur un switch (`bridge fdb
 show`). Les ports n'ont **pas** d'adresse IP : c'est le pont lui-même qui en porte une, si la
 machine doit être joignable (le pont joue alors le rôle du switch *et* d'une machine branchée
-dessus).
+dessus). Deux commandes suffisent, en général :
 
 ```
-ip link add brpair type bridge           # crée le pont
-ip link set eth2 master brpair           # eth2 devient un port du pont
-ip link set eth0.222 master brpair       # la sous-interface VLAN aussi
-ip link set brpair up                    # (et les ports doivent être up)
+ip link add <pont> type bridge           # crée un pont
+ip link set <interface> master <pont>    # fait d'une interface un port de ce pont
+```
+
+Un exemple, le pont `br30` pour le VLAN 30 :
+
+```
+ip link add br30 type bridge             # crée le pont
+ip link set eth1 master br30             # eth1 devient un port du pont
+ip link set eth0.30 master br30          # la sous-interface VLAN aussi
+ip link set br30 up                      # (et les ports doivent être up)
 bridge link                              # ports de chaque pont, état
-bridge fdb show br brpair                # table MAC du pont
-ip link set eth2 nomaster                # retire un port
-ip link del brpair
+bridge fdb show br br30                  # table MAC du pont
+ip link set eth1 nomaster                # retire un port
+ip link del br30
 ```
 
 (`brctl addbr`, `brctl addif`, `brctl show` du paquet `bridge-utils` font la même chose.)
 
 Ponter une **sous-interface VLAN** avec une interface physique **prolonge le VLAN** : les trames
-qui entrent sans étiquette par `eth2` ressortent étiquetées 222 par `eth0`, et inversement. La
-machine Linux devient ainsi un port d'accès du VLAN 222 pour ce qui est branché sur `eth2` : un
+qui entrent sans étiquette par `eth1` ressortent étiquetées 30 par `eth0`, et inversement. La
+machine Linux devient ainsi un port d'accès du VLAN 30 pour ce qui est branché sur `eth1` : un
 switch d'accès à deux ports, réalisé en logiciel. Si la machine Linux doit elle-même avoir une
-adresse dans ce VLAN, l'adresse va sur le **pont** (pas sur `eth0.222`, devenue un simple port).
-La configuration persistante (`/etc/network/interfaces`, `bridge_ports eth2 eth0.222`) est
+adresse dans ce VLAN, l'adresse va sur le **pont** (pas sur `eth0.30`, devenue un simple port).
+La configuration persistante (`/etc/network/interfaces`, `bridge_ports eth1 eth0.30`) est
 du ressort du paquet `bridge-utils`.
 """)
             + info_subtitle(tr("Un seul pont pour plusieurs VLAN (*bridge vlan*)"), tag="vlan-aware-bridge")
@@ -397,13 +419,18 @@ ip link set br0.30 up
 
 Deux VLAN sont deux réseaux IP : pour qu'ils communiquent, un routeur doit avoir une interface
 (une adresse) dans chacun. Plutôt qu'un câble par VLAN, un seul port **trunk** suffit : le
-routeur crée une sous-interface par VLAN (`eth1.111`, `eth1.222`), chacune avec l'adresse qui
+routeur crée une sous-interface par VLAN (`eth0.30`, `eth0.40`), chacune avec l'adresse qui
 sert de **passerelle par défaut** aux machines du VLAN. C'est le routeur *on a stick*
-(« sur un bâton ») : tout le trafic inter-VLAN entre et ressort par le même câble.
+(« sur un bâton ») : tout le trafic inter-VLAN entre et ressort par le même câble. Un exemple,
+un routeur entre les VLAN 30 et 40 dont `eth0` est branchée sur un port trunk :
 
 ```
-ip link add link eth1 name eth1.111 type vlan id 111 ; ip address add 192.168.11.254/24 dev eth1.111 ; ip link set eth1.111 up
-ip link add link eth1 name eth1.222 type vlan id 222 ; ip address add 192.168.22.254/24 dev eth1.222 ; ip link set eth1.222 up
+ip link add link eth0 name eth0.30 type vlan id 30
+ip address add 10.0.30.1/24 dev eth0.30  # la passerelle des machines du VLAN 30
+ip link set eth0.30 up
+ip link add link eth0 name eth0.40 type vlan id 40
+ip address add 10.0.40.1/24 dev eth0.40  # celle des machines du VLAN 40
+ip link set eth0.40 up
 sysctl -w net.ipv4.ip_forward=1          # activer le routage (volatile ; persistant : un fichier de /etc/sysctl.d/)
 ```
 
@@ -417,10 +444,11 @@ Les réseaux internes utilisent des adresses privées (RFC 1918) que l'extérieu
 router. Le routeur de sortie réécrit l'adresse **source** des paquets sortants avec la sienne
 (*SNAT*, *masquerade*), note la correspondance dans sa table de suivi de connexions (*conntrack*)
 et fait la réécriture inverse sur les réponses. Vu de l'extérieur, tout le trafic semble venir
-du routeur.
+du routeur. La règle nomme l'interface par laquelle les paquets **sortent** vers l'extérieur,
+`eth2` dans cet exemple :
 
 ```
-iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE         # iptables (nft en coulisse)
+iptables -t nat -A POSTROUTING -o eth2 -j MASQUERADE         # iptables (nft en coulisse)
 iptables -t nat -S                                            # vérifier
 ```
 
@@ -429,7 +457,7 @@ ou, en nftables natif :
 ```
 nft add table ip nat
 nft 'add chain ip nat postrouting { type nat hook postrouting priority 100; }'
-nft add rule ip nat postrouting oifname "eth0" masquerade
+nft add rule ip nat postrouting oifname "eth2" masquerade
 nft list ruleset
 ```
 
@@ -479,33 +507,43 @@ avant que le pont ne commute la trame. Deux actions y suffisent pour détourner 
 la pile IP :
 
 - `ether daddr set <MAC du pont>` : réécrit l'adresse MAC de destination avec celle du pont
-  (lisible par `ip link show brimpair` ou `cat /sys/class/net/brimpair/address`) : le pont livre
+  (lisible par `ip link show <pont>` ou `cat /sys/class/net/<pont>/address`) : le pont livre
   alors la trame à la machine elle-même ;
 - `meta pkttype set host` : marque la trame « pour cet hôte » (sinon la pile IP la jette comme
   adressée à quelqu'un d'autre, `PACKET_OTHERHOST`).
 
+Une règle a donc la forme `nft add rule bridge <table> <chaîne> <critères> <actions>`. Un exemple, pour
+router les paquets IPv4 que la machine `10.0.30.7` envoie par le port `eth2` du pont `br30` :
+
 ```
 nft add table bridge brouter
 nft 'add chain bridge brouter prerouting { type filter hook prerouting priority -300; policy accept; }'
-nft add rule bridge brouter prerouting iifname "eth1" ip saddr 192.168.11.3 \\
-    meta pkttype set host ether daddr set $(cat /sys/class/net/brimpair/address)
+nft add rule bridge brouter prerouting iifname "eth2" ip saddr 10.0.30.7 \\
+    meta pkttype set host ether daddr set $(cat /sys/class/net/br30/address)
 nft list ruleset                           # voir ; nft flush table bridge brouter pour vider
 ```
 
 Les critères disponibles : `iifname` (port d'entrée), `ip saddr`, `ip daddr`, `ip protocol`,
-`tcp dport`, `udp dport`, `ether saddr`... Un paquet ainsi détourné est ensuite traité comme
-n'importe quel paquet reçu : table de routage de la machine (`ip route`), règles `iptables` /
-`nft` des familles `ip` / `inet` (il traverse la chaîne `PREROUTING` puis `FORWARD`), et le
+`tcp dport`, `udp dport`, `ether saddr`... Écrits dans une même règle, ils doivent tous être vrais.
+Une règle qui ne nomme qu'une adresse MAC (`ether saddr`) détourne aussi les requêtes ARP de la
+machine, qui ne trouve plus sa passerelle : ajoutez `meta protocol ip` pour ne prendre que l'IPv4.
+
+Un paquet ainsi détourné est ensuite traité comme n'importe quel paquet reçu : table de routage de
+la machine (`ip route`), règles `iptables` / `nft` des familles `ip` / `inet` (il traverse la chaîne `PREROUTING` puis `FORWARD`), et le
 routage **décrémente son TTL**. Les réponses, elles, reviennent par le chemin normal (le routeur
 qui a fait le NAT connaît le VLAN de la machine) : le pont les commute sans les voir passer par
 la couche IP.
+""")
+            + info_subtitle(tr("`ebtables` et `meta broute` (pour aller plus loin)"), level=2, tag="ebtables")
+            + tr("""
 
-Historiquement c'est le rôle de la table `broute` d'`ebtables` (chaîne `BROUTING`, cible `redirect
---redirect-target DROP`, où « DROP » signifie « router ») ; l'`ebtables` de Debian 13 est une
-réimplémentation sur nftables : elle a bien une table `broute`, mais refuse la cible `redirect`
-(`RULE_APPEND failed`). nftables a de son côté l'action `meta broute set 1` (depuis la version
-1.0.7), qui fait remonter la trame par le port d'entrée lui-même et non par le pont : ce n'est pas
-le même mécanisme. Celui décrit ci-dessus est l'équivalent de la cible `redirect`.
+Cette section ne sert pas au TP. Historiquement, détourner des trames est le rôle de la table `broute`
+d'`ebtables` (chaîne `BROUTING`, cible `redirect --redirect-target DROP`, où « DROP » signifie
+« router ») ; l'`ebtables` de Debian 13 est une réimplémentation sur nftables : elle a bien une table
+`broute`, mais refuse la cible `redirect` (`RULE_APPEND failed`). nftables a de son côté l'action
+`meta broute set 1` (depuis la version 1.0.7), qui fait remonter la trame par le port d'entrée lui-même
+et non par le pont : ce n'est pas le même mécanisme. Celui de la section @@ref:brouter@@ est l'équivalent
+de la cible `redirect`.
 """)
             + info_subtitle(tr("Le TTL"), tag="ttl")
             + tr("""
@@ -519,15 +557,17 @@ paramètres du noyau) ; Windows 128, les routeurs Cisco 255.
 
 Sur `ext1`, on lit le TTL des paquets reçus avec `tcpdump -n -v -i eth0 tcp` (champ `ttl` de la
 première ligne de chaque paquet), `tshark -i eth0 -V` (*Time to Live*) ou Wireshark ; la page
-web des machines de ce TP l'affiche aussi (`TTL=`). Un paquet qui a traversé un routeur arrive
-avec 63, deux routeurs 62.
+web des machines de ce TP l'affiche aussi (`TTL=`). La différence avec la valeur de départ est le
+nombre de routeurs traversés.
 
 Il est possible de réécrire le TTL dans la table `mangle` d'iptables (cible `TTL`, module
-`xt_HL`, voir `man iptables-extensions`) :
+`xt_HL`, voir `man iptables-extensions`), avec l'une de ses trois options : `--ttl-set N` (fixer la
+valeur), `--ttl-dec N` (retirer N) ou `--ttl-inc N` (ajouter N). Un exemple, sur les paquets de la
+machine `10.0.30.7` :
 
 ```
-iptables -t mangle -A PREROUTING -s 192.168.11.3 -j TTL --ttl-inc 1    # +1 (aussi --ttl-dec N, --ttl-set N)
-iptables -t mangle -S
+iptables -t mangle -A PREROUTING -s 10.0.30.7 -j TTL --ttl-set 128
+iptables -t mangle -S                    # vérifier
 ```
 
 **Augmenter** le TTL est dangereux : un paquet pris dans une boucle de routage ne meurt plus
@@ -539,17 +579,17 @@ d'Internet. (nftables sait seulement fixer une valeur : `ip ttl set 64`.)
 
 | besoin | commande |
 |--------|----------|
-| interfaces, adresses | `ip -br address`, `ip -d link show eth0.111` |
-| sous-interface VLAN | `ip link add link eth0 name eth0.111 type vlan id 111` |
+| interfaces, adresses | `ip -br address`, `ip -d link show ethX.N` |
+| sous-interface VLAN | `ip link add link ethX name ethX.N type vlan id N` |
 | pont | `ip link add br0 type bridge`, `ip link set ethX master br0`, `bridge link`, `bridge fdb show` |
 | pont gérant les VLAN | `ip link add br0 type bridge vlan_filtering 1`, `bridge vlan add dev ethX vid N pvid untagged`, `bridge vlan show` |
 | routes | `ip route`, `ip route add default via A.B.C.D`, `ip route replace default via ...` |
 | routage | `sysctl -w net.ipv4.ip_forward=1` |
-| NAT | `iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE` |
+| NAT | `iptables -t nat -A POSTROUTING -o ethX -j MASQUERADE` |
 | capture | `tcpdump -e -n -i eth0`, `tcpdump -n -v -i eth0 tcp`, `tshark -i eth0 -V`, `wireshark` |
 | tester un serveur web | `curl http://ext1/`, `curl http://ext1:8080/` (ou `links`) |
 | brouter | `nft add table bridge brouter`, `nft add rule bridge brouter prerouting ...`, `nft list ruleset` |
-| TTL | `iptables -t mangle -A PREROUTING -s X -j TTL --ttl-inc 1`, `sysctl -w net.ipv4.ip_default_ttl=90` |
+| TTL | `iptables -t mangle -A PREROUTING -s A.B.C.D -j TTL --ttl-inc N`, `sysctl -w net.ipv4.ip_default_ttl=N` |
 | console du switch | onglet *Réseaux* → *Connecter* : `port/print`, `port/setvlan <port> <vlan>`, `vlan/print` |
 """)
         )
@@ -631,7 +671,7 @@ d'Internet. (nftables sait seulement fixer une valeur : `ip ttl set 64`.)
         return [f"iptables -t mangle -A PREROUTING -s {self.data.ips.m3.ip} -j TTL --ttl-inc 1"]
 
     def cmds_default_ttl(self) -> List[str]:
-        return [f"sysctl -w net.ipv4.ip_default_ttl={TTL_M5}"]
+        return [f"sysctl -w net.ipv4.ip_default_ttl={self.data.ttl_m5}"]
 
     # -- states -----------------------------------------------------------------------------
 
@@ -719,6 +759,11 @@ def _is_int(answer, expected: int) -> bool:
     return _digits(answer) == str(expected)
 
 
+def _machines_named(answer, machines) -> List[str]:
+    """The names of *machines* written in a typed answer, in their order (separators and other words left out)."""
+    return [word for word in re.findall(r'[a-z0-9]+', _norm(answer)) if word in machines]
+
+
 def _has_vlan(links, ifname: str, parent: str, vid: int) -> bool:
     info = vlan_links(links).get(ifname)
     return bool(info) and info['id'] == vid and info['link'] == parent and info['up']
@@ -772,6 +817,7 @@ class Grade(Grade0):
         links = {m: get_ip_links(self, m) for m in ('b1', 'b2', 'b3', 'router', 'router2', 'm9')}
         addrs = {m: get_ip_addresses_json(self, m) for m in ('b1', 'b2', 'b3', 'router', 'router2', 'm9')}
         b3_vlans = get_bridge_vlans(self, 'b3')
+        mac_m3 = link_address(get_ip_links(self, 'm3'), 'eth0')     # a brouter rule may name m3 by its MAC address
         routes = {m: get_routes(self, m) for m in ('b2', 'm9')}
         forward = {m: get_ip_forward(self, m) for m in ('router', 'router2', 'b2')}
         ports = get_switch_ports(self, 'trunk', allow_error=True)
@@ -806,6 +852,10 @@ class Grade(Grade0):
             'm5_ext1_alt': get_http_echo(self, 'm5', d.ips.ext1, alt), 'm4_ext2_alt': get_http_echo(self, 'm4', d.ips.ext2, alt),
         }
         r1, r2 = d.ips.router_ext, d.ips.router2_ext
+        # what the brouter diverts (question 10).  That everything else still leaves by router is true from
+        # question 6 on: these controls count only once the flow of the question leaves by router2
+        m3_diverted = _client_is(e['m3_ext1'], r2)
+        port_diverted = _client_is(e['m5_ext2_alt'], r2)
         ttl_m3 = e['m3_ext1'].get('ttl')
         ttl_m5 = e['m5_ext1'].get('ttl')
         m9_port = ports.get('m9', {})
@@ -975,7 +1025,8 @@ les sous-interfaces VLAN de la question suivante créées.
 """)),
         )
 
-        q2_answers = {"diff": "tag_on_eth0", "vid": str(VLAN_ODD), "tag_size": "4"}
+        q2_answers = {"len_eth0": str(PING_FRAME + TAG_SIZE), "len_sub": str(PING_FRAME), "vid": str(VLAN_ODD),
+                      "tag_size": str(TAG_SIZE)}
         q2 = self.question_form(
             section=self.section(0),
             title=tr("VLAN {odd} et {even} sur b1 et b2").format(odd=VLAN_ODD, even=VLAN_EVEN),
@@ -1027,14 +1078,16 @@ Puis, sur `b1`, `ping {b2_odd}` dans un terminal et, dans un autre, `tcpdump -e 
 """).format(b1=_lines(self.net_scheme.cmds_vlan('b1')), b2=_lines(self.net_scheme.cmds_vlan('b2')),
                   b2_odd=d.ips.b2_odd.ip, odd=VLAN_ODD), level=3)
             + tr("""
-- différence entre les deux captures : @@{diff:>sur eth0 chaque trame porte une étiquette 802.1Q (vlan 111) entre l'adresse MAC source et le type ; sur eth0.111 les mêmes trames apparaissent sans étiquette>>>tag_on_eth0|c'est l'inverse : l'étiquette 802.1Q n'apparaît que sur eth0.111>>>tag_on_sub|aucune, les deux captures sont identiques>>>same|sur eth0 on ne voit aucune trame du ping, seulement sur eth0.111>>>nothing_on_eth0}@@
+- longueur des trames du ping dans la capture sur `eth0`, en octets (`ping` sans option de taille ; le premier `length` de la ligne) : @@{len_eth0:[0-9]+}@@
+- longueur des mêmes trames dans la capture sur la sous-interface du VLAN : @@{len_sub:[0-9]+}@@
 - numéro de VLAN lu dans la capture sur `eth0` (`vlan N`) : @@{vid:[0-9]+}@@
-- taille de l'étiquette 802.1Q, en octets (comparez les longueurs des trames) : @@{tag_size:[0-9]+}@@
+- taille de l'étiquette 802.1Q, en octets : @@{tag_size:[0-9]+}@@
 """)
             + hint(tr("""
 **Indice 1.** Lisez les mêmes lignes dans les deux captures, entre les adresses MAC et les adresses IP :
-une étiquette s'y affiche `ethertype 802.1Q (0x8100)`, suivi de `vlan` et du numéro. Pour la taille,
-comparez les deux `length` du début de ligne (section @@ref:vlans@@).
+une étiquette s'y affiche `ethertype 802.1Q (0x8100)`, suivi de `vlan` et du numéro. Chaque ligne a deux
+`length` : la longueur de la trame est le premier, celui de la fin est la longueur du message ICMP
+(section @@ref:subinterfaces@@). L'étiquette est tout ce qui distingue les deux trames.
 """))
             + instructor(tr("""
 **Solution.** Sur `b1` (même chose sur `b2` avec `{b2_odd}`) :
@@ -1048,11 +1101,11 @@ ethertype IPv4 (0x0800), ...` : sur l'interface physique, chaque trame porte l'�
 sont vues sans étiquette (`ethertype IPv4 (0x0800), length 98`). Le switch `trunk` ne transmet ces
 trames qu'aux ports membres du VLAN {odd}.
 
-- Réponses : étiquette sur `eth0` seulement ; VLAN {odd} ; 4 octets.
+- Réponses : {len_eth0} ; {len_sub} ; VLAN {odd} ; {tag_size} octets.
 - L'évaluation vérifie `eth0.{odd}` / `eth0.{even}` (`ip -d link` : `vlan id`), le `ping` de `b1` vers
   `{b2_odd_ip}` et le formulaire.
 """).format(cmds=_lines(self.net_scheme.cmds_vlan('b1')), b2_odd=d.ips.b2_odd, b2_odd_ip=d.ips.b2_odd.ip,
-            odd=VLAN_ODD, even=VLAN_EVEN)),
+            odd=VLAN_ODD, even=VLAN_EVEN, len_eth0=PING_FRAME + TAG_SIZE, len_sub=PING_FRAME, tag_size=TAG_SIZE)),
             cheat_answers={"final": q2_answers},
         )
 
@@ -1078,14 +1131,14 @@ trames qu'aux ports membres du VLAN {odd}.
         )
         self.add_grade_element(
             title=no_tr("q_capture_tag_typed"), max_grade=2, grade_part=part1,
-            grade=int(_is_int(q2.get("vid"), VLAN_ODD)) + int(_is_int(q2.get("tag_size"), 4)),
+            grade=int(_is_int(q2.get("vid"), VLAN_ODD)) + int(_is_int(q2.get("tag_size"), TAG_SIZE)),
             description=tr("captures sur eth0 et eth0.{odd} : numéro de VLAN, taille de l'étiquette").format(
                 odd=VLAN_ODD),
         )
         self.add_grade_element(
-            title=no_tr("q_capture_tag"), max_grade=3, grade_part=part1, scope=CHOICE_SCOPE,
-            grade=3 * int(_norm(q2.get("diff")) == "tag_on_eth0"),
-            description=tr("captures sur eth0 et eth0.{odd} : où est l'étiquette").format(odd=VLAN_ODD),
+            title=no_tr("q_capture_tag"), max_grade=3, grade_part=part1,
+            grade=2 * int(_is_int(q2.get("len_eth0"), PING_FRAME + TAG_SIZE)) + int(_is_int(q2.get("len_sub"), PING_FRAME)),
+            description=tr("captures sur eth0 et eth0.{odd} : longueurs des trames").format(odd=VLAN_ODD),
         )
 
         # =====================================================================
@@ -1110,7 +1163,7 @@ Informations), ajoutez-lui les interfaces `eth2` et `eth0.{even}`, montez toutes
 et n'en auront pas besoin : `b1` et `b2` ne sont que des switchs pour le VLAN {even}.
 """).format(even=VLAN_EVEN, m2=d.ips.m2.ip, m4=d.ips.m4.ip, m6=d.ips.m6.ip)
             + hint(tr("""
-**Indice 1.** La section @@ref:bridges@@ donne les commandes dans l'ordre, sur ce même exemple : le
+**Indice 1.** La section @@ref:bridges@@ donne les commandes dans l'ordre, pour un autre VLAN : le
 pont, ses deux ports, puis `up`. Elle explique aussi pourquoi ponter une sous-interface VLAN avec une
 interface physique prolonge le VLAN.
 """))
@@ -1156,8 +1209,9 @@ Faites la même chose, toujours sans `bridge vlan`, avec des ponts **`brodd`** (
 N'oubliez pas de **supprimer** sur `b1` et `b2` l'adresse IP de `eth0.{odd}` et de la remettre
 ensuite sur `brodd` (`{b1_odd}` sur `b1`, `{b2_odd}` sur `b2`) : une interface devenue port d'un
 pont ne doit plus porter d'adresse. Vérifiez que `b1` et `b2` se joignent toujours par le VLAN
-{odd}, et que `m1` joint `b2` (`{b2_odd}`).
-""").format(odd=VLAN_ODD, m1=d.ips.m1.ip, m3=d.ips.m3.ip, m5=d.ips.m5.ip, b1_odd=d.ips.b1_odd, b2_odd=d.ips.b2_odd)
+{odd}, et que `m1` joint `b2` (`{b2_odd_ip}`).
+""").format(odd=VLAN_ODD, m1=d.ips.m1.ip, m3=d.ips.m3.ip, m5=d.ips.m5.ip, b1_odd=d.ips.b1_odd, b2_odd=d.ips.b2_odd,
+            b2_odd_ip=d.ips.b2_odd.ip)
             + hint(tr("""
 **Indice 1.** Les commandes sont celles du pont précédent (section @@ref:bridges@@) ; la fin de cette
 section dit où va l'adresse d'une machine qui sert aussi de pont.
@@ -1244,8 +1298,8 @@ les deux trames passent par le même câble, avec des étiquettes différentes.
 """).format(odd=VLAN_ODD, even=VLAN_EVEN, router_odd=d.ips.router_odd, router_even=d.ips.router_even,
             m2=d.ips.m2.ip, m6=d.ips.m6.ip)
             + hint(tr("""
-**Indice 1.** La section @@ref:router-on-a-stick@@ est exactement cette configuration : une
-sous-interface par VLAN sur `eth1`, puis `ip_forward`.
+**Indice 1.** La section @@ref:router-on-a-stick@@ donne les commandes pour deux autres VLAN : une
+sous-interface par VLAN sur l'interface branchée au trunk (ici `eth1`), puis `ip_forward`.
 """))
             + hint(tr("""
 **Indice 2.**
@@ -1694,8 +1748,10 @@ désétiquetées sur `eth0.{odd}` et pontées vers `eth1` et `m3` sans passer pa
 
 L'évaluation lit `ip_forward` de `router2` et `b2`, la route par défaut de `b2`, les règles de la
 famille `bridge` dans `nft list ruleset` (une règle `meta pkttype set host` + `ether daddr set`
-couvrant `{m3}`, une autre `ip daddr {ext2} tcp dport 8080`), des `ping` de `m3` / `m4` vers
-`router2`, et `CLIENT_IP` sur `ext1` / `ext2` depuis `b2`, `m3`, `m5` (ports 80 et 8080) et `m4`.
+couvrant `{m3}` ou l'adresse MAC de `m3`, une autre `ip daddr {ext2} tcp dport 8080`), des `ping` de
+`m3` / `m4` vers `router2`, et `CLIENT_IP` sur `ext1` / `ext2` depuis `b2`, `m3`, `m5` (ports 80 et 8080)
+et `m4`. Les points pour ce qui doit continuer à sortir par `router` ne comptent qu'une fois détourné le
+trafic de `m3` (c) ou celui de `m5` vers `ext2:8080` (d) : sans brouter, tout sort déjà par `router`.
 """).format(b2_route=self.net_scheme.cmds_b2_default_route()[0], router2=_lines(self.net_scheme.cmds_router_vlans('router2')),
             brouter=_lines(self.net_scheme.cmds_brouter()), odd=VLAN_ODD, odd_net=d.nets.odd, m3=d.ips.m3.ip, ext2=d.ips.ext2.ip)),
         )
@@ -1727,19 +1783,19 @@ couvrant `{m3}`, une autre `ip daddr {ext2} tcp dport 8080`), des `ping` de `m3`
         )
         self.add_grade_element(
             title=no_tr("brouter_m3"), max_grade=6, grade_part=part6,
-            grade=4 * int(_client_is(e['m3_ext1'], r2)) + 2 * int(_client_is(e['m5_ext1'], r1)),
+            grade=4 * int(m3_diverted) + 2 * int(m3_diverted and _client_is(e['m5_ext1'], r1)),
             description=tr("ext1 voit les requêtes de m3 venir de router2 et celles de m5 de router"),
         )
         self.add_grade_element(
             title=no_tr("brouter_rules"), max_grade=2, grade_part=part6,
-            grade=int(bool(broute_rules_for(broute, src=d.ips.m3)))
+            grade=int(bool(broute_rules_for(broute, src=d.ips.m3, src_mac=mac_m3)))
                   + int(bool(broute_rules_for(broute, dst=d.ips.ext2, dport=HTTP_PORTS[1]))),
             description=tr("règles nftables de la famille bridge sur b2 : paquets de m3, paquets vers ext2 port 8080"),
         )
         self.add_grade_element(
             title=no_tr("brouter_port_8080"), max_grade=9, grade_part=part6,
-            grade=4 * int(_client_is(e['m5_ext2_alt'], r2)) + 2 * int(_client_is(e['m5_ext2'], r1))
-                  + 2 * int(_client_is(e['m5_ext1_alt'], r1)) + int(_client_is(e['m4_ext2_alt'], r1)),
+            grade=int(port_diverted) * (4 + 2 * int(_client_is(e['m5_ext2'], r1))
+                                        + 2 * int(_client_is(e['m5_ext1_alt'], r1)) + int(_client_is(e['m4_ext2_alt'], r1))),
             description=tr("depuis m5, seul ext2:8080 est joint par router2 (ext2:80 et ext1:8080 par router) ; m4 vers ext2:8080 par router"),
         )
 
@@ -1748,8 +1804,8 @@ couvrant `{m3}`, une autre `ip daddr {ext2} tcp dport 8080`), des `ping` de `m3`
         # =====================================================================
         part7 = self.add_grade_part(no_tr("part7"), tr("Partie 7 — TTL (question 11)"))
 
-        q11_answers = {"ttl_m5": str(DEFAULT_TTL - 1), "ttl_m3": str(DEFAULT_TTL - 2), "why": "extra_hop",
-                      "ttl_m5_after": str(TTL_M5 - 1)}
+        q11_answers = {"ttl_m5": str(DEFAULT_TTL - 1), "ttl_m3": str(DEFAULT_TTL - 2), "routers_m3": ' '.join(ROUTERS_M3),
+                      "ttl_m5_after": str(d.ttl_m5 - 1)}
         q11 = self.question_form(
             section=self.section(0),
             title=tr("Impact du brouter sur le TTL"),
@@ -1777,12 +1833,13 @@ sont au début de la section @@ref:ttl@@.
             + tr("""
 - TTL des paquets de `m5` arrivant sur `ext1` : @@{ttl_m5:[0-9]+}@@
 - TTL des paquets de `m3` arrivant sur `ext1` : @@{ttl_m3:[0-9]+}@@
-- pourquoi : @@{why:>b2 route les paquets de m3 au lieu de les ponter : un routeur de plus sur le chemin, qui décrémente le TTL>>>extra_hop|router2 décrémente le TTL de 2>>>router2_twice|le pont brodd décrémente le TTL comme un routeur>>>bridge|m3 émet ses paquets avec un TTL initial plus petit>>>m3_small}@@
+- machines qui **routent** les paquets de `m3` jusqu'à `ext1`, dans l'ordre du trajet (leurs noms, séparés par des espaces) : @@{routers_m3:[A-Za-z0-9 ,]+}@@
 """)
             + hint(tr("""
 **Indice 1.** Les deux TTL sont la ligne `TTL=` de `curl http://ext1/`, lancé sur `m5` puis sur `m3` ; à
-relever **avant** (b) et (c). Pour l'explication, la section @@ref:ttl@@ dit quels équipements touchent
-au TTL, et la section @@ref:brouter@@ ce que devient un paquet détourné.
+relever **avant** (b) et (c). Pour le trajet, la section @@ref:ttl@@ dit quels équipements touchent au
+TTL, et la section @@ref:brouter@@ ce que devient un paquet détourné : le nombre de machines à nommer est
+ce que le TTL a perdu en route.
 """))
             + tr("""
 **(b)** Sur `b2`, ajoutez avec `iptables` une règle dans la table `mangle` pour que tous les
@@ -1795,7 +1852,7 @@ indéfiniment en cas de boucle) !
 **(c)** Sur `m5`, changez par `sysctl -w net.ipv4.ip_default_ttl={ttl_m5}` le TTL des paquets
 émis par défaut (`sysctl -a` affiche l'ensemble des paramètres du noyau et leurs valeurs). Quel
 est à présent le TTL des paquets arrivant sur `ext1` provenant d'une requête web de `m5` ?
-""").format(m3=d.ips.m3.ip, ttl_m5=TTL_M5)
+""").format(m3=d.ips.m3.ip, ttl_m5=d.ttl_m5)
             + hint(tr("""
 **Indice 1.** La règle de la table `mangle` et le paramètre `net.ipv4.ip_default_ttl` sont dans la
 section @@ref:ttl@@.
@@ -1839,12 +1896,13 @@ décrémente pas le TTL. (b) Sur `b2` : `{ttl_rule}` : les paquets de `m3` repar
 (la chaîne `PREROUTING` de la famille `ip` est traversée après le détournement, puis le routage retire 1).
 (c) Sur `m5` : `{default_ttl}` : ses paquets arrivent sur `ext1` avec {ttl_m5_after}.
 
-- Réponses : {ttl_m5} ; {ttl_m3} ; un routeur de plus (b2) ; {ttl_m5_after}.
+- Réponses : {ttl_m5} ; {ttl_m3} ; {routers_m3} ; {ttl_m5_after}.
 - L'évaluation lit `TTL=` sur la page de `ext1` pour les requêtes de `m3` ({ttl_m5} avec la règle) et de `m5`
   ({ttl_m5_after}), `iptables -t mangle -S` sur `b2` (une cible `TTL --ttl-inc 1` pour `{m3}`) et
   `net.ipv4.ip_default_ttl` sur `m5` ({ttl_m5_value}).
 """).format(ttl_m5=DEFAULT_TTL - 1, default=DEFAULT_TTL, ttl_m3=DEFAULT_TTL - 2, ttl_rule=self.net_scheme.cmds_ttl()[0],
-            default_ttl=self.net_scheme.cmds_default_ttl()[0], ttl_m5_after=TTL_M5 - 1, m3=d.ips.m3.ip, ttl_m5_value=TTL_M5)),
+            default_ttl=self.net_scheme.cmds_default_ttl()[0], ttl_m5_after=d.ttl_m5 - 1, m3=d.ips.m3.ip, ttl_m5_value=d.ttl_m5,
+            routers_m3=' '.join(ROUTERS_M3))),
             cheat_answers={"final": q11_answers},
         )
 
@@ -1854,9 +1912,9 @@ décrémente pas le TTL. (b) Sur `b2` : `{ttl_rule}` : les paquets de `m3` repar
             description=tr("TTL observés sur ext1 depuis m5 et depuis m3"),
         )
         self.add_grade_element(
-            title=no_tr("q_ttl_observed"), max_grade=3, grade_part=part7, scope=CHOICE_SCOPE,
-            grade=3 * int(_norm(q11.get("why")) == "extra_hop"),
-            description=tr("explication des TTL observés sur ext1"),
+            title=no_tr("q_ttl_observed"), max_grade=3, grade_part=part7,
+            grade=3 * int(_machines_named(q11.get("routers_m3"), HOST_PARTS) == ROUTERS_M3),
+            description=tr("machines qui routent les paquets de m3 jusqu'à ext1"),
         )
         self.add_grade_element(
             title=no_tr("ttl_increment"), max_grade=6, grade_part=part7,
@@ -1868,13 +1926,13 @@ décrémente pas le TTL. (b) Sur `b2` : `{ttl_rule}` : les paquets de `m3` repar
         )
         self.add_grade_element(
             title=no_tr("default_ttl_m5"), max_grade=4, grade_part=part7,
-            grade=2 * int(default_ttl_m5 == TTL_M5) + 2 * int(ttl_m5 == TTL_M5 - 1 and _client_is(e['m5_ext1'], r1)),
+            grade=2 * int(default_ttl_m5 == d.ttl_m5) + 2 * int(ttl_m5 == d.ttl_m5 - 1 and _client_is(e['m5_ext1'], r1)),
             description=tr("net.ipv4.ip_default_ttl = {ttl_m5} sur m5 : ses paquets arrivent sur ext1 avec un TTL de {after}").format(
-                ttl_m5=TTL_M5, after=TTL_M5 - 1),
+                ttl_m5=d.ttl_m5, after=d.ttl_m5 - 1),
         )
         self.add_grade_element(
             title=no_tr("q_ttl_after"), max_grade=1, grade_part=part7,
-            grade=int(_is_int(q11.get("ttl_m5_after"), TTL_M5 - 1)),
+            grade=int(_is_int(q11.get("ttl_m5_after"), d.ttl_m5 - 1)),
             description=tr("TTL des paquets de m5 après le changement de ip_default_ttl"),
         )
 
@@ -1907,7 +1965,7 @@ branchées (sa *table MAC*, ou table de commutation) et ne transmet une trame qu
 son destinataire ; les trames de diffusion (*broadcast*, `ff:ff:ff:ff:ff:ff`, par exemple les
 requêtes ARP) et celles dont le destinataire est inconnu sont envoyées sur tous les ports. Toutes
 les machines reliées par des hubs et des switchs forment un seul **domaine de diffusion** : un
-réseau IP (un préfixe, `192.168.11.0/24`) occupe normalement un domaine de diffusion. Pour
+réseau IP (un préfixe, `10.0.30.0/24`) occupe normalement un domaine de diffusion. Pour
 séparer deux réseaux IP, il faut soit deux switchs physiques, soit... des VLAN.
 """: """
 
@@ -1916,7 +1974,7 @@ A **switch** learns, for each port, the MAC addresses of the machines plugged in
 *MAC table*, or switching table) and forwards a frame only on the port of its destination;
 broadcast frames (*broadcast*, `ff:ff:ff:ff:ff:ff`, for example ARP requests) and frames whose
 destination is unknown are sent on every port. All the machines connected by hubs and switches
-form a single **broadcast domain**: an IP network (a prefix, `192.168.11.0/24`) normally
+form a single **broadcast domain**: an IP network (a prefix, `10.0.30.0/24`) normally
 occupies one broadcast domain. To separate two IP networks, you need either two physical
 switches, or... VLANs.
 """,
@@ -1994,50 +2052,68 @@ an unmanaged switch has a single VLAN.
 Linux sait étiqueter et désétiqueter lui-même (module `8021q`) : une **sous-interface** VLAN
 est une interface virtuelle au-dessus d'une interface physique, qui émet des trames étiquetées
 d'un VLAN donné et ne reçoit que celles de ce VLAN, désétiquetées. Elle se configure comme une
-interface ordinaire (adresse IP, routes, pont...) :
+interface ordinaire (adresse IP, routes, pont...). La commande qui la crée, en général :
 
 ```
-ip link add link eth0 name eth0.111 type vlan id 111   # crée eth0.111 (VLAN 111 sur eth0)
-ip link set eth0.111 up
-ip address add 192.168.11.101/24 dev eth0.111
-ip -d link show eth0.111                               # vlan protocol 802.1Q id 111
-ip link del eth0.111                                   # supprime la sous-interface
+ip link add link <interface physique> name <nom> type vlan id <numéro du VLAN>
 ```
 
-Le nom `eth0.111` n'est qu'une convention (c'est l'option `id` qui compte). L'interface
+et un exemple, pour le VLAN 30 :
+
+```
+ip link add link eth0 name eth0.30 type vlan id 30   # crée eth0.30 (VLAN 30 sur eth0)
+ip link set eth0.30 up
+ip address add 10.0.30.2/24 dev eth0.30
+ip -d link show eth0.30                              # vlan protocol 802.1Q id 30
+ip link del eth0.30                                  # supprime la sous-interface
+```
+
+Le nom `eth0.30` n'est qu'une convention (c'est l'option `id` qui compte). L'interface
 physique `eth0` reste utilisable pour le trafic **non étiqueté** (VLAN natif du port en face).
 
 On observe l'étiquette avec `tcpdump -e` (`-e` affiche l'en-tête Ethernet) : sur `eth0`,
-`tcpdump -e -n -i eth0` montre les trames avec `ethertype 802.1Q (0x8100), ... vlan 111, p 0,
-ethertype IPv4` ; sur `eth0.111`, les mêmes trames apparaissent sans étiquette. Dans Wireshark,
-filtre `vlan` et champ *802.1Q Virtual LAN* ; le module `vlan` de Debian permet aussi la
-configuration persistante dans `/etc/network/interfaces` (`iface eth0.111 inet static` avec
-`vlan-raw-device eth0`).
+`tcpdump -e -n -i eth0` montre les trames avec `ethertype 802.1Q (0x8100), length ...: vlan 30, p 0,
+ethertype IPv4` ; sur `eth0.30`, les mêmes trames apparaissent sans étiquette. Le premier `length`
+de la ligne est la longueur de la **trame**, en-tête Ethernet compris ; celui de la fin de la ligne
+est la longueur du message transporté. Dans Wireshark, filtre `vlan` et champ *802.1Q Virtual LAN*.
+
+**Configuration persistante.** Dans `/etc/network/interfaces`, une interface dont le nom a cette
+forme (`iface eth0.30 inet static`) suffit : `ifup` crée la sous-interface du VLAN 30 sur `eth0`, sans
+paquet supplémentaire.
 """: """
 
 Linux can tag and untag frames itself (module `8021q`): a VLAN **sub-interface** is a virtual
 interface on top of a physical interface, which sends tagged frames of a given VLAN and
 receives only the frames of that VLAN, untagged. It is configured like an ordinary interface
-(IP address, routes, bridge...):
+(IP address, routes, bridge...). The command that creates it, in general:
 
 ```
-ip link add link eth0 name eth0.111 type vlan id 111   # creates eth0.111 (VLAN 111 on eth0)
-ip link set eth0.111 up
-ip address add 192.168.11.101/24 dev eth0.111
-ip -d link show eth0.111                               # vlan protocol 802.1Q id 111
-ip link del eth0.111                                   # deletes the sub-interface
+ip link add link <physical interface> name <name> type vlan id <VLAN number>
 ```
 
-The name `eth0.111` is only a convention (the `id` option is what counts). The physical
+and an example, for VLAN 30:
+
+```
+ip link add link eth0 name eth0.30 type vlan id 30   # creates eth0.30 (VLAN 30 on eth0)
+ip link set eth0.30 up
+ip address add 10.0.30.2/24 dev eth0.30
+ip -d link show eth0.30                              # vlan protocol 802.1Q id 30
+ip link del eth0.30                                  # deletes the sub-interface
+```
+
+The name `eth0.30` is only a convention (the `id` option is what counts). The physical
 interface `eth0` remains usable for **untagged** traffic (native VLAN of the port on the other
 side).
 
 You observe the tag with `tcpdump -e` (`-e` prints the Ethernet header): on `eth0`,
-`tcpdump -e -n -i eth0` shows the frames with `ethertype 802.1Q (0x8100), ... vlan 111, p 0,
-ethertype IPv4`; on `eth0.111`, the same frames appear without a tag. In Wireshark, filter
-`vlan` and field *802.1Q Virtual LAN*; Debian's `vlan` package also allows a persistent
-configuration in `/etc/network/interfaces` (`iface eth0.111 inet static` with
-`vlan-raw-device eth0`).
+`tcpdump -e -n -i eth0` shows the frames with `ethertype 802.1Q (0x8100), length ...: vlan 30, p 0,
+ethertype IPv4`; on `eth0.30`, the same frames appear without a tag. The first `length` of the
+line is the length of the **frame**, Ethernet header included; the one at the end of the line is
+the length of the message carried. In Wireshark, filter `vlan` and field *802.1Q Virtual LAN*.
+
+**Persistent configuration.** In `/etc/network/interfaces`, an interface whose name has this form
+(`iface eth0.30 inet static`) is enough: `ifup` creates the sub-interface of VLAN 30 on `eth0`,
+without any additional package.
 """,
     "Les ponts (*bridges*) Linux": "Linux bridges",
     """
@@ -2047,27 +2123,34 @@ des **ports** (des interfaces physiques ou virtuelles). Les trames reçues sur u
 commutées vers les autres selon la table MAC du pont, apprise comme sur un switch (`bridge fdb
 show`). Les ports n'ont **pas** d'adresse IP : c'est le pont lui-même qui en porte une, si la
 machine doit être joignable (le pont joue alors le rôle du switch *et* d'une machine branchée
-dessus).
+dessus). Deux commandes suffisent, en général :
 
 ```
-ip link add brpair type bridge           # crée le pont
-ip link set eth2 master brpair           # eth2 devient un port du pont
-ip link set eth0.222 master brpair       # la sous-interface VLAN aussi
-ip link set brpair up                    # (et les ports doivent être up)
+ip link add <pont> type bridge           # crée un pont
+ip link set <interface> master <pont>    # fait d'une interface un port de ce pont
+```
+
+Un exemple, le pont `br30` pour le VLAN 30 :
+
+```
+ip link add br30 type bridge             # crée le pont
+ip link set eth1 master br30             # eth1 devient un port du pont
+ip link set eth0.30 master br30          # la sous-interface VLAN aussi
+ip link set br30 up                      # (et les ports doivent être up)
 bridge link                              # ports de chaque pont, état
-bridge fdb show br brpair                # table MAC du pont
-ip link set eth2 nomaster                # retire un port
-ip link del brpair
+bridge fdb show br br30                  # table MAC du pont
+ip link set eth1 nomaster                # retire un port
+ip link del br30
 ```
 
 (`brctl addbr`, `brctl addif`, `brctl show` du paquet `bridge-utils` font la même chose.)
 
 Ponter une **sous-interface VLAN** avec une interface physique **prolonge le VLAN** : les trames
-qui entrent sans étiquette par `eth2` ressortent étiquetées 222 par `eth0`, et inversement. La
-machine Linux devient ainsi un port d'accès du VLAN 222 pour ce qui est branché sur `eth2` : un
+qui entrent sans étiquette par `eth1` ressortent étiquetées 30 par `eth0`, et inversement. La
+machine Linux devient ainsi un port d'accès du VLAN 30 pour ce qui est branché sur `eth1` : un
 switch d'accès à deux ports, réalisé en logiciel. Si la machine Linux doit elle-même avoir une
-adresse dans ce VLAN, l'adresse va sur le **pont** (pas sur `eth0.222`, devenue un simple port).
-La configuration persistante (`/etc/network/interfaces`, `bridge_ports eth2 eth0.222`) est
+adresse dans ce VLAN, l'adresse va sur le **pont** (pas sur `eth0.30`, devenue un simple port).
+La configuration persistante (`/etc/network/interfaces`, `bridge_ports eth1 eth0.30`) est
 du ressort du paquet `bridge-utils`.
 """: """
 
@@ -2075,27 +2158,35 @@ A Linux **bridge** is a software switch: a virtual interface `brX` to which **po
 attached (physical or virtual interfaces). Frames received on a port are switched to the others
 according to the MAC table of the bridge, learnt as on a switch (`bridge fdb show`). The ports
 have **no** IP address: the bridge itself carries one, if the machine must be reachable (the
-bridge then plays the role of the switch *and* of a machine plugged into it).
+bridge then plays the role of the switch *and* of a machine plugged into it). Two commands are
+enough, in general:
 
 ```
-ip link add brpair type bridge           # creates the bridge
-ip link set eth2 master brpair           # eth2 becomes a port of the bridge
-ip link set eth0.222 master brpair       # so does the VLAN sub-interface
-ip link set brpair up                    # (and the ports must be up)
+ip link add <bridge> type bridge         # creates a bridge
+ip link set <interface> master <bridge>  # makes an interface a port of this bridge
+```
+
+An example, the bridge `br30` for VLAN 30:
+
+```
+ip link add br30 type bridge             # creates the bridge
+ip link set eth1 master br30             # eth1 becomes a port of the bridge
+ip link set eth0.30 master br30          # so does the VLAN sub-interface
+ip link set br30 up                      # (and the ports must be up)
 bridge link                              # ports of each bridge, state
-bridge fdb show br brpair                # MAC table of the bridge
-ip link set eth2 nomaster                # removes a port
-ip link del brpair
+bridge fdb show br br30                  # MAC table of the bridge
+ip link set eth1 nomaster                # removes a port
+ip link del br30
 ```
 
 (`brctl addbr`, `brctl addif`, `brctl show` of the `bridge-utils` package do the same.)
 
 Bridging a **VLAN sub-interface** with a physical interface **extends the VLAN**: frames
-entering untagged through `eth2` leave tagged 222 through `eth0`, and vice versa. The Linux
-machine thus becomes an access port of VLAN 222 for whatever is plugged into `eth2`: a two-port
+entering untagged through `eth1` leave tagged 30 through `eth0`, and vice versa. The Linux
+machine thus becomes an access port of VLAN 30 for whatever is plugged into `eth1`: a two-port
 access switch, made in software. If the Linux machine itself must have an address in that
-VLAN, the address goes on the **bridge** (not on `eth0.222`, which has become a mere port).
-The persistent configuration (`/etc/network/interfaces`, `bridge_ports eth2 eth0.222`) is
+VLAN, the address goes on the **bridge** (not on `eth0.30`, which has become a mere port).
+The persistent configuration (`/etc/network/interfaces`, `bridge_ports eth1 eth0.30`) is
 handled by the `bridge-utils` package.
 """,
     "Un seul pont pour plusieurs VLAN (*bridge vlan*)": "One bridge for several VLANs (*bridge vlan*)",
@@ -2217,13 +2308,18 @@ ip link set br0.30 up
 
 Deux VLAN sont deux réseaux IP : pour qu'ils communiquent, un routeur doit avoir une interface
 (une adresse) dans chacun. Plutôt qu'un câble par VLAN, un seul port **trunk** suffit : le
-routeur crée une sous-interface par VLAN (`eth1.111`, `eth1.222`), chacune avec l'adresse qui
+routeur crée une sous-interface par VLAN (`eth0.30`, `eth0.40`), chacune avec l'adresse qui
 sert de **passerelle par défaut** aux machines du VLAN. C'est le routeur *on a stick*
-(« sur un bâton ») : tout le trafic inter-VLAN entre et ressort par le même câble.
+(« sur un bâton ») : tout le trafic inter-VLAN entre et ressort par le même câble. Un exemple,
+un routeur entre les VLAN 30 et 40 dont `eth0` est branchée sur un port trunk :
 
 ```
-ip link add link eth1 name eth1.111 type vlan id 111 ; ip address add 192.168.11.254/24 dev eth1.111 ; ip link set eth1.111 up
-ip link add link eth1 name eth1.222 type vlan id 222 ; ip address add 192.168.22.254/24 dev eth1.222 ; ip link set eth1.222 up
+ip link add link eth0 name eth0.30 type vlan id 30
+ip address add 10.0.30.1/24 dev eth0.30  # la passerelle des machines du VLAN 30
+ip link set eth0.30 up
+ip link add link eth0 name eth0.40 type vlan id 40
+ip address add 10.0.40.1/24 dev eth0.40  # celle des machines du VLAN 40
+ip link set eth0.40 up
 sysctl -w net.ipv4.ip_forward=1          # activer le routage (volatile ; persistant : un fichier de /etc/sysctl.d/)
 ```
 
@@ -2233,13 +2329,18 @@ pas. Les machines des deux VLAN doivent avoir ce routeur comme route par défaut
 
 Two VLANs are two IP networks: for them to communicate, a router must have an interface (an
 address) in each. Rather than one cable per VLAN, a single **trunk** port is enough: the router
-creates one sub-interface per VLAN (`eth1.111`, `eth1.222`), each with the address that serves
+creates one sub-interface per VLAN (`eth0.30`, `eth0.40`), each with the address that serves
 as the **default gateway** of the machines of the VLAN. This is the router *on a stick*: all
-the inter-VLAN traffic enters and leaves through the same cable.
+the inter-VLAN traffic enters and leaves through the same cable. An example, a router between
+VLANs 30 and 40 whose `eth0` is plugged into a trunk port:
 
 ```
-ip link add link eth1 name eth1.111 type vlan id 111 ; ip address add 192.168.11.254/24 dev eth1.111 ; ip link set eth1.111 up
-ip link add link eth1 name eth1.222 type vlan id 222 ; ip address add 192.168.22.254/24 dev eth1.222 ; ip link set eth1.222 up
+ip link add link eth0 name eth0.30 type vlan id 30
+ip address add 10.0.30.1/24 dev eth0.30  # the gateway of the machines of VLAN 30
+ip link set eth0.30 up
+ip link add link eth0 name eth0.40 type vlan id 40
+ip address add 10.0.40.1/24 dev eth0.40  # that of the machines of VLAN 40
+ip link set eth0.40 up
 sysctl -w net.ipv4.ip_forward=1          # enable routing (volatile; persistent: a file of /etc/sysctl.d/)
 ```
 
@@ -2254,10 +2355,11 @@ Les réseaux internes utilisent des adresses privées (RFC 1918) que l'extérieu
 router. Le routeur de sortie réécrit l'adresse **source** des paquets sortants avec la sienne
 (*SNAT*, *masquerade*), note la correspondance dans sa table de suivi de connexions (*conntrack*)
 et fait la réécriture inverse sur les réponses. Vu de l'extérieur, tout le trafic semble venir
-du routeur.
+du routeur. La règle nomme l'interface par laquelle les paquets **sortent** vers l'extérieur,
+`eth2` dans cet exemple :
 
 ```
-iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE         # iptables (nft en coulisse)
+iptables -t nat -A POSTROUTING -o eth2 -j MASQUERADE         # iptables (nft en coulisse)
 iptables -t nat -S                                            # vérifier
 ```
 
@@ -2266,7 +2368,7 @@ ou, en nftables natif :
 ```
 nft add table ip nat
 nft 'add chain ip nat postrouting { type nat hook postrouting priority 100; }'
-nft add rule ip nat postrouting oifname "eth0" masquerade
+nft add rule ip nat postrouting oifname "eth2" masquerade
 nft list ruleset
 ```
 
@@ -2280,10 +2382,11 @@ Internal networks use private addresses (RFC 1918) that the outside world cannot
 exit router rewrites the **source** address of outgoing packets with its own (*SNAT*,
 *masquerade*), records the mapping in its connection tracking table (*conntrack*) and does the
 reverse rewriting on the replies. Seen from outside, all the traffic seems to come from the
-router.
+router. The rule names the interface through which the packets **leave** towards the outside,
+`eth2` in this example:
 
 ```
-iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE         # iptables (nft behind the scenes)
+iptables -t nat -A POSTROUTING -o eth2 -j MASQUERADE         # iptables (nft behind the scenes)
 iptables -t nat -S                                            # check
 ```
 
@@ -2292,7 +2395,7 @@ or, in native nftables:
 ```
 nft add table ip nat
 nft 'add chain ip nat postrouting { type nat hook postrouting priority 100; }'
-nft add rule ip nat postrouting oifname "eth0" masquerade
+nft add rule ip nat postrouting oifname "eth2" masquerade
 nft list ruleset
 ```
 
@@ -2363,33 +2466,32 @@ avant que le pont ne commute la trame. Deux actions y suffisent pour détourner 
 la pile IP :
 
 - `ether daddr set <MAC du pont>` : réécrit l'adresse MAC de destination avec celle du pont
-  (lisible par `ip link show brimpair` ou `cat /sys/class/net/brimpair/address`) : le pont livre
+  (lisible par `ip link show <pont>` ou `cat /sys/class/net/<pont>/address`) : le pont livre
   alors la trame à la machine elle-même ;
 - `meta pkttype set host` : marque la trame « pour cet hôte » (sinon la pile IP la jette comme
   adressée à quelqu'un d'autre, `PACKET_OTHERHOST`).
 
+Une règle a donc la forme `nft add rule bridge <table> <chaîne> <critères> <actions>`. Un exemple, pour
+router les paquets IPv4 que la machine `10.0.30.7` envoie par le port `eth2` du pont `br30` :
+
 ```
 nft add table bridge brouter
 nft 'add chain bridge brouter prerouting { type filter hook prerouting priority -300; policy accept; }'
-nft add rule bridge brouter prerouting iifname "eth1" ip saddr 192.168.11.3 \\
-    meta pkttype set host ether daddr set $(cat /sys/class/net/brimpair/address)
+nft add rule bridge brouter prerouting iifname "eth2" ip saddr 10.0.30.7 \\
+    meta pkttype set host ether daddr set $(cat /sys/class/net/br30/address)
 nft list ruleset                           # voir ; nft flush table bridge brouter pour vider
 ```
 
 Les critères disponibles : `iifname` (port d'entrée), `ip saddr`, `ip daddr`, `ip protocol`,
-`tcp dport`, `udp dport`, `ether saddr`... Un paquet ainsi détourné est ensuite traité comme
-n'importe quel paquet reçu : table de routage de la machine (`ip route`), règles `iptables` /
-`nft` des familles `ip` / `inet` (il traverse la chaîne `PREROUTING` puis `FORWARD`), et le
+`tcp dport`, `udp dport`, `ether saddr`... Écrits dans une même règle, ils doivent tous être vrais.
+Une règle qui ne nomme qu'une adresse MAC (`ether saddr`) détourne aussi les requêtes ARP de la
+machine, qui ne trouve plus sa passerelle : ajoutez `meta protocol ip` pour ne prendre que l'IPv4.
+
+Un paquet ainsi détourné est ensuite traité comme n'importe quel paquet reçu : table de routage de
+la machine (`ip route`), règles `iptables` / `nft` des familles `ip` / `inet` (il traverse la chaîne `PREROUTING` puis `FORWARD`), et le
 routage **décrémente son TTL**. Les réponses, elles, reviennent par le chemin normal (le routeur
 qui a fait le NAT connaît le VLAN de la machine) : le pont les commute sans les voir passer par
 la couche IP.
-
-Historiquement c'est le rôle de la table `broute` d'`ebtables` (chaîne `BROUTING`, cible `redirect
---redirect-target DROP`, où « DROP » signifie « router ») ; l'`ebtables` de Debian 13 est une
-réimplémentation sur nftables : elle a bien une table `broute`, mais refuse la cible `redirect`
-(`RULE_APPEND failed`). nftables a de son côté l'action `meta broute set 1` (depuis la version
-1.0.7), qui fait remonter la trame par le port d'entrée lui-même et non par le pont : ce n'est pas
-le même mécanisme. Celui décrit ci-dessus est l'équivalent de la cible `redirect`.
 """: """
 
 A machine that has a bridge **and** IP addresses does both: for each frame received on a port
@@ -2407,34 +2509,52 @@ before the bridge switches the frame. Two actions there are enough to divert a f
 stack:
 
 - `ether daddr set <MAC of the bridge>`: rewrites the destination MAC address with that of the
-  bridge (readable with `ip link show brimpair` or `cat /sys/class/net/brimpair/address`): the
+  bridge (readable with `ip link show <bridge>` or `cat /sys/class/net/<bridge>/address`): the
   bridge then delivers the frame to the machine itself;
 - `meta pkttype set host`: marks the frame "for this host" (otherwise the IP stack drops it as
   addressed to someone else, `PACKET_OTHERHOST`).
 
+A rule thus has the form `nft add rule bridge <table> <chain> <criteria> <actions>`. An example, to route
+the IPv4 packets that the machine `10.0.30.7` sends through the port `eth2` of the bridge `br30`:
+
 ```
 nft add table bridge brouter
 nft 'add chain bridge brouter prerouting { type filter hook prerouting priority -300; policy accept; }'
-nft add rule bridge brouter prerouting iifname "eth1" ip saddr 192.168.11.3 \\
-    meta pkttype set host ether daddr set $(cat /sys/class/net/brimpair/address)
+nft add rule bridge brouter prerouting iifname "eth2" ip saddr 10.0.30.7 \\
+    meta pkttype set host ether daddr set $(cat /sys/class/net/br30/address)
 nft list ruleset                           # view; nft flush table bridge brouter to empty it
 ```
 
 The criteria available: `iifname` (input port), `ip saddr`, `ip daddr`, `ip protocol`,
-`tcp dport`, `udp dport`, `ether saddr`... A packet diverted this way is then handled like any
-received packet: the routing table of the machine (`ip route`), the `iptables` / `nft` rules
-of the `ip` / `inet` families (it goes through the `PREROUTING` chain, then `FORWARD`), and
+`tcp dport`, `udp dport`, `ether saddr`... Written in one rule, they must all be true. A rule that
+names only a MAC address (`ether saddr`) also diverts the ARP requests of the machine, which no
+longer finds its gateway: add `meta protocol ip` to take only IPv4.
+
+A packet diverted this way is then handled like any received packet: the routing table
+of the machine (`ip route`), the `iptables` / `nft` rules of the `ip` / `inet` families (it goes through the `PREROUTING` chain, then `FORWARD`), and
 routing **decrements its TTL**. The replies, for their part, come back by the normal path (the
 router that did the NAT knows the VLAN of the machine): the bridge switches them without their
 going through the IP layer.
+""",
+    "`ebtables` et `meta broute` (pour aller plus loin)": "`ebtables` and `meta broute` (going further)",
+    """
 
-Historically this is the role of the `broute` table of `ebtables` (chain `BROUTING`, target `redirect
---redirect-target DROP`, where "DROP" means "route"); the `ebtables` of Debian 13 is a
-reimplementation on top of nftables: it does have a `broute` table, but refuses the `redirect`
-target (`RULE_APPEND failed`). nftables, for its part, has the action `meta broute set 1` (since
-version 1.0.7), which sends the frame up through the input port itself and not through the
-bridge: it is not the same mechanism. The one described above is the equivalent of the
-`redirect` target.
+Cette section ne sert pas au TP. Historiquement, détourner des trames est le rôle de la table `broute`
+d'`ebtables` (chaîne `BROUTING`, cible `redirect --redirect-target DROP`, où « DROP » signifie
+« router ») ; l'`ebtables` de Debian 13 est une réimplémentation sur nftables : elle a bien une table
+`broute`, mais refuse la cible `redirect` (`RULE_APPEND failed`). nftables a de son côté l'action
+`meta broute set 1` (depuis la version 1.0.7), qui fait remonter la trame par le port d'entrée lui-même
+et non par le pont : ce n'est pas le même mécanisme. Celui de la section @@ref:brouter@@ est l'équivalent
+de la cible `redirect`.
+""": """
+
+This section is not needed for the lab. Historically, diverting frames is the role of the `broute` table
+of `ebtables` (chain `BROUTING`, target `redirect --redirect-target DROP`, where "DROP" means
+"route"); the `ebtables` of Debian 13 is a reimplementation on top of nftables: it does have a
+`broute` table, but refuses the `redirect` target (`RULE_APPEND failed`). nftables, for its part, has
+the action `meta broute set 1` (since version 1.0.7), which sends the frame up through the input port
+itself and not through the bridge: it is not the same mechanism. The one of section @@ref:brouter@@ is
+the equivalent of the `redirect` target.
 """,
     "Le TTL": "The TTL",
     """
@@ -2448,15 +2568,17 @@ paramètres du noyau) ; Windows 128, les routeurs Cisco 255.
 
 Sur `ext1`, on lit le TTL des paquets reçus avec `tcpdump -n -v -i eth0 tcp` (champ `ttl` de la
 première ligne de chaque paquet), `tshark -i eth0 -V` (*Time to Live*) ou Wireshark ; la page
-web des machines de ce TP l'affiche aussi (`TTL=`). Un paquet qui a traversé un routeur arrive
-avec 63, deux routeurs 62.
+web des machines de ce TP l'affiche aussi (`TTL=`). La différence avec la valeur de départ est le
+nombre de routeurs traversés.
 
 Il est possible de réécrire le TTL dans la table `mangle` d'iptables (cible `TTL`, module
-`xt_HL`, voir `man iptables-extensions`) :
+`xt_HL`, voir `man iptables-extensions`), avec l'une de ses trois options : `--ttl-set N` (fixer la
+valeur), `--ttl-dec N` (retirer N) ou `--ttl-inc N` (ajouter N). Un exemple, sur les paquets de la
+machine `10.0.30.7` :
 
 ```
-iptables -t mangle -A PREROUTING -s 192.168.11.3 -j TTL --ttl-inc 1    # +1 (aussi --ttl-dec N, --ttl-set N)
-iptables -t mangle -S
+iptables -t mangle -A PREROUTING -s 10.0.30.7 -j TTL --ttl-set 128
+iptables -t mangle -S                    # vérifier
 ```
 
 **Augmenter** le TTL est dangereux : un paquet pris dans une boucle de routage ne meurt plus
@@ -2473,15 +2595,17 @@ parameters); Windows 128, Cisco routers 255.
 
 On `ext1`, you read the TTL of the received packets with `tcpdump -n -v -i eth0 tcp` (the `ttl`
 field of the first line of each packet), `tshark -i eth0 -V` (*Time to Live*) or Wireshark; the
-web page of the machines of this lab shows it too (`TTL=`). A packet that has crossed one router
-arrives with 63, two routers 62.
+web page of the machines of this lab shows it too (`TTL=`). The difference with the initial value is
+the number of routers crossed.
 
 The TTL can be rewritten in the `mangle` table of iptables (target `TTL`, module `xt_HL`, see
-`man iptables-extensions`):
+`man iptables-extensions`), with one of its three options: `--ttl-set N` (set the value),
+`--ttl-dec N` (take N off) or `--ttl-inc N` (add N). An example, on the packets of the machine
+`10.0.30.7`:
 
 ```
-iptables -t mangle -A PREROUTING -s 192.168.11.3 -j TTL --ttl-inc 1    # +1 (also --ttl-dec N, --ttl-set N)
-iptables -t mangle -S
+iptables -t mangle -A PREROUTING -s 10.0.30.7 -j TTL --ttl-set 128
+iptables -t mangle -S                    # check
 ```
 
 **Increasing** the TTL is dangerous: a packet caught in a routing loop never dies. It is done
@@ -2493,33 +2617,33 @@ a value: `ip ttl set 64`.)
 
 | besoin | commande |
 |--------|----------|
-| interfaces, adresses | `ip -br address`, `ip -d link show eth0.111` |
-| sous-interface VLAN | `ip link add link eth0 name eth0.111 type vlan id 111` |
+| interfaces, adresses | `ip -br address`, `ip -d link show ethX.N` |
+| sous-interface VLAN | `ip link add link ethX name ethX.N type vlan id N` |
 | pont | `ip link add br0 type bridge`, `ip link set ethX master br0`, `bridge link`, `bridge fdb show` |
 | pont gérant les VLAN | `ip link add br0 type bridge vlan_filtering 1`, `bridge vlan add dev ethX vid N pvid untagged`, `bridge vlan show` |
 | routes | `ip route`, `ip route add default via A.B.C.D`, `ip route replace default via ...` |
 | routage | `sysctl -w net.ipv4.ip_forward=1` |
-| NAT | `iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE` |
+| NAT | `iptables -t nat -A POSTROUTING -o ethX -j MASQUERADE` |
 | capture | `tcpdump -e -n -i eth0`, `tcpdump -n -v -i eth0 tcp`, `tshark -i eth0 -V`, `wireshark` |
 | tester un serveur web | `curl http://ext1/`, `curl http://ext1:8080/` (ou `links`) |
 | brouter | `nft add table bridge brouter`, `nft add rule bridge brouter prerouting ...`, `nft list ruleset` |
-| TTL | `iptables -t mangle -A PREROUTING -s X -j TTL --ttl-inc 1`, `sysctl -w net.ipv4.ip_default_ttl=90` |
+| TTL | `iptables -t mangle -A PREROUTING -s A.B.C.D -j TTL --ttl-inc N`, `sysctl -w net.ipv4.ip_default_ttl=N` |
 | console du switch | onglet *Réseaux* → *Connecter* : `port/print`, `port/setvlan <port> <vlan>`, `vlan/print` |
 """: """
 
 | need | command |
 |--------|----------|
-| interfaces, addresses | `ip -br address`, `ip -d link show eth0.111` |
-| VLAN sub-interface | `ip link add link eth0 name eth0.111 type vlan id 111` |
+| interfaces, addresses | `ip -br address`, `ip -d link show ethX.N` |
+| VLAN sub-interface | `ip link add link ethX name ethX.N type vlan id N` |
 | bridge | `ip link add br0 type bridge`, `ip link set ethX master br0`, `bridge link`, `bridge fdb show` |
 | VLAN-aware bridge | `ip link add br0 type bridge vlan_filtering 1`, `bridge vlan add dev ethX vid N pvid untagged`, `bridge vlan show` |
 | routes | `ip route`, `ip route add default via A.B.C.D`, `ip route replace default via ...` |
 | routing | `sysctl -w net.ipv4.ip_forward=1` |
-| NAT | `iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE` |
+| NAT | `iptables -t nat -A POSTROUTING -o ethX -j MASQUERADE` |
 | capture | `tcpdump -e -n -i eth0`, `tcpdump -n -v -i eth0 tcp`, `tshark -i eth0 -V`, `wireshark` |
 | testing a web server | `curl http://ext1/`, `curl http://ext1:8080/` (or `links`) |
 | brouter | `nft add table bridge brouter`, `nft add rule bridge brouter prerouting ...`, `nft list ruleset` |
-| TTL | `iptables -t mangle -A PREROUTING -s X -j TTL --ttl-inc 1`, `sysctl -w net.ipv4.ip_default_ttl=90` |
+| TTL | `iptables -t mangle -A PREROUTING -s A.B.C.D -j TTL --ttl-inc N`, `sysctl -w net.ipv4.ip_default_ttl=N` |
 | switch console | *Networks* tab → *Connect*: `port/print`, `port/setvlan <port> <vlan>`, `vlan/print` |
 """,
     """
@@ -2872,22 +2996,26 @@ Then, on `b1`, `ping {b2_odd}` in one terminal and, in another one, `tcpdump -e 
 `tcpdump -e -n -i eth0.{odd} icmp`.
 """,
     """
-- différence entre les deux captures : @@{diff:>sur eth0 chaque trame porte une étiquette 802.1Q (vlan 111) entre l'adresse MAC source et le type ; sur eth0.111 les mêmes trames apparaissent sans étiquette>>>tag_on_eth0|c'est l'inverse : l'étiquette 802.1Q n'apparaît que sur eth0.111>>>tag_on_sub|aucune, les deux captures sont identiques>>>same|sur eth0 on ne voit aucune trame du ping, seulement sur eth0.111>>>nothing_on_eth0}@@
+- longueur des trames du ping dans la capture sur `eth0`, en octets (`ping` sans option de taille ; le premier `length` de la ligne) : @@{len_eth0:[0-9]+}@@
+- longueur des mêmes trames dans la capture sur la sous-interface du VLAN : @@{len_sub:[0-9]+}@@
 - numéro de VLAN lu dans la capture sur `eth0` (`vlan N`) : @@{vid:[0-9]+}@@
-- taille de l'étiquette 802.1Q, en octets (comparez les longueurs des trames) : @@{tag_size:[0-9]+}@@
+- taille de l'étiquette 802.1Q, en octets : @@{tag_size:[0-9]+}@@
 """: """
-- difference between the two captures: @@{diff:>on eth0 every frame carries an 802.1Q tag (vlan 111) between the source MAC address and the type; on eth0.111 the same frames appear without a tag>>>tag_on_eth0|it is the other way round: the 802.1Q tag appears only on eth0.111>>>tag_on_sub|none, the two captures are identical>>>same|on eth0 no frame of the ping is seen, only on eth0.111>>>nothing_on_eth0}@@
+- length of the frames of the ping in the capture on `eth0`, in bytes (`ping` without a size option; the first `length` of the line): @@{len_eth0:[0-9]+}@@
+- length of the same frames in the capture on the sub-interface of the VLAN: @@{len_sub:[0-9]+}@@
 - VLAN number read in the capture on `eth0` (`vlan N`): @@{vid:[0-9]+}@@
-- size of the 802.1Q tag, in bytes (compare the lengths of the frames): @@{tag_size:[0-9]+}@@
+- size of the 802.1Q tag, in bytes: @@{tag_size:[0-9]+}@@
 """,
     """
 **Indice 1.** Lisez les mêmes lignes dans les deux captures, entre les adresses MAC et les adresses IP :
-une étiquette s'y affiche `ethertype 802.1Q (0x8100)`, suivi de `vlan` et du numéro. Pour la taille,
-comparez les deux `length` du début de ligne (section @@ref:vlans@@).
+une étiquette s'y affiche `ethertype 802.1Q (0x8100)`, suivi de `vlan` et du numéro. Chaque ligne a deux
+`length` : la longueur de la trame est le premier, celui de la fin est la longueur du message ICMP
+(section @@ref:subinterfaces@@). L'étiquette est tout ce qui distingue les deux trames.
 """: """
 **Hint 1.** Read the same lines in the two captures, between the MAC addresses and the IP addresses: a
-tag shows there as `ethertype 802.1Q (0x8100)`, followed by `vlan` and the number. For the size, compare
-the two `length` of the beginning of the line (section @@ref:vlans@@).
+tag shows there as `ethertype 802.1Q (0x8100)`, followed by `vlan` and the number. Each line has two
+`length`: the length of the frame is the first one, the one at the end is the length of the ICMP message
+(section @@ref:subinterfaces@@). The tag is all that differs between the two frames.
 """,
     """
 **Solution.** Sur `b1` (même chose sur `b2` avec `{b2_odd}`) :
@@ -2901,7 +3029,7 @@ ethertype IPv4 (0x0800), ...` : sur l'interface physique, chaque trame porte l'�
 sont vues sans étiquette (`ethertype IPv4 (0x0800), length 98`). Le switch `trunk` ne transmet ces
 trames qu'aux ports membres du VLAN {odd}.
 
-- Réponses : étiquette sur `eth0` seulement ; VLAN {odd} ; 4 octets.
+- Réponses : {len_eth0} ; {len_sub} ; VLAN {odd} ; {tag_size} octets.
 - L'évaluation vérifie `eth0.{odd}` / `eth0.{even}` (`ip -d link` : `vlan id`), le `ping` de `b1` vers
   `{b2_odd_ip}` et le formulaire.
 """: """
@@ -2916,7 +3044,7 @@ ethertype IPv4 (0x0800), ...`: on the physical interface, every frame carries th
 seen without a tag (`ethertype IPv4 (0x0800), length 98`). The `trunk` switch forwards these
 frames only to the ports that are members of VLAN {odd}.
 
-- Answers: tag on `eth0` only; VLAN {odd}; 4 bytes.
+- Answers: {len_eth0}; {len_sub}; VLAN {odd}; {tag_size} bytes.
 - The evaluation checks `eth0.{odd}` / `eth0.{even}` (`ip -d link`: `vlan id`), the `ping` from
   `b1` to `{b2_odd_ip}` and the form.
 """,
@@ -2924,7 +3052,7 @@ frames only to the ports that are members of VLAN {odd}.
     "eth0.{odd} et eth0.{even} (type vlan, bons identifiants, up) sur b1 et sur b2": "eth0.{odd} and eth0.{even} (type vlan, right identifiers, up) on b1 and on b2",
     "b1 joint {b2_odd} (b2) à travers le VLAN {odd}": "b1 reaches {b2_odd} (b2) through VLAN {odd}",
     "captures sur eth0 et eth0.{odd} : numéro de VLAN, taille de l'étiquette": "captures on eth0 and eth0.{odd}: VLAN number, size of the tag",
-    "captures sur eth0 et eth0.{odd} : où est l'étiquette": "captures on eth0 and eth0.{odd}: where the tag is",
+    "captures sur eth0 et eth0.{odd} : longueurs des trames": "captures on eth0 and eth0.{odd}: lengths of the frames",
     "Partie 2 — Ponts (questions 3 et 4)": "Part 2 — Bridges (questions 3 and 4)",
     "Pont breven : m2 joint m4 et m6": "Bridge breven: m2 reaches m4 and m6",
     """
@@ -2951,11 +3079,11 @@ all the interfaces up (including the new bridges) and check that `m2` (`{m2}`) c
 need one: `b1` and `b2` are only switches for VLAN {even}.
 """,
     """
-**Indice 1.** La section @@ref:bridges@@ donne les commandes dans l'ordre, sur ce même exemple : le
+**Indice 1.** La section @@ref:bridges@@ donne les commandes dans l'ordre, pour un autre VLAN : le
 pont, ses deux ports, puis `up`. Elle explique aussi pourquoi ponter une sous-interface VLAN avec une
 interface physique prolonge le VLAN.
 """: """
-**Hint 1.** Section @@ref:bridges@@ gives the commands in order, on this very example: the bridge, its
+**Hint 1.** Section @@ref:bridges@@ gives the commands in order, for another VLAN: the bridge, its
 two ports, then `up`. It also explains why bridging a VLAN sub-interface with a physical interface
 extends the VLAN.
 """,
@@ -3022,7 +3150,7 @@ Faites la même chose, toujours sans `bridge vlan`, avec des ponts **`brodd`** (
 N'oubliez pas de **supprimer** sur `b1` et `b2` l'adresse IP de `eth0.{odd}` et de la remettre
 ensuite sur `brodd` (`{b1_odd}` sur `b1`, `{b2_odd}` sur `b2`) : une interface devenue port d'un
 pont ne doit plus porter d'adresse. Vérifiez que `b1` et `b2` se joignent toujours par le VLAN
-{odd}, et que `m1` joint `b2` (`{b2_odd}`).
+{odd}, et que `m1` joint `b2` (`{b2_odd_ip}`).
 """: """
 Do the same, still without `bridge vlan`, with bridges **`brodd`** (interfaces `eth1` and
 `eth0.{odd}`) so that `m1` (`{m1}`) can reach `m3` (`{m3}`) and `m5` (`{m5}`).
@@ -3030,7 +3158,7 @@ Do the same, still without `bridge vlan`, with bridges **`brodd`** (interfaces `
 Do not forget to **remove** the IP address of `eth0.{odd}` on `b1` and `b2` and to put it back
 on `brodd` afterwards (`{b1_odd}` on `b1`, `{b2_odd}` on `b2`): an interface that has become a
 port of a bridge must no longer carry an address. Check that `b1` and `b2` still reach each
-other through VLAN {odd}, and that `m1` reaches `b2` (`{b2_odd}`).
+other through VLAN {odd}, and that `m1` reaches `b2` (`{b2_odd_ip}`).
 """,
     """
 **Indice 1.** Les commandes sont celles du pont précédent (section @@ref:bridges@@) ; la fin de cette
@@ -3125,11 +3253,11 @@ each other (for example `ping {m2}` from `m1`, `ping {m6}` from `m3`). With
 frames go through the same cable, with different tags.
 """,
     """
-**Indice 1.** La section @@ref:router-on-a-stick@@ est exactement cette configuration : une
-sous-interface par VLAN sur `eth1`, puis `ip_forward`.
+**Indice 1.** La section @@ref:router-on-a-stick@@ donne les commandes pour deux autres VLAN : une
+sous-interface par VLAN sur l'interface branchée au trunk (ici `eth1`), puis `ip_forward`.
 """: """
-**Hint 1.** Section @@ref:router-on-a-stick@@ is exactly this configuration: one sub-interface per
-VLAN on `eth1`, then `ip_forward`.
+**Hint 1.** Section @@ref:router-on-a-stick@@ gives the commands for two other VLANs: one sub-interface
+per VLAN on the interface plugged into the trunk (here `eth1`), then `ip_forward`.
 """,
     """
 **Indice 2.**
@@ -3718,8 +3846,10 @@ désétiquetées sur `eth0.{odd}` et pontées vers `eth1` et `m3` sans passer pa
 
 L'évaluation lit `ip_forward` de `router2` et `b2`, la route par défaut de `b2`, les règles de la
 famille `bridge` dans `nft list ruleset` (une règle `meta pkttype set host` + `ether daddr set`
-couvrant `{m3}`, une autre `ip daddr {ext2} tcp dport 8080`), des `ping` de `m3` / `m4` vers
-`router2`, et `CLIENT_IP` sur `ext1` / `ext2` depuis `b2`, `m3`, `m5` (ports 80 et 8080) et `m4`.
+couvrant `{m3}` ou l'adresse MAC de `m3`, une autre `ip daddr {ext2} tcp dport 8080`), des `ping` de
+`m3` / `m4` vers `router2`, et `CLIENT_IP` sur `ext1` / `ext2` depuis `b2`, `m3`, `m5` (ports 80 et 8080)
+et `m4`. Les points pour ce qui doit continuer à sortir par `router` ne comptent qu'une fois détourné le
+trafic de `m3` (c) ou celui de `m5` vers `ext2:8080` (d) : sans brouter, tout sort déjà par `router`.
 """: """
 **Solution.** (a) On `router2`: `sysctl -w net.ipv4.ip_forward=1` and
 `iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE`; on `b2`: `{b2_route}`.
@@ -3744,8 +3874,11 @@ through `router2`; `m4` enters through `eth2` and is never concerned.
 
 The evaluation reads `ip_forward` of `router2` and `b2`, the default route of `b2`, the rules of
 the `bridge` family in `nft list ruleset` (a `meta pkttype set host` + `ether daddr set` rule
-covering `{m3}`, another one `ip daddr {ext2} tcp dport 8080`), `ping`s from `m3` / `m4` to
-`router2`, and `CLIENT_IP` on `ext1` / `ext2` from `b2`, `m3`, `m5` (ports 80 and 8080) and `m4`.
+covering `{m3}` or the MAC address of `m3`, another one `ip daddr {ext2} tcp dport 8080`), `ping`s from
+`m3` / `m4` to `router2`, and `CLIENT_IP` on `ext1` / `ext2` from `b2`, `m3`, `m5` (ports 80 and 8080) and
+`m4`. The points for what must keep going out through `router` count only once the traffic of `m3` (c)
+or that of `m5` to `ext2:8080` (d) is diverted: without a brouter, everything already goes out through
+`router`.
 """,
     "router2 route et masque : ext1 voit les requêtes de b2 venir de {router2_ext}": "router2 routes and masquerades: ext1 sees the requests of b2 come from {router2_ext}",
     "route par défaut de b2 via router2 ({router2_trunk})": "default route of b2 via router2 ({router2_trunk})",
@@ -3796,20 +3929,22 @@ the start of section @@ref:ttl@@.
     """
 - TTL des paquets de `m5` arrivant sur `ext1` : @@{ttl_m5:[0-9]+}@@
 - TTL des paquets de `m3` arrivant sur `ext1` : @@{ttl_m3:[0-9]+}@@
-- pourquoi : @@{why:>b2 route les paquets de m3 au lieu de les ponter : un routeur de plus sur le chemin, qui décrémente le TTL>>>extra_hop|router2 décrémente le TTL de 2>>>router2_twice|le pont brodd décrémente le TTL comme un routeur>>>bridge|m3 émet ses paquets avec un TTL initial plus petit>>>m3_small}@@
+- machines qui **routent** les paquets de `m3` jusqu'à `ext1`, dans l'ordre du trajet (leurs noms, séparés par des espaces) : @@{routers_m3:[A-Za-z0-9 ,]+}@@
 """: """
 - TTL of the packets of `m5` arriving on `ext1`: @@{ttl_m5:[0-9]+}@@
 - TTL of the packets of `m3` arriving on `ext1`: @@{ttl_m3:[0-9]+}@@
-- why: @@{why:>b2 routes the packets of m3 instead of bridging them: one more router on the path, which decrements the TTL>>>extra_hop|router2 decrements the TTL by 2>>>router2_twice|the bridge brodd decrements the TTL like a router>>>bridge|m3 sends its packets with a smaller initial TTL>>>m3_small}@@
+- machines that **route** the packets of `m3` up to `ext1`, in the order of the path (their names, separated by spaces): @@{routers_m3:[A-Za-z0-9 ,]+}@@
 """,
     """
 **Indice 1.** Les deux TTL sont la ligne `TTL=` de `curl http://ext1/`, lancé sur `m5` puis sur `m3` ; à
-relever **avant** (b) et (c). Pour l'explication, la section @@ref:ttl@@ dit quels équipements touchent
-au TTL, et la section @@ref:brouter@@ ce que devient un paquet détourné.
+relever **avant** (b) et (c). Pour le trajet, la section @@ref:ttl@@ dit quels équipements touchent au
+TTL, et la section @@ref:brouter@@ ce que devient un paquet détourné : le nombre de machines à nommer est
+ce que le TTL a perdu en route.
 """: """
 **Hint 1.** Both TTLs are the line `TTL=` of `curl http://ext1/`, run on `m5` then on `m3`; read them
-**before** (b) and (c). For the explanation, section @@ref:ttl@@ says which devices touch the TTL, and
-section @@ref:brouter@@ what becomes of a diverted packet.
+**before** (b) and (c). For the path, section @@ref:ttl@@ says which devices touch the TTL, and section
+@@ref:brouter@@ what becomes of a diverted packet: the number of machines to name is what the TTL has
+lost on the way.
 """,
     """
 **(b)** Sur `b2`, ajoutez avec `iptables` une règle dans la table `mangle` pour que tous les
@@ -3908,7 +4043,7 @@ décrémente pas le TTL. (b) Sur `b2` : `{ttl_rule}` : les paquets de `m3` repar
 (la chaîne `PREROUTING` de la famille `ip` est traversée après le détournement, puis le routage retire 1).
 (c) Sur `m5` : `{default_ttl}` : ses paquets arrivent sur `ext1` avec {ttl_m5_after}.
 
-- Réponses : {ttl_m5} ; {ttl_m3} ; un routeur de plus (b2) ; {ttl_m5_after}.
+- Réponses : {ttl_m5} ; {ttl_m3} ; {routers_m3} ; {ttl_m5_after}.
 - L'évaluation lit `TTL=` sur la page de `ext1` pour les requêtes de `m3` ({ttl_m5} avec la règle) et de `m5`
   ({ttl_m5_after}), `iptables -t mangle -S` sur `b2` (une cible `TTL --ttl-inc 1` pour `{m3}`) et
   `net.ipv4.ip_default_ttl` sur `m5` ({ttl_m5_value}).
@@ -3920,13 +4055,13 @@ leave again with {ttl_m5} (the `PREROUTING` chain of the `ip` family is traverse
 diversion, then routing takes 1 off). (c) On `m5`: `{default_ttl}`: its packets arrive on `ext1`
 with {ttl_m5_after}.
 
-- Answers: {ttl_m5}; {ttl_m3}; one more router (b2); {ttl_m5_after}.
+- Answers: {ttl_m5}; {ttl_m3}; {routers_m3}; {ttl_m5_after}.
 - The evaluation reads `TTL=` on the page of `ext1` for the requests of `m3` ({ttl_m5} with the
   rule) and of `m5` ({ttl_m5_after}), `iptables -t mangle -S` on `b2` (a `TTL --ttl-inc 1` target
   for `{m3}`) and `net.ipv4.ip_default_ttl` on `m5` ({ttl_m5_value}).
 """,
     "TTL observés sur ext1 depuis m5 et depuis m3": "TTLs observed on ext1 from m5 and from m3",
-    "explication des TTL observés sur ext1": "explanation of the TTLs observed on ext1",
+    "machines qui routent les paquets de m3 jusqu'à ext1": "machines that route the packets of m3 up to ext1",
     "les paquets de m3 arrivent sur ext1 avec un TTL de {ttl} grâce à une règle TTL --ttl-inc 1 sur b2": "the packets of m3 arrive on ext1 with a TTL of {ttl} thanks to a TTL --ttl-inc 1 rule on b2",
     "net.ipv4.ip_default_ttl = {ttl_m5} sur m5 : ses paquets arrivent sur ext1 avec un TTL de {after}": "net.ipv4.ip_default_ttl = {ttl_m5} on m5: its packets arrive on ext1 with a TTL of {after}",
     "TTL des paquets de m5 après le changement de ip_default_ttl": "TTL of the packets of m5 after the change of ip_default_ttl",
