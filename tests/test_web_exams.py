@@ -1557,6 +1557,19 @@ async def api(h, method, path, headers, json_body=None, **kw):
     return resp.status, data
 
 
+async def close_job_over(h, xid, headers, timeout=10.0) -> dict:
+    """The close job of the exam *xid* once it is over, as the detail of the exam tells it.  The
+    portal counts a project when the answer of its agent has come back, which is later than the
+    moment that agent forgot the project: the counters of a job are read from here, never
+    right after the agents were seen without the project."""
+    async with asyncio.timeout(timeout):
+        while True:
+            closing = (await api(h, 'GET', f'/api/exams/{xid}', headers))[1]['closing']
+            if closing and not closing['running']:
+                return closing
+            await asyncio.sleep(0.05)
+
+
 async def receive(ws, timeout=5.0) -> dict:
     async with asyncio.timeout(timeout):
         msg = await ws.receive()
@@ -2186,8 +2199,8 @@ class TestThroughThePortal:
                 status, data = await api(h, 'POST', f'/api/exams/{xid}/close-projects', prof, {'all': True})
                 assert status == 202 and data['closing']['total'] == 2
                 await until(lambda: not h.agent.registry.projects and not h.second_agent.registry.projects)
-                detail = (await api(h, 'GET', f'/api/exams/{xid}', prof))[1]
-                assert (detail['closing']['closed'], detail['closing']['failed']) == (2, 0)
+                closing = await close_job_over(h, xid, prof)
+                assert (closing['closed'], closing['failed']) == (2, 0)
                 assert m.recorded() == []
                 assert P.creations(tmp_path) == 1 and P.creations(h.second_dir) == 1
         run(go())
