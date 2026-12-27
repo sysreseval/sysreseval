@@ -85,8 +85,9 @@ api_doc:
 	  ('Kathara/model/__init__.py',''),\
 	  ('Kathara/model/Lab.py','class Lab: pass\n'),\
 	]]"
+	@# scripts/api-doc.py: pdoc, with the paths of an install in /opt/sre in place of this checkout.
 	PYTHONPATH=/tmp/_pdoc_stubs:${ROOT_DIR}/src:${ROOT_DIR}:${ROOT_DIR}/lib \
-	${ROOT_DIR}/venv/bin/pdoc \
+	${ROOT_DIR}/venv/bin/python3 ${ROOT_DIR}/scripts/api-doc.py \
 		--output-dir ${ROOT_DIR}/docs/html/api \
 		--docformat google \
 		SRE.lib_sre SRE.common SRE.params SRE.informations \
