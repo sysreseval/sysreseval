@@ -232,7 +232,7 @@ root, write the file the link named.
 | `[admin]` | | `token`: the token of `sre-web-tool …` (32+ characters; none = the command is refused), accepted from the loopback only unless `listen_any = true`; `state_file`: what is changed by hand in the pool (the hosts added, removed, enabled, disabled, drained), kept across the restarts of the portal (`/var/lib/sre-web/pool.json` when that directory exists, else `pool.json` next to `web.toml`; *Restarting the portal* below) |
 | `[access_log]` | | the connection log (below): `file` (none; the absolute path of the log file, e.g. `/var/log/sre-web/access.log`, rotated daily), `keep` (`400` days of rotated files kept; `0` = no rotation, for logrotate), `journal` (`true`: the lines also go to the portal's own log: stderr, the journal, `docker logs`), `session_timeout` (`30m` of inactivity closes a session); `database` (the next row) |
 | `[access_log.database]` | none | the same events in a MariaDB / MySQL table (below): `host` or `unix_socket`, `port` (`3306`), `user`, `password` (in an imported secrets file), `name` (the database), `table` (`access_log`, created when missing), `keep` (`400` days of rows kept, purged daily; `0` = forever), `queue` (`10000` rows kept in memory while the server does not answer), `connect_timeout` (`5`); needs PyMySQL (`python3-pymysql`, a *Suggests* of the Debian package: optional) |
-| `[archives]` | | the archives of the evaluations of the pool hosts in a second table of that database (*The archives of the evaluations* below; on iff `[access_log.database]` is set): `table` (`archives`, created when missing), `keep` (`0` = the rows are kept forever; else days of rows kept, purged daily), `poll_interval` (`30s` between two collections from the agents), `directory` (not set; the absolute path of a directory of this host holding the archive files themselves, looked up by name at any depth, for the *Archive file* view of the Archives page: *The archive files* below), `update_hosts` (none; the names of the pool hosts whose `sre re-eval --update-web` may replace the evaluations reported by any host, every other host replacing only those it reported itself: *Re-evaluated archives* below) |
+| `[archives]` | | the archives of the evaluations of the pool hosts in a second table of that database (*The archives of the evaluations* below; on iff `[access_log.database]` is set): `table` (`archives`, created when missing), `keep` (`0` = the rows are kept forever; else days of rows kept, purged daily), `poll_interval` (`30s` between two collections from the agents), `directory` (not set; the absolute path of a directory of this host holding the archive files themselves, looked up by name at any depth, for the *Archive file* view of the Archives page: *The archive files* below), `update_hosts` (none; the names of the pool hosts whose `sre re-eval --update-web` may replace the evaluations reported by any host, every other host replacing only those it reported itself: *Re-evaluated archives* below), `report_hosts` (none: any host of the pool; the names of the pool hosts that alone build the spreadsheets and the PDF reports of the Archives page, and are sent the evaluations they are built from: *The hosts that build the reports* below) |
 | `[groups]` | | the user groups of the Groups page (*User groups* below): `table` (`user_groups`: the custom groups the instructors create, in the database of `[access_log.database]`, their members in `<table>_members`; both created when missing), `directory_ttl` (`10m`: how long the people and groups read from the directory are kept), `refresh_interval` (`10s`: the least time between two reads forced by the *Refresh* button of the page; the clicks arriving during a read share it, `0` = none) |
 | `[exams]` | | the exams of the Exams page (*Exams* below; on iff `[access_log.database]` is set): the defaults of a new exam, each adjustable per exam — `lead` (`10m`: how long before the start the other projects of the students are hidden and the countdown shown), `pre_start` (`5m`: how long before the start their exam projects are started in the background), `eval_interval` (`60s`: the period of the evaluations the agents run during the exam) —, `close_after` (`1h`: how long after the end of a student's exam their exam projects are closed; `0` = never, an instructor closes them), `table` (`exams`, with `<table>_members`, both created when missing), `keep` (`0` = the past exams are kept forever; else days, purged daily); for the machines of the pool an exam lists, two more defaults per exam: `host_lead` (`10m`: how long before the start their agents write `exam.json`, which locks them) and `host_release` (`10m`: how long after the end-before time the file is removed and the exam projects of the machine closed; `0` = at the end) |
 | `[sharing]` | | the shared projects (*Shared projects* below): `allowed` (`"no-by-default"`: the owner of a running project may share it with other students only once an instructor allowed it on the Watch page; `"yes-by-default"`: unless an instructor forbade it there), `request_timeout` (`2m`: how long a request to join waits for the owner's answer), `max_participants` (`4`: the students a project takes beside its owner); nothing is shared in anonymous mode |
@@ -973,6 +973,57 @@ account, which owns the queue) can change the results of every evaluation of the
   for more than a day is dropped when the queue is next read by the agent or written by `sre
   re-eval --update-web`, which then warns that the portal never took them.
 
+### The hosts that build the reports
+
+The spreadsheets and the PDF reports of the Archives page (and the reports of its **Moodle…**
+button) are not built by the portal: it reads the rows of the selection in its table and sends
+them, as records, to the agent of one pool host, whose `sre report` makes the file. That host
+therefore **receives the results of the selected students**, whoever they are and wherever
+they worked, and **writes the file the instructor is given**. Without a setting it is the most
+available host of the pool at that moment (enabled, reachable, the least loaded as it says
+itself), the next one when it fails, three at most; `[pool] labs_hosts` does not apply.
+
+```toml
+[archives]
+report_hosts = ["a01"]      # the hosts that build the reports, and no other
+```
+
+With `report_hosts`, the named hosts alone are asked, in the same order of availability, and
+when none of them can build a report (disabled, unreachable, off) the request fails with *no
+host named by [archives] report_hosts can build the report now*: no other host is asked, and
+none is sent a record. A named host is not woken for a report: keep one of them up, or name a
+host outside the elastic pool. A name that is no host of the pool is warned about once in the
+portal's log (`[archives] report_hosts names no host of the pool: …`). The answer of a report
+carries the header `X-SRE-Report-Host`, the name of the host that built it, which is also the
+`host` of its `report` line in the connection log.
+
+What is checked, and what is not:
+
+- **The marks and the students of a sending to Moodle are the portal's.** Before it asks for
+  the reports, the Moodle dialog asks the portal what they must say (`POST
+  /api/archives/report/expected`: per student and lab, the login, the full name, the e-mail
+  address and the result of the best evaluation, computed by the portal from the very rows it
+  then sends to the host). The zip of the host is used for one thing, which file is whose; its
+  manifest is compared with that list, and when anything differs (a mark, a total, an address,
+  a name, a report missing or one too many) **the whole zip is refused**: nothing is sent to
+  Moodle and no file is made, the dialog names the host and the first students concerned, and
+  the portal logs `report: the page of <login> refused the PDF reports built by <host>: its
+  manifest did not agree with the evaluations of the archives table for N report(s)` (a `report`
+  line of the connection log too, `kind` = `disagreement`). That line is the word of the page
+  of an instructor: the portal itself reads no zip. Seen once, it may be an agent of another
+  version than the portal; seen again, look at that host before anything else is taken from it.
+- **The text of a PDF and the cells of a spreadsheet are the host's.** Neither the portal nor
+  the page reads them: a report downloaded with the three buttons of the bar is what the host
+  wrote, and so is the PDF a student receives in Moodle, even though its mark there is the
+  portal's. This is what `report_hosts` is for: name the hosts the site trusts with it.
+- The rows themselves are what the pool hosts reported (*Re-evaluated archives* above, and
+  *Security* below).
+
+`POST /api/archives/report` with the option `manifest` requires `expected`, the digest the
+first request answered with; the portal computes it again from the rows it is about to send,
+and answers 409 when it differs (an evaluation arrived, or was replaced, between the two
+requests): no host is asked, and the page asks both again.
+
 ### Sending the reports to Moodle
 
 The **Moodle…** button of the Archives page puts the PDF report of each selected student in an
@@ -994,8 +1045,9 @@ The dialog then has one or two ways, chosen at its top: **Direct sending** (the 
 the assignment itself, with the instructor's Moodle account: what follows) and **With files**
 (no connection: two files the instructor uploads in Moodle).
 
-**Who talks to whom.** The portal builds the reports, as for the *PDF reports* button, and
-nothing else: it never contacts a Moodle server and holds no account there. The browser of the
+**Who talks to whom.** The portal gives the reports, as for the *PDF reports* button, and says
+who each one is for and with which mark, and nothing else: it never contacts a Moodle server
+and holds no account there. The browser of the
 instructor talks to Moodle itself, with **the instructor's own Moodle login and password**,
 through Moodle's web services (the ones its mobile application uses). The password goes from
 the browser to the Moodle server and nowhere else; the token Moodle gives in return stays in the
@@ -1123,6 +1175,16 @@ The reports come to the page in the zip of the *PDF reports* button with one mor
 --manifest`: [the command reference](cli.md)); the portal asks an agent for it only for this
 dialog, and a pool host whose agent is older than the option answers that request with an error
 the dialog shows (*The reports could not be prepared*): the other reports are not affected.
+
+That zip is written by one host of the pool. The dialog therefore takes the students and the
+marks from the portal, which tells them from its own table before the reports are asked, and
+reads the manifest only to know which file is whose (*The hosts that build the reports*
+above). When the manifest does not say what the portal said, the line of the reports reads
+*The reports built by the host … do not say what the Archives table says, for N report(s) (…).
+Nothing can be sent.*, with the first students concerned and both values: there is no next
+step, in either way of sending, until **Retry** brings reports that agree. Try again; when it
+happens again, the administrator of the site has a line of the portal's log that names the
+host.
 
 ### User groups
 
@@ -3335,7 +3397,8 @@ What an instructor gets:
   untick the option). The file is named
   after the lab when the selection is of one lab (`evaluations_dhcp_20261109-1430.ods`,
   `reports_dhcp_20261109-1430.zip`, `summary_dhcp_20261109-1430.ods`), is built by one agent
-  of the pool from the stored rows (*The archives of the evaluations* above) in the language of
+  of the pool (one of those the site names, where it names some: *The hosts that build the
+  reports* above) from the stored rows (*The archives of the evaluations* above) in the language of
   the page, and is saved by the browser; the buttons read *Generating…* meanwhile, a few seconds
   for a class.
   **Moodle.** When the site names Moodle servers (`[moodle]` of `web.toml`), a fourth button,
@@ -3345,7 +3408,9 @@ What an instructor gets:
   who gets what, send (*Sending the reports to Moodle* above). Where the site offers it, the way
   **With files** needs no connection: give the grading worksheet downloaded from the assignment,
   check who gets what, and download the worksheet with the grades and the zip of the reports to
-  upload in Moodle yourself.
+  upload in Moodle yourself. The students and the marks of the dialog are those of the Archives
+  table; when the reports a host built say otherwise, the dialog says so and sends nothing:
+  click **Retry**, and tell the administrator of the site if it says so again.
 - **Pool** (the link in the header, `/pool`): every host of the pool, one row per host with its
   state as `sre-web-tool list` shows it (the seconds and the failed attempts of a wake), its
   projects and terminals, its load, its free memory, the cores its projects are counted for
@@ -4073,6 +4138,16 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   names the host), and the first host to report an archive name keeps that name; a host named
   in `update_hosts` replaces any row. The marks that count are best taken from the hosts the
   site trusts, or checked against the archive files (`sre check-eval`).
+- The spreadsheets and the PDF reports of the Archives page are built by one pool host, which
+  is sent the evaluations of the selected students for that (*The hosts that build the reports*
+  above). Without `[archives] report_hosts` it is any host of the pool, the most available as
+  it says itself: a host that claims no load is asked first. With it, the named hosts alone
+  are asked and sent these records. Whatever the host, the students and the marks the
+  **Moodle…** dialog sends are those of the portal's table: the manifest a host writes is only
+  compared with them, and a zip that disagrees is refused whole and told in the portal's log.
+  What stays the host's word: the text of every PDF and the content of every spreadsheet,
+  which nobody reads again, and so the file a student is given in Moodle beside a mark that is
+  right. Name in `report_hosts` hosts no student works on.
 - With `[archives] directory` the portal reads the archive files of that directory for the
   instructors (*The archive files* above): the answers of the students, the outputs of the
   commands, the data of the labs with the expected values. The three routes are for the

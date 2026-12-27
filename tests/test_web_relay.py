@@ -459,6 +459,13 @@ class TestDownloadName:
             'Content-Type': PDF, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
             'Content-Security-Policy': RELAYED_POLICY, 'Content-Disposition': 'attachment; filename="x.pdf"'}
         assert 'Content-Disposition' not in relayed_headers(RELAY_NDJSON)
+        # what a route adds is kept, and never in place of one of these
+        assert relayed_headers(PDF, 'x.pdf', extra={'X-SRE-Report-Host': 'a01'}) == {
+            **relayed_headers(PDF, 'x.pdf'), 'X-SRE-Report-Host': 'a01'}
+        mine = {'Content-Type': 'text/html', 'Content-Security-Policy': "default-src *", 'Cache-Control': 'public',
+                'X-Content-Type-Options': 'sniff', 'Content-Disposition': 'inline'}
+        assert relayed_headers(PDF, 'x.pdf', extra=mine) == relayed_headers(PDF, 'x.pdf') and len(mine) == 5
+        assert relayed_headers(RELAY_NDJSON, extra={}) == relayed_headers(RELAY_NDJSON, extra=None) == relayed_headers(RELAY_NDJSON)
         # a document made of such an answer has no origin, loads nothing, is shown in no frame
         assert RELAYED_POLICY.split('; ') == ["default-src 'none'", 'sandbox', "frame-ancestors 'none'"]
 

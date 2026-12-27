@@ -3496,6 +3496,18 @@ msgstr "Berichte werden vorbereitet…"
 msgid "The reports could not be prepared: {error}"
 msgstr "Die Berichte konnten nicht vorbereitet werden: {error}"
 
+msgid "The reports built by the host {host} do not say what the Archives table says, for {n} report(s) ({first}). Nothing can be sent. Try again; if it happens again, tell the administrator of the site."
+msgstr "Die vom Rechner {host} erstellten Berichte sagen nicht, was die Tabelle der Archive sagt, bei {n} Bericht(en) ({first}). Es kann nichts gesendet werden. Versuchen Sie es erneut; geschieht es wieder, benachrichtigen Sie den Administrator der Website."
+
+msgid "{login}: no report"
+msgstr "{login}: kein Bericht"
+
+msgid "{login}: a report that was not asked for"
+msgstr "{login}: ein Bericht, der nicht angefordert wurde"
+
+msgid "{login}: {found} instead of {expected}"
+msgstr "{login}: {found} statt {expected}"
+
 msgid "{n} report(s) ready ({lab})."
 msgstr "{n} Bericht(e) bereit ({lab})."
 

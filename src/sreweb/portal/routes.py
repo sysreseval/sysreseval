@@ -24,7 +24,10 @@ from .accesshistory import (parse_filters, session_filters, session_of_row, sess
 from .accessstats import statistics_window, statistics_query, compute_statistics, MAX_ROWS
 from .archives import (ArchiveStore, parse_archive_filters, SHOW_STUDENT, MAX_SUMMARY_ROWS, parse_report_request,
                        record_of_row, report_body, report_flags, REPORT_EXPAND_OPTION, REPORT_FILES,
-                       REPORT_LIGHT_KINDS, REPORT_MAX_BODY, REPORT_MAX_LIGHT_ROWS, REPORT_MAX_ROWS)
+                       REPORT_LIGHT_KINDS, REPORT_MAX_BODY, REPORT_MAX_LIGHT_ROWS, REPORT_MAX_ROWS,
+                       report_expected, parse_expected_request, parse_disagreement, expected_reports,
+                       expected_digest, REPORT_HOST_HEADER, REPORT_KIND_DISAGREEMENT, REPORT_KIND_EXPECTED,
+                       REPORT_MANIFEST_KIND)
 from .archivefiles import ArchiveFileStore, ArchiveFileError, attachment, MAX_SAVED_NAME
 from .auth_ldap import LdapAuthenticator, LdapError
 from .groups import (Memberships, GroupError, KINDS, KIND_CUSTOM, MAX_BATCH, MAX_DESCRIPTION, check_group_name,
@@ -215,6 +218,12 @@ TOOL_IDENTITY = Identity(login='sre-web-tool', role=ROLE_INSTRUCTOR)
 #: How many hosts a report of the Archives page is tried on when the first ones do not answer.
 REPORT_HOSTS_TRIED = 3
 
+
+def report_host_header(name: str) -> dict:
+    """The header of the answer of a report naming the host that built it (``REPORT_HOST_HEADER``:
+    the page tells it when it refuses the reports); none for a name that is no header value."""
+    return {REPORT_HOST_HEADER: name} if name.isascii() and name.isprintable() else {}
+
 #: The flavor answers of a start, as the agent passes them in one argv element of ``sre start``
 #: (Linux caps one at 128 KiB): refused here with a 400, before the relay, above this.
 MAX_FLAVOR_JSON = 64 << 10
@@ -374,6 +383,8 @@ class Routes:
         r.add_get('/api/archives/summary', self.api_archives_summary)
         r.add_get('/api/archives/options', self.api_archives_options)
         r.add_post('/api/archives/report', self.api_archives_report)
+        r.add_post('/api/archives/report/expected', self.api_archives_report_expected)
+        r.add_post('/api/archives/report/disagreement', self.api_archives_report_disagreement)
         r.add_get('/api/archives/{id}', self.api_archive)
         r.add_get('/api/archives/{id}/file', self.api_archive_file)
         r.add_get('/api/archives/{id}/file/raw', self.api_archive_file_raw)
@@ -1638,11 +1649,20 @@ class Routes:
         ``ArchiveDatabase.light_report``) and the cap is ``REPORT_MAX_LIGHT_ROWS``.  A ``report``
         line of the log with ``kind``, ``selected``, ``options``, ``count``, ``projects``,
         ``full`` (the records sent with their details) and ``host``, the status being the
-        agent's when it answered."""
+        agent's when it answered.
+
+        The host is one of ``Pool.report_hosts``: with ``[archives] report_hosts`` one of the
+        hosts the site named, and no other.  Its name goes back in ``REPORT_HOST_HEADER``.  The
+        PDF reports asked with their ``manifest`` (the Moodle dialog: the zip then tells whose
+        report each PDF is, in the host's words) must give back the digest of
+        ``POST /api/archives/report/expected`` (``report_expected``): 409 when the reports
+        expected of the records about to be sent are no longer those, and no host is asked."""
         self._require_instructor(request)
         reader = self._archives_reader()
         try:
-            kind, ids, options = parse_report_request(await request.json())
+            data = await request.json()
+            kind, ids, options = parse_report_request(data)
+            digest = report_expected(data, kind, options)
         except ValueError as e:
             return json_error(400, str(e))
         logged = request.get(ACCESS_KEY)
@@ -1653,28 +1673,21 @@ class Routes:
             return json_error(503, "other reports are being computed, try again in a moment",
                               retry_after=HEAVY_RETRY_AFTER)
         flags = report_flags(options)
-        light = kind in REPORT_LIGHT_KINDS and options[REPORT_EXPAND_OPTION]
-        cap = REPORT_MAX_LIGHT_ROWS if light else REPORT_MAX_ROWS
         try:
-            if light:
-                remaining = kind == 'outline' and options['remaining_time'] and not options['no_timeline']
-                page = await reader.light_report(ids, limit=cap, remaining_time=remaining)
-            else:
-                page = await reader.report_rows(ids, all_evaluations=options[REPORT_EXPAND_OPTION], limit=cap)
-                rows = page['rows']
-                page = {'records': [record_of_row(row) for row in rows], 'count': len(rows), 'full': len(rows),
-                        'projects': len({row.get('rln') for row in rows}), 'truncated': page['truncated']}
-            body = b'' if page['truncated'] else await asyncio.to_thread(report_body, page['records'], flags)
+            page = await self._report_page(reader, kind, ids, options)
+            changed = (digest is not None and not page['truncated']
+                       and await asyncio.to_thread(self._expected, page['records']) != digest)
+            body = b'' if page['truncated'] or changed else await asyncio.to_thread(report_body, page['records'], flags)
         except HistoryError as e:
             log.warning("archives database: a query failed: %s", e)
             return json_error(503, "the database of the archives does not answer")
         finally:
             self._heavy.release()
-        if page['truncated']:
-            hint = "" if light else ", or untick \"every evaluation of the selected projects\""
-            return json_error(413, f"more than {cap} evaluations: narrow the selection{hint}")
-        if not page['records']:
-            return json_error(404, "unknown evaluations")
+        refusal = self._report_refusal(page)
+        if refusal is not None:
+            return refusal
+        if changed:
+            return json_error(409, "the evaluations changed since the reports were described: ask again")
         if len(body) > REPORT_MAX_BODY:
             return json_error(413, "the report is too big: narrow the selection")
         if logged is not None:
@@ -1687,12 +1700,107 @@ class Routes:
             try:
                 return await self.relay.forward(request, host, identity, 'POST', f'/reports/{kind}', data=body,
                                                 headers={'Content-Type': 'application/json'},
-                                                content_type=content_type, filename=filename)
+                                                content_type=content_type, filename=filename,
+                                                extra=report_host_header(host.name))
             except PoolError as e:
                 if request.get(RELAYED_KEY):
                     raise
                 log.warning("report %s: the host %s did not answer: %s", kind, host.name, e)
+        if self.pool.report_hosts_named:
+            raise PoolError(503, "no host named by [archives] report_hosts can build the report now")
         raise PoolError(503, "no host of the pool can build the report now")
+
+    async def _report_page(self, reader, kind: str, ids: list, options: dict) -> dict:
+        """The rows of a report of *kind* read and turned back into the records a host is sent:
+        ``{records, count, full, projects, truncated, cap, light}`` (*light*: the PDF reports
+        and their summary with every evaluation of the projects, whose records other than the
+        best ones go without their details; *cap*: the rows the request may expand to).  Under
+        the heavy semaphore of the caller; ``HistoryError`` when the database does not answer."""
+        light = kind in REPORT_LIGHT_KINDS and options[REPORT_EXPAND_OPTION]
+        cap = REPORT_MAX_LIGHT_ROWS if light else REPORT_MAX_ROWS
+        if light:
+            remaining = kind == 'outline' and options['remaining_time'] and not options['no_timeline']
+            page = await reader.light_report(ids, limit=cap, remaining_time=remaining)
+        else:
+            page = await reader.report_rows(ids, all_evaluations=options[REPORT_EXPAND_OPTION], limit=cap)
+            rows = page['rows']
+            page = {'records': [record_of_row(row) for row in rows], 'count': len(rows), 'full': len(rows),
+                    'projects': len({row.get('rln') for row in rows}), 'truncated': page['truncated']}
+        return {**page, 'cap': cap, 'light': light}
+
+    @staticmethod
+    def _report_refusal(page: dict):
+        """The answer for a selection no report is built of (too many evaluations, none), else
+        ``None``."""
+        if page['truncated']:
+            hint = "" if page['light'] else ", or untick \"every evaluation of the selected projects\""
+            return json_error(413, f"more than {page['cap']} evaluations: narrow the selection{hint}")
+        if not page['records']:
+            return json_error(404, "unknown evaluations")
+        return None
+
+    @staticmethod
+    def _expected(records: list) -> str:
+        return expected_digest(expected_reports(records))
+
+    async def api_archives_report_expected(self, request):
+        """Instructors: what the PDF reports of a selection must say, ``{reports, digest}``: per
+        student and lab the login, the full name, the e-mail and the result of the best
+        evaluation (``expected_reports``), computed by the portal from its own rows, the very
+        records a host would be sent for these ``{ids, options}`` (``parse_expected_request``).
+        The Moodle dialog takes whom each report is for and the grade from here, and compares
+        the manifest of the zip, which is the host's, with it; the ``digest`` goes back with the
+        request of the zip.  The refusals of a report (400, 404, 409 without database, 413, 503);
+        a ``report`` line of the log with ``kind`` = expected and the ``count`` of reports."""
+        self._require_instructor(request)
+        reader = self._archives_reader()
+        try:
+            ids, options = parse_expected_request(await request.json())
+        except ValueError as e:
+            return json_error(400, str(e))
+        logged = request.get(ACCESS_KEY)
+        if logged is not None:
+            logged.update({'kind': REPORT_KIND_EXPECTED, 'selected': len(ids)})
+        if not await self._heavy_acquire():
+            return json_error(503, "other reports are being computed, try again in a moment",
+                              retry_after=HEAVY_RETRY_AFTER)
+        try:
+            page = await self._report_page(reader, REPORT_MANIFEST_KIND, ids, options)
+            reports = [] if page['truncated'] else await asyncio.to_thread(expected_reports, page['records'])
+        except HistoryError as e:
+            log.warning("archives database: a query failed: %s", e)
+            return json_error(503, "the database of the archives does not answer")
+        finally:
+            self._heavy.release()
+        refusal = self._report_refusal(page)
+        if refusal is not None:
+            return refusal
+        if logged is not None:
+            logged['count'] = len(reports)
+        return web.json_response({'reports': reports, 'digest': expected_digest(reports)})
+
+    async def api_archives_report_disagreement(self, request):
+        """Instructors: the page tells that it refused a zip of PDF reports, because the
+        manifest written by the host that built it did not agree with what the portal expected
+        (``{host, count}``, ``parse_disagreement``; the host as the answer of the report named
+        it, a host of the pool).  The portal never reads the zip: this is how the refusal
+        reaches its log, as the word of that page (a warning; a ``report`` line with ``kind``
+        = disagreement, ``host`` and ``count``).  Nothing else is done: no host is put aside on
+        the word of a page."""
+        self._require_instructor(request)
+        self._archives_reader()
+        try:
+            host, count = parse_disagreement(await request.json())
+            if host not in self.pool.hosts:
+                raise ValueError("host: no host of the pool has this name")
+        except ValueError as e:
+            return json_error(400, str(e))
+        logged = request.get(ACCESS_KEY)
+        if logged is not None:
+            logged.update({'kind': REPORT_KIND_DISAGREEMENT, 'host': host, 'count': count})
+        log.warning("report: the page of %s refused the PDF reports built by %s: its manifest did not agree with "
+                    "the evaluations of the archives table for %d report(s)", request[IDENTITY_KEY].login, host, count)
+        return web.json_response({})
 
     # -- the user groups ----------------------------------------------------------------------------
 

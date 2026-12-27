@@ -616,6 +616,11 @@ class ArchivesConfig:
     # every other host replaces only the evaluations it reported itself.  Empty: no host
     # replaces an evaluation of another one
     update_hosts: list = field(default_factory=list)
+    # the hosts (names of [[hosts]]) that build the reports of the Archives page (the
+    # spreadsheets and the PDF reports: `sre report` run on the records of the selected
+    # evaluations, which that host receives).  Empty: any host of the pool; named: those alone,
+    # and no other host is asked when none of them answers
+    report_hosts: list = field(default_factory=list)
 
 
 @dataclass
@@ -978,8 +983,10 @@ def _check_archives(cfg: ArchivesConfig, path: str):
         # the entry of params.py copied as it is: the files are found by name at any depth
         cfg.directory = os.path.normpath(without_archive_dir_suffixes(cfg.directory))
     # a host may be added to the pool by hand later: the names are not compared with [[hosts]]
-    if not isinstance(cfg.update_hosts, list) or not all(isinstance(name, str) and name for name in cfg.update_hosts):
-        raise ConfigError(f"{where}update_hosts must be a list of host names")
+    for key in ('update_hosts', 'report_hosts'):
+        names = getattr(cfg, key)
+        if not isinstance(names, list) or not all(isinstance(name, str) and name for name in names):
+            raise ConfigError(f"{where}{key} must be a list of host names")
 
 
 def _check_groups(cfg: GroupsConfig, path: str):

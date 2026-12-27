@@ -16,13 +16,19 @@ instructor's Archives page reaching the Moodle server.
 The files mode (``TestFiles``): the grading worksheet given to the dialog and the two files it
 gives back, which the fake Moodle then reads by the rules of the real one (each report and each
 grade with the participant of its own login), without one request to a Moodle server and without
-anything of the worksheet sent to the portal."""
+anything of the worksheet sent to the portal.
+
+A host that tells otherwise (``TestAHostThatTellsOtherwise``): the zip of the reports and its
+manifest are written by one host of the pool; when the manifest does not say what the portal
+expects of the rows of its table (another mark, another address, a report missing), nothing of
+that zip is used, in either mode, and the portal is told."""
 import asyncio
 import base64
 import contextlib
 import csv
 import io
 import json
+import logging
 import socket
 import zipfile
 from pathlib import Path
@@ -379,14 +385,18 @@ class TestSending:
                                                "document.cookie, location.href, performance.getEntries().map((e) => e.name)])")
                     for secret in secrets:
                         assert secret not in log and secret not in kept
-                    # the portal was asked the page, its scripts and the reports, once, with the manifest and one
-                    # report per student; the log says a report was made
+                    # the portal was asked the page, its scripts, what the reports must say and the reports,
+                    # once each, with the manifest and one report per student; the log says a report was made
                     posts = [(path, json.loads(body)) for method, path, _, body in proxy.requests if method == 'POST']
-                    assert [path for path, _ in posts] == ['/api/archives/report']
-                    assert posts[0][1]['kind'] == 'outline' and sorted(posts[0][1]['ids']) == [1, 2, 3, 4, 5]
-                    assert posts[0][1]['options']['manifest'] is True and posts[0][1]['options']['separate_instances'] is False
+                    assert [path for path, _ in posts] == ['/api/archives/report/expected', '/api/archives/report']
+                    assert set(posts[0][1]) == {'ids', 'options'} and sorted(posts[0][1]['ids']) == [1, 2, 3, 4, 5]
+                    assert posts[0][1]['options']['separate_instances'] is False and 'manifest' not in posts[0][1]['options']
+                    assert posts[1][1]['kind'] == 'outline' and posts[1][1]['ids'] == posts[0][1]['ids']
+                    assert posts[1][1]['options'] == {**posts[0][1]['options'], 'manifest': True}
+                    assert len(posts[1][1]['expected']) == 64
                     reports = [line for line in map(P.parse_line, log.splitlines()) if line['event'] == 'report']
-                    assert len(reports) == 1 and 'manifest' in reports[0]['options'].split(',') and reports[0]['status'] == '200'
+                    assert [(line['kind'], line['status']) for line in reports] == [('expected', '200'), ('outline', '200')]
+                    assert 'manifest' in reports[1]['options'].split(',') and reports[1]['host'] == 'a01'
                     assert not [path for path in proxy.paths if 'moodle' in path and not path.startswith('/static/js/moodle_')]
                     # Moodle got plain forms from another origin: no cookie, no address of the page, no preflight
                     assert moodle.preflights == [] and len(moodle.calls) > 20
@@ -936,10 +946,11 @@ class TestFiles:
                     # -- what never left the browser ------------------------------------------------
                     # no Moodle server was asked anything
                     assert moodle.calls == [] and moodle.preflights == []
-                    # the portal was asked the reports, once, and nothing since the worksheet was given
+                    # the portal was asked what the reports must say and the reports, once, and nothing since
+                    # the worksheet was given
                     posts = [(path, json.loads(body)) for method, path, _, body in proxy.requests if method == 'POST']
-                    assert [path for path, _ in posts] == ['/api/archives/report']
-                    assert posts[0][1]['options']['manifest'] is True
+                    assert [path for path, _ in posts] == ['/api/archives/report/expected', '/api/archives/report']
+                    assert posts[1][1]['options']['manifest'] is True and 'manifest' not in posts[0][1]['options']
                     assert [(method, path) for method, path, _, body in proxy.requests[before:] if method != 'GET' or body] == []
                     # ... and nothing of the worksheet is in any request or WebSocket frame it received
                     for value in ('Zo\u00e9 Sansrapport', 'zoe@x.org', 'David Dupont', 'david@x.org', 'Robert B', 'Identifiant',
@@ -1067,9 +1078,208 @@ class TestFiles:
                     assert data.import_feedback_zip(scale, archive) == {'users': 3, 'added': 3, 'updated': 0}
                     assert files_of(data, scale, ids['bob']) == [pdf('bob')]
                     assert page.errors == []
-                    # nothing but the reports was asked to the portal, and no Moodle server anything
-                    assert [path for method, path, _, _ in proxy.requests if method == 'POST'] == ['/api/archives/report']
+                    # nothing but the reports (what they must say, then the files) was asked to the portal,
+                    # and no Moodle server anything
+                    assert [path for method, path, _, _ in proxy.requests if method == 'POST'] == [
+                        '/api/archives/report/expected', '/api/archives/report']
                     assert moodle.calls == [] and moodle.preflights == []
+        P.run(go())
+
+
+#: What the fake ``sre`` of the host tells in its manifest in place of the truth.
+OTHERWISE = 'MOCK_REPORT_MANIFEST'
+REFUSED = ('The reports built by the host a01 do not say what the Archives table says, for {n} report(s) ({first}). '
+           'Nothing can be sent. Try again; if it happens again, tell the administrator of the site.')
+REPORTS_LINE = f'{D} .moodle-reports'
+RETRY = f'{D} .moodle-reports-line button'
+
+
+class TestAHostThatTellsOtherwise:
+    """The reports and their manifest are built by one host of the pool, from the records the
+    portal sent it.  What the dialog uses (who each report is for, the mark) is what the portal
+    said of its own rows; a zip whose manifest says anything else is refused whole."""
+
+    @staticmethod
+    async def refused(page, first: str, n: int = 1):
+        """The line of the reports says the refusal, and offers to try again."""
+        await page.wait_for(f"document.querySelector('{REPORTS_LINE}').classList.contains('error')", what="the reports refused")
+        assert await page.evaluate(text(REPORTS_LINE)) == REFUSED.format(n=n, first=first)
+        assert await page.evaluate(shown(RETRY)) is True and await page.evaluate(text(RETRY)) == 'Retry'
+
+    @staticmethod
+    async def retry(page, proxy, attempt: int):
+        """Retry, until the portal was asked the reports for the *attempt*-th time and answered."""
+        await page.click(RETRY)
+        await page.wait_for(f"!{text(REPORTS_LINE)}.startsWith('Preparing')", what="the reports asked again")
+        asked = [path for method, path, _, _ in proxy.requests if method == 'POST' and path == '/api/archives/report']
+        assert len(asked) == attempt
+
+    @staticmethod
+    async def told(caplog, lines: int) -> list:
+        """What the portal logged of the refusals of the page, once it has *lines* of them."""
+        def logged():
+            return [r.message for r in caplog.records if 'refused the PDF reports' in r.message]
+        async with asyncio.timeout(10):
+            while len(logged()) < lines:
+                await asyncio.sleep(0.02)
+        return logged()
+
+    @staticmethod
+    def commands(tmp_path) -> list:
+        """The commands the fake ``sre`` of the host was run for (its log is made by the first)."""
+        log = tmp_path / 'sre.log'
+        return [json.loads(line)['argv'][0] for line in log.read_text().splitlines()] if log.exists() else []
+
+    def test_another_mark_then_other_students(self, tmp_path, caplog):
+        """Direct sending.  The host gives Bob the best mark: nothing can be sent, whatever the
+        instructor does, and nothing reaches Moodle.  Then it also sends Alice's report to
+        another address, renames Carol, raises Dave's total and forgets Erin: the same.  Once it
+        tells the truth again, the sending is the usual one, with the marks of the table."""
+        line = 'report: the page of prof refused the PDF reports built by a01: its manifest did not agree with the ' \
+               'evaluations of the archives table for %d report(s)'
+
+        async def go():
+            async with FakeMoodle() as moodle:
+                moodle.password = PASSWORD
+                ids, course, assign = school(moodle)
+                async with site(tmp_path, moodle, the_class()) as (h, proxy, browser):
+                    host = h.agent.runner.extra_env
+                    host[OTHERWISE] = json.dumps({'bob': {'mark': 20.0}})
+                    page = await browser.page(f'{proxy.url}/archives')
+                    with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                        await open_dialog(page, 5)
+                        await self.refused(page, 'bob: 20 / 20 instead of 15 / 20')
+                        assert await self.told(caplog, 1) == [line % 1]
+                        # the instructor goes on: connected, the assignment chosen, and no next step
+                        await connect(page)
+                        await choose(page, course, assign)
+                        await idle(page)
+                        assert await page.evaluate(f"document.querySelector('{D} select[name=assignment]').value") == str(assign)
+                        assert await step(page) == 'assignment'
+                        assert await page.evaluate(f"document.querySelector('{PRIMARY}').disabled") is True
+                        await page.evaluate(f"document.querySelector('{PRIMARY}').click()")
+                        assert await step(page) == 'assignment' and await page.evaluate(count(f'{D} tr[data-login]')) == 0
+                        # asked again, the host says the same; then more
+                        await self.retry(page, proxy, 2)
+                        await self.refused(page, 'bob: 20 / 20 instead of 15 / 20')
+                        host[OTHERWISE] = json.dumps({'alice': {'email': 'mallory@x.org'}, 'bob': {'mark': 20.0},
+                                                      'carol': {'fullname': 'Carol Other'}, 'dave': {'grade': 3.0}, 'erin': None})
+                        await self.retry(page, proxy, 3)
+                        await self.refused(page, 'alice: mallory@x.org instead of a@x.org; bob: 20 / 20 instead of 15 / 20; '
+                                                 'carol: Carol Other instead of Carol C', n=5)
+                        assert await self.told(caplog, 3) == [line % 1, line % 1, line % 5]
+                    assert await page.evaluate(f"document.querySelector('{PRIMARY}').disabled") is True
+                    # Moodle was asked who is in the course and nothing else: no file, no grade
+                    assert moodle.called('upload') == [] and moodle.called('mod_assign_save_grade') == []
+                    assert all(moodle.feedback(assign, user) is None for user in ids.values())
+                    # what the page told the portal of the three refusals: the host and a count
+                    posts = [(path, json.loads(body)) for method, path, _, body in proxy.requests if method == 'POST']
+                    assert [body for path, body in posts if path == '/api/archives/report/disagreement'] == [
+                        {'host': 'a01', 'count': 1}, {'host': 'a01', 'count': 1}, {'host': 'a01', 'count': 5}]
+                    assert [path for path, _ in posts if not path.endswith('/disagreement')] == \
+                        ['/api/archives/report/expected', '/api/archives/report'] * 3
+
+                    # the host tells the truth again: the usual sending, with the marks of the table
+                    del host[OTHERWISE]
+                    await self.retry(page, proxy, 4)
+                    await page.wait_for(f"{text(REPORTS_LINE)} === '5 report(s) ready (sre/dhcp).'", what="the reports")
+                    assert await page.evaluate(f"document.querySelector('{REPORTS_LINE}').classList.contains('error')") is False
+                    assert await page.evaluate(shown(RETRY)) is False
+                    await to_students(page, 5)
+                    assert await column(page, 'grade') == ['3.35', '7.5', '10', '0', '']
+                    await send(page)
+                    assert (await rows_of(page))['bob']['status'] == 'verified'
+                    assert moodle.feedback(assign, ids['bob'])['grade'] == 7.5 and files_of(moodle, assign, ids['bob']) == [pdf('bob')]
+                    assert files_of(moodle, assign, ids['alice']) == [pdf('alice')]
+                    assert page.errors == []
+            log = [P.parse_line(l) for l in (tmp_path / 'access.log').read_text(encoding='utf-8').splitlines()]
+            told = [(l['host'], l['count']) for l in log if l['event'] == 'report' and l.get('kind') == 'disagreement']
+            assert told == [('a01', '1'), ('a01', '1'), ('a01', '5')]
+        P.run(go())
+
+    def test_evaluations_that_changed_between_the_two_requests(self, tmp_path):
+        """Bob's project is evaluated again, better, each time the page has just been told what
+        the reports must say: the portal has no report built that is not the one it described
+        (409, no host asked), the dialog asks both again, three times, then says so.  Asked once
+        more with nothing new, the reports are those of the last evaluations."""
+        async def go():
+            async with FakeMoodle() as moodle:
+                moodle.password = PASSWORD
+                ids, course, assign = school(moodle)
+                rows = the_class()
+                bob = rows[1][_RLN]
+                later = [(10 + n, *row_of_record('a01', agent_record(
+                    archive=f'2026102512000{n}_{bob}.zst', running_lab_name=bob, lab='sre/dhcp.py', login='bob', fullname='Bob B',
+                    email='', eval_date=f'2026-10-25T12:00:0{n}+02:00', grade=grade, mark=mark)))
+                    for n, (grade, mark) in enumerate(((2.5, 16.0), (2.75, 18.0), (3.0, 20.0)))]
+                async with site(tmp_path, moodle, rows) as (h, proxy, browser):
+                    routes, read, seen = h.portal.routes, h.portal.routes._report_page, []
+
+                    async def read_then_evaluated_again(*args, **kwargs):
+                        page = await read(*args, **kwargs)
+                        seen.append(page['count'])
+                        if len(seen) % 2 and later:            # the rows of a description were just read
+                            rows.append(later.pop(0))
+                        return page
+
+                    routes._report_page = read_then_evaluated_again
+                    page = await browser.page(f'{proxy.url}/archives')
+                    await open_dialog(page, 5)
+                    await page.wait_for(f"document.querySelector('{REPORTS_LINE}').classList.contains('error')", what="the reports given up")
+                    assert await page.evaluate(text(REPORTS_LINE)) == \
+                        'The reports could not be prepared: the evaluations changed since the reports were described: ask again'
+                    asked = [path for method, path, _, _ in proxy.requests if method == 'POST']
+                    assert asked == ['/api/archives/report/expected', '/api/archives/report'] * 3 and seen == [5, 6, 6, 7, 7, 8]
+                    assert 'report' not in self.commands(tmp_path)                 # no host built anything
+                    # nothing new this time
+                    await self.retry(page, proxy, 4)
+                    await page.wait_for(f"{text(REPORTS_LINE)} === '5 report(s) ready (sre/dhcp).'", what="the reports")
+                    assert seen == [5, 6, 6, 7, 7, 8, 8, 8]
+                    assert self.commands(tmp_path).count('report') == 1
+                    await connect(page)
+                    await choose(page, course, assign)
+                    await to_students(page, 5)
+                    assert await column(page, 'grade') == ['3.35', '10', '10', '0', '']       # Bob: his last, best mark
+                    await send(page)
+                    assert moodle.feedback(assign, ids['bob'])['grade'] == 10.0 and page.errors == []
+            log = [P.parse_line(l) for l in (tmp_path / 'access.log').read_text(encoding='utf-8').splitlines()]
+            assert [(l['kind'], l['status']) for l in log if l['event'] == 'report'] == \
+                [('expected', '200'), ('outline', '409')] * 3 + [('expected', '200'), ('outline', '200')]
+        P.run(go())
+
+    def test_another_address_with_files(self, tmp_path, caplog):
+        """With files.  The host sends Alice's report to Erin's address: the worksheet is read,
+        and there is no next step, so no file to hand to Moodle; then the usual two files."""
+        async def go():
+            async with FakeMoodle() as moodle:
+                moodle.identity = ['email', 'username']
+                ids, course, assign = school(moodle)
+                sheet = moodle.worksheet(assign, 'fr')
+                async with site(tmp_path, moodle, the_class(), servers=[], files=True) as (h, proxy, browser):
+                    host = h.agent.runner.extra_env
+                    host[OTHERWISE] = json.dumps({'alice': {'email': 'erin@x.org'}})
+                    page = await browser.page(f'{proxy.url}/archives')
+                    with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                        await open_dialog(page, 5)
+                        assert await step(page) == 'worksheet'
+                        await self.refused(page, 'alice: erin@x.org instead of a@x.org')
+                        assert len(await self.told(caplog, 1)) == 1
+                    await give_worksheet(page, 'Notes-TP dhcp.csv', sheet)
+                    assert await page.evaluate(text(f'{D} .moodle-sheet-summary')) == \
+                        '6 participant(s) in the worksheet, graded out of 10.'
+                    assert await page.evaluate(f"document.querySelector('{PRIMARY}').disabled") is True
+                    await page.evaluate(f"document.querySelector('{PRIMARY}').click()")
+                    assert await step(page) == 'worksheet' and await page.evaluate("window.saved ? window.saved.length : 0") == 0
+                    # the truth again: Alice's report goes to Alice
+                    del host[OTHERWISE]
+                    await self.retry(page, proxy, 2)
+                    await page.wait_for(f"{text(REPORTS_LINE)} === '5 report(s) ready (sre/dhcp).'", what="the reports")
+                    await next_step(page, 'students')
+                    await page.wait_for(f"{count(D + ' tr[data-login]')} === 5", what="the rows of the students")
+                    rows = await rows_of(page)
+                    assert rows['alice']['participant'] == 'Alice Martin (same e-mail address)'
+                    assert rows['erin']['participant'] == 'Erin E (same e-mail address)'
+                    assert page.errors == [] and moodle.calls == []
         P.run(go())
 
 

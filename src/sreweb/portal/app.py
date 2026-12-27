@@ -137,6 +137,7 @@ class Portal:
                          wake_timeout=self.cfg.pool.wake_timeout, state_file=self.cfg.admin.state_file,
                          follow_local_sessions=self.cfg.pool.follow_local_sessions,
                          labs_cache_ttl=self.cfg.pool.labs_cache_ttl, labs_hosts=self.cfg.pool.labs_hosts,
+                         report_hosts=self.cfg.archives.report_hosts,
                          project_memory_mb=self.cfg.pool.project_memory_mb,
                          memory_reserve_mb=self.cfg.pool.memory_reserve_mb, cpu_target=self.cfg.pool.cpu_target,
                          weight_memory_mb=self.cfg.pool.weight_memory_mb, weight_cpu=self.cfg.pool.weight_cpu,

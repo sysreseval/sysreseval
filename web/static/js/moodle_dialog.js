@@ -3,11 +3,14 @@
 // each student — what the instructor otherwise does by hand (download the reports, rename them
 // for the students of the assignment, upload them and the grading worksheet).
 //
-// Who talks to whom: the reports are asked to the portal as for the PDF reports button, with
-// their manifest (who each PDF is for and with which result; zip_model.js reads the zip, whose
-// members are stored); everything else is between this page and the Moodle server
-// (moodle_client.js), with the instructor's own Moodle account.  The password and the token
-// never reach the portal.
+// Who talks to whom: the portal is first asked what the reports of the selection must say (who
+// each one is for and with which result, from its own rows), then the reports themselves as for
+// the PDF reports button, with their manifest (zip_model.js reads the zip, whose members are
+// stored).  The zip and its manifest are written by one host of the pool: the manifest is read
+// for which file is whose, compared with what the portal said, and a zip whose manifest says
+// anything else is refused whole (moodle_model.js, reconcile).  Everything else is between this
+// page and the Moodle server (moodle_client.js), with the instructor's own Moodle account.  The
+// password and the token never reach the portal.
 //
 // Three steps, nothing sent to Moodle before the last button:
 //   1. Connect: the server (those of `[moodle]` of web.toml), the login and the password; one
@@ -45,6 +48,9 @@ const DIRECT = 'direct';      // the page calls Moodle with the instructor's acc
 const FILES = 'files';        // two files the instructor uploads in Moodle
 const STEPS = {[DIRECT]: ['connect', 'assignment', 'students'], [FILES]: ['worksheet', 'students', 'files']};
 const MAX_WORKSHEET = 8 * 1024 * 1024;      // bytes: a worksheet is some hundreds of short rows
+const PREPARE_ATTEMPTS = 3;      // the evaluations may change between the two requests of the reports
+const SHOWN_DIFFERENCES = 3;
+const REPORT_HOST_HEADER = 'X-SRE-Report-Host';
 const SENDING = 'sending';
 const VERIFIED = 'verified';
 const FAILED = 'failed';
@@ -305,20 +311,55 @@ export function createMoodleDialog({servers, files = false, login = '', clientFa
 
   // -- the reports ----------------------------------------------------------------------------
 
-  // the PDF reports of the selection asked to the portal with their manifest; one report per
-  // student and lab whatever the page's option says (an assignment holds one grade per student)
+  // what the portal expects of the reports of the selection, then the PDF reports themselves
+  // with their manifest, built by a host for the same records (the digest of the first answer
+  // goes with the second request: a 409 says that the evaluations changed between the two, and
+  // both are asked again); one report per student and lab whatever the page's option says (an
+  // assignment holds one grade per student).  {reports, differences, zip, host}
+  async function fetchReports(c) {
+    const options = {...c.options, separate_instances: false};
+    for (let attempt = 1; ; attempt += 1) {
+      const expected = model.parseExpected(await api.post('/api/archives/report/expected', {ids: c.ids, options}));
+      let response;
+      try {
+        response = await api.fetchRaw('POST', '/api/archives/report', {json: {
+          kind: 'outline', ids: c.ids, options: {...options, manifest: true}, expected: expected.digest}});
+      } catch (e) {
+        if (e.status === 409 && attempt < PREPARE_ATTEMPTS) {
+          continue;
+        }
+        throw e;
+      }
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      const members = readStoredZip(bytes);
+      const manifest = new TextDecoder().decode(memberBytes(bytes, findMember(members, model.MANIFEST_NAME)));
+      const told = model.parseManifest(manifest, members.map((m) => m.name));
+      return {...model.reconcile(expected.reports, told), zip: {bytes, members},
+              host: response.headers.get(REPORT_HOST_HEADER) || ''};
+    }
+  }
+
+  function differenceText(difference) {
+    if (difference.what === model.DIFFERENCE_MISSING) {
+      return format(_('{login}: no report'), difference);
+    }
+    if (difference.what === model.DIFFERENCE_UNEXPECTED) {
+      return format(_('{login}: a report that was not asked for'), difference);
+    }
+    return format(_('{login}: {found} instead of {expected}'), difference);
+  }
+
+  // the reports of the selection for this dialog: none is kept when the zip a host built does
+  // not say what the portal expects (the line says which, and the portal is told)
   async function prepare(c) {
     c.reportsRetry.hidden = true;
     c.reportsStatus.classList.remove('error');
     c.reportsStatus.textContent = _('Preparing the reports…');
+    c.reports = null;
+    c.zip = null;
+    let got;
     try {
-      const response = await api.fetchRaw('POST', '/api/archives/report', {json: {
-        kind: 'outline', ids: c.ids, options: {...c.options, separate_instances: false, manifest: true}}});
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      const members = readStoredZip(bytes);
-      const manifest = new TextDecoder().decode(memberBytes(bytes, findMember(members, model.MANIFEST_NAME)));
-      c.reports = model.parseManifest(manifest, members.map((m) => m.name));
-      c.zip = {bytes, members};
+      got = await fetchReports(c);
     } catch (e) {
       if (current !== c) {
         return;
@@ -328,9 +369,27 @@ export function createMoodleDialog({servers, files = false, login = '', clientFa
       c.reportsRetry.hidden = false;
       return;
     }
+    if (got.differences.length) {
+      if (got.host) {
+        api.post('/api/archives/report/disagreement', {host: got.host, count: got.differences.length}).catch(() => {});
+      }
+      if (current !== c) {
+        return;
+      }
+      c.reportsStatus.classList.add('error');
+      c.reportsStatus.textContent = format(
+        _('The reports built by the host {host} do not say what the Archives table says, for {n} report(s) ({first}). Nothing can be sent. Try again; if it happens again, tell the administrator of the site.'),
+        {host: got.host || '?', n: got.differences.length,
+         first: got.differences.slice(0, SHOWN_DIFFERENCES).map(differenceText).join('; ')});
+      c.reportsRetry.hidden = false;
+      show(c);
+      return;
+    }
     if (current !== c) {
       return;
     }
+    c.reports = got.reports;
+    c.zip = got.zip;
     const labs = model.labsOf(c.reports);
     c.lab = labs.length ? labs[0].lab : null;
     c.reportsStatus.textContent = labs.length === 1

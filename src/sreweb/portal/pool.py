@@ -674,7 +674,7 @@ class HostRuntime:
 class Pool:
     def __init__(self, hosts: list, session, *, poll_interval: float = 2.0, wake_timeout: float = 180.0,
                  state_file: str = '', follow_local_sessions: bool = True, labs_cache_ttl: float = 60.0,
-                 labs_hosts=(), restart_hold: float = RESTART_HOLD, project_memory_mb: int = 0,
+                 labs_hosts=(), report_hosts=(), restart_hold: float = RESTART_HOLD, project_memory_mb: int = 0,
                  memory_reserve_mb: int = 1024, cpu_target: float = 0.7, weight_memory_mb: float = 5.0,
                  weight_cpu: float = 0.001, costs_file: str = '', capacity: str = CAPACITY_PROJECTS,
                  vm_memory_reserve_mb: int = 1024):
@@ -692,6 +692,11 @@ class Pool:
         #: any host of the pool.  What a host answers there is shown to every user of the site.
         self.labs_hosts = tuple(labs_hosts)
         self._labs_hosts_unknown: tuple = ()    # the names already said to be no host of the pool
+        #: [archives] report_hosts: the only hosts that build the reports of the Archives page
+        #: (``report_hosts``); none named = any host of the pool.  That host receives the results
+        #: of the selected students, and writes the files the instructors download.
+        self.report_hosts_named = tuple(report_hosts)
+        self._report_hosts_unknown: tuple = ()
         self.project_memory_mb = project_memory_mb  # [pool] project_memory_mb: 0 = memory not checked
         #: [pool] capacity: what tells how much a host holds, its number of projects
         #: (``CAPACITY_PROJECTS``) or its load in memory and processors (``CAPACITY_RESOURCES``).
@@ -2031,10 +2036,21 @@ class Pool:
         return [h for h in hosts if self.status[h.name].saves]
 
     def report_hosts(self, identity: Identity) -> list:
-        """The hosts able to answer a request any host of the pool can serve for *identity* (the
-        reports of the Archives page: one agent runs ``sre report`` on the records the portal
-        gives), the most available first, as ``_labs_hosts``."""
-        return self._labs_hosts(identity)
+        """The hosts asked to build a report of the Archives page for *identity* (one agent runs
+        ``sre report`` on the records the portal gives), in the order they are tried: the most
+        available first, as ``_labs_hosts``, and with ``[archives] report_hosts`` only the ones
+        it names: the point of the setting is that the results of the students go to hosts the
+        site chose, and that the files come from them, so no other host stands in.  A name that
+        is no host of the pool is said once (again when the names that are none change)."""
+        hosts = self._labs_hosts(identity)
+        if not self.report_hosts_named:
+            return hosts
+        unknown = tuple(sorted(set(self.report_hosts_named) - set(self.hosts)))
+        if unknown != self._report_hosts_unknown:
+            self._report_hosts_unknown = unknown
+            if unknown:
+                log.warning("[archives] report_hosts names no host of the pool: %s", ', '.join(unknown))
+        return [host for host in hosts if host.name in self.report_hosts_named]
 
     async def labs(self, identity: Identity, *, all_labs: bool = False) -> list:
         """The lab list of the pool for *identity*, ``[{name, title, kind, sort}]`` in the display

@@ -74,12 +74,14 @@ def download_name(disposition: str | None, fallback: str) -> str:
     return stem[:DOWNLOAD_NAME_LIMIT - len(extension)] + extension
 
 
-def relayed_headers(content_type: str, filename: str = '') -> dict:
+def relayed_headers(content_type: str, filename: str = '', extra: dict | None = None) -> dict:
     """The headers of an answer whose bytes are those of a host, every one of them the
     portal's: the content type of the route, read as nothing else (``nosniff``), not kept by
-    the browser, with ``RELAYED_POLICY``; with *filename*, a download of that name."""
-    headers = {'Content-Type': content_type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
-               'Content-Security-Policy': RELAYED_POLICY}
+    the browser, with ``RELAYED_POLICY``; with *filename*, a download of that name.  *extra*:
+    headers the route adds, the portal's own words too (none of them replaces one of these)."""
+    headers = dict(extra or {})
+    headers.update({'Content-Type': content_type, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache',
+                    'Content-Security-Policy': RELAYED_POLICY})
     if filename:
         headers['Content-Disposition'] = f'attachment; filename="{filename}"'
     return headers
@@ -174,11 +176,13 @@ class Relay:
             raise PoolError(502, f"the host {host.name} does not answer: {e or type(e).__name__}")
 
     async def forward(self, request: web.Request, host: HostConfig, identity: Identity, method: str, path: str,
-                      *, content_type: str, filename: str, data=None, params=None, headers=None) -> web.StreamResponse:
+                      *, content_type: str, filename: str, data=None, params=None, headers=None,
+                      extra=None) -> web.StreamResponse:
         """Relay a request whose answer is a file (the drawing of a schema, its PDF, a report)
         and stream it back as a download: *content_type* is what the route gives, whatever the
         host says, *filename* the name of the download when the host gives none that will do
-        (``download_name``); the other headers are ``relayed_headers``.  *headers* are sent with
+        (``download_name``); the other headers are ``relayed_headers``, with *extra* (what the
+        route itself tells of the answer).  *headers* are sent with
         the identity headers (the content type of a body).  An answer that is not 200 is the
         error the portal writes of it (``_refusal``).  A connection failure raises ``PoolError``
         before anything reached the browser; ``RELAYED_KEY`` tells when the answer began."""
@@ -191,7 +195,7 @@ class Relay:
                 if upstream.status != 200:
                     return await _refusal(upstream, host)
                 name = download_name(upstream.headers.get('Content-Disposition'), filename)
-                response = web.StreamResponse(status=200, headers=relayed_headers(content_type, name))
+                response = web.StreamResponse(status=200, headers=relayed_headers(content_type, name, extra))
                 request[RELAYED_KEY] = True
                 await response.prepare(request)
                 async for chunk in upstream.content.iter_any():

@@ -152,6 +152,11 @@ Environment variables (all optional but the first):
                       the key `adjusted_parameters`, as those of the real command.  Nothing
                       else of the fake follows the answer (its grades, its hints and its flavor
                       are those of before): it is there for what is sent to whom
+  MOCK_REPORT_MANIFEST  a JSON object {login: {key: value, ...} | null}: the manifest of
+                      `report outline --manifest` tells these values for the reports of those
+                      students in place of the true ones (null: no entry for the student), as
+                      a host that gives a student another mark, or a report another address,
+                      would.  The PDF stubs and records.json are those of before
 
 `main(argv, env)` runs one invocation and returns its exit code (the script itself runs
 `main(sys.argv[1:], os.environ)`); `connect` replaces the process by a shell, so never call it
@@ -240,6 +245,7 @@ ENV_HINTS_TEXT = 'MOCK_HINTS_TEXT'  # set: and says what they cost
 ENV_HINT_PENALTIES = 'MOCK_HINT_PENALTIES'  # set: and its hints cost points
 ENV_HINT_TRANSFER_PERIOD = 'MOCK_HINT_TRANSFER_PERIOD'  # the hint_transfer_period of the stub lab
 ENV_ADJUSTED_PARAMETERS = 'MOCK_ADJUSTED_PARAMETERS'  # set: a script adjusts the parameters of each project
+ENV_REPORT_MANIFEST = 'MOCK_REPORT_MANIFEST'  # what the manifest of the reports tells in place of the truth
 SAVE_PAYLOAD_SIZE = 1024
 NO_SAVE_RESTORE_MESSAGE = "save/restore is not allowed for this lab (set allow_save_restore = True in the lab file)"
 NO_LOCAL_RUN_MESSAGE = "this lab can only be started from the web site"
@@ -1492,14 +1498,25 @@ class Mock:
                 if manifest:
                     zf.writestr(params.report_manifest_name, json.dumps({
                         params.report_manifest_version_keyword: params.report_manifest_version,
-                        params.report_manifest_reports_keyword: [
-                            self._manifest_entry(f'{name}.pdf', groups[name]) for name in sorted(groups)]}))
+                        params.report_manifest_reports_keyword: self._manifest_told([
+                            self._manifest_entry(f'{name}.pdf', groups[name]) for name in sorted(groups)])}))
         out = buf.getvalue()
         if args.output and args.output != '-':
             Path(args.output).write_bytes(out)
         else:
             sys.stdout.buffer.write(out)
             sys.stdout.buffer.flush()
+
+    def _manifest_told(self, entries: list) -> list:
+        """The entries of a manifest as this host tells them: the true ones, unless
+        MOCK_REPORT_MANIFEST gives other values for some students, or no entry at all."""
+        other = json.loads(self.env.get(ENV_REPORT_MANIFEST) or '{}')
+        told = []
+        for entry in entries:
+            change = other.get(entry[params.login_keyword], {})
+            if change is not None:
+                told.append({**entry, **change})
+        return told
 
     def _manifest_entry(self, file: str, records: list) -> dict:
         """The entry of one PDF stub in the manifest of ``sre report outline --manifest``, with
@@ -1515,7 +1532,9 @@ class Mock:
             params.fullname_keyword: next((str(r['fullname']) for r in records if r.get('fullname')), ''),
             params.email_keyword: next(iter(emails.values())) if len(emails) == 1 else '',
             params.report_manifest_lab_keyword: params.get_abbreviated_lab_name_from_running_lab_name(rln),
-            params.report_manifest_lab_name_keyword: str(best.get('lab') or '').removesuffix('.py'),
+            # the lab as the running lab name tells it, like the real command
+            params.report_manifest_lab_name_keyword: (
+                rln.split('@@@')[1] if rln.count('@@@') == 2 else rln).removesuffix('.py').replace('@', '/'),
             params.hostname_keyword: str(best.get('hostname', '')),
             params.report_manifest_instance_start_keyword: (
                 params.get_start_date_string_from_running_lab_name(rln) if self.args.separate_instances else None),

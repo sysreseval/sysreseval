@@ -39,6 +39,14 @@ export const PROBLEM_WORKFLOW = 'workflow';
 export const NO_MARK = 'no_mark';
 export const OUT_OF_RANGE = 'range';
 
+// how a report of the zip differs from the one the portal expects (reconcile)
+export const DIFFERENCE_MISSING = 'missing';          // expected, and no file of the zip is for it
+export const DIFFERENCE_UNEXPECTED = 'unexpected';    // a file of the zip nobody asked for
+export const DIFFERENCE_MARK = 'mark';
+export const DIFFERENCE_GRADE = 'grade';
+export const DIFFERENCE_EMAIL = 'email';
+export const DIFFERENCE_NAME = 'fullname';
+
 // what the read-back of a sending found wrong
 export const MISSING_FILE = 'file';
 export const WRONG_GRADE = 'grade';
@@ -86,6 +94,110 @@ export function parseManifest(manifestText, names) {
             max_grade: number(entry.max_grade), mark: number(entry.mark), maximum_mark: number(entry.maximum_mark),
             eval_date: text(entry.eval_date)};
   });
+}
+
+// -- what the portal expects of the reports -------------------------------------------------------
+//
+// The manifest of the zip is written by the host that built the reports; who each report is for
+// and its result are the portal's to say, from its own rows.  The page asks the portal first
+// (POST /api/archives/report/expected), then the zip for the same records, and keeps the reports
+// only when the manifest says the same: the values used are the portal's, the manifest tells
+// which file is whose.
+
+function reportKey(labName, login) {
+  return `${labName}\n${login}`;
+}
+
+// the answer of the portal, {reports: [{login, fullname, email, lab_name, grade, max_grade, mark,
+// maximum_mark}], digest}: the same fields, cleaned as those of a manifest are, and the digest
+// the request of the zip gives back
+export function parseExpected(answer) {
+  if (!answer || !Array.isArray(answer.reports) || typeof answer.digest !== 'string' || !answer.digest) {
+    throw new ModelError('the expected reports cannot be read');
+  }
+  const seen = new Set();
+  const reports = answer.reports.map((entry) => {
+    const login = text(entry && entry.login);
+    const labName = text(entry && entry.lab_name);
+    const key = reportKey(labName, login);
+    if (!login || seen.has(key)) {
+      throw new ModelError('the expected reports cannot be read');
+    }
+    seen.add(key);
+    return {login, fullname: text(entry.fullname), email: text(entry.email), lab_name: labName,
+            grade: number(entry.grade), max_grade: number(entry.max_grade), mark: number(entry.mark),
+            maximum_mark: number(entry.maximum_mark)};
+  });
+  return {reports, digest: answer.digest};
+}
+
+function sameNumber(a, b) {
+  if (a === null || b === null) {
+    return a === b;
+  }
+  return Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+}
+
+function outOf(value, max) {
+  const shown = (v) => (v === null ? '-' : String(v));
+  return `${shown(value)} / ${shown(max)}`;
+}
+
+// how the report `found` of a manifest differs from the `wanted` one, or null: the mark first
+// (it is what is sent), then the total, the e-mail and the name (they choose the student)
+function differenceOf(wanted, found) {
+  const said = (what, expected, got) => ({login: wanted.login, lab_name: wanted.lab_name, what, expected, found: got});
+  if (!sameNumber(wanted.mark, found.mark) || !sameNumber(wanted.maximum_mark, found.maximum_mark)) {
+    return said(DIFFERENCE_MARK, outOf(wanted.mark, wanted.maximum_mark), outOf(found.mark, found.maximum_mark));
+  }
+  if (!sameNumber(wanted.grade, found.grade) || !sameNumber(wanted.max_grade, found.max_grade)) {
+    return said(DIFFERENCE_GRADE, outOf(wanted.grade, wanted.max_grade), outOf(found.grade, found.max_grade));
+  }
+  if (wanted.email !== found.email) {
+    return said(DIFFERENCE_EMAIL, wanted.email || '-', found.email || '-');
+  }
+  if (wanted.fullname !== found.fullname) {
+    return said(DIFFERENCE_NAME, wanted.fullname || '-', found.fullname || '-');
+  }
+  return null;
+}
+
+// the reports of a zip as the portal tells them: `expected` (parseExpected) each with the file
+// the manifest (`manifestReports`, parseManifest) gives the same lab and login.
+// {reports, differences}: one difference per report that is missing, was not asked, or that the
+// manifest tells otherwise, [{login, lab_name, what, expected, found}] (the two values as texts);
+// with a difference there is no report at all: a host that writes one report wrong is not
+// believed for the files of the others
+export function reconcile(expected, manifestReports) {
+  const differences = [];
+  const files = new Map();
+  for (const report of manifestReports) {
+    const key = reportKey(report.lab_name, report.login);
+    if (files.has(key)) {
+      differences.push({login: report.login, lab_name: report.lab_name, what: DIFFERENCE_UNEXPECTED, expected: '', found: ''});
+    } else {
+      files.set(key, report);
+    }
+  }
+  const reports = [];
+  for (const wanted of expected) {
+    const key = reportKey(wanted.lab_name, wanted.login);
+    const found = files.get(key);
+    if (!found) {
+      differences.push({login: wanted.login, lab_name: wanted.lab_name, what: DIFFERENCE_MISSING, expected: '', found: ''});
+      continue;
+    }
+    files.delete(key);
+    const difference = differenceOf(wanted, found);
+    if (difference) {
+      differences.push(difference);
+    }
+    reports.push({...wanted, file: found.file, lab: wanted.lab_name.slice(wanted.lab_name.lastIndexOf('/') + 1)});
+  }
+  for (const report of files.values()) {
+    differences.push({login: report.login, lab_name: report.lab_name, what: DIFFERENCE_UNEXPECTED, expected: '', found: ''});
+  }
+  return {reports: differences.length ? [] : reports, differences};
 }
 
 // the labs of the reports, [{lab, count}], the one with the most reports first: a sending is of

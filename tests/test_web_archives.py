@@ -449,6 +449,56 @@ class TestReports:
         with pytest.raises(ValueError, match='manifest'):
             R.parse_report_request({'kind': 'outline', 'ids': [1], 'options': {'manifest': 'yes'}})
 
+    def test_the_digest_a_report_with_a_manifest_gives_back(self):
+        """The PDF reports asked with their manifest give back the digest of the reports the
+        portal expects: required there, one report per student, and refused anywhere else."""
+        digest = 'a' * 64
+
+        def given(body):
+            kind, _, options = R.parse_report_request({key: value for key, value in body.items() if key != 'expected'})
+            return R.report_expected(body, kind, options)
+
+        manifest = {'kind': 'outline', 'ids': [1], 'options': {'manifest': True}}
+        assert given({**manifest, 'expected': digest}) == digest
+        assert given({'kind': 'outline', 'ids': [1]}) is None and given({'kind': 'sheet', 'ids': [1]}) is None
+        # the two spreadsheets have no manifest, whatever the option says: nothing to give back
+        assert given({'kind': 'sheet', 'ids': [1], 'options': {'manifest': True}}) is None
+        for bad in (None, '', 'a' * 63, 'a' * 65, 'A' * 64, 'g' * 64, 'a' * 63 + '\n', ' ' + 'a' * 63, 7, ['a' * 64], True):
+            body = dict(manifest) if bad is None else {**manifest, 'expected': bad}
+            with pytest.raises(ValueError, match='expected: the digest of the expected reports is required'):
+                given(body)
+        with pytest.raises(ValueError, match='manifest: not with separate_instances'):
+            given({'kind': 'outline', 'ids': [1], 'expected': digest,
+                   'options': {'manifest': True, 'separate_instances': True}})
+        for body in ({'kind': 'outline', 'ids': [1], 'expected': digest}, {'kind': 'sheet', 'ids': [1], 'expected': digest},
+                     {'kind': 'summary', 'ids': [1], 'options': {'manifest': True}, 'expected': digest}):
+            with pytest.raises(ValueError, match='expected: only with the PDF reports and their manifest'):
+                given(body)
+
+    def test_the_request_of_the_expected_reports(self):
+        ids, options = R.parse_expected_request({'ids': [3, 1, 3], 'options': {'all_evaluations': False, 'no_parts': True}})
+        assert ids == [3, 1] and options['all_evaluations'] is False and options['no_parts'] is True
+        assert R.parse_expected_request({'ids': [1]})[1]['all_evaluations'] is True
+        for body, key in (([], 'object'), ({}, 'ids'), ({'ids': []}, 'ids'), ({'ids': ['1']}, 'ids'),
+                          ({'ids': [1], 'kind': 'sheet'}, 'unknown key'), ({'ids': [1], 'expected': 'a' * 64}, 'unknown key'),
+                          ({'ids': [1], 'options': {'bogus': True}}, 'bogus'),
+                          ({'ids': [1], 'options': {'separate_instances': True}}, 'one per student'),
+                          ({'ids': list(range(R.REPORT_MAX_IDS + 1))}, 'at most')):
+            with pytest.raises(ValueError, match=key):
+                R.parse_expected_request(body)
+
+    def test_a_disagreement_told_by_a_page(self):
+        assert R.parse_disagreement({'host': 'a02', 'count': 3}) == ('a02', 3)
+        assert R.parse_disagreement({'host': 'a02', 'count': R.REPORT_MAX_DISAGREEMENTS, 'more': 1}) == ('a02', 100000)
+        for body, key in (([], 'object'), ({'count': 1}, 'host'), ({'host': '', 'count': 1}, 'host'),
+                          ({'host': 3, 'count': 1}, 'host'), ({'host': 'x' * 65, 'count': 1}, 'host'),
+                          ({'host': 'a02'}, 'count'), ({'host': 'a02', 'count': 0}, 'count'),
+                          ({'host': 'a02', 'count': -1}, 'count'), ({'host': 'a02', 'count': True}, 'count'),
+                          ({'host': 'a02', 'count': 1.0}, 'count'), ({'host': 'a02', 'count': '1'}, 'count'),
+                          ({'host': 'a02', 'count': R.REPORT_MAX_DISAGREEMENTS + 1}, 'count')):
+            with pytest.raises(ValueError, match=key):
+                R.parse_disagreement(body)
+
     def test_report_select(self):
         sql, params = R.build_report_select('archives', [5, 9], all_evaluations=True, limit=100)
         assert sql.startswith('SELECT t.id, t.ts') and ', t.details FROM `archives` t WHERE' in sql
@@ -639,6 +689,147 @@ class TestLightReports:
         reader, rows, statements, _ = self._database(tmp_path, monkeypatch)
         page = reader.light_report_sync([1], limit=len(rows) - 1)
         assert page == {'records': [], 'count': 0, 'projects': 0, 'full': 0, 'truncated': True} and len(statements) == 1
+
+    @pytest.mark.parametrize('hostnames', [None, ('hb', 'hc')])
+    def test_what_the_portal_expects_is_what_the_command_writes(self, tmp_path, monkeypatch, hostnames):
+        """The reports the portal expects of the records it sends, full or light, are the
+        manifest the real command writes from them."""
+        reader, rows, statements, test_report = self._database(tmp_path, monkeypatch, hostnames)
+        ids = [rows[0][0], rows[-1][0]]
+        whole = [R.record_of_row(r) for r in reader.report_rows_sync(ids, all_evaluations=True)['rows']]
+        light = json.loads(R.report_body(reader.light_report_sync(ids)['records'], {}))['records']
+        told = TestExpectedReports.manifest(whole)
+        assert R.expected_reports(whole) == R.expected_reports(light) == TestExpectedReports.told(told)
+        assert [r['login'] for r in told] == ['alice', 'bob'] and told[0]['mark'] == 20.0
+
+
+def evaluation(login='alice', lab='sre@dhcp.py', start='20261025100000', at='2026-10-25T10:01:02+02:00', **over) -> dict:
+    """A record of one evaluation of a project of *login* started at *start*."""
+    rln = f'{start}@@@{lab}@@@{login}'
+    return record(running_lab_name=rln, archive=f"{re.sub(r'[^0-9]', '', at)[:14]}_{rln}.zst", lab=lab.replace('@', '/'),
+                  login=login, eval_date=at, fullname=over.pop('fullname', login.title()),
+                  email=over.pop('email', f'{login}@example.org'), **over)
+
+
+class TestExpectedReports:
+    """What the portal expects of the PDF reports of a selection: per student and lab, who the
+    report is for and the result of the best evaluation, from the records it sends.  Written
+    again from the command that builds the reports, and compared here with the manifest that
+    command writes: the page takes these values and refuses a zip whose manifest says otherwise."""
+
+    @staticmethod
+    def manifest(records: list) -> list:
+        import io
+        import zipfile
+        pytest.importorskip('test_report')      # what the real reports need: fpdf2, the fonts
+        from SRE import params
+        from SRE.command import report
+        with zipfile.ZipFile(io.BytesIO(report.generate_report('outline', records, lang='en', manifest=True))) as z:
+            return json.loads(z.read(params.report_manifest_name))['reports']
+
+    @staticmethod
+    def told(manifest: list) -> list:
+        """What the entries of a manifest tell of what the portal expects, in the portal's
+        order (the manifest lists its reports by file name)."""
+        return sorted(({key: entry[key] for key in R.EXPECTED_KEYS} for entry in manifest),
+                      key=lambda report: (report['lab_name'], report['login']))
+
+    #: name -> the records of a selection, in the order the portal sends them
+    CASES = {
+        'the highest total': [evaluation(grade=1.0, mark=6.7), evaluation(at='2026-10-25T10:05:00+02:00', grade=3.0, mark=20.0),
+                              evaluation(at='2026-10-25T10:09:00+02:00', grade=2.0, mark=13.3)],
+        'the earliest of two equal totals': [
+            evaluation(at='2026-10-25T10:09:00+02:00', grade=2.0, mark=13.3, max_grade=4.0),
+            evaluation(at='2026-10-25T10:05:00+02:00', grade=2.0, mark=10.0, max_grade=4.0),
+            evaluation(at='2026-10-25T10:01:00+02:00', grade=1.0, mark=5.0, max_grade=4.0)],
+        'the first of two equal totals at one second': [
+            evaluation(grade=2.0, mark=11.0, hostname='hb'), evaluation(start='20261025090000', grade=2.0, mark=12.0, hostname='hc')],
+        'two projects on two hosts': [
+            evaluation(grade=1.0, mark=6.7, hostname='hb'),
+            evaluation(start='20261026080000', at='2026-10-26T08:30:00+01:00', grade=2.0, mark=13.3, hostname='hc')],
+        'two labs and two students': [
+            evaluation('bob', grade=3.0, mark=20.0), evaluation('alice', 'sre@sub@tcp.py', grade=1.0, mark=5.0),
+            evaluation('alice', grade=2.0, mark=13.3), evaluation('bob', 'sre@sub@tcp.py', grade=0.0, mark=0.0)],
+        'one address whatever its case': [evaluation(email='Alice@Example.org'), evaluation(at='2026-10-25T10:05:00+02:00', email=' alice@example.ORG ')],
+        'two addresses': [evaluation(email='alice@example.org'), evaluation(at='2026-10-25T10:05:00+02:00', email='a@elsewhere.org')],
+        'an address told once': [evaluation(email=''), evaluation(at='2026-10-25T10:05:00+02:00', email='alice@example.org'),
+                                 evaluation(at='2026-10-25T10:06:00+02:00', email=None)],
+        'no address': [evaluation(email='')],
+        'the first full name told': [evaluation(fullname=''), evaluation(at='2026-10-25T10:05:00+02:00', fullname='Alice A'),
+                                     evaluation(at='2026-10-25T10:06:00+02:00', fullname='Alice Other', grade=3.0)],
+        'no full name': [evaluation(fullname='')],
+        'no mark': [evaluation(mark=None, maximum_mark=None)],
+        'whole and other numbers': [evaluation(grade=2.5, max_grade=3.0, mark=16.67, maximum_mark=20.0),
+                                    evaluation('bob', grade=3.0, max_grade=3.0, mark=20.0, maximum_mark=20.0)],
+        'no point at all': [evaluation(grade=0.0, mark=0.0), evaluation(at='2026-10-25T10:05:00+02:00', grade=0.0, mark=0.0)],
+        'a login with other characters': [evaluation('élodie.d-m_2'), evaluation('o\'brien', fullname="Pat O'Brien")],
+    }
+
+    @pytest.mark.parametrize('name', sorted(CASES))
+    def test_the_manifest_of_the_real_command(self, name):
+        records = json.loads(json.dumps(self.CASES[name]))      # as a host gets them
+        expected = R.expected_reports(records)
+        assert expected == self.told(self.manifest(records)), name
+        assert all(set(report) == set(R.EXPECTED_KEYS) for report in expected) and expected
+
+    def test_the_cases_tell_what_they_say(self):
+        """The cases above are compared with the command; here, what each one gives."""
+        def of(name):
+            return R.expected_reports(self.CASES[name])
+        assert [(r['grade'], r['mark']) for r in of('the highest total')] == [(3.0, 20.0)]
+        assert [(r['grade'], r['mark']) for r in of('the earliest of two equal totals')] == [(2.0, 10.0)]
+        assert [r['mark'] for r in of('the first of two equal totals at one second')] == [11.0]
+        assert [(r['login'], r['mark']) for r in of('two projects on two hosts')] == [('alice', 13.3)]
+        assert [(r['lab_name'], r['login'], r['grade']) for r in of('two labs and two students')] == [
+            ('sre/dhcp', 'alice', 2.0), ('sre/dhcp', 'bob', 3.0), ('sre/sub/tcp', 'alice', 1.0), ('sre/sub/tcp', 'bob', 0.0)]
+        assert [r['email'] for r in of('one address whatever its case')] == ['Alice@Example.org']
+        assert [r['email'] for r in of('two addresses')] == [''] == [r['email'] for r in of('no address')]
+        assert [r['email'] for r in of('an address told once')] == ['alice@example.org']
+        assert [(r['fullname'], r['grade']) for r in of('the first full name told')] == [('Alice A', 3.0)]
+        assert [r['fullname'] for r in of('no full name')] == ['']
+        assert [(r['mark'], r['maximum_mark']) for r in of('no mark')] == [(None, None)]
+
+    def test_records_the_table_never_gives(self):
+        """What no row holds, but a record could: no total, no date, numbers that are none, a
+        project name that is not one; nothing raises, and nothing but a finite number goes out."""
+        odd = [evaluation(grade=None, max_grade=None, mark='12', maximum_mark=True), evaluation(grade=None),
+               evaluation(mark=7.0), evaluation(mark=8.0)]
+        for rec, date in zip(odd, (7, '', 'not a date', None)):
+            rec['eval_date'] = date
+        # the two records with a total have no date one can read: the first of them is taken
+        assert R.expected_reports(odd) == [{'login': 'alice', 'fullname': 'Alice', 'email': 'alice@example.org',
+                                            'lab_name': 'sre/dhcp', 'grade': 1.0, 'max_grade': 3.0, 'mark': 7.0,
+                                            'maximum_mark': 20.0}]
+        report = R.expected_reports(odd[:2])[0]
+        assert (report['grade'], report['max_grade'], report['mark'], report['maximum_mark']) == (0.0, 0.0, None, None)
+        report = R.expected_reports([evaluation(grade=float('nan'), mark=float('inf'), maximum_mark=float('-inf'))])[0]
+        assert (report['grade'], report['max_grade'], report['mark'], report['maximum_mark']) == (0.0, 3.0, None, None)
+        assert [r['lab_name'] for r in R.expected_reports([record(running_lab_name='odd.py'), record(running_lab_name=None)])] == ['', 'odd']
+        assert [(r['login'], r['fullname']) for r in R.expected_reports([record(login=None, fullname=None)])] == [('', '')]
+        assert R.expected_reports([]) == []
+        # a record without a date is the earliest of its total, as the command has it
+        dated, undated = evaluation(mark=1.0), evaluation(mark=2.0)
+        undated['eval_date'] = ''
+        assert R.expected_reports([dated, undated])[0]['mark'] == 2.0
+
+    def test_digest(self):
+        """One digest for one list of reports, whatever the kind of a whole number and the order
+        of the keys; another one as soon as a value differs."""
+        reports = R.expected_reports(self.CASES['two labs and two students'])
+        digest = R.expected_digest(reports)
+        assert re.fullmatch(r'[0-9a-f]{64}', digest) and R.expected_digest(json.loads(json.dumps(reports))) == digest
+        assert R.expected_digest([dict(reversed(list(r.items()))) for r in reports]) == digest
+        whole = [evaluation(grade=3, max_grade=3, mark=20, maximum_mark=20)]
+        assert R.expected_digest(R.expected_reports(whole)) == R.expected_digest(
+            R.expected_reports([evaluation(grade=3.0, max_grade=3.0, mark=20.0, maximum_mark=20.0)]))
+        seen = {digest, R.expected_digest([]), R.expected_digest(reports[:-1]), R.expected_digest(reports[::-1])}
+        for key in R.EXPECTED_KEYS:
+            for other in ('x', 7.5, None):
+                changed = [dict(reports[0], **{key: other})] + reports[1:]
+                if changed != reports:
+                    seen.add(R.expected_digest(changed))
+        assert len(seen) == 4 + 3 * len(R.EXPECTED_KEYS)
+        assert R.expected_digest(R.expected_reports([evaluation('\udcff')]))       # a name that is no text
 
 
 class TestSink:
@@ -1440,6 +1631,25 @@ class TestConfig:
         copy = tmp_path / 'web.toml'
         copy.write_text(text.replace(line, line[2:]), encoding='utf-8')
         assert load_web_config(str(copy)).archives.update_hosts == ['a01']
+
+    def test_the_hosts_that_build_the_reports(self, tmp_path):
+        """``report_hosts``: none by default (any host of the pool); names of hosts, not compared
+        with the pool here."""
+        assert web_config_from_dict(dict(self.BASE)).archives.report_hosts == [] == ArchivesConfig().report_hosts
+        named = web_config_from_dict({**self.BASE, 'archives': {'report_hosts': ['a01', 'later'], 'update_hosts': ['a02']}})
+        assert (named.archives.report_hosts, named.archives.update_hosts) == (['a01', 'later'], ['a02'])
+        for bad in ('a01', ['a01', 3], [''], [['a01']], {'a01': True}, 1, True, [None]):
+            with pytest.raises(ConfigError, match='archives.report_hosts must be a list of host names'):
+                web_config_from_dict({**self.BASE, 'archives': {'report_hosts': bad}})
+        example = Path(__file__).resolve().parent.parent / 'scripts' / 'etc' / 'web.toml'
+        text = example.read_text(encoding='utf-8')
+        assert load_web_config(str(example)).archives.report_hosts == []
+        line = '# report_hosts = ["a01"]\n'
+        assert text.count(line) == 1 and text.index('[archives]') < text.index(line) < text.index('[groups]')
+        copy = tmp_path / 'web.toml'
+        copy.write_text(text.replace(line, line[2:]), encoding='utf-8')
+        loaded = load_web_config(str(copy)).archives
+        assert loaded.report_hosts == ['a01'] and loaded.update_hosts == []
 
     def test_directory_of_the_archive_files(self, tmp_path):
         """``directory``: an absolute path, normalised; nothing is looked at when the file is

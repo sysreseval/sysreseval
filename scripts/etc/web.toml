@@ -295,6 +295,13 @@ session_timeout = "30m"
 # machine(s) the archives of the others are graded again on; empty: no host replaces an
 # evaluation of another one.
 # update_hosts = ["a01"]
+# report_hosts: the hosts, by their [[hosts]] names, that build the reports of the Archives page
+# (the spreadsheets and the PDF reports).  The host that builds a report receives the results of
+# the selected students, and what its files say is its own word: the portal reads neither a PDF
+# nor a spreadsheet.  Name here the machine(s) the site trusts for that; when none of them
+# answers the report fails, no other host is asked.  Empty: any host of the pool, the least
+# loaded first.
+# report_hosts = ["a01"]
 
 [groups]
 # The user groups of the Groups page of the instructors: the departments (attr_group of

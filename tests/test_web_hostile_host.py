@@ -44,7 +44,8 @@ HOSTILE_HEADERS = {'Content-Type': 'text/html; charset=utf-8', 'Content-Disposit
                    'Refresh': '0; url=https://elsewhere.example/',
                    'Content-Security-Policy': "default-src * 'unsafe-inline'", 'X-Frame-Options': 'ALLOWALL',
                    'X-Content-Type-Options': 'sniff', 'Referrer-Policy': 'unsafe-url',
-                   'Access-Control-Allow-Origin': '*', 'X-Made-Up': 'by the host'}
+                   'Access-Control-Allow-Origin': '*', 'X-Made-Up': 'by the host',
+                   'X-SRE-Report-Host': 'another-host'}        # the header of the portal that names who built a report
 #: The four headers of every answer, when nothing of the answer asks for another policy.
 SECURITY = {'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin',
             'X-Frame-Options': 'DENY'}
@@ -308,6 +309,8 @@ class TestWhatAHostAnswers:
                 assert resp.headers['Content-Disposition'] == f'attachment; filename="{fallback}"'
                 assert security_of(resp) == {**SECURITY, 'Content-Security-Policy': RELAYED_POLICY}
                 nothing_of_the_host(resp)
+                # who built the report is what the portal knows, not what the host says of itself
+                assert resp.headers['X-SRE-Report-Host'] == 'a01'
         run(go())
 
     def test_the_types_of_the_reports_are_those_the_agents_give(self):

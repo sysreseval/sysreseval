@@ -195,7 +195,9 @@ class TestTemplate:
         """What the modules promise in their sources: the page opens the dialog with the selection
         and the options of the bar; the client never goes through the helper of the portal's API
         and its requests carry no cookie nor Referer and follow no redirect; nothing of Moodle is
-        kept in a storage or a cookie; the only request of the dialog to the portal is the report."""
+        kept in a storage or a cookie; the dialog asks the portal three things only: what the
+        reports must say, the reports with the digest of that answer, and, to tell a zip it
+        refused, the name of the host that built it with a count."""
         page = (JS / 'archives.js').read_text(encoding='utf-8')
         assert "import {createMoodleDialog} from './moodle_dialog.js';" in page
         assert 'moodleDialog.open({ids: Array.from(selected), options: readOptions()})' in page
@@ -214,8 +216,22 @@ class TestTemplate:
         model = (JS / 'moodle_model.js').read_text(encoding='utf-8')
         assert not re.findall(r"^import ", model, flags=re.M)
         dialog = (JS / 'moodle_dialog.js').read_text(encoding='utf-8')
-        assert re.findall(r"api\.\w+\(", dialog) == ['api.fetchRaw('] and "'/api/archives/report'" in dialog
-        assert 'separate_instances: false, manifest: true' in dialog
+        assert re.findall(r"api\.\w+\('[^']*'(?:, '[^']*')?", dialog) == [
+            "api.post('/api/archives/report/expected'", "api.fetchRaw('POST', '/api/archives/report'",
+            "api.post('/api/archives/report/disagreement'"]
+        assert len(re.findall(r"\bapi\.\w+\(", dialog)) == 3
+        assert "api.fetchRaw('POST', '/api/archives/report', {json: {" in dialog
+        # one report per student whatever the page's option says, the same options in both
+        # requests, and the digest of the first answer in the second
+        assert "const options = {...c.options, separate_instances: false};" in dialog
+        assert "api.post('/api/archives/report/expected', {ids: c.ids, options})" in dialog
+        assert "kind: 'outline', ids: c.ids, options: {...options, manifest: true}, expected: expected.digest}});" in dialog
+        # what a zip says is kept only through the comparison with what the portal said; the
+        # disagreement told to the portal is a host name and a count, nothing of a student
+        assert dialog.count('model.parseManifest(') == 1 == dialog.count('model.reconcile(expected.reports, told)')
+        assert "{host: got.host, count: got.differences.length}" in dialog
+        assert re.findall(r'c\.reports = ([^;]+);', dialog) == ['null', 'got.reports']
+        assert re.findall(r'c\.zip = ([^;]+);', dialog) == ['null', 'got.zip']
         # the worksheet of the files mode is read and written where it is: its module asks nobody
         sheet = (JS / 'worksheet_model.js').read_text(encoding='utf-8')
         assert re.findall(r"from '(\./[^']+)'", sheet) == ['./moodle_model.js']
@@ -468,6 +484,13 @@ const out = {};
 if (input.manifests) {
   out.manifests = input.manifests.map(([text, names]) => tried(() => m.parseManifest(text, names)));
 }
+if (input.expected) {
+  out.expected = input.expected.map((answer) => tried(() => m.parseExpected(answer)));
+}
+if (input.reconcile) {
+  out.reconcile = input.reconcile.map(([reports, text, names]) => tried(() => m.reconcile(
+    m.parseExpected({reports, digest: 'd'}).reports, m.parseManifest(text, names))));
+}
 if (input.labs) {
   out.labs = m.labsOf(input.labs);
 }
@@ -526,6 +549,14 @@ def report(login, **over) -> dict:
     return entry
 
 
+def expected(login, **over) -> dict:
+    """A report as the portal expects it (sreweb.portal.archives.expected_reports)."""
+    entry = {'login': login, 'fullname': '', 'email': '', 'lab_name': 'sre/dhcp', 'grade': 1.0, 'max_grade': 3.0,
+             'mark': 6.7, 'maximum_mark': 20.0}
+    entry.update(over)
+    return entry
+
+
 def manifest(*reports, version=1) -> str:
     return json.dumps({'version': version, 'reports': list(reports)})
 
@@ -554,6 +585,90 @@ class TestMoodleModel:
         assert out[2] == out[3] == {'error': 'the manifest of the reports is of another version'}
         assert out[4] == out[5] == out[6] == out[8] == {'error': 'the manifest of the reports does not match the files'}
         assert (out[7][0]['mark'], out[7][0]['grade']) == (None, None)       # what is no number is no mark
+
+    def test_what_the_portal_expects(self, tmp_path, js):
+        """The answer of the portal: the fields of a report cleaned as those of a manifest are,
+        and the digest; anything else is refused whole."""
+        digest = 'd' * 64
+        unreadable = {'error': 'the expected reports cannot be read'}
+        good = {'reports': [expected('alice', fullname=' Alice A ', email=' a@x.org'), expected('bob', mark=None, maximum_mark=None),
+                            expected('alice', lab_name='sre/dns', mark='12', grade=True, more='ignored')], 'digest': digest}
+        out = model(tmp_path, js, expected=[
+            good, {'reports': [], 'digest': digest}, None, {}, [], 'text', {'reports': [expected('alice')]},
+            {'reports': [expected('alice')], 'digest': ''}, {'reports': [expected('alice')], 'digest': 7},
+            {'reports': {'0': expected('alice')}, 'digest': digest}, {'reports': [None], 'digest': digest},
+            {'reports': [expected('')], 'digest': digest}, {'reports': [expected(7)], 'digest': digest},
+            {'reports': [expected('alice'), expected(' alice ')], 'digest': digest}])['expected']
+        assert out[0]['digest'] == digest and out[1] == {'reports': [], 'digest': digest}
+        assert out[0]['reports'][0] == {'login': 'alice', 'fullname': 'Alice A', 'email': 'a@x.org', 'lab_name': 'sre/dhcp',
+                                        'grade': 1, 'max_grade': 3, 'mark': 6.7, 'maximum_mark': 20}
+        assert (out[0]['reports'][1]['mark'], out[0]['reports'][1]['maximum_mark']) == (None, None)
+        # the same student in another lab is another report; what is no number is no mark
+        assert (out[0]['reports'][2]['lab_name'], out[0]['reports'][2]['mark'], out[0]['reports'][2]['grade']) == ('sre/dns', None, None)
+        assert set(out[0]['reports'][2]) == set(out[0]['reports'][0])
+        assert out[2:] == [unreadable] * 12
+
+    def test_the_reports_of_a_zip_against_what_the_portal_expects(self, tmp_path, js):
+        """``reconcile``: the reports are the portal's values with the file the manifest gives
+        the same lab and login; one difference, whatever it is, and there is no report at all."""
+        names = ['alice__dhcp.pdf', 'bob__dhcp.pdf', 'carol__dhcp.pdf', 'alice__dhcp_2.pdf', 'outline.ods', 'manifest.json']
+        alice, bob = expected('alice', fullname='Alice A', email='a@x.org'), expected('bob', mark=None, maximum_mark=None)
+        told_alice, told_bob = report('alice', fullname='Alice A', email='a@x.org'), report('bob', mark=None, maximum_mark=None)
+
+        def differs(**over) -> list:
+            """The portal expects alice and bob; the manifest tells alice with *over*."""
+            return [[alice, bob], manifest({**told_alice, **over}, told_bob), names]
+
+        def difference(what, wanted='', found='', login='alice', lab_name='sre/dhcp') -> dict:
+            return {'login': login, 'lab_name': lab_name, 'what': what, 'expected': wanted, 'found': found}
+
+        out = model(tmp_path, js, reconcile=[
+            [[alice, bob], manifest(told_bob, told_alice), names],                        # 0: the same, in another order
+            differs(mark=20.0), differs(maximum_mark=10.0), differs(mark=None, maximum_mark=None),
+            differs(grade=3.0), differs(max_grade=4.0), differs(email='mallory@x.org'), differs(email=''),
+            differs(fullname='Bob B'), differs(mark=20.0, grade=3.0, email='m@x.org', fullname='M'),      # 9: the mark first
+            [[alice, bob], manifest(told_alice), names],                                  # 10: bob has no file
+            [[alice], manifest(told_alice, told_bob), names],                             # 11: a file nobody asked for
+            [[alice, bob], manifest(told_alice, told_bob, report('alice', file='alice__dhcp_2.pdf')), names],   # 12: two files for alice
+            differs(lab_name='sre/dns'),                                                  # 13: alice's file is of another lab
+            [[alice, bob], manifest(report('carol')), names],                             # 14: nothing right
+            differs(mark=6.7000000000001), differs(mark=6.71),                            # 15, 16
+            differs(hostname='elsewhere', eval_date='2027-01-01T00:00:00+00:00', lab='other'),          # 17: not compared
+            [[bob], manifest(report('bob', mark=0.0, maximum_mark=20.0)), names],         # 18: no mark is not a mark of 0
+            [[], manifest(), names], [[], manifest(told_alice), names],                   # 19, 20
+            [[expected('zoe', lab_name='tcp')], manifest(report('zoe', lab_name='tcp', file='carol__dhcp.pdf')), names],   # 21
+            [[alice, {**alice, 'lab_name': 'sre/dns', 'mark': 1.0}],                      # 22: one student, two labs
+             manifest(told_alice, report('alice', lab_name='sre/dns', mark=1.0, file='alice__dhcp_2.pdf', email='a@x.org',
+                                         fullname='Alice A')), names],
+        ])['reconcile']
+        assert out[0] == {'differences': [], 'reports': [
+            {**alice, 'file': 'alice__dhcp.pdf', 'lab': 'dhcp'}, {**bob, 'file': 'bob__dhcp.pdf', 'lab': 'dhcp'}]}
+        assert out[1] == {'reports': [], 'differences': [difference('mark', '6.7 / 20', '20 / 20')]}
+        assert out[2]['differences'] == [difference('mark', '6.7 / 20', '6.7 / 10')]
+        assert out[3]['differences'] == [difference('mark', '6.7 / 20', '- / -')]
+        assert out[4]['differences'] == [difference('grade', '1 / 3', '3 / 3')]
+        assert out[5]['differences'] == [difference('grade', '1 / 3', '1 / 4')]
+        assert out[6]['differences'] == [difference('email', 'a@x.org', 'mallory@x.org')]
+        assert out[7]['differences'] == [difference('email', 'a@x.org', '-')]
+        assert out[8]['differences'] == [difference('fullname', 'Alice A', 'Bob B')]
+        assert out[9]['differences'] == [difference('mark', '6.7 / 20', '20 / 20')]
+        assert out[10]['differences'] == [difference('missing', login='bob')]
+        assert out[11]['differences'] == [difference('unexpected', login='bob')]
+        assert out[12]['differences'] == [difference('unexpected')]
+        assert out[13]['differences'] == [difference('missing'), difference('unexpected', lab_name='sre/dns')]
+        assert out[14]['differences'] == [difference('missing'), difference('missing', login='bob'),
+                                          difference('unexpected', login='carol')]
+        assert all(o['reports'] == [] for o in out[1:15])
+        # the values kept are the portal's, also where the manifest tells them a hair away
+        assert out[15]['differences'] == [] and out[15]['reports'][0]['mark'] == 6.7
+        assert out[16]['differences'] == [difference('mark', '6.7 / 20', '6.71 / 20')]
+        assert out[17] == out[0]
+        assert out[18]['differences'] == [difference('mark', '- / -', '0 / 20', login='bob')]
+        assert out[19] == {'reports': [], 'differences': []}
+        assert out[20] == {'reports': [], 'differences': [difference('unexpected')]}
+        assert [(r['lab'], r['file']) for r in out[21]['reports']] == [('tcp', 'carol__dhcp.pdf')]
+        assert [(r['lab'], r['file'], r['mark']) for r in out[22]['reports']] == [
+            ('dhcp', 'alice__dhcp.pdf', 6.7), ('dns', 'alice__dhcp_2.pdf', 1)] and out[22]['differences'] == []
 
     def test_labs_and_names(self, tmp_path, js):
         out = model(tmp_path, js, labs=[report('a'), report('b', lab_name='sre/dns'), report('c', lab_name='sre/dns'),

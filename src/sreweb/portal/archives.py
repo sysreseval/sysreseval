@@ -72,8 +72,10 @@ records of ``archive_record`` again (``record_of_row``) and one agent of the poo
 into the file through ``sre report`` (``sreweb.agent.reports``).
 """
 import asyncio
+import hashlib
 import json
 import logging
+import re
 import time
 from datetime import datetime, timezone
 
@@ -157,6 +159,24 @@ REPORT_FLAG_OPTIONS = ('separate_instances', 'bonus_in_prefix', 'no_timeline', '
 #: the flag must still be built there.
 REPORT_LATER_FLAGS = ('manifest',)
 REPORT_OPTIONS = (REPORT_EXPAND_OPTION,) + REPORT_FLAG_OPTIONS
+#: The manifest of a zip of PDF reports is written by the host that built them: the page that
+#: reads it (the Moodle dialog) first asks the portal what the reports must say
+#: (``expected_reports``) and gives back the digest of that answer (``REPORT_EXPECTED``, a
+#: SHA-256 in hexadecimal) with the request of the zip, which is refused when the evaluations
+#: changed meanwhile.  ``REPORT_MANIFEST_KIND``: the one kind whose zip has a manifest.
+REPORT_MANIFEST_OPTION = 'manifest'
+REPORT_MANIFEST_KIND = 'outline'
+REPORT_INSTANCES_OPTION = 'separate_instances'
+REPORT_EXPECTED = 'expected'
+_DIGEST_RE = re.compile(r'[0-9a-f]{64}', re.ASCII)
+#: What an expected report tells: the student, the lab, and the result of the best evaluation.
+EXPECTED_KEYS = ('login', 'fullname', 'email', 'lab_name', 'grade', 'max_grade', 'mark', 'maximum_mark')
+#: The header of the answer of a report that names the host that built it, and the kinds of the
+#: two other requests of a report in the connection log (the ``kind`` of a ``report`` line).
+REPORT_HOST_HEADER = 'X-SRE-Report-Host'
+REPORT_KIND_EXPECTED = 'expected'
+REPORT_KIND_DISAGREEMENT = 'disagreement'
+REPORT_MAX_DISAGREEMENTS = 100_000
 
 DDL = """\
 CREATE TABLE IF NOT EXISTS `{table}` (
@@ -502,6 +522,52 @@ def parse_report_request(data) -> tuple[str, list, dict]:
     return kind, clean, result
 
 
+def report_expected(data, kind: str, options: dict) -> str | None:
+    """The digest a request of a report gives back (``REPORT_EXPECTED`` of the body *data*, after
+    ``parse_report_request``): required for the PDF reports with their manifest, and then one
+    report per student whatever the host (the group ``expected_reports`` computes), refused with
+    anything else; ``None`` for a report without manifest.  ``ValueError`` otherwise."""
+    digest = data.get(REPORT_EXPECTED) if isinstance(data, dict) else None
+    if not (kind == REPORT_MANIFEST_KIND and options.get(REPORT_MANIFEST_OPTION)):
+        if digest is not None:
+            raise ValueError(f"{REPORT_EXPECTED}: only with the PDF reports and their manifest")
+        return None
+    if options.get(REPORT_INSTANCES_OPTION):
+        raise ValueError(f"option {REPORT_MANIFEST_OPTION}: not with {REPORT_INSTANCES_OPTION}")
+    if not isinstance(digest, str) or not _DIGEST_RE.fullmatch(digest):
+        raise ValueError(f"{REPORT_EXPECTED}: the digest of the expected reports is required with a manifest")
+    return digest
+
+
+def parse_expected_request(data) -> tuple[list, dict]:
+    """``(ids, options)`` of the body of ``POST /api/archives/report/expected``: the ``ids`` and
+    ``options`` of the request of the PDF reports that will follow (``parse_report_request``),
+    nothing else, and never one report per instance; ``ValueError`` on anything else."""
+    if not isinstance(data, dict):
+        raise ValueError("a JSON object is expected")
+    unknown = set(data) - {'ids', 'options'}
+    if unknown:
+        raise ValueError(f"unknown key(s): {', '.join(sorted(map(str, unknown)))}")
+    _, ids, options = parse_report_request({'kind': REPORT_MANIFEST_KIND, **data})
+    if options[REPORT_INSTANCES_OPTION]:
+        raise ValueError(f"option {REPORT_INSTANCES_OPTION}: the expected reports are one per student")
+    return ids, options
+
+
+def parse_disagreement(data) -> tuple[str, int]:
+    """``(host, count)`` of the body of ``POST /api/archives/report/disagreement``: the name of
+    the host whose manifest did not agree, as the answer of the report gave it, and how many
+    reports differed; ``ValueError`` on anything else."""
+    if not isinstance(data, dict):
+        raise ValueError("a JSON object is expected")
+    host, count = data.get('host'), data.get('count')
+    if not isinstance(host, str) or not host or len(host) > WIDTHS['host']:
+        raise ValueError("host: the name of a host is expected")
+    if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= REPORT_MAX_DISAGREEMENTS:
+        raise ValueError("count: a number of reports is expected")
+    return host, count
+
+
 def report_flags(options: dict) -> dict:
     """What the agent is sent of the *options* of ``parse_report_request``, with the records:
     its flags (``all_evaluations`` is the portal's own), one of ``REPORT_LATER_FLAGS`` only when
@@ -604,6 +670,81 @@ def light_report_records(rows: list, full_rows: list) -> tuple[list, int]:
                 record.setdefault(key, value)
         records.append(record)
     return records, count
+
+
+def _lab_name_of(rln: str) -> str:
+    """The lab of a running lab name as a report names it (``<timestamp>@@@<lab>@@@<login>``:
+    the lab without ``.py``, with ``/``)."""
+    parts = rln.split('@@@')
+    name = parts[1] if len(parts) == 3 else rln
+    return name.removesuffix('.py').replace('@', '/')
+
+
+def _record_text(value) -> str:
+    return str(value) if value else ''
+
+
+def _record_epoch(record: dict) -> float:
+    """The time of the evaluation of a record as the reports order it: 0 without a date."""
+    value = record.get('eval_date')
+    if not isinstance(value, str) or not value:
+        return 0.0
+    try:
+        return datetime.fromisoformat(value).timestamp()
+    except (ValueError, OverflowError, OSError):
+        return 0.0
+
+
+def _finite(value):
+    """A number of a record for an expected report, as a float (one digest whatever the record
+    held, ``3`` or ``3.0``): ``None`` for anything else."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if number == number and number not in (float('inf'), float('-inf')) else None
+
+
+def expected_reports(records: list) -> list:
+    """What the manifest of the PDF reports of *records* must say (``sre report outline
+    --manifest`` run by a host on these very records): one entry per student and lab whatever
+    the hosts their projects ran on, ``{login, fullname, email, lab_name, grade, max_grade,
+    mark, maximum_mark}`` (``EXPECTED_KEYS``), by lab then login.  Written again here from
+    ``SRE.command.outline`` (the portal imports nothing of ``SRE``; a test compares the two on
+    the manifest the real command writes): the lab is the one of the project name; the best
+    evaluation of a group is the one of the highest total, then of the earliest date, the first
+    of the records among equals; the full name is the first one told; the e-mail is the one
+    address the records of the group agree on (case apart), none when they tell several.  The
+    page that hands each report to its student takes these values, not the manifest's: the
+    manifest is the host's.  (The command orders by local naive dates: two evaluations of the
+    best total on either side of the hour repeated when the summer time ends may be told apart
+    the other way; they have the same total.)"""
+    groups: dict = {}
+    for record in records:
+        key = (_lab_name_of(_record_text(record.get('running_lab_name'))), _record_text(record.get('login')))
+        groups.setdefault(key, []).append(record)
+    reports = []
+    for (lab_name, login), group in sorted(groups.items()):
+        best = max(group, key=lambda r: (_finite(r.get('grade')) or 0.0, -_record_epoch(r)))
+        emails: dict = {}
+        for record in group:
+            email = record.get('email')
+            if isinstance(email, str) and email.strip():
+                emails.setdefault(email.strip().lower(), email.strip())
+        reports.append({'login': login,
+                        'fullname': next((_record_text(r.get('fullname')) for r in group if r.get('fullname')), ''),
+                        'email': next(iter(emails.values())) if len(emails) == 1 else '',
+                        'lab_name': lab_name,
+                        'grade': _finite(best.get('grade')) or 0.0,
+                        'max_grade': _finite(best.get('max_grade')) or 0.0,
+                        'mark': _finite(best.get('mark')), 'maximum_mark': _finite(best.get('maximum_mark'))})
+    return reports
+
+
+def expected_digest(reports: list) -> str:
+    """The digest of the reports of ``expected_reports``: what a page gives back with the
+    request of the zip, so that the records the host is sent are those the page was told of."""
+    text = json.dumps(reports, sort_keys=True, separators=(',', ':'), ensure_ascii=False)
+    return hashlib.sha256(text.encode('utf-8', 'surrogatepass')).hexdigest()
 
 
 def report_body(records: list, flags: dict) -> bytes:

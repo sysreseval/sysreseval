@@ -94,11 +94,16 @@ EVENTS = {
     # the Archives page: an instructor reading the evaluation results leaves a trace (the
     # filters asked; ``view=summary`` for the lab summary, ``archive_id`` for one evaluation);
     # a report downloaded (``kind`` = sheet / outline / summary, ``selected`` rows, ``options``, ``count``
-    # of evaluations and ``projects`` sent, the ``host`` that built it)
+    # of evaluations and ``projects`` sent, the ``host`` that built it); what the reports of a
+    # selection must say asked by the Moodle dialog (``kind`` = expected, the ``count`` of
+    # ``reports``), and a zip of reports that dialog refused (``kind`` = disagreement, the
+    # ``host`` that built it, the ``count`` of reports whose manifest did not agree)
     ('GET', '/api/archives'): 'archives',
     ('GET', '/api/archives/summary'): 'archives',
     ('GET', '/api/archives/{id}'): 'archives',
     ('POST', '/api/archives/report'): 'report',
+    ('POST', '/api/archives/report/expected'): 'report',
+    ('POST', '/api/archives/report/disagreement'): 'report',
     # ... and an archive file read (``[archives] directory``: the answers of a student, the
     # outputs of the commands, the data of the lab): ``archive_id``, the ``archive`` name,
     # ``part`` = view / raw (the file downloaded) / saved (one saved ``file`` downloaded)

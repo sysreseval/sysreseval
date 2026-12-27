@@ -3219,15 +3219,18 @@ class TestArchives:
             assert [l['status'] for l in lines if l['event'] == 'report'] == ['502']
         run(go())
 
-    def test_report_with_a_manifest(self, tmp_path):
+    def test_report_with_a_manifest(self, tmp_path, caplog):
         """The zip of the Moodle dialog of the Archives page: ``manifest`` reaches ``sre report``
         and the zip names whose report each PDF is; a report that does not ask for it never names
-        the option to the agent (an agent not restarted since refuses an option it does not know)."""
+        the option to the agent (an agent not restarted since refuses an option it does not know).
+        The manifest is the host's: the portal first tells what the reports must say, from its
+        own rows, and the zip is asked with the digest of that answer."""
         import io
         import zipfile
         from test_web_accessdb import FakeServer, Down
         from test_web_archives import record as fake_record
-        from sreweb.portal.archives import COLUMNS, row_of_record
+        from sreweb.portal.archives import (COLUMNS, EXPECTED_KEYS, REPORT_HOST_HEADER, expected_digest,
+                                            expected_reports, row_of_record)
         server = FakeServer(table_exists=True)
         bob_rln = '20261025110000@@@sre@dhcp.py@@@bob'
         server.select_names = ['id', *COLUMNS]
@@ -3251,11 +3254,46 @@ class TestArchives:
 
                 h.portal.relay.forward = spy
 
-                def post(body):
-                    return h.client.post('/api/archives/report', json=body, headers={**prof, **CSRF})
+                def post(body, path='', headers=prof):
+                    return h.client.post('/api/archives/report' + path, json=body, headers={**headers, **CSRF})
 
-                resp = await post({'kind': 'outline', 'ids': [5, 6], 'options': {'manifest': True, 'all_evaluations': False}})
+                # what the reports must say, asked first: the portal's own rows, nothing of a host
+                selection = {'ids': [5, 6], 'options': {'all_evaluations': False}}
+                resp = await post(selection, '/expected')
+                assert resp.status == 200 and sent == [], await resp.text()
+                expected = await resp.json()
+                assert set(expected) == {'reports', 'digest'} and expected['digest'] == expected_digest(expected['reports'])
+                assert expected['reports'] == expected_reports([fake_record(), fake_record(running_lab_name=bob_rln, login='bob', email='')])
+                assert [(r['login'], r['email'], r['lab_name'], r['mark'], r['maximum_mark']) for r in expected['reports']] == [
+                    ('alice', 'a@x.org', 'sre/dhcp', 6.7, 20.0), ('bob', '', 'sre/dhcp', 6.7, 20.0)]
+                assert (await post(selection, '/expected', headers=who('bob'))).status == 403
+                for bad in ({}, {'ids': []}, {'ids': [5], 'kind': 'outline'}, {'ids': [5], 'expected': 'a' * 64},
+                            {'ids': [5], 'options': {'separate_instances': True}}, [5]):
+                    assert (await post(bad, '/expected')).status == 400, bad
+                # the zip is asked with the digest of that answer: not without, not with another
+                manifest_options = {'manifest': True, 'all_evaluations': False}
+                asked = {'kind': 'outline', 'ids': [5, 6], 'options': manifest_options, 'expected': expected['digest']}
+                for body, status, word in (
+                        ({key: value for key, value in asked.items() if key != 'expected'}, 400, 'is required with a manifest'),
+                        ({**asked, 'expected': 'no digest'}, 400, 'is required with a manifest'),
+                        ({**asked, 'options': {**manifest_options, 'separate_instances': True}}, 400, 'not with separate_instances'),
+                        ({'kind': 'outline', 'ids': [5, 6], 'expected': expected['digest']}, 400, 'only with the PDF reports'),
+                        ({**asked, 'expected': 'a' * 64}, 409, 'the evaluations changed')):
+                    resp = await post(body)
+                    assert resp.status == status and word in (await resp.json())['error'], body
+                # an evaluation arrived since the page asked: what would be sent is no longer what
+                # the page was told
+                rows = list(server.select_rows)
+                server.select_rows = rows + [(7, *row_of_record('a01', fake_record(
+                    archive=f'20261025111500_{bob_rln}.zst', running_lab_name=bob_rln, login='bob', email='',
+                    eval_date='2026-10-25T11:15:00+02:00', grade=3.0, mark=20.0)))]
+                resp = await post(asked)
+                assert resp.status == 409 and 'the evaluations changed' in (await resp.json())['error']
+                server.select_rows = rows
+                assert sent == []                                              # no host was asked
+                resp = await post(asked)
                 assert resp.status == 200, await resp.text()
+                assert resp.headers[REPORT_HOST_HEADER] == 'a01'               # who built it: the portal's word
                 with zipfile.ZipFile(io.BytesIO(await resp.read())) as archive:
                     assert {info.compress_type for info in archive.infolist()} == {zipfile.ZIP_STORED}
                     manifest = json.loads(archive.read('manifest.json'))
@@ -3263,19 +3301,107 @@ class TestArchives:
                     assert all(entry['file'] in archive.namelist() for entry in manifest['reports'])
                 assert [(e['login'], e['email'], e['file']) for e in manifest['reports']] == [
                     ('alice', 'a@x.org', 'alice__dhcp.pdf'), ('bob', '', 'bob__dhcp.pdf')]
-                assert sent[-1]['options']['manifest'] is True
+                # an honest host: its manifest says what the portal expected
+                assert [{key: entry[key] for key in EXPECTED_KEYS} for entry in manifest['reports']] == expected['reports']
+                assert sent[-1]['options']['manifest'] is True and 'expected' not in sent[-1]
                 assert json.loads(mock_log.read_text().splitlines()[-1])['argv'] == ['report', '--lang', 'en', '--manifest', '--', 'outline']
                 # without it: the option is not sent at all, false or left out, whatever the kind
                 for body in ({'kind': 'outline', 'ids': [5]}, {'kind': 'outline', 'ids': [5], 'options': {'manifest': False}},
                              {'kind': 'sheet', 'ids': [5]}):
                     resp = await post(body)
                     assert resp.status == 200 and 'manifest' not in sent[-1]['options'], body
+                    assert resp.headers[REPORT_HOST_HEADER] == 'a01'
                     with zipfile.ZipFile(io.BytesIO(await resp.read())) as archive:
                         assert 'manifest.json' not in archive.namelist()
                 assert (await post({'kind': 'outline', 'ids': [5], 'options': {'manifest': 1}})).status == 400
+                # a page that refused a zip tells the portal, which reads no zip itself: a line of
+                # its log, in the words of that page, and nothing else
+                asked_hosts = len(sent)
+                with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                    resp = await post({'host': 'a01', 'count': 2}, '/disagreement')
+                    assert resp.status == 200 and await resp.json() == {}
+                    for bad in ({'host': 'nowhere', 'count': 2}, {'host': 'a01'}, {'host': 'a01', 'count': 0}, {'count': 2}, []):
+                        assert (await post(bad, '/disagreement')).status == 400, bad
+                    assert (await post({'host': 'a01', 'count': 2}, '/disagreement', headers=who('bob'))).status == 403
+                assert [r.message for r in caplog.records if 'refused the PDF reports' in r.message] == [
+                    'report: the page of prof refused the PDF reports built by a01: its manifest did not agree with '
+                    'the evaluations of the archives table for 2 report(s)']
+                assert len(sent) == asked_hosts and h.portal.pool.runtime['a01'].enabled
             lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
             reports = [l for l in lines if l['event'] == 'report' and l['status'] == '200']
-            assert reports[0]['options'] == 'manifest' and 'manifest' not in reports[1]['options']
+            assert [l.get('kind') for l in reports] == ['expected', 'outline', 'outline', 'outline', 'sheet', 'disagreement']
+            assert (reports[0]['selected'], reports[0]['count']) == ('2', '2') and 'host' not in reports[0]
+            assert reports[1]['options'] == 'manifest' and 'manifest' not in reports[2]['options']
+            assert reports[1]['host'] == 'a01' and (reports[-1]['host'], reports[-1]['count']) == ('a01', '2')
+            changed = [l for l in lines if l['event'] == 'report' and l['status'] == '409']
+            assert len(changed) == 2 and all('host' not in l for l in changed)
+        run(go())
+
+    @pytest.mark.parametrize('named', [False, True])
+    def test_the_hosts_that_build_the_reports(self, tmp_path, caplog, named):
+        """Two pool hosts, a01 with a project and a02 with none.  A report is asked of the most
+        available host, a02, which so receives the results of the selected students.  With
+        ``[archives] report_hosts`` naming a01, a01 builds every report, and when it cannot the
+        report fails: a02 is never asked.  A name that is no host of the pool is told once."""
+        from test_web_accessdb import FakeServer, Down
+        from test_web_archives import record as fake_record
+        from sreweb.portal.archives import COLUMNS, REPORT_HOST_HEADER, expected_digest, expected_reports, row_of_record
+        server = FakeServer(table_exists=True)
+        server.select_names = ['id', *COLUMNS]
+        server.select_rows = [(5, *row_of_record('a01', fake_record()))]
+        over = {**PROXY_OVER, 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False, 'database': self.DB},
+                'archives': {'poll_interval': '1h', **({'report_hosts': ['a01', 'nowhere']} if named else {})}}
+        builder = 'a01' if named else 'a02'
+
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over=over, db_connect=(server.connect, (Down,)),
+                               second={}) as h:
+                bob, prof = who('bob'), who('prof', groups=TEACHERS)
+                pool = h.portal.pool
+                assert pool.report_hosts_named == (('a01', 'nowhere') if named else ())
+                await TestTheNextHostWhenOneHasNoRoom.polled(h)
+                status, lines = await TestTheNextHostWhenOneHasNoRoom.post(h, bob)
+                assert status == 200 and lines[-1]['status'] == 'created'
+                async with asyncio.timeout(10):
+                    while (pool.status['a01'].projects, pool.status['a02'].projects) != (1, 0):
+                        await asyncio.sleep(0.02)
+                asked = []
+                forward = h.portal.relay.forward
+
+                async def spy(request, host, *args, **kwargs):
+                    asked.append(host.name)
+                    return await forward(request, host, *args, **kwargs)
+
+                h.portal.relay.forward = spy
+
+                def post(body):
+                    return h.client.post('/api/archives/report', json=body, headers={**prof, **CSRF})
+
+                digest = expected_digest(expected_reports([fake_record()]))
+                bodies = [{'kind': 'sheet', 'ids': [5]}, {'kind': 'outline', 'ids': [5]}, {'kind': 'summary', 'ids': [5]},
+                          {'kind': 'outline', 'ids': [5], 'options': {'manifest': True}, 'expected': digest}]
+                with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                    for body in bodies:
+                        resp = await post(body)
+                        assert resp.status == 200, await resp.text()
+                        assert resp.headers[REPORT_HOST_HEADER] == builder, body
+                        await resp.read()
+                    assert asked == [builder] * len(bodies)
+                    assert [r.message for r in caplog.records if 'report_hosts' in r.message] == (
+                        ['[archives] report_hosts names no host of the pool: nowhere'] if named else [])
+                    # the host that builds them is put aside
+                    pool.runtime[builder].enabled = False
+                    resp = await post(bodies[0])
+                    if named:
+                        assert resp.status == 503, await resp.text()
+                        assert (await resp.json())['error'] == 'no host named by [archives] report_hosts can build the report now'
+                        assert asked == ['a01'] * len(bodies)                  # a02 was never asked, nor sent a record
+                    else:
+                        assert resp.status == 200 and resp.headers[REPORT_HOST_HEADER] == 'a01'
+                        assert asked == ['a02'] * len(bodies) + ['a01']
+                        pool.runtime['a01'].enabled = False
+                        resp = await post(bodies[0])
+                        assert resp.status == 503 and (await resp.json())['error'] == 'no host of the pool can build the report now'
         run(go())
 
 
