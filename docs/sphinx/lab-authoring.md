@@ -3735,6 +3735,20 @@ A link whose name is not hidden, to a hidden lab or to a hidden directory, is li
 
 The pickers show a lab by its `title` attribute (a string or a `tr()` text) instead of its file name once the titles are materialised: each directory of the tree may hold a `titles.json` mapping the local names of its entries (`"dhcp.py"`, `"tp_ssh"`) to a title, a plain string or a `{lang: text}` dict resolved in the language of the user. `sre make-titles -r /opt/sre/lab` (as root) imports every lab, exam-only ones included, and writes one file per directory; run it again after adding or renaming labs: a rerun keeps the options and the order of an existing file, replaces the titles of the labs found, drops the entries that name nothing on disk any more and appends the new labs by name. To keep titles written by hand in the file, run it with `-k` (`--keep-titles`): only the entries without a title get the one of their lab, and the computed options are replaced as usual. A lab without `title` is shown by its file name without `.py`. The title of a running project (the tab, the reports) comes from the lab itself through `info.json`, not from `titles.json`.
 
+Every key starting with `@` is an option, never an entry. These are all of them; any other one is kept by `sre make-titles` and ignored, without a message:
+
+| Option | Written by | What it holds |
+|--------|------------|---------------|
+| `"@sort"` | hand | The order of the entries: [The order of a directory](#the-order-of-a-directory-sort) |
+| `"@subtitle…"` | hand | A line of text above a group of entries: [Groups of a manual order](#groups-of-a-manual-order-subtitles) |
+| `"@flavors"`, `"@attributes"` | hand | The flavor the labs start with and the attributes the directory overwrites: [The flavor and the attributes of a lab in its directory](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes) |
+| `"@weights"` | `sre make-titles` | [The weight of a lab](#the-weight-of-a-lab) |
+| `"@engines"` | `sre make-titles` | The container engines of the labs that do not accept all of them, `{"nfs.py": ["kathara", "kathara-kvm"]}`: `container_engines` in [Module-level Attributes](#module-level-attributes) |
+| `"@languages"`, `"@save_restore"` | `sre make-titles` | [The details of a lab](#the-details-of-a-lab-its-languages-save-and-restore) |
+| `"@disable_local_run"` | `sre make-titles` | [A lab started from the web site only](#a-lab-started-from-the-web-site-only) |
+
+The options `sre make-titles` writes are computed from the labs and replaced at every run, those written by hand are kept as they are.
+
 ### The title of a directory
 
 A directory of the tree is shown by its name unless the `titles.json` of its **parent** gives it a title, under the name of the directory: a plain string, or a `{lang: text}` dict resolved in the language of the user like the title of a lab. The title of `/opt/sre/lab/s4` is thus the `"s4"` entry of `/opt/sre/lab/titles.json`:
@@ -3876,7 +3890,7 @@ ln -s ../sre/static_routing.py /opt/sre/lab/s4/static_routing.py
 sre make-titles /opt/sre/lab/s4          # then write the two options in /opt/sre/lab/s4/titles.json
 ```
 
-Two links to one lab file in one directory, each with its entry, give two variants of the lab. A link to a **directory lab** is another matter: the tree never walks a directory twice, so such a lab is listed under one of its two names only. For a variant of a directory lab, make a directory of its own holding links to its `srelab.py` and to its state directories (`mkdir s4/tp_ssh; ln -s ../../sre/tp_ssh/srelab.py ../../sre/tp_ssh/initial s4/tp_ssh/`). A lab started by its path (`sre start -p`, `--debug-project`) is named by the real path of its file: it gets the settings of the directory the file is in.
+Two links to one lab file in one directory, each with its entry, give two variants of the lab. A link to a **directory lab** does the same (`ln -s ../sre/tp_ssh s4/tp_ssh`): the lab is listed under each of its names, and the entry `tp_ssh` of `/opt/sre/lab/s4/titles.json` speaks of the one of `s4`. A lab started by its path (`sre start -p`, `--debug-project`) is named by the real path of its file: it gets the settings of the directory the file is in.
 
 **`"@flavors"`: the flavor a lab starts with.** The value of an entry is either the name of a preset of the `Flavor` class of the lab (`Flavor.fixed = Flavor(...)` in its file) or a table of field values, the fields left out keeping the defaults of the dataclass (`{}`: the default flavor). A lab with an entry starts with that flavor and **never asks its form**, whatever `flavor_form_at_startup` says, for a student in the GUI or on the web site as for a privileged caller. `allowed_by_user()` is not asked: like a preset, the entry is the choice of who wrote the file. `null` is no entry. What decides the flavor of a start, first match:
 

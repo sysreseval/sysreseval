@@ -309,10 +309,55 @@ the host, the users of `admin_uids` and the members of the groups of `admin_gids
 from a terminal (`sre-wrapper start <name>`): the *Open project* dialog lists no hidden lab. On the
 portal, the instructors find the hidden labs on the Open page once *Debug mode* is chosen.
 
-### Titles, order and groups: `titles.json`
+### The file of a directory: `titles.json`
 
-Without a `titles.json`, a lab is shown by its file name. The file of a directory gives a title to its
-labs and to its sub-directories, and sets their order:
+Without a `titles.json`, a lab is shown by its file name. The file of a directory is about the labs and
+the sub-directories it holds. Each of its keys is either:
+
+- **the name of a lab or of a sub-directory** (`"dhcp.py"`, `"s4"`), with its title, or `null` to show it
+  by its file name;
+- **a word starting with `@`**, which is an option. The two tables below list them all.
+
+**The words you write:**
+
+| Word | Value | What it does |
+|---|---|---|
+| `"@sort"` | `"name"`, `"title"` or `"manual"` | The order of the directory, and of the sub-directories that set none |
+| `"@subtitle…"` | a text, or one per language | A line of text above the labs that follow it, in a manual order |
+| `"@flavors"` | for a lab, the name of a preset or a table of field values | The variant the lab starts with: the students are no longer asked its form |
+| `"@attributes"` | for a lab, or for all with `"*"`, a table of attributes | Other rules than those of the lab file |
+
+**The words `sre make-titles` writes**, from what it reads in the labs. Never edit them: every run replaces
+them.
+
+| Word | Example of value | What it tells | Read in the lab |
+|---|---|---|---|
+| `"@weights"` | `{"dhcp.py": 45}` | How much a project of the lab loads a host of the web portal | `lab_weight`, else its machines |
+| `"@engines"` | `{"nfs.py": ["kathara", "kathara-kvm"]}` | The labs that do not run with every container engine: the portal starts them only on a host that allows one of the engines named | `container_engines` |
+| `"@languages"` | `{"dhcp.py": ["fr", "de", "en"]}` | The languages shown by the *Details* button of the list | its texts |
+| `"@save_restore"` | `{"dhcp.py": true}` | The labs whose projects can be saved, marked *save* by the same button | `allow_save_restore` |
+| `"@disable_local_run"` | `{"kubernetes.py": true}` | The labs started from the web site only, greyed in the list of a student at a workstation | `disable_local_run` |
+
+There is no need to start from an empty file:
+
+```bash
+sudo /opt/sre/sbin/sre make-titles -r -d /opt/sre/lab
+```
+
+writes one `titles.json` per directory, with the title each lab gives itself, and `null` for each
+sub-directory until you write its title. Run it again when labs are added or renamed, or when something of
+the second table changes in a lab: the words of the first table are kept as you wrote them. Add `-k` to
+also keep the titles of labs you changed by hand.
+
+Until you run it again, the list may be out of date about a lab, but nobody can start what the lab
+refuses: `sre start` reads the lab itself.
+
+A word starting with `@` that is in neither table is ignored without a message: check its spelling when an
+option does nothing.
+
+### Titles, order and groups
+
+Two labs in the order of the file, each under a line of text, with titles in two languages:
 
 ```json
 {
@@ -330,18 +375,6 @@ labs and to its sub-directories, and sets their order:
   order take this one: a single `"@sort"` at the top is enough for the whole tree.
 - A key starting with **`"@subtitle"`** is a line of text above the labs that follow it, in a manual
   order only. What comes after `@subtitle` is never shown, but must differ from one to the next.
-
-There is no need to start from an empty file:
-
-```bash
-sudo /opt/sre/sbin/sre make-titles -r -d /opt/sre/lab
-```
-
-writes one `titles.json` per directory, with the title each lab gives itself, and `null` for each
-sub-directory until you write its title. Run it again when labs are added or renamed: the order, the
-subtitles and the options written by hand are kept; add `-k` to also keep the titles of labs you
-changed by hand. It also computes what the list tells of each lab (`"@languages"`, `"@save_restore"`,
-`"@weights"`…): never edit those, every run replaces them.
 
 ### Other rules for the labs of a directory: `"@attributes"`
 
@@ -379,8 +412,21 @@ Four examples are in the source repository, under
 `lab/sre/_HIDDEN_same_labs_with_different_attributes/`: the shipped labs without hints, with points,
 with points and hints that cost, and with points and the first hint only, which costs too.
 
-The attributes that can be written there, with their values, are listed in
-[The attributes of a lab](#the-attributes-of-a-lab) below.
+**All the attributes that can be written there**, by the value they take:
+
+| Value in JSON | Attributes |
+|---|---|
+| `true` or `false` | `no_hints`, `hint_penalties_by_order`, `allow_self_grade`, `no_mark_on_self_grade`, `hide_potential_penalty_grades_in_self_grade`, `use_numerical_marks`, `display_marks_in_auto_evaluations`, `eval_before_exit`, `allow_user_states`, `flavor_form_at_startup`, `show_link_states`, `disable_local_run`, `export_kathara_project`, `export_schema_pdf` |
+| a whole number, 0 or more | `max_hint_level`, `delay_between_self_grade`, `max_self_grades_in_exam`, `eval_interval_without_exam_mode` |
+| a number above 0 | `maximum_mark` |
+| a list of texts | `archive_dirs` |
+| the cost of each level: `["20%", "35%"]`, `[0.5, 1]` or `{"self": ["10%"], "exo": [1, 2]}` | `hint_penalties` (`[]`: the hints are free) |
+| a number of seconds, or `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `hint_transfer_period` |
+| the path of a Python script, or `""` for none | `adjust_parameters` |
+
+Any other attribute is refused. What each one does, and its default value, is in
+[The attributes that can be changed in the three places](#the-attributes-that-can-be-changed-in-the-three-places)
+below.
 
 ### A text for a directory: `README.md`
 
