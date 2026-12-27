@@ -298,6 +298,39 @@ class TestDirectories:
         assert _read_titles(tmp_lab_dir / 's4' / 'titles.json')["deep"] is None
         assert _tree_of(tmp_lab_dir) == before
 
+    def test_a_directory_that_two_names_lead_to(self, tmp_lab_dir, tmp_path, capsys):
+        """A course links a directory of labs: `-r -d` meets that directory under both names.
+        Its one titles.json is the file a run on the directory alone writes, each parent lists
+        the name it has for it, and a second run changes no file."""
+        _write(tmp_lab_dir / 'sre' / 'routing' / 'ospf.py', 'title = "OSPF"\n')
+        _write(tmp_lab_dir / 'sre' / 'routing' / 'deep' / 'bgp.py', 'title = "BGP"\n')
+        _write(tmp_lab_dir / 'r405' / 'own.py', 'title = "Own"\n')
+        (tmp_lab_dir / 'r405' / 'this_week').symlink_to(Path('..') / 'sre' / 'routing')
+        alone = tmp_path / 'alone'
+        _write(alone / 'ospf.py', 'title = "OSPF"\n')
+        _write(alone / 'deep' / 'bgp.py', 'title = "BGP"\n')
+        action_make_titles(str(alone), output_file=None, recursive=True, directories=True)
+
+        action_make_titles(str(tmp_lab_dir), output_file=None, recursive=True, directories=True)
+        routing = tmp_lab_dir / 'sre' / 'routing'
+        assert (routing / 'titles.json').read_bytes() == (alone / 'titles.json').read_bytes()
+        assert (routing / 'deep' / 'titles.json').read_bytes() == (alone / 'deep' / 'titles.json').read_bytes()
+        assert _read_titles(routing / 'titles.json') == {"deep": None, "ospf.py": "OSPF"}
+        assert _read_titles(tmp_lab_dir / 'sre' / 'titles.json') == {"routing": None}
+        assert _read_titles(tmp_lab_dir / 'r405' / 'titles.json') == {"this_week": None, "own.py": "Own"}
+        assert _read_titles(tmp_lab_dir / 'titles.json') == {"r405": None, "sre": None}
+        assert [entry['name'] for entry in _tree_of(tmp_lab_dir)] == [
+            'r405', 'r405/this_week', 'r405/this_week/deep', 'r405/this_week/deep/bgp.py',
+            'r405/this_week/ospf.py', 'r405/own.py',
+            'sre', 'sre/routing', 'sre/routing/deep', 'sre/routing/deep/bgp.py', 'sre/routing/ospf.py']
+
+        files = sorted(tmp_lab_dir.rglob('titles.json'))
+        before = [f.read_bytes() for f in files]
+        capsys.readouterr()
+        action_make_titles(str(tmp_lab_dir), output_file=None, recursive=True, directories=True)
+        assert sorted(tmp_lab_dir.rglob('titles.json')) == files
+        assert [f.read_bytes() for f in files] == before
+
 
 class TestSubtitles:
     """The subtitles of the manual order ("@subtitle…" keys written among the entries) are

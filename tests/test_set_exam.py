@@ -257,6 +257,37 @@ class TestActionSetExam:
             action_set_exam()
 
 
+    @pytest.mark.parametrize('name', ['live/linked/paper.py', 'live/_EXAM_final/paper.py',
+                                      'live/shown', 'live/_EXAM_tp'])
+    def test_a_hidden_directory_with_a_listed_link_is_known_under_both_names(self, tmp_pub_dir, mock_sre_args,
+                                                                             monkeypatch, name):
+        """An exam names its lab as the students' list does, or by the hidden name: a directory
+        is in the full list under each name that leads to it."""
+        from SRE import params
+        from SRE.command.set_exam import action_set_exam
+        lab_dir = tmp_pub_dir / 'lab'
+        (lab_dir / 'live' / '_EXAM_final').mkdir(parents=True)
+        (lab_dir / 'live' / '_EXAM_final' / 'paper.py').touch()
+        (lab_dir / 'live' / 'linked').symlink_to('_EXAM_final')
+        (lab_dir / 'live' / '_EXAM_tp').mkdir()
+        (lab_dir / 'live' / '_EXAM_tp' / 'srelab.py').touch()
+        (lab_dir / 'live' / 'shown').symlink_to('_EXAM_tp')
+        monkeypatch.setattr(params, 'sre_pub_dir', str(tmp_pub_dir))
+        monkeypatch.setattr(params, 'lab_dir', str(lab_dir))
+
+        mock_sre_args.labs = [name]
+        mock_sre_args.start_after = '2026-06-01T09:00'
+        mock_sre_args.end_before = '2026-06-01T12:00'
+        mock_sre_args.eval_interval = None
+        mock_sre_args.duration = None
+        mock_sre_args.record_sessions = None
+        mock_sre_args.user = False
+        action_set_exam()
+
+        exam = json.loads((tmp_pub_dir / params.exam_json_name).read_text())
+        assert exam[params.exam_labs] == [[name, None]]
+
+
 # ---------------------------------------------------------------------------
 # action_set_exam: absolute path support
 # ---------------------------------------------------------------------------

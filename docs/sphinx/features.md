@@ -278,6 +278,10 @@ listed. Three things, all in the tree itself, decide what the students see of it
 Make your own directories beside `sre/`, not in it: `sre update` replaces that one, its `titles.json`
 included.
 
+A course directory holds links to the labs it uses, as `s4/` above, or a link to a whole directory of
+labs (`s4/routing -> ../sre/routing`): a lab is listed under each name that leads to it, with the
+titles and the rules of the directory it is named in.
+
 ### Hidden labs and directories
 
 A lab is left out of the list when its name, or the name of a directory above it, contains `_HIDDEN_`,
@@ -295,6 +299,10 @@ why the lab is hidden. The capitals and both underscores count: `ssh_EXAM_final.
 exam. At a workstation, `sre start` answers that the lab does not exist, in the words it has for a
 name that names nothing, so a name cannot be tested; `sre restore` answers the same to a save file of
 a hidden lab. The one project of a hidden lab a student gets is the one of an exam that names it.
+
+A link whose name is not hidden shows what it leads to: `s4/this_week -> _EXAM_final` puts the labs of
+the hidden directory in the list of the students, under `s4/this_week/`, until the link is removed.
+The hidden name stays refused to them; root, the instructors of the host and an exam use either name.
 
 Root starts and checks a hidden lab by its name (`sre start`, `sre check`). So do the instructors of
 the host, the users of `admin_uids` and the members of the groups of `admin_gids` in `params.py`,

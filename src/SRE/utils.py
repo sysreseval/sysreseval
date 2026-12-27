@@ -673,28 +673,55 @@ def _is_exam_only(name):
     return any(affix in name for affix in params.exam_only_affix)
 
 
+# The most directories one walk of a lab tree enters, its symbolic links followed.  A directory
+# is walked under each name that leads to it, so directories that link to each other multiply
+# the names: eight of them, each holding a link to the seven others, are 109 600 paths.  A tree
+# of courses has a few hundred directories: beyond this count the walk ends with a message
+# instead of running for minutes.
+MAX_LAB_DIRECTORIES = 100_000
+
+
 def _walk_lab_dirs(lab_dir_abs, *, include_exam_only_labs):
     """Yield ``(dirpath, subdirs, labs)`` for every directory under *lab_dir_abs* that is not a
     lab itself, top-down: *subdirs* the names of the sub-directories walked next (the exam-only
-    ones left out unless *include_exam_only_labs*; symbolic links to directories are followed,
-    the Debian package links the labs it ships into the lab directory, and a directory already
-    walked is never entered again: loops), *labs* the local names of its labs, ``"<name>.py"``
-    for a file lab, ``"<dirname>"`` for a directory holding ``srelab.py`` (not walked). The
-    order of the names is the one of the file system: the callers sort."""
-    seen = {os.path.realpath(lab_dir_abs)}
+    ones left out unless *include_exam_only_labs*), *labs* the local names of its labs,
+    ``"<name>.py"`` for a file lab, ``"<dirname>"`` for a directory holding ``srelab.py`` (not
+    walked). The order of the names is the one of the file system: the callers sort.
+
+    Symbolic links to directories are followed (the Debian package links the labs it ships into
+    the lab directory, a course links the directories it uses), and a directory is walked under
+    **each name that leads to it**: a hidden directory with a link that is not hidden beside it
+    is under both names in the full list and under the link's in the list of a student, whatever
+    the order of the file system.  The one link not followed leads back to the directory it is
+    in or to one above it on the path being walked: a loop.  More than ``MAX_LAB_DIRECTORIES``
+    directories walked end the command."""
+    # the real paths of the directories from the top down to each directory still to walk
+    above_of = {lab_dir_abs: (os.path.realpath(lab_dir_abs),)}
+    # the real path of each sub-directory met, by its place under the real path of its parent:
+    # a directory walked under many names is resolved once, not once per name
+    real_of = {}
+    walked = 0
     for dirpath, dirnames, filenames in os.walk(lab_dir_abs, followlinks=True):
+        walked += 1
+        if walked > MAX_LAB_DIRECTORIES:
+            error_quit(f"'{lab_dir_abs}' has more than {MAX_LAB_DIRECTORIES} directories once its symbolic "
+                       f"links are followed: look for directories that link to each other")
+        above = above_of.pop(dirpath)
         if not include_exam_only_labs:
             dirnames[:] = [d for d in dirnames if not _is_exam_only(d)]
         kept, labs = [], []
         for d in dirnames:
-            real = os.path.realpath(os.path.join(dirpath, d))
-            if real in seen:
-                continue
-            seen.add(real)
+            place = os.path.join(above[-1], d)
+            real = real_of.get(place)
+            if real is None:
+                real = real_of[place] = os.path.realpath(place)
+            if real in above:
+                continue                # a link back to this directory or to one above it
             if os.path.isfile(os.path.join(dirpath, d, params.srelab_py_name)):
                 labs.append(d)          # a directory lab: itself an entry, nothing below it
             else:
                 kept.append(d)
+                above_of[os.path.join(dirpath, d)] = above + (real,)
         dirnames[:] = kept
         for fname in filenames:
             if fname.endswith('.py') and fname != params.srelab_py_name:

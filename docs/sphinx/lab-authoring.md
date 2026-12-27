@@ -3656,9 +3656,15 @@ Everything a student can open comes from one tree, `/opt/sre/lab/` (`params.lab_
 
 The name of a lab is its path relative to the tree, with the `.py` of a file lab: it is what `sre start`, `sre set-exam --labs` and the web API take, and what the running lab name carries. The shipped labs live in `lab/sre/` (a symbolic link to `/usr/share/sysreseval/lab` on a Debian install: links to directories are followed); `sre update` replaces that directory and leaves the others alone.
 
+**Symbolic links.** A link to a lab file, to a directory lab or to a directory of labs is followed, and a lab is listed under **each name that leads to it**: a course directory holds links to the labs it uses (`s4/dhcp.py -> ../sre/dhcp.py`), or to a whole directory of them (`s4/routing -> ../sre/routing`), and the labs are in the list in both places. Each name is a lab of its own for `sre start` and for the `titles.json` of the directory it is named in; a project carries the name it was started under. The one link that is not followed leads back to the directory it is in or to a directory above it, which would never end.
+
+Directories that link to **each other** multiply the names, since every chain of links that does not come back is a path: eight directories that each link to the seven others are 109 600 of them. Beyond 100 000 directories walked, `sre list` and every command that looks a lab up by its name end with `'<directory>' has more than 100000 directories once its symbolic links are followed: look for directories that link to each other`. A tree of courses has a few hundred.
+
 ### Exam-only labs
 
 A lab whose name, or the name of any directory above it, contains `_EXAM_`, `_OLD_`, `_DRAFT_`, `_TESTS_` or `_HIDDEN_` (`params.exam_only_affix`) is left out of `sre list` and of both pickers, and the directory is not even walked. It stays usable by the privileged commands (`sre start s4/ssh_EXAM_final.py`, `sre check`), by the instructors of the host (`admin_uids` / `admin_gids`) and by `sre set-exam --labs`, which is how an exam lab stays invisible until the exam starts, and how a draft stays out of the students' sight: see [Exam-only labs](exam.md#exam-only-labs). A student does not start such a lab by its name either: `sre start` and `sre restore` answer them that the lab does not exist (*A hidden lab* in [CLI](cli.md)).
+
+A link whose name is not hidden, to a hidden lab or to a hidden directory, is listed: the students are given the lab under the name of the link (`s4/this_week -> _EXAM_final` lists `s4/this_week/paper.py`), and the hidden name stays refused to them. The full list, the one of the privileged callers, of the instructors of the host and of `sre set-exam --labs`, holds both names.
 
 ### Titles: `sre make-titles` and `titles.json`
 

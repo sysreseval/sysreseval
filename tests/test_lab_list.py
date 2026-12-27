@@ -596,8 +596,37 @@ class TestSubtitles:
                              "readme": {"": "# S4"}, "subtitle": "Year 2"}
 
 
+@pytest.fixture(params=[False, True], ids=['names in order', 'names in reverse order'])
+def any_order(request, monkeypatch):
+    """The names of a directory come in the order of the file system, which no rule fixes: each
+    test is run with the sub-directories of every directory given by name, then backwards.
+    (``os.walk`` is the one of every module: the stand-in walks the same tree for all.)"""
+    real_walk = os.walk
+
+    def walk(top, **kwargs):
+        for dirpath, dirnames, filenames in real_walk(top, **kwargs):
+            dirnames.sort(reverse=request.param)
+            yield dirpath, dirnames, filenames
+
+    monkeypatch.setattr(utils.os, 'walk', walk)
+
+
+def _mesh(tmp_lab_dir, count):
+    """*count* directories ``d1`` ... of the lab directory, each with a lab ``x.py`` and a link to
+    each of the others: every order of every choice of them is a path."""
+    names = [f'd{i}' for i in range(1, count + 1)]
+    for name in names:
+        _touch(tmp_lab_dir, f'{name}/x.py')
+        for other in names:
+            if other != name:
+                (tmp_lab_dir / name / f'to_{other}').symlink_to(os.path.join('..', other))
+
+
 class TestSymbolicLinks:
-    """The Debian package links its labs into the lab directory: /var/lib/sre/lab/sre."""
+    """Links to directories are followed (the Debian package links its labs into the lab
+    directory, /var/lib/sre/lab/sre; a course links the directories it uses), and a directory is
+    listed under each name that leads to it.  The one link not followed leads back to the
+    directory it is in or to one above it."""
 
     def test_symlinked_subdirectory_is_walked(self, tmp_lab_dir, tmp_path):
         shipped = tmp_path / 'shipped' / 'sre'
@@ -610,11 +639,166 @@ class TestSymbolicLinks:
         (tmp_lab_dir / 'site' / 'own.py').touch()
         assert get_lab_list() == ['site/own.py', 'sre/dhcp.py', 'sre/tp']
 
+    # --- a directory that two names lead to ---------------------------------------------------
+
+    def test_a_hidden_directory_and_a_link_to_it_that_is_not_hidden(self, tmp_lab_dir, any_order):
+        """The list of a student has the labs under the name of the link, and the full list has
+        them under both names: whoever starts hidden labs knows every name a student is given."""
+        _touch(tmp_lab_dir, 'live/_EXAM_final/paper.py', 'live/open.py')
+        (tmp_lab_dir / 'live' / 'linked').symlink_to('_EXAM_final')
+        assert get_lab_list() == ['live/linked/paper.py', 'live/open.py']
+        assert get_lab_list(include_exam_only_labs=True) == [
+            'live/_EXAM_final/paper.py', 'live/linked/paper.py', 'live/open.py']
+
+    def test_a_hidden_directory_lab_and_a_link_to_it_that_is_not_hidden(self, tmp_lab_dir, any_order):
+        _touch(tmp_lab_dir, 'live/_EXAM_final/srelab.py')
+        (tmp_lab_dir / 'live' / 'linked').symlink_to('_EXAM_final')
+        assert get_lab_list() == ['live/linked']
+        assert get_lab_list(include_exam_only_labs=True) == ['live/_EXAM_final', 'live/linked']
+
+    def test_the_full_list_holds_every_name_of_the_list_of_a_student(self, tmp_lab_dir, any_order):
+        _touch(tmp_lab_dir, 'a/_HIDDEN_x/one.py', 'a/_HIDDEN_x/deep/two.py', 'b/_OLD_tp/srelab.py', 'c/three.py')
+        (tmp_lab_dir / 'a' / 'shown').symlink_to('_HIDDEN_x')
+        (tmp_lab_dir / 'c' / 'tp').symlink_to(os.path.join('..', 'b', '_OLD_tp'))
+        (tmp_lab_dir / 'c' / 'more').symlink_to(os.path.join('..', 'a', '_HIDDEN_x', 'deep'))
+        students = get_lab_list()
+        assert students == ['a/shown/deep/two.py', 'a/shown/one.py', 'c/more/two.py', 'c/three.py', 'c/tp']
+        assert set(students) < set(get_lab_list(include_exam_only_labs=True))
+
+    def test_two_names_that_are_not_hidden(self, tmp_lab_dir, any_order):
+        """A course that links a whole directory of labs: the labs are listed in both places."""
+        _touch(tmp_lab_dir, 'sre/routing/ospf.py', 'sre/routing/deep/bgp.py', 'r405/own.py')
+        (tmp_lab_dir / 'r405' / 'routing').symlink_to(os.path.join('..', 'sre', 'routing'))
+        assert get_lab_list() == ['r405/own.py', 'r405/routing/deep/bgp.py', 'r405/routing/ospf.py',
+                                  'sre/routing/deep/bgp.py', 'sre/routing/ospf.py']
+
+    def test_a_directory_lab_linked_from_a_course(self, tmp_lab_dir, any_order):
+        _touch(tmp_lab_dir, 'sre/tp_ssh/srelab.py', 'sre/dns1.py')
+        (tmp_lab_dir / 's3' / 'r306').mkdir(parents=True)
+        (tmp_lab_dir / 's3' / 'r306' / 'tp_ssh').symlink_to(os.path.join('..', '..', 'sre', 'tp_ssh'))
+        (tmp_lab_dir / 's3' / 'r306' / 'dns1.py').symlink_to(os.path.join('..', '..', 'sre', 'dns1.py'))
+        assert get_lab_list() == ['s3/r306/dns1.py', 's3/r306/tp_ssh', 'sre/dns1.py', 'sre/tp_ssh']
+
+    def test_three_names_in_one_directory(self, tmp_lab_dir, any_order):
+        _touch(tmp_lab_dir, 'x/real/a.py')
+        (tmp_lab_dir / 'x' / 'one').symlink_to('real')
+        (tmp_lab_dir / 'x' / 'two').symlink_to('one')
+        assert get_lab_list() == ['x/one/a.py', 'x/real/a.py', 'x/two/a.py']
+
+    def test_directories_of_one_name_are_not_one_directory(self, tmp_lab_dir, any_order):
+        """What tells a directory is where it really is, never its name: ``a/a/a`` is three
+        directories, the ``a`` of ``b`` a fourth, and the ``a`` of ``c`` a link to that one."""
+        _touch(tmp_lab_dir, 'a/a/a/x.py', 'b/a/y.py', 'b/b/z.py')
+        (tmp_lab_dir / 'c').mkdir()
+        (tmp_lab_dir / 'c' / 'a').symlink_to(os.path.join('..', 'b', 'a'))
+        assert get_lab_list() == ['a/a/a/x.py', 'b/a/y.py', 'b/b/z.py', 'c/a/y.py']
+
+    def test_the_tree_has_a_directory_entry_per_name(self, tmp_lab_dir, any_order):
+        """`sre list --with-titles`: each name is a directory of the tree, with the labs and the
+        titles of the one directory it leads to."""
+        _touch(tmp_lab_dir, 'live/_EXAM_final/paper.py', 'live/_EXAM_final/more/b.py')
+        _titles(tmp_lab_dir, 'live/_EXAM_final', {'paper.py': 'The paper', 'more': 'More'})
+        _titles(tmp_lab_dir, 'live', {'linked': 'This week', '_EXAM_final': 'The exam'})
+        (tmp_lab_dir / 'live' / 'linked').symlink_to('_EXAM_final')
+
+        def shown(**kwargs):
+            return [(e['kind'], e['name'], e['title']) for e in get_lab_list_with_titles(**kwargs)]
+
+        under_the_link = [('dir', 'live/linked', 'This week'), ('dir', 'live/linked/more', 'More'),
+                          ('lab', 'live/linked/more/b.py', None), ('lab', 'live/linked/paper.py', 'The paper')]
+        assert shown() == [('dir', 'live', None)] + under_the_link
+        assert shown(include_exam_only_labs=True) == [
+            ('dir', 'live', None), ('dir', 'live/_EXAM_final', 'The exam'), ('dir', 'live/_EXAM_final/more', 'More'),
+            ('lab', 'live/_EXAM_final/more/b.py', None), ('lab', 'live/_EXAM_final/paper.py', 'The paper'),
+        ] + under_the_link
+        root = str(tmp_lab_dir)
+        tree = utils._lab_tree(root, include_exam_only_labs=True)
+        assert {os.path.relpath(dirpath, root): (sorted(subdirs), sorted(labs))
+                for dirpath, (subdirs, labs) in tree.items()} == {
+            '.': (['live'], []), 'live': (['_EXAM_final', 'linked'], []),
+            'live/_EXAM_final': (['more'], ['paper.py']), 'live/_EXAM_final/more': ([], ['b.py']),
+            'live/linked': (['more'], ['paper.py']), 'live/linked/more': ([], ['b.py'])}
+
+    # --- loops ----------------------------------------------------------------------------------
+
     def test_symlink_loop_ends(self, tmp_lab_dir):
         (tmp_lab_dir / 'a').mkdir()
         (tmp_lab_dir / 'a' / 'x.py').touch()
         (tmp_lab_dir / 'a' / 'loop').symlink_to(tmp_lab_dir)
         assert get_lab_list() == ['a/x.py']
+
+    @pytest.mark.parametrize('target', ['.', '..', os.path.join('..', '..'), os.path.join('..', '..', '..')],
+                             ids=['itself', 'its parent', 'two levels up', 'the lab directory'])
+    def test_a_link_back_to_a_directory_above_is_not_followed(self, tmp_lab_dir, any_order, target):
+        _touch(tmp_lab_dir, 'top.py', 'a/x.py', 'a/b/y.py', 'a/b/c/z.py')
+        (tmp_lab_dir / 'a' / 'b' / 'c' / 'back').symlink_to(target)
+        assert get_lab_list() == ['a/b/c/z.py', 'a/b/y.py', 'a/x.py', 'top.py']
+
+    def test_a_lab_directory_that_is_itself_reached_by_a_link(self, tmp_lab_dir, tmp_path, monkeypatch):
+        """The loop is told by the real directories, the one the walk starts from too."""
+        _touch(tmp_lab_dir, 'top.py', 'a/x.py')
+        (tmp_lab_dir / 'a' / 'loop').symlink_to(tmp_lab_dir)
+        (tmp_path / 'the_labs').symlink_to(tmp_lab_dir)
+        monkeypatch.setattr(params, 'lab_dir', str(tmp_path / 'the_labs'))
+        assert get_lab_list() == ['a/x.py', 'top.py']
+
+    def test_two_directories_that_link_to_each_other(self, tmp_lab_dir, any_order):
+        """Each is listed under its own name and under the link of the other, and the walk stops
+        where it would come back to a directory it is in."""
+        _touch(tmp_lab_dir, 'a/x.py', 'b/y.py')
+        (tmp_lab_dir / 'a' / 'to_b').symlink_to(os.path.join('..', 'b'))
+        (tmp_lab_dir / 'b' / 'to_a').symlink_to(os.path.join('..', 'a'))
+        assert get_lab_list() == ['a/to_b/y.py', 'a/x.py', 'b/to_a/x.py', 'b/y.py']
+
+    def test_a_link_to_the_directory_lab_it_is_in_is_no_lab(self, tmp_lab_dir):
+        """`sre make-titles` of a directory that is itself a lab: the link back is a loop, not a
+        second lab."""
+        _touch(tmp_lab_dir, 'tp/srelab.py', 'tp/tool.py')
+        (tmp_lab_dir / 'tp' / 'again').symlink_to('.')
+        assert list(utils._iter_labs(str(tmp_lab_dir / 'tp'), include_exam_only_labs=True)) == [
+            (str(tmp_lab_dir / 'tp'), 'tool.py')]
+
+    # --- directories that link to each other so much that the names multiply -----------------
+
+    def test_the_most_directories_a_walk_enters(self):
+        assert utils.MAX_LAB_DIRECTORIES == 100_000
+
+    def test_a_tree_of_that_many_directories_is_listed(self, tmp_lab_dir, monkeypatch):
+        """Four directories that all link to each other: 4 + 12 + 24 + 24 paths, and the lab
+        directory itself."""
+        _mesh(tmp_lab_dir, 4)
+        monkeypatch.setattr(utils, 'MAX_LAB_DIRECTORIES', 65)
+        labs = get_lab_list()
+        assert len(labs) == 64 and len(set(labs)) == 64
+        assert 'd1/to_d2/to_d3/to_d4/x.py' in labs and 'd4/x.py' in labs
+
+    def test_one_more_directory_ends_the_command(self, tmp_lab_dir, monkeypatch, capsys):
+        _mesh(tmp_lab_dir, 4)
+        monkeypatch.setattr(utils, 'MAX_LAB_DIRECTORIES', 64)
+        with pytest.raises(SystemExit) as e:
+            get_lab_list()
+        assert e.value.code == 1
+        assert capsys.readouterr().err == (
+            f"sre: '{tmp_lab_dir}' has more than 64 directories once its symbolic links are followed: "
+            f"look for directories that link to each other\n")
+
+    def test_the_tree_with_titles_ends_the_same_way(self, tmp_lab_dir, monkeypatch, capsys):
+        _mesh(tmp_lab_dir, 4)
+        monkeypatch.setattr(utils, 'MAX_LAB_DIRECTORIES', 10)
+        with pytest.raises(SystemExit) as e:
+            get_lab_list_with_titles(include_exam_only_labs=True)
+        assert e.value.code == 1
+        assert 'has more than 10 directories' in capsys.readouterr().err
+
+    def test_plain_directories_count_too(self, tmp_lab_dir, monkeypatch):
+        """The count is the one of the directories walked, with or without links: the lab
+        directory and two below it are three."""
+        _touch(tmp_lab_dir, 'a/x.py', 'b/y.py')
+        monkeypatch.setattr(utils, 'MAX_LAB_DIRECTORIES', 3)
+        assert get_lab_list() == ['a/x.py', 'b/y.py']
+        monkeypatch.setattr(utils, 'MAX_LAB_DIRECTORIES', 2)
+        with pytest.raises(SystemExit):
+            get_lab_list()
 
 
 class TestActionList:

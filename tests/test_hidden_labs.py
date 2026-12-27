@@ -188,6 +188,32 @@ class TestStart:
         start(mock_sre_args, 'x/offered/lab.py')
         assert [lab_name_of(rln) for rln in projects()] == ['x/offered/lab.py']
 
+    @pytest.mark.parametrize('caller', [as_root, as_an_instructor, as_the_web_agent])
+    @pytest.mark.parametrize('name', ['x/offered/lab.py', A_HIDDEN_LAB])
+    def test_who_starts_hidden_labs_starts_it_under_both_names(self, lab, mock_sre_args, monkeypatch, tmp_lab_dir,
+                                                               caller, name):
+        """A hidden directory with a listed link beside it is in the full list under both names,
+        whichever the file system gives first: nobody is told that a lab of the list of a
+        student does not exist."""
+        lab(A_HIDDEN_LAB)
+        (tmp_lab_dir / 'x' / 'offered').symlink_to('_HIDDEN_y')
+        assert 'x/offered/lab.py' in utils.get_lab_list()
+        caller(mock_sre_args, monkeypatch)
+        start(mock_sre_args, name)
+        assert [lab_name_of(rln) for rln in projects()] == [name]
+
+    @pytest.mark.parametrize('name', ['x/offered', 'x/_HIDDEN_y'])
+    def test_a_hidden_directory_lab_with_a_listed_link(self, lab, mock_sre_args, monkeypatch, capsys, tmp_lab_dir,
+                                                       name):
+        lab('x/_HIDDEN_y')
+        (tmp_lab_dir / 'x' / 'offered').symlink_to('_HIDDEN_y')
+        assert utils.get_lab_list() == ['x/offered']
+        as_a_student(mock_sre_args, monkeypatch)
+        assert ended(lambda: start(mock_sre_args, 'x/_HIDDEN_y'), capsys) == does_not_exist('x/_HIDDEN_y')
+        as_root(mock_sre_args, monkeypatch)
+        start(mock_sre_args, name)
+        assert [lab_name_of(rln) for rln in projects()] == [name]
+
     def test_the_labs_of_an_exam_are_started(self, lab, mock_sre_args, monkeypatch):
         """``sre pre-start-exam``, which the GUI runs for the student: the labs of an exam are
         hidden ones, and whoever set the exam chose them."""
