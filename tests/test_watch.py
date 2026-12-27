@@ -1233,6 +1233,74 @@ class TestDashboardFrame:
 
 
 # ---------------------------------------------------------------------------
+# When the directories are read
+# ---------------------------------------------------------------------------
+
+class _ClockOfTheHost:
+    """Stands for the `time` module in `watch` alone (the module itself is everybody's): a host
+    up for *uptime* seconds, where the pauses of the dashboard last *pauses* seconds one after
+    the other; the pause after the last one is the Ctrl-C that ends the command."""
+
+    def __init__(self, uptime: float, pauses=()):
+        self.now, self.pauses = uptime, list(pauses)
+
+    def monotonic(self) -> float:
+        return self.now
+
+    def sleep(self, _seconds):
+        if not self.pauses:
+            raise KeyboardInterrupt
+        self.now += self.pauses.pop(0)
+
+
+class TestWhenTheDirectoriesAreRead:
+    """`sre watch` reads its directories before its first frame, then once per interval.
+    `time.monotonic()` counts from the boot of the host: a dashboard that took 0 for "never
+    read" read nothing on a host up for less than its interval, and showed "waiting for
+    archives…" until then (seen as four tests that failed on a machine restarted 40 minutes
+    before, their interval being an hour)."""
+
+    @pytest.fixture
+    def run_watch(self, tmp_path, monkeypatch, capsys):
+        """`sre watch --interval N` without a terminal, on a directory with one archive, with
+        the clock given: what it printed, and the time of the clock at each reading."""
+        rln = _rln(start_ts='20260516100000')
+        _write_archive(tmp_path / _archive_name(rln, '20260516101000'), hostname='host1', login='alice',
+                       running_lab_name=rln, grade=7.0)
+        monkeypatch.setattr(watch.sys, 'stdin', types.SimpleNamespace(isatty=lambda: False))
+
+        def run(clock: _ClockOfTheHost, interval: int) -> tuple:
+            read_at, scan = [], watch._scan
+
+            def noted(dirs):
+                read_at.append(clock.now)
+                return scan(dirs)
+            monkeypatch.setattr(watch, 'time', clock)
+            monkeypatch.setattr(watch, '_scan', noted)
+            args = params.SRE.args
+            args.dirs, args.timeout, args.interval = [str(tmp_path)], 90, interval
+            args.hostname_filter, args.starting_time = '', ''
+            args.only_last_instances = args.bonus_in_prefix = False
+            watch.action_watch()
+            return capsys.readouterr().out, read_at
+        return run
+
+    @pytest.mark.parametrize('uptime, interval', [(30.0, 3600), (0.0, 1), (0.5, 1), (7200.0, 3600)])
+    def test_before_the_first_frame_whatever_the_clock_says(self, run_watch, uptime, interval):
+        """Also on a host that has just started: up for less than the interval."""
+        out, read_at = run_watch(_ClockOfTheHost(uptime), interval)
+        assert read_at == [uptime]
+        assert _row_hostnames(out) == ['host1'] and '7/10' in out
+        assert 'waiting for archives' not in out
+
+    def test_then_once_per_interval(self, run_watch):
+        """Not before the interval has passed since the last reading, and as soon as it has."""
+        out, read_at = run_watch(_ClockOfTheHost(30.0, pauses=[1.0, 3598.0, 1.0, 10.0, 3590.0]), 3600)
+        assert read_at == [30.0, 3630.0, 7230.0]
+        assert _row_hostnames(out.split('\033[2J\033[H')[-1]) == ['host1']
+
+
+# ---------------------------------------------------------------------------
 # The grades screen of one evaluation
 # ---------------------------------------------------------------------------
 

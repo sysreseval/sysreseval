@@ -1296,7 +1296,10 @@ def action_watch():
     visible_alerts: list[tuple] = []
     best: dict[tuple, Record] = {}
     read_errors: list[str] = []
-    last_scan: float = 0.0
+    # No scan yet: the first one is made whatever the clock says.  time.monotonic() counts from
+    # the boot of the host, so 0.0 here meant "scanned at the boot", and a dashboard started on
+    # a host up for less than its interval read nothing until then.
+    last_scan: float = -math.inf
     needs_render = True
 
     def do_render():

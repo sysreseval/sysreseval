@@ -809,8 +809,15 @@ class TestThePublishedPorts:
         monkeypatch.setattr(kathara_kvm_engine, '_port_is_free', lambda protocol, number: (protocol, number) not in taken)
 
         def write(*entries):
-            status.write_text(json.dumps({'ports': [{'protocol': p, 'port': n, 'lab_hash': h, 'error': e}
-                                                    for p, n, h, e in entries]}))
+            # As the relay writes it (`write_status` of kvm_relay.py): a file of its own, then a
+            # rename, so that who reads never finds half a file.  A plain `write_text` empties
+            # the file first: written by a timer thread, the engine could read it empty, take
+            # that for "no relay" and return, and the next write of the test then crossed the
+            # late one of the thread (a second wait that returned at once, now and then).
+            temporary = status.with_name(f'{status.name}.{threading.get_ident()}.tmp')
+            temporary.write_text(json.dumps({'ports': [{'protocol': p, 'port': n, 'lab_hash': h, 'error': e}
+                                                       for p, n, h, e in entries]}))
+            os.replace(temporary, status)
         return SimpleNamespace(status=status, write=write, taken=taken)
 
     @staticmethod
