@@ -3,9 +3,10 @@ and of the bridge / STP lab (``lab/sre/bridge.py``).
 
 Grade side (the HTTP / UDP echo server both labs install is in ``lib/server_echo_helpers.py``):
 wrappers around one command each (``ip -j -d link``, ``ip -j -4 addr``, ``bridge -j fdb``,
-``nft list ruleset``, ``iptables -t mangle -S``, ``/proc/sys``) and the pure parsers
+``bridge -j vlan``, ``nft list ruleset``, ``iptables -t mangle -S``, ``/proc/sys``) and the pure parsers
 they rely on: VLAN sub-interfaces, bridges, their ports and their STP state from the JSON of
 ``ip -d link`` (:func:`bridge_info`), the forwarding database of a bridge (:func:`parse_fdb_json`),
+the VLANs of the ports of a VLAN-aware bridge (:func:`parse_bridge_vlan_json`),
 the rules of the nftables *bridge* family (:func:`parse_bridge_rules`: filtering by MAC or IP
 address, :func:`drop_rules_for`; the rules that divert a frame to the IP stack, ``meta pkttype
 set host`` + ``ether daddr set <bridge MAC>`` or ``meta broute set 1`` of newer nftables,
@@ -33,6 +34,8 @@ from openvpn import get_ip_addresses_json, interface_of_address, parse_ip_addr_j
 from pmtu import ip_link_json_cmd, parse_ip_links_json  # noqa: F401
 
 MANGLE_RULES_CMD = "iptables -t mangle -S 2>/dev/null"
+BRIDGE_VLAN_CMD = "bridge -j vlan show"
+MAX_VLAN_ID = 4094
 
 _IIF_RE = re.compile(r'\biif(?:name)?\s+"?([^\s"]+)"?')
 _OIF_RE = re.compile(r'\boif(?:name)?\s+"?([^\s"]+)"?')
@@ -432,6 +435,71 @@ def get_fdb(grade: Grade0, machine_name: str, bridge: str, step: int = 1) -> Lis
     failure)."""
     out, code = grade.test(machine_name, fdb_cmd(bridge), step=step, allow_error=True)
     return parse_fdb_json(out) if code == 0 else []
+
+
+# ---------------------------------------------------------------------------
+# bridge vlan: the VLANs of a VLAN-aware bridge
+# ---------------------------------------------------------------------------
+
+
+def vlan_filtering(links: List[Dict[str, Any]], bridge: str) -> Optional[bool]:
+    """Whether *bridge* handles the VLANs itself (``ip link add br0 type bridge vlan_filtering 1``),
+    from an ``ip -j -d link`` output; ``None`` when it does not exist or is not a bridge.
+
+    To be read beside :func:`get_bridge_vlans`: ``bridge vlan show`` lists the ports of every bridge
+    (VLAN 1, PVID, untagged by default), and keeps the VLANs of a bridge whose filtering is off,
+    which then ignores them."""
+    linkinfo = (links_by_name(links).get(bridge) or {}).get('linkinfo') or {}
+    if linkinfo.get('info_kind') != 'bridge':
+        return None
+    return _int_or_none((linkinfo.get('info_data') or {}).get('vlan_filtering')) == 1
+
+
+def parse_bridge_vlan_json(output: str) -> Dict[str, Dict[int, Dict[str, bool]]]:
+    """The VLANs of the ports of the bridges, from a ``bridge -j vlan show`` output:
+    ``{'eth0': {1: {'pvid': True, 'untagged': True}, 111: {'pvid': False, 'untagged': False}}}``.
+
+    ``pvid``: the untagged frames received on the port go into this VLAN; ``untagged``: the frames of
+    this VLAN leave the port without a tag.  A bridge is listed under its own name with the VLANs its
+    machine is in (``bridge vlan add dev br0 vid 111 self``).  A range (``vlanEnd``) is given VLAN
+    by VLAN.  ``{}`` when there is no bridge (``[]``) or when the output is invalid."""
+    try:
+        entries = json.loads(output or '[]')
+    except ValueError:
+        return {}
+    if not isinstance(entries, list):
+        return {}
+    result: Dict[str, Dict[int, Dict[str, bool]]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or not entry.get('ifname'):
+            continue
+        vlans = result.setdefault(str(entry['ifname']), {})
+        for vlan in entry.get('vlans') or []:
+            first = _int_or_none(vlan.get('vlan')) if isinstance(vlan, dict) else None
+            if first is None:
+                continue
+            last = _int_or_none(vlan.get('vlanEnd'))
+            flags = vlan.get('flags') or []
+            for vid in range(first, min(last or first, MAX_VLAN_ID) + 1):
+                vlans[vid] = {'pvid': 'PVID' in flags, 'untagged': 'Egress Untagged' in flags}
+    return result
+
+
+def get_bridge_vlans(grade: Grade0, machine_name: str, step: int = 1) -> Dict[str, Dict[int, Dict[str, bool]]]:
+    """:func:`parse_bridge_vlan_json` of ``bridge -j vlan show`` on *machine_name* (``{}`` on failure)."""
+    out, code = grade.test(machine_name, BRIDGE_VLAN_CMD, step=step, allow_error=True)
+    return parse_bridge_vlan_json(out) if code == 0 else {}
+
+
+def is_access_port(vlans: Dict[str, Dict[int, Dict[str, bool]]], ifname: str, vid: int) -> bool:
+    """True iff *ifname* is an access port of the VLAN *vid*: a member of this VLAN alone, which gets
+    the untagged frames of the port (PVID) and leaves it untagged."""
+    return vlans.get(ifname) == {vid: {'pvid': True, 'untagged': True}}
+
+
+def is_tagged_port(vlans: Dict[str, Dict[int, Dict[str, bool]]], ifname: str, vid: int) -> bool:
+    """True iff the VLAN *vid* goes through *ifname* with its tag (a trunk port for this VLAN)."""
+    return (vlans.get(ifname) or {}).get(vid) == {'pvid': False, 'untagged': False}
 
 
 # ---------------------------------------------------------------------------

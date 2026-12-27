@@ -1,6 +1,7 @@
 """VLAN lab (TP7 VLAN of the R306 course, converted from the Marionnet handout): 802.1Q
 sub-interfaces, Linux bridges extending a VLAN to untagged ports, a router on a stick between
-the two VLANs, source NAT, a new machine plugged on a free port of the managed switch, a brouter
+the two VLANs, source NAT, a new machine plugged on a free port of the managed switch, a single
+VLAN-aware bridge configured with ``bridge vlan`` on a third bridge machine, a brouter
 (the nftables bridge family diverting some frames to the IP stack) and its effect on the TTL.
 
 Topology (the figure of the handout)::
@@ -15,12 +16,19 @@ Topology (the figure of the handout)::
                                                   |        eth1  eth2      |
                                                  m5                        m6
 
-`trunk` is a managed switch: the ports of `b1`, `b2`, `router` and `router2` are trunks carrying
-VLAN 111 (odd machines) and VLAN 222 (even machines) tagged, the untagged frames stay in the
-default VLAN of the switch (the `trunk` network); `m7` is plugged on a free port in the default
+                                          m7 -- eth1 b3 eth2 -- m8        (b3 eth0 and m9 eth0
+                                                   | eth0                  are on switch trunk)
+
+`trunk` is a managed switch: the ports of `b1`, `b2`, `b3`, `router` and `router2` are trunks
+carrying VLAN 111 (odd machines) and VLAN 222 (even machines) tagged, the untagged frames stay in
+the default VLAN of the switch (the `trunk` network); `m9` is plugged on a free port in the default
 VLAN.  The odd machines m1, m3, m5 share the `odd` network, the even ones m2, m4, m6 the `even`
 network; the bridges `brodd` / `breven` of b1 and b2 (`brimpair` / `brpair` of the handout)
-extend the two VLANs to them.  Every machine runs an HTTP echo server on ports 80 and 8080
+extend the two VLANs to them, one sub-interface and one bridge per VLAN.  `b3` does the same for m7
+and m8 the other way: one bridge `br0` with ``vlan_filtering 1``, the VLANs of its ports set with
+``bridge vlan`` (questions 8 and 9).  Each method is asked, and graded, on its own machines: a
+bridge of b1 / b2 with ``vlan_filtering`` or a VLAN sub-interface on eth0 of b3 loses the points.
+Every machine runs an HTTP echo server on ports 80 and 8080
 (`lib/server_echo.py`: the page shows the client address the server sees and the TTL of its SYN),
 which the students and the grader use to tell which router a request went through.
 
@@ -52,8 +60,9 @@ from state_helpers import create_hosts_file
 from switch import get_switch_ports
 from server_echo_helpers import get_http_echo, install_echo_server
 from bridging import (
-    addresses_of, bridge_ports, broute_rules_for, get_ip_addresses_json, get_ip_links, get_mangle_rules,
-    get_sysctl_int, interface_of_address, parse_broute_rules, ttl_rules, vlan_links,
+    addresses_of, bridge_ports, broute_rules_for, get_bridge_vlans, get_ip_addresses_json, get_ip_links,
+    get_mangle_rules, get_sysctl_int, interface_of_address, is_access_port, is_tagged_port, link_up,
+    parse_broute_rules, ttl_rules, vlan_filtering, vlan_links,
 )
 
 default_language = 'fr'
@@ -78,38 +87,45 @@ VLAN_EVEN = 222
 HTTP_PORTS = (80, 8080)
 DOMAIN = "lab"
 DEFAULT_TTL = 64
-TTL_M5 = 90          # question 9c: the default TTL set on m5
+TTL_M5 = 90          # question 11c: the default TTL set on m5
+B3_BRIDGE = "br0"    # questions 8 and 9: the VLAN-aware bridge of b3
 BROUTER_TABLE = "brouter"
 BROUTER_CHAIN = "prerouting"
 
 #: the networks of the handout (flavor "fixed"); the host parts below are used in both flavors
 FIXED_NETWORKS = {'odd': IPv4Network("192.168.11.0/24"), 'even': IPv4Network("192.168.22.0/24"),
                   'trunk': IPv4Network("10.10.10.0/24"), 'ext': IPv4Network("172.17.1.0/24")}
-HOST_PARTS = {'m1': 1, 'm2': 2, 'm3': 3, 'm4': 4, 'm5': 5, 'm6': 6, 'm7': 7, 'b1': 101, 'b2': 102,
+HOST_PARTS = {'m1': 1, 'm2': 2, 'm3': 3, 'm4': 4, 'm5': 5, 'm6': 6, 'm7': 7, 'm8': 8, 'm9': 9,
+              'b1': 101, 'b2': 102, 'b3': 103,
               'router': 254, 'router2': 200, 'ext1': 51, 'ext2': 52}
 #: (machine, network) pairs that get an address: ips.<m> for a machine with one address,
-#: ips.<m>_<net> otherwise (b1_odd / b2_odd are the addresses of the bridges brodd, question 2/4)
+#: ips.<m>_<net> otherwise (b1_odd / b2_odd are the addresses of the bridges brodd, question 2/4;
+#: b3_trunk / b3_odd those of br0 and br0.111, question 9)
 ADDRESSED = [('m1', 'odd'), ('m2', 'even'), ('m3', 'odd'), ('m4', 'even'), ('m5', 'odd'), ('m6', 'even'),
-             ('m7', 'odd'), ('ext1', 'ext'), ('ext2', 'ext'),
-             ('b1', 'trunk'), ('b1', 'odd'), ('b2', 'trunk'), ('b2', 'odd'),
+             ('m7', 'odd'), ('m8', 'even'), ('m9', 'odd'), ('ext1', 'ext'), ('ext2', 'ext'),
+             ('b1', 'trunk'), ('b1', 'odd'), ('b2', 'trunk'), ('b2', 'odd'), ('b3', 'trunk'), ('b3', 'odd'),
              ('router', 'ext'), ('router', 'trunk'), ('router', 'odd'), ('router', 'even'),
              ('router2', 'ext'), ('router2', 'trunk'), ('router2', 'odd'), ('router2', 'even')]
-SINGLE_HOMED = ('m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'ext1', 'ext2')
-ODD_MACHINES = ('m1', 'm3', 'm5')
-EVEN_MACHINES = ('m2', 'm4', 'm6')
+SINGLE_HOMED = ('m1', 'm2', 'm3', 'm4', 'm5', 'm6', 'm7', 'm8', 'm9', 'ext1', 'ext2')
+# configured by initial with their gateway (m9 is left to the students)
+ODD_MACHINES = ('m1', 'm3', 'm5', 'm7')
+EVEN_MACHINES = ('m2', 'm4', 'm6', 'm8')
 # A form answer picked from a short list is graded for the instructor only: shown in a
 # self-evaluation, its grade would let a student try every choice. Typed answers count in both.
 CHOICE_SCOPE = params.EXO_EVAL_SCOPE
 
 _TOPOLOGY = {
     'ext': {'router': 0, 'router2': 0, 'ext1': 0, 'ext2': 0},
-    'trunk': {'router': 1, 'router2': 1, 'b1': 0, 'b2': 0, 'm7': 0},
+    'trunk': {'router': 1, 'router2': 1, 'b1': 0, 'b2': 0, 'b3': 0, 'm9': 0},
     # b1 is cabled directly to m1 and m2
     'link1': {'b1': 1, 'm1': 0},
     'link2': {'b1': 2, 'm2': 0},
     # b2 reaches m3 / m5 and m4 / m6 through two switches
     'odd': {'b2': 1, 'm3': 0, 'm5': 0},
     'even': {'b2': 2, 'm4': 0, 'm6': 0},
+    # b3 is cabled directly to m7 and m8
+    'link3': {'b3': 1, 'm7': 0},
+    'link4': {'b3': 2, 'm8': 0},
 }
 
 
@@ -185,22 +201,26 @@ class NetScheme(NetScheme0):
         'router2': {'color': 'lightgreen'},
         'b1': {'color': 'lightyellow'},
         'b2': {'color': 'lightyellow'},
-        'm1': {}, 'm2': {}, 'm3': {}, 'm4': {}, 'm5': {}, 'm6': {},
+        # the VLAN-aware bridge of questions 8 and 9: nothing configured
+        'b3': {'color': 'khaki'},
+        'm1': {}, 'm2': {}, 'm3': {}, 'm4': {}, 'm5': {}, 'm6': {}, 'm7': {}, 'm8': {},
         # the "new machine" of question 7: unconfigured, on a free port of the trunk switch
-        'm7': {'color': 'lightcyan'},
+        'm9': {'color': 'lightcyan'},
         'ext1': {'color': 'lightgrey'},
         'ext2': {'color': 'lightgrey'},
     }
     _network_specs = {
         'ext': {'mode': 'switch', 'color': 'lightgrey'},
-        # the managed switch: trunk ports for the two bridges and the two routers (VLAN 111 and
-        # 222 tagged, the untagged frames in the default VLAN); m7 has no entry: default VLAN
+        # the managed switch: trunk ports for the three bridges and the two routers (VLAN 111 and
+        # 222 tagged, the untagged frames in the default VLAN); m9 has no entry: default VLAN
         'trunk': {'mode': 'managed', 'color': 'lightyellow',
-                  'vlans': {m: [VLAN_ODD, VLAN_EVEN] for m in ('b1', 'b2', 'router', 'router2')}},
+                  'vlans': {m: [VLAN_ODD, VLAN_EVEN] for m in ('b1', 'b2', 'b3', 'router', 'router2')}},
         'odd': {'mode': 'switch', 'color': 'mistyrose'},
         'even': {'mode': 'switch', 'color': 'lightcyan'},
         'link1': {'mode': 'cable'},
         'link2': {'mode': 'cable'},
+        'link3': {'mode': 'cable'},
+        'link4': {'mode': 'cable'},
     }
 
     def __init__(self, data, running_lab_name):
@@ -314,6 +334,64 @@ adresse dans ce VLAN, l'adresse va sur le **pont** (pas sur `eth0.222`, devenue 
 La configuration persistante (`/etc/network/interfaces`, `bridge_ports eth2 eth0.222`) est
 du ressort du paquet `bridge-utils`.
 """)
+            + info_subtitle(tr("Un seul pont pour plusieurs VLAN (*bridge vlan*)"), tag="vlan-aware-bridge")
+            + tr("""
+
+Avec la méthode précédente, chaque VLAN demande une sous-interface **et** un pont : dix VLAN, dix
+ponts. Un pont Linux sait aussi gérer les VLAN lui-même, comme un switch administrable : un **seul**
+pont, dont chaque port a sa liste de VLAN. Cette fonction (*VLAN filtering*) est désactivée par
+défaut ; elle s'active sur le pont, puis la commande `bridge vlan` règle les ports :
+
+```
+ip link add br0 type bridge vlan_filtering 1    # un pont qui tient compte des VLAN
+ip link set eth0 master br0                     # ses ports : les interfaces physiques
+ip link set eth1 master br0
+ip link set br0 up
+bridge vlan add dev eth0 vid 30                 # eth0 transporte le VLAN 30 étiqueté (trunk)
+bridge vlan add dev eth1 vid 30 pvid untagged   # eth1 : port d'accès du VLAN 30
+bridge vlan del dev eth1 vid 1                  # et du VLAN 30 seulement
+bridge vlan show                                # les VLAN de chaque port
+bridge fdb show br br0                          # table MAC : chaque adresse avec son VLAN
+```
+
+Deux mots décrivent ce que fait un port des trames **sans étiquette** :
+
+- `pvid` (*Port VLAN ID*) : une trame reçue sans étiquette entre dans ce VLAN (un seul par port) ;
+- `untagged` : les trames de ce VLAN sortent du port sans étiquette.
+
+Un port d'accès a les deux, un VLAN transporté par un trunk n'a ni l'un ni l'autre. Au départ, tous
+les ports sont dans le VLAN 1 avec les deux (`1 PVID Egress Untagged`) : c'est le VLAN par défaut du
+pont, où restent les trames sans étiquette d'un trunk. Un port d'accès doit le quitter, sinon les
+diffusions du VLAN 1 sortent encore par ce port.
+
+| | sous-interfaces et ponts | `bridge vlan` |
+|--------|----------|----------|
+| nombre de ponts | un par VLAN | un seul |
+| ports du pont | `eth0.30` et `eth1` | `eth0` et `eth1` |
+| qui met et retire l'étiquette | la sous-interface `eth0.30` | le pont, port par port |
+| un VLAN de plus | une sous-interface et un pont | une ligne par port concerné |
+
+Ce sont les réglages de la console d'un switch administrable (section @@ref:switch@@) : `bridge vlan
+add dev eth1 vid 30 pvid untagged` fait ce que fait `port/setvlan <port> 30`, et `bridge vlan add dev
+eth0 vid 30` ce que fait `vlan/addport 30 <port>`.
+
+**Ne mélangez pas les deux méthodes** sur une même interface : une sous-interface `eth0.30` prend les
+trames du VLAN 30 avant le pont dont `eth0` est un port, même si elle est inactive (`DOWN`).
+
+**L'adresse de la machine.** La machine est elle-même reliée à son pont par l'interface `br0`, qui a sa
+propre ligne dans `bridge vlan show` et commence aussi dans le VLAN 1. Une adresse posée sur `br0` est
+donc dans le VLAN des trames sans étiquette (et `eth0`, devenue un port, n'en porte plus). Pour une
+adresse dans le VLAN 30, il faut y faire entrer `br0` (mot-clé `self`), puis lire ces trames par une
+sous-interface **du pont** :
+
+```
+ip address add 10.0.1.1/24 dev br0              # dans le VLAN 1 : trames sans étiquette
+bridge vlan add dev br0 vid 30 self             # la machine entre aussi dans le VLAN 30
+ip link add link br0 name br0.30 type vlan id 30
+ip address add 10.0.30.1/24 dev br0.30
+ip link set br0.30 up
+```
+""")
             + info_subtitle(tr("Routage entre VLAN : le routeur « on a stick »"), tag="router-on-a-stick")
             + tr("""
 
@@ -379,7 +457,7 @@ help                         liste des commandes
 exit                         ferme la console
 ```
 
-`port/print` décrit chaque port par la machine branchée (`kathara m7:eth0`) : le **numéro de
+`port/print` décrit chaque port par la machine branchée (`kathara m9:eth0`) : le **numéro de
 port** n'est pas prévisible, lisez-le dans cette sortie. Le VLAN `0000` est le VLAN par défaut
 du switch (les ports non configurés et les trames non étiquetées des trunks).
 """)
@@ -464,6 +542,7 @@ d'Internet. (nftables sait seulement fixer une valeur : `ip ttl set 64`.)
 | interfaces, adresses | `ip -br address`, `ip -d link show eth0.111` |
 | sous-interface VLAN | `ip link add link eth0 name eth0.111 type vlan id 111` |
 | pont | `ip link add br0 type bridge`, `ip link set ethX master br0`, `bridge link`, `bridge fdb show` |
+| pont gérant les VLAN | `ip link add br0 type bridge vlan_filtering 1`, `bridge vlan add dev ethX vid N pvid untagged`, `bridge vlan show` |
 | routes | `ip route`, `ip route add default via A.B.C.D`, `ip route replace default via ...` |
 | routage | `sysctl -w net.ipv4.ip_forward=1` |
 | NAT | `iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE` |
@@ -498,7 +577,7 @@ d'Internet. (nftables sait seulement fixer une valeur : `ip ttl set 64`.)
                 f"ip address del {address} dev eth0.{VLAN_ODD}", f"ip address add {address} dev brodd"]
 
     def cmds_router_vlans(self, machine: str) -> List[str]:
-        """Questions 5 and 8b: the sub-interfaces of a router on its trunk port eth1."""
+        """Questions 5 and 10b: the sub-interfaces of a router on its trunk port eth1."""
         d = self.data
         return [f"ip link add link eth1 name eth1.{VLAN_ODD} type vlan id {VLAN_ODD}",
                 f"ip address add {getattr(d.ips, machine + '_odd')} dev eth1.{VLAN_ODD}",
@@ -508,18 +587,36 @@ d'Internet. (nftables sait seulement fixer une valeur : `ip ttl set 64`.)
                 f"ip link set eth1.{VLAN_EVEN} up"]
 
     def cmds_forward_nat(self) -> List[str]:
-        """Questions 5-6 and 8a: forwarding and masquerade of a router (eth0 = ext)."""
+        """Questions 5-6 and 10a: forwarding and masquerade of a router (eth0 = ext)."""
         return ["sysctl -w net.ipv4.ip_forward=1", "iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE"]
 
-    def cmds_m7(self) -> List[str]:
+    def cmds_m9(self) -> List[str]:
         d = self.data
-        return [f"ip address add {d.ips.m7} dev eth0", f"ip route add default via {d.ips.router_odd.ip}"]
+        return [f"ip address add {d.ips.m9} dev eth0", f"ip route add default via {d.ips.router_odd.ip}"]
+
+    def cmds_b3_bridge(self) -> List[str]:
+        """Question 8: one VLAN-aware bridge, eth0 a trunk port, eth1 and eth2 access ports."""
+        return ([f"ip link add {B3_BRIDGE} type bridge vlan_filtering 1"]
+                + [f"ip link set {port} master {B3_BRIDGE}" for port in ('eth0', 'eth1', 'eth2')]
+                + [f"ip link set {B3_BRIDGE} up"]
+                + [f"bridge vlan add dev eth0 vid {vid}" for vid in (VLAN_ODD, VLAN_EVEN)]
+                + [f"bridge vlan {c}" for port, vid in (('eth1', VLAN_ODD), ('eth2', VLAN_EVEN))
+                   for c in (f"add dev {port} vid {vid} pvid untagged", f"del dev {port} vid 1")])
+
+    def cmds_b3_addresses(self) -> List[str]:
+        """Question 9: an address in the untagged VLAN (br0), one in the odd VLAN (br0.111)."""
+        d = self.data
+        return [f"ip address add {d.ips.b3_trunk} dev {B3_BRIDGE}",
+                f"bridge vlan add dev {B3_BRIDGE} vid {VLAN_ODD} self",
+                f"ip link add link {B3_BRIDGE} name {B3_BRIDGE}.{VLAN_ODD} type vlan id {VLAN_ODD}",
+                f"ip address add {d.ips.b3_odd} dev {B3_BRIDGE}.{VLAN_ODD}",
+                f"ip link set {B3_BRIDGE}.{VLAN_ODD} up"]
 
     def cmds_b2_default_route(self) -> List[str]:
         return [f"ip route replace default via {self.data.ips.router2_trunk.ip}"]
 
     def cmds_brouter(self) -> List[str]:
-        """Question 8c-d: forwarding on b2 and the two diverting rules of the bridge family."""
+        """Question 10c-d: forwarding on b2 and the two diverting rules of the bridge family."""
         d = self.data
         divert = "meta pkttype set host ether daddr set $(cat /sys/class/net/brodd/address)"
         return ["sysctl -w net.ipv4.ip_forward=1",
@@ -559,12 +656,13 @@ d'Internet. (nftables sait seulement fixer une valeur : `ip ttl set 64`.)
             self.cmd(m, f"ip address add {getattr(d.ips, m + '_trunk')} dev eth1")
         for m in ('ext1', 'ext2'):
             self.cmd(m, f"ip address add {getattr(d.ips, m)} dev eth0")
-        self.cmd('m7', "ip link set eth0 up")
+        self.cmd('m9', "ip link set eth0 up")
+        self.cmd('b3', "ip link set eth0 up; ip link set eth1 up; ip link set eth2 up")
 
     @sre_state(user_allowed=False)
     def initial(self):
         self._configure_network()
-        # /etc/hosts: m1..m7, ext1, ext2, b1_trunk, b2_trunk, router_ext, router_trunk, router2_*
+        # /etc/hosts: m1..m9, ext1, ext2, b1_trunk, b2_trunk, b3_trunk, router_ext, router_trunk, router2_*
         create_hosts_file(net_scheme=self, domain_extension=DOMAIN, machine_list=self.get_machine_names())
         for m in self.get_machine_names():
             # no DNS in the lab: an empty resolver fails fast instead of timing out
@@ -573,7 +671,7 @@ d'Internet. (nftables sait seulement fixer une valeur : `ip ttl set 64`.)
 
     @sre_state(user_allowed=False)
     def final(self):
-        """Reference solution of the nine questions, applicable more than once (what an earlier
+        """Reference solution of the eleven questions, applicable more than once (what an earlier
         application or the students left is removed first)."""
         d = self.data
         for m in ('b1', 'b2'):
@@ -586,12 +684,17 @@ d'Internet. (nftables sait seulement fixer une valeur : `ip ttl set 64`.)
                         "iptables -t nat -D POSTROUTING -o eth0 -j MASQUERADE 2>/dev/null; true")
             for c in self.cmds_router_vlans(m) + self.cmds_forward_nat():
                 self.cmd(m, c)
-        # question 7: m7 on the odd VLAN (the port number of m7 is resolved by the state machinery)
-        self.cmd('m7', f"ip address flush dev eth0; ip route flush default 2>/dev/null; true")
-        for c in self.cmds_m7():
-            self.cmd('m7', c)
-        self.switch_cmd('trunk', f"port/setvlan @m7 {VLAN_ODD}")
-        # question 8: b2 routes through router2 the frames the rules divert
+        # question 7: m9 on the odd VLAN (the port number of m9 is resolved by the state machinery)
+        self.cmd('m9', f"ip address flush dev eth0; ip route flush default 2>/dev/null; true")
+        for c in self.cmds_m9():
+            self.cmd('m9', c)
+        self.switch_cmd('trunk', f"port/setvlan @m9 {VLAN_ODD}")
+        # questions 8 and 9: the VLAN-aware bridge of b3 (deleting br0 frees its ports, with their VLANs)
+        self.cmd('b3', f"ip link del {B3_BRIDGE} 2>/dev/null; ip link del eth0.{VLAN_ODD} 2>/dev/null; "
+                       f"ip link del eth0.{VLAN_EVEN} 2>/dev/null; ip address flush dev eth0; true")
+        for c in self.cmds_b3_bridge() + self.cmds_b3_addresses():
+            self.cmd('b3', c)
+        # question 10: b2 routes through router2 the frames the rules divert
         self.cmd('b2', f"nft delete table bridge {BROUTER_TABLE} 2>/dev/null; iptables -t mangle -F PREROUTING; true")
         for c in self.cmds_b2_default_route() + self.cmds_brouter() + self.cmds_ttl():
             self.cmd('b2', c)
@@ -626,6 +729,18 @@ def _bridge_has(links, bridge: str, *ports: str) -> bool:
     return members is not None and all(p in members for p in ports)
 
 
+def _plain_bridge_has(links, bridge: str, *ports: str) -> bool:
+    """The method of b1 / b2: an ordinary bridge, which knows nothing of the VLANs."""
+    return _bridge_has(links, bridge, *ports) and vlan_filtering(links, bridge) is False
+
+
+def _vlan_aware_bridge_has(links, bridge: str, *ports: str) -> bool:
+    """The method of b3: a bridge that handles the VLANs, without a VLAN sub-interface on its ports
+    (which would take the frames of its VLAN before the bridge)."""
+    return (_bridge_has(links, bridge, *ports) and vlan_filtering(links, bridge) is True and link_up(links, bridge)
+            and not any(info['link'] in ports for info in vlan_links(links).values()))
+
+
 def _client_is(echo: dict, address) -> bool:
     return bool(echo.get('client_ip')) and echo['client_ip'] == str(address.ip)
 
@@ -647,14 +762,17 @@ class Grade(Grade0):
         for m in ('b1', 'b2'):
             for c in ("bridge link", "bridge fdb show", "ip -br address", "ip route"):
                 self.test(m, c, allow_error=True)
+        for c in ("bridge vlan show", f"bridge fdb show br {B3_BRIDGE}", "ip -br address"):
+            self.test('b3', c, allow_error=True)
         for m in ('router', 'router2'):
             for c in ("ip -br address", "ip route", "iptables -t nat -S"):
                 self.test(m, c, allow_error=True)
 
         # ---------------- the state of the machines (every test is registered on every pass) --
-        links = {m: get_ip_links(self, m) for m in ('b1', 'b2', 'router', 'router2', 'm7')}
-        addrs = {m: get_ip_addresses_json(self, m) for m in ('b1', 'b2', 'router', 'router2', 'm7')}
-        routes = {m: get_routes(self, m) for m in ('b2', 'm7')}
+        links = {m: get_ip_links(self, m) for m in ('b1', 'b2', 'b3', 'router', 'router2', 'm9')}
+        addrs = {m: get_ip_addresses_json(self, m) for m in ('b1', 'b2', 'b3', 'router', 'router2', 'm9')}
+        b3_vlans = get_bridge_vlans(self, 'b3')
+        routes = {m: get_routes(self, m) for m in ('b2', 'm9')}
         forward = {m: get_ip_forward(self, m) for m in ('router', 'router2', 'b2')}
         ports = get_switch_ports(self, 'trunk', allow_error=True)
         broute = parse_broute_rules(get_ruleset(self, 'b2'))
@@ -671,8 +789,10 @@ class Grade(Grade0):
             'm2_m4': ping('m2', d.ips.m4), 'm2_m6': ping('m2', d.ips.m6),
             'm1_m3': ping('m1', d.ips.m3), 'm1_m5': ping('m1', d.ips.m5),
             'm1_m2': ping('m1', d.ips.m2), 'm3_m6': ping('m3', d.ips.m6),
-            'm7_m1': ping('m7', d.ips.m1), 'm7_m2': ping('m7', d.ips.m2),
-            # b2 routes the packets of m3 (question 8) and sends it ICMP redirects, as router2 is on the network of
+            'm9_m1': ping('m9', d.ips.m1), 'm9_m2': ping('m9', d.ips.m2),
+            'm7_m1': ping('m7', d.ips.m1), 'm8_m2': ping('m8', d.ips.m2),
+            'b3_router_trunk': ping('b3', d.ips.router_trunk), 'b3_b1_odd': ping('b3', d.ips.b1_odd),
+            # b2 routes the packets of m3 (question 10) and sends it ICMP redirects, as router2 is on the network of
             # m3: with -w, ping stops at the first one, before the reply
             'm3_router2': ping('m3', d.ips.router2_odd, options="-c 3 -W 2"),
             'm4_router2': ping('m4', d.ips.router2_even),
@@ -680,7 +800,7 @@ class Grade(Grade0):
         http, alt = HTTP_PORTS
         e = {
             'm5_ext1': get_http_echo(self, 'm5', d.ips.ext1, http), 'm2_ext1': get_http_echo(self, 'm2', d.ips.ext1, http),
-            'm1_ext2': get_http_echo(self, 'm1', d.ips.ext2, http), 'm7_ext1': get_http_echo(self, 'm7', d.ips.ext1, http),
+            'm1_ext2': get_http_echo(self, 'm1', d.ips.ext2, http), 'm9_ext1': get_http_echo(self, 'm9', d.ips.ext1, http),
             'b2_ext1': get_http_echo(self, 'b2', d.ips.ext1, http), 'm3_ext1': get_http_echo(self, 'm3', d.ips.ext1, http),
             'm5_ext2_alt': get_http_echo(self, 'm5', d.ips.ext2, alt), 'm5_ext2': get_http_echo(self, 'm5', d.ips.ext2, http),
             'm5_ext1_alt': get_http_echo(self, 'm5', d.ips.ext1, alt), 'm4_ext2_alt': get_http_echo(self, 'm4', d.ips.ext2, alt),
@@ -688,22 +808,23 @@ class Grade(Grade0):
         r1, r2 = d.ips.router_ext, d.ips.router2_ext
         ttl_m3 = e['m3_ext1'].get('ttl')
         ttl_m5 = e['m5_ext1'].get('ttl')
-        m7_port = ports.get('m7', {})
+        m9_port = ports.get('m9', {})
 
         # The texts of a question are not indented: the first one starts at the margin, so an
         # indented one would be drawn as a code block.
         addressing = tr("""
 | réseau | préfixe | machines |
 |--------|---------|----------|
-| `trunk` (switch administrable, VLAN par défaut) | `{trunk}` | `b1` eth0 (`{b1_trunk}`), `b2` eth0 (`{b2_trunk}`), `router` eth1 (`{router_trunk}`), `router2` eth1 (`{router2_trunk}`), `m7` eth0 (non configurée) |
-| VLAN {vlan_odd} (machines impaires) | `{odd}` | `m1` (`{m1}`), `m3` (`{m3}`), `m5` (`{m5}`) ; à venir : `b1` (`{b1_odd}`), `b2` (`{b2_odd}`), `router` (`{router_odd}`, passerelle), `router2` (`{router2_odd}`), `m7` (`{m7}`) |
-| VLAN {vlan_even} (machines paires) | `{even}` | `m2` (`{m2}`), `m4` (`{m4}`), `m6` (`{m6}`) ; à venir : `router` (`{router_even}`, passerelle), `router2` (`{router2_even}`) |
+| `trunk` (switch administrable, VLAN par défaut) | `{trunk}` | `b1` eth0 (`{b1_trunk}`), `b2` eth0 (`{b2_trunk}`), `router` eth1 (`{router_trunk}`), `router2` eth1 (`{router2_trunk}`), `m9` eth0 (non configurée) ; à venir : `b3` (`{b3_trunk}`) |
+| VLAN {vlan_odd} (machines impaires) | `{odd}` | `m1` (`{m1}`), `m3` (`{m3}`), `m5` (`{m5}`), `m7` (`{m7}`) ; à venir : `b1` (`{b1_odd}`), `b2` (`{b2_odd}`), `b3` (`{b3_odd}`), `router` (`{router_odd}`, passerelle), `router2` (`{router2_odd}`), `m9` (`{m9}`) |
+| VLAN {vlan_even} (machines paires) | `{even}` | `m2` (`{m2}`), `m4` (`{m4}`), `m6` (`{m6}`), `m8` (`{m8}`) ; à venir : `router` (`{router_even}`, passerelle), `router2` (`{router2_even}`) |
 | `ext` (« l'extérieur ») | `{ext}` | `ext1` (`{ext1}`), `ext2` (`{ext2}`), `router` eth0 (`{router_ext}`), `router2` eth0 (`{router2_ext}`) |
 """).format(trunk=d.nets.trunk, b1_trunk=d.ips.b1_trunk.ip, b2_trunk=d.ips.b2_trunk.ip,
             router_trunk=d.ips.router_trunk.ip, router2_trunk=d.ips.router2_trunk.ip, vlan_odd=VLAN_ODD,
             odd=d.nets.odd, m1=d.ips.m1.ip, m3=d.ips.m3.ip, m5=d.ips.m5.ip, b1_odd=d.ips.b1_odd.ip,
             b2_odd=d.ips.b2_odd.ip, router_odd=d.ips.router_odd.ip, router2_odd=d.ips.router2_odd.ip,
-            m7=d.ips.m7.ip, vlan_even=VLAN_EVEN, even=d.nets.even, m2=d.ips.m2.ip, m4=d.ips.m4.ip,
+            b3_trunk=d.ips.b3_trunk.ip, b3_odd=d.ips.b3_odd.ip, m7=d.ips.m7.ip, m8=d.ips.m8.ip,
+            m9=d.ips.m9.ip, vlan_even=VLAN_EVEN, even=d.nets.even, m2=d.ips.m2.ip, m4=d.ips.m4.ip,
             m6=d.ips.m6.ip, router_even=d.ips.router_even.ip, router2_even=d.ips.router2_even.ip,
             ext=d.nets.ext, ext1=d.ips.ext1.ip, ext2=d.ips.ext2.ip, router_ext=d.ips.router_ext.ip,
             router2_ext=d.ips.router2_ext.ip)
@@ -716,24 +837,25 @@ Lisez l'onglet **Informations** : il présente les VLAN et l'étiquetage 802.1Q,
 sous-interfaces et les ponts Linux, le routeur « on a stick », le NAT, la console du switch,
 le brouter et le TTL.
 
-**La maquette** (onglet *Schéma*). Le switch administrable `trunk` relie les deux ponts `b1`
-et `b2` (eth0), les deux routeurs `router` et `router2` (eth1) et une machine `m7` non encore
-configurée. Ses ports vers `b1`, `b2`, `router` et `router2` sont des **trunks** : ils
+**La maquette** (onglet *Schéma*). Le switch administrable `trunk` relie les trois ponts `b1`, `b2`
+et `b3` (eth0), les deux routeurs `router` et `router2` (eth1) et une machine `m9` non encore
+configurée. Ses ports vers `b1`, `b2`, `b3`, `router` et `router2` sont des **trunks** : ils
 transportent les VLAN {vlan_odd} et {vlan_even} étiquetés, et les trames non étiquetées
 restent dans le VLAN par défaut du switch (le réseau `trunk` ci-dessous). `b1` est câblée
 directement à `m1` (eth1) et `m2` (eth2) ; `b2` atteint `m3` et `m5` par le switch `odd`
-(eth1), `m4` et `m6` par le switch `even` (eth2). Les machines impaires `m1`, `m3`, `m5`
-forment le réseau du VLAN {vlan_odd}, les paires `m2`, `m4`, `m6` celui du VLAN {vlan_even}.
+(eth1), `m4` et `m6` par le switch `even` (eth2) ; `b3` est câblée directement à `m7` (eth1) et `m8`
+(eth2). Les machines impaires `m1`, `m3`, `m5`, `m7` forment le réseau du VLAN {vlan_odd}, les paires
+`m2`, `m4`, `m6`, `m8` celui du VLAN {vlan_even}.
 Les deux routeurs ont leur eth0 sur le réseau `ext`, avec les serveurs `ext1` et `ext2`.
 """).format(vlan_odd=VLAN_ODD, vlan_even=VLAN_EVEN)
             + addressing
             + tr("""
 Déjà en place (ne pas modifier) : les adresses ci-dessus (sauf celles marquées *à venir*, que
-vous configurerez), la route par défaut des machines `m1` à `m6` vers `router` (`.254`, qui
+vous configurerez), la route par défaut des machines `m1` à `m8` vers `router` (`.254`, qui
 ne route pas encore), celle de `b1` et `b2` vers `router` sur `trunk`, les noms dans
-`/etc/hosts` (`m1`... `m7`, `ext1`, `ext2`, `b1_trunk`, `b2_trunk`, `router_ext`,
+`/etc/hosts` (`m1`... `m9`, `ext1`, `ext2`, `b1_trunk`, `b2_trunk`, `b3_trunk`, `router_ext`,
 `router_trunk`, `router2_ext`, `router2_trunk`). Le routage est **désactivé** partout. Il n'y a
-pas de DNS. Sur `b1` et `b2`, seule `eth0` est configurée.
+pas de DNS. Sur `b1` et `b2`, seule `eth0` est configurée ; sur `b3`, rien ne l'est.
 
 Sur **chaque machine** tourne un serveur web sur les ports TCP **80 et 8080** : `curl
 http://ext1/` ou `curl http://ext1:8080/` affiche `SERVER=` (qui répond), `CLIENT_IP=` (l'adresse
@@ -750,9 +872,11 @@ paquet reçu). Les captures se font avec `tcpdump` (`-e` pour voir les étiquett
 4. **Pont `brodd`** (eth1 + eth0.{vlan_odd}) : m1 joint m3 et m5 ;
 5. **Routeur « on a stick »** : `router` relie les deux VLAN ;
 6. **NAT source** sur `router` : tout le monde joint ext1 et ext2 ;
-7. **Nouvelle machine `m7`** sur un port libre du switch `trunk` ;
-8. **Brouter** sur b2 : le trafic de m3 (puis certains flux) sort par `router2` ;
-9. **TTL** : effet du brouter, correction, TTL par défaut.
+7. **Nouvelle machine `m9`** sur un port libre du switch `trunk` ;
+8. **Un seul pont sur `b3`** pour les deux VLAN, avec `bridge vlan` : m7 joint m1, m8 joint m2 ;
+9. **Adresses de `b3`** sur ce pont, sans étiquette et dans le VLAN {vlan_odd} ;
+10. **Brouter** sur b2 : le trafic de m3 (puis certains flux) sort par `router2` ;
+11. **TTL** : effet du brouter, correction, TTL par défaut.
 
 Règles valables pour tout le TP :
 
@@ -763,21 +887,26 @@ Règles valables pour tout le TP :
 - les noms des ponts sont imposés : **`brodd`** (VLAN {vlan_odd}, machines impaires) et
   **`breven`** (VLAN {vlan_even}, machines paires) ; les sous-interfaces s'appellent
   `eth0.{vlan_odd}`, `eth0.{vlan_even}` (sur `b1`, `b2`) et `eth1.{vlan_odd}`, `eth1.{vlan_even}` (sur les routeurs) ;
-- l'évaluation observe la maquette telle qu'elle tourne (`ip`, `nft`, `iptables`, la console
+- deux méthodes sont à pratiquer, **chacune sur ses machines** : sur `b1` et `b2`, une sous-interface et un pont
+  par VLAN, **sans `bridge vlan` ni `vlan_filtering`** ; sur `b3` (questions 8 et 9), un seul pont réglé avec
+  `bridge vlan`, sans sous-interface sur `eth0`. L'évaluation vérifie la méthode ;
+- l'évaluation observe la maquette telle qu'elle tourne (`ip`, `bridge`, `nft`, `iptables`, la console
   du switch, puis des `ping` et des requêtes web **depuis vos machines** vers `ext1` et `ext2`).
 """).format(vlan_odd=VLAN_ODD, vlan_even=VLAN_EVEN)
             + instructor(tr("""
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
 projet. L'état `final` (onglet *Appliquer une configuration*) applique toute la solution et remplit
 les formulaires : sous-interfaces et ponts de `b1` / `b2`, sous-interfaces et NAT des deux routeurs,
-`m7` adressée et son port placé dans le VLAN {vlan_odd} (résolu par le numéro de port réel), route par
+`m9` adressée et son port placé dans le VLAN {vlan_odd} (résolu par le numéro de port réel), pont `br0` de
+`b3` avec les VLAN de ses ports et ses deux adresses, route par
 défaut de `b2` vers `router2`, la table `bridge brouter` et ses deux règles, la règle `TTL` et le
 `ip_default_ttl` de `m5`. Il est ré-applicable (ce qu'il trouve est d'abord supprimé).
 
-L'évaluation lit `ip -d link` / `ip addr` (sous-interfaces, ponts et leurs ports, adresses),
+L'évaluation lit `ip -d link` / `ip addr` (sous-interfaces, ponts, leurs ports et leur `vlan_filtering`,
+adresses), `bridge vlan show` sur `b3`,
 `ip route`, `ip_forward`, `nft list ruleset` et `iptables -t mangle -S` sur `b2`, la console du switch
-(`port/allprint`, `vlan/allprint` : VLAN du port de `m7`), puis des `ping` entre les machines et des
-`curl` vers les pages de `ext1` / `ext2` depuis `m1`... `m7` et `b2` : `CLIENT_IP` dit par quel
+(`port/allprint`, `vlan/allprint` : VLAN du port de `m9`), puis des `ping` entre les machines et des
+`curl` vers les pages de `ext1` / `ext2` depuis `m1`... `m9` et `b2` : `CLIENT_IP` dit par quel
 routeur la requête est sortie, `TTL` combien de routeurs elle a traversés. Une évaluation dure
 une dizaine de secondes. Le brouter est en nftables (famille `bridge`), voir la section @@ref:brouter@@ des
 Informations : l'`ebtables` de l'image (1.8.11, nft) refuse la cible `redirect` de la table `broute`.
@@ -798,8 +927,8 @@ Vérifiez que `b1` (`{b1_trunk}`), `b2` (`{b2_trunk}`) et `router` (`{router_tru
 joignables entre elles (`ping`). Sur `b2`, capturez pendant ce temps avec `tcpdump -e -n -i eth0
 icmp` : ces trames traversent le switch `trunk` **sans étiquette** (VLAN par défaut des ports
 trunk). Ouvrez la console du switch (onglet *Réseaux*) et regardez `port/print` et `vlan/print` :
-repérez les ports de `b1`, `b2`, `router`, `router2` (étiquetés `tagged=1` dans les VLAN {vlan_odd}
-et {vlan_even}) et celui de `m7`.
+repérez les ports de `b1`, `b2`, `b3`, `router`, `router2` (étiquetés `tagged=1` dans les VLAN {vlan_odd}
+et {vlan_even}) et celui de `m9`.
 """).format(b1_trunk=d.ips.b1_trunk.ip, b2_trunk=d.ips.b2_trunk.ip, router_trunk=d.ips.router_trunk.ip,
             vlan_odd=VLAN_ODD, vlan_even=VLAN_EVEN)
             + hint(tr("""
@@ -834,14 +963,14 @@ ping -c 3 {router_trunk}
 ```
 
 Dans la console du switch, `port/print` : sous chaque ligne `Port …`, celle qui contient
-`kathara b1:eth0`, `kathara m7:eth0`… nomme la machine branchée. Puis `vlan/print` : ces numéros de
+`kathara b1:eth0`, `kathara m9:eth0`… nomme la machine branchée. Puis `vlan/print` : ces numéros de
 port, VLAN par VLAN, avec `tagged=1` ou `tagged=0`.
 """).format(b2_trunk=d.ips.b2_trunk.ip, router_trunk=d.ips.router_trunk.ip), level=3)
             + instructor(tr("""
 **Solution.** Rien à configurer : les trois adresses sont en place à l'ouverture. `vlan/print` montre
-le VLAN `0000` (tous les ports, `tagged=0`) et les VLAN `0111` / `0222` avec les quatre ports trunk
-`tagged=1` ; `port/print` donne `untagged_vlan=0000` pour chacun, dont celui de `m7`
-(`kathara m7:eth0`). L'évaluation fait `ping` depuis `b1` vers `b2` et `router` ; le point compte une fois
+le VLAN `0000` (tous les ports, `tagged=0`) et les VLAN `0111` / `0222` avec les cinq ports trunk
+`tagged=1` ; `port/print` donne `untagged_vlan=0000` pour chacun, dont celui de `m9`
+(`kathara m9:eth0`). L'évaluation fait `ping` depuis `b1` vers `b2` et `router` ; le point compte une fois
 les sous-interfaces VLAN de la question suivante créées.
 """)),
         )
@@ -857,6 +986,9 @@ Sur l'interface `eth0` de `b1` et de `b2`, créez les deux sous-interfaces VLAN 
 
 - `{b1_odd}` à `eth0.{odd}` sur `b1`,
 - `{b2_odd}` à `eth0.{odd}` sur `b2`.
+
+Sur `b1` et `b2`, tout se fait avec ces sous-interfaces, puis un pont par VLAN dans les deux questions
+suivantes : **pas de `bridge vlan` ici**, cette commande est réservée à `b3` (question 8).
 
 Montez toutes les interfaces et vérifiez que `b1` et `b2` se joignent **à travers le VLAN
 {odd}** (`ping {b2_odd_ip}` depuis `b1`). Pendant ces pings, capturez sur `b1` avec `tcpdump -e -n
@@ -971,6 +1103,9 @@ Informations), ajoutez-lui les interfaces `eth2` et `eth0.{even}`, montez toutes
 (y compris les nouveaux ponts) et vérifiez que `m2` (`{m2}`) peut joindre `m4` (`{m4}`) et
 `m6` (`{m6}`). Observez `bridge fdb show br breven` sur `b1` après ces pings.
 
+`breven` est un pont **ordinaire** : ni `vlan_filtering`, ni `bridge vlan`. C'est la sous-interface
+`eth0.{even}` qui met et retire l'étiquette.
+
 *Remarque* : les interfaces `eth0.{even}` de `b1` et `b2` n'ont pour l'instant pas d'adresse IP,
 et n'en auront pas besoin : `b1` et `b2` ne sont que des switchs pour le VLAN {even}.
 """).format(even=VLAN_EVEN, m2=d.ips.m2.ip, m4=d.ips.m4.ip, m6=d.ips.m6.ip)
@@ -1015,8 +1150,8 @@ les `ping` de `m2` vers `m4` et `m6`.
             title=tr("Pont brodd : m1 joint m3 et m5"),
             hash="6b63da48ba0a387e",
             description=tr("""
-Faites la même chose avec des ponts **`brodd`** (interfaces `eth1` et `eth0.{odd}`) pour que
-`m1` (`{m1}`) puisse joindre `m3` (`{m3}`) et `m5` (`{m5}`).
+Faites la même chose, toujours sans `bridge vlan`, avec des ponts **`brodd`** (interfaces `eth1` et
+`eth0.{odd}`) pour que `m1` (`{m1}`) puisse joindre `m3` (`{m3}`) et `m5` (`{m5}`).
 
 N'oubliez pas de **supprimer** sur `b1` et `b2` l'adresse IP de `eth0.{odd}` et de la remettre
 ensuite sur `brodd` (`{b1_odd}` sur `b1`, `{b2_odd}` sur `b2`) : une interface devenue port d'un
@@ -1063,8 +1198,8 @@ et ceux de `m1` vers `m3` et `m5`.
 
         self.add_grade_element(
             title=no_tr("breven_ports"), max_grade=4, grade_part=part2,
-            grade=sum(2 * int(_bridge_has(links[m], 'breven', 'eth2', f"eth0.{VLAN_EVEN}")) for m in ('b1', 'b2')),
-            description=tr("pont breven avec les ports eth2 et eth0.{even} sur b1 et sur b2").format(even=VLAN_EVEN),
+            grade=sum(2 * int(_plain_bridge_has(links[m], 'breven', 'eth2', f"eth0.{VLAN_EVEN}")) for m in ('b1', 'b2')),
+            description=tr("pont breven, sans vlan_filtering, avec les ports eth2 et eth0.{even} sur b1 et sur b2").format(even=VLAN_EVEN),
         )
         self.add_grade_element(
             title=no_tr("even_connectivity"), max_grade=2, grade_part=part2,
@@ -1073,8 +1208,8 @@ et ceux de `m1` vers `m3` et `m5`.
         )
         self.add_grade_element(
             title=no_tr("brodd_ports"), max_grade=4, grade_part=part2,
-            grade=sum(2 * int(_bridge_has(links[m], 'brodd', 'eth1', f"eth0.{VLAN_ODD}")) for m in ('b1', 'b2')),
-            description=tr("pont brodd avec les ports eth1 et eth0.{odd} sur b1 et sur b2").format(odd=VLAN_ODD),
+            grade=sum(2 * int(_plain_bridge_has(links[m], 'brodd', 'eth1', f"eth0.{VLAN_ODD}")) for m in ('b1', 'b2')),
+            description=tr("pont brodd, sans vlan_filtering, avec les ports eth1 et eth0.{odd} sur b1 et sur b2").format(odd=VLAN_ODD),
         )
         self.add_grade_element(
             title=no_tr("brodd_addresses"), max_grade=4, grade_part=part2,
@@ -1218,28 +1353,28 @@ L'évaluation lit `CLIENT_IP` sur `ext1` / `ext2` depuis `m5`, `m2` et `m1` : `{
         # =====================================================================
         # Part 4 — a new machine on a free port (question 7)
         # =====================================================================
-        part4 = self.add_grade_part(no_tr("part4"), tr("Partie 4 — Une nouvelle machine m7 (question 7)"))
+        part4 = self.add_grade_part(no_tr("part4"), tr("Partie 4 — Une nouvelle machine m9 (question 7)"))
 
         self.question_dummy(
             section=self.section(0),
-            title=tr("m7 sur un port libre du switch trunk"),
+            title=tr("m9 sur un port libre du switch trunk"),
             hash="8913809b01ea8167",
             description=tr("""
-La machine `m7` est branchée sur un port libre du switch `trunk`, dans le VLAN par défaut, et
-n'est pas configurée. Donnez-lui l'adresse `{m7}` et la passerelle par défaut de ce réseau
+La machine `m9` est branchée sur un port libre du switch `trunk`, dans le VLAN par défaut, et
+n'est pas configurée. Donnez-lui l'adresse `{m9}` et la passerelle par défaut de ce réseau
 (`{router_odd}`). Elle ne joint encore personne : ses trames, sans étiquette, restent dans le
 VLAN par défaut du switch.
 
-Ouvrez la console du switch `trunk` (onglet *Réseaux*), trouvez le numéro du port de `m7` avec
-`port/print` (ligne `kathara m7:eth0`) et placez ce port dans le VLAN {odd} :
+Ouvrez la console du switch `trunk` (onglet *Réseaux*), trouvez le numéro du port de `m9` avec
+`port/print` (ligne `kathara m9:eth0`) et placez ce port dans le VLAN {odd} :
 
 ```
 port/setvlan <port> {odd}
 ```
 
 Vérifiez avec `vlan/print` que le port est bien dans le VLAN {odd} (`tagged=0` : port d'accès),
-puis que `m7` peut joindre toutes les autres machines (`m1`, `m2` par `router`, `ext1` par le NAT).
-""").format(m7=d.ips.m7, router_odd=d.ips.router_odd.ip, odd=VLAN_ODD)
+puis que `m9` joint `m1` (même VLAN), `m2` (par `router`) et `ext1` (par le NAT).
+""").format(m9=d.ips.m9, router_odd=d.ips.router_odd.ip, odd=VLAN_ODD)
             + hint(tr("""
 **Indice 1.** La console du switch et ses commandes sont dans la section @@ref:switch@@ ; la différence
 entre un port d'accès et un port trunk, dans la section @@ref:vlans@@.
@@ -1247,64 +1382,229 @@ entre un port d'accès et un port trunk, dans la section @@ref:vlans@@.
             + hint(tr("""
 **Indice 2.**
 
-- Dans `port/print`, le numéro est sur la ligne `Port …` qui précède `kathara m7:eth0`. Vérifiez-le
+- Dans `port/print`, le numéro est sur la ligne `Port …` qui précède `kathara m9:eth0`. Vérifiez-le
   avant `port/setvlan` : le port de `b1` placé par erreur dans le VLAN {odd} couperait `b1` du réseau
   `trunk` (`port/setvlan <port> 0` le remet).
-- C'est bien `port/setvlan` qu'il faut, et non `vlan/addport`, qui ferait du port un trunk : `m7` ne
+- C'est bien `port/setvlan` qu'il faut, et non `vlan/addport`, qui ferait du port un trunk : `m9` ne
   sait pas lire les étiquettes, elle n'a que `eth0`.
-- Tant que le port est dans le mauvais VLAN, `ping` répond `Destination Host Unreachable` depuis `m7`
+- Tant que le port est dans le mauvais VLAN, `ping` répond `Destination Host Unreachable` depuis `m9`
   elle-même, même si son adresse est juste.
 - Vérifiez de proche en proche : `m1` (même VLAN), puis `m2` (par `router`), puis `ext1`.
 """).format(odd=VLAN_ODD), level=2)
             + hint(tr("""
-**Indice 3.** Sur `m7` :
+**Indice 3.** Sur `m9` :
 
 ```
 {cmds}```
 
 Dans la console du switch `trunk`, `port/print`, puis, avec le numéro de la ligne `Port …` qui précède
-`kathara m7:eth0` :
+`kathara m9:eth0` :
 
 ```
 port/setvlan <port> {odd}
 ```
-""").format(cmds=_lines(self.net_scheme.cmds_m7()), odd=VLAN_ODD), level=3)
+""").format(cmds=_lines(self.net_scheme.cmds_m9()), odd=VLAN_ODD), level=3)
             + instructor(tr("""
-**Solution.** Sur `m7` :
+**Solution.** Sur `m9` :
 
 ```
 {cmds}```
 
 puis sur la console du switch `port/setvlan N {odd}` (N lu dans `port/print` ; l'état `final` écrit
-`port/setvlan @m7 {odd}`, le numéro étant résolu par SRE). Le port devient un port d'accès du VLAN
-{odd} : le switch étiquette {odd} les trames de `m7` vers les trunks et désétiquette celles qui lui
-reviennent. L'évaluation lit le VLAN du port de `m7` sur le switch (`port/allprint`), l'adresse et
-la route de `m7`, puis des `ping` vers `m1` et `m2` et `CLIENT_IP` sur `ext1`.
-""").format(cmds=_lines(self.net_scheme.cmds_m7()), odd=VLAN_ODD)),
+`port/setvlan @m9 {odd}`, le numéro étant résolu par SRE). Le port devient un port d'accès du VLAN
+{odd} : le switch étiquette {odd} les trames de `m9` vers les trunks et désétiquette celles qui lui
+reviennent. L'évaluation lit le VLAN du port de `m9` sur le switch (`port/allprint`), l'adresse et
+la route de `m9`, puis des `ping` vers `m1` et `m2` et `CLIENT_IP` sur `ext1`.
+""").format(cmds=_lines(self.net_scheme.cmds_m9()), odd=VLAN_ODD)),
         )
 
         self.add_grade_element(
-            title=no_tr("m7_port_vlan"), max_grade=5, grade_part=part4,
-            grade=5 * int(m7_port.get('vlan') == VLAN_ODD and not m7_port.get('tagged_vlans')),
-            description=tr("sur le switch trunk, le port de m7 est un port d'accès du VLAN {odd}").format(odd=VLAN_ODD),
+            title=no_tr("m9_port_vlan"), max_grade=5, grade_part=part4,
+            grade=5 * int(m9_port.get('vlan') == VLAN_ODD and not m9_port.get('tagged_vlans')),
+            description=tr("sur le switch trunk, le port de m9 est un port d'accès du VLAN {odd}").format(odd=VLAN_ODD),
         )
         self.add_grade_element(
-            title=no_tr("m7_config"), max_grade=2, grade_part=part4,
-            grade=int(interface_of_address(addrs['m7'], d.ips.m7) == 'eth0')
-                  + int(routes['m7'].get(('0.0.0.0', 0), ('',))[0] == str(d.ips.router_odd.ip)),
-            description=tr("m7 : adresse {m7} sur eth0, route par défaut via {router_odd}").format(
-                m7=d.ips.m7.ip, router_odd=d.ips.router_odd.ip),
+            title=no_tr("m9_config"), max_grade=2, grade_part=part4,
+            grade=int(interface_of_address(addrs['m9'], d.ips.m9) == 'eth0')
+                  + int(routes['m9'].get(('0.0.0.0', 0), ('',))[0] == str(d.ips.router_odd.ip)),
+            description=tr("m9 : adresse {m9} sur eth0, route par défaut via {router_odd}").format(
+                m9=d.ips.m9.ip, router_odd=d.ips.router_odd.ip),
         )
         self.add_grade_element(
-            title=no_tr("m7_connectivity"), max_grade=5, grade_part=part4,
-            grade=2 * int(p['m7_m1']) + 2 * int(p['m7_m2']) + int(_client_is(e['m7_ext1'], r1)),
-            description=tr("m7 joint m1 (même VLAN), m2 (par router) et ext1 (par le NAT de router)"),
+            title=no_tr("m9_connectivity"), max_grade=5, grade_part=part4,
+            grade=2 * int(p['m9_m1']) + 2 * int(p['m9_m2']) + int(_client_is(e['m9_ext1'], r1)),
+            description=tr("m9 joint m1 (même VLAN), m2 (par router) et ext1 (par le NAT de router)"),
         )
 
         # =====================================================================
-        # Part 5 — the brouter (question 8)
+        # Part 5 — the VLAN-aware bridge of b3 (questions 8 and 9)
         # =====================================================================
-        part5 = self.add_grade_part(no_tr("part5"), tr("Partie 5 — Brouter sur b2 (question 8)"))
+        part5 = self.add_grade_part(no_tr("part5"),
+                                    tr("Partie 5 — Un seul pont pour les deux VLAN : b3 et bridge vlan (questions 8 et 9)"))
+
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("b3 : un seul pont pour les deux VLAN"),
+            hash="a22291b0f00a6399",
+            description=tr("""
+`b3` est branchée comme `b1` : `eth0` sur un port trunk du switch `trunk` (VLAN {odd} et {even} étiquetés),
+`eth1` vers `m7` (`{m7}`, VLAN {odd}), `eth2` vers `m8` (`{m8}`, VLAN {even}). `m7` et `m8` sont déjà
+configurées ; sur `b3`, rien ne l'est.
+
+Cette fois, **ni sous-interface sur `eth0`, ni pont par VLAN** : créez sur `b3` un seul pont, nommé
+**`br0`**, qui gère lui-même les VLAN (section @@ref:vlan-aware-bridge@@ des Informations), avec `eth0`,
+`eth1` et `eth2` comme ports. Réglez ensuite les VLAN de chaque port avec `bridge vlan` :
+
+- `eth0` : port trunk, VLAN {odd} et {even} étiquetés (ses trames sans étiquette restent dans le VLAN 1) ;
+- `eth1` : port d'accès du VLAN {odd}, et d'aucun autre ;
+- `eth2` : port d'accès du VLAN {even}, et d'aucun autre.
+
+Relisez votre configuration avec `bridge vlan show`, puis vérifiez que `m7` joint `m1` (`{m1}`), que
+`m8` joint `m2` (`{m2}`) et que `m7` joint `m8` par `router`. Regardez enfin `bridge fdb show br br0` :
+pourquoi l'adresse MAC de l'interface `eth1` de `router` y est-elle présente dans les deux VLAN ?
+""").format(odd=VLAN_ODD, even=VLAN_EVEN, m7=d.ips.m7.ip, m8=d.ips.m8.ip, m1=d.ips.m1.ip, m2=d.ips.m2.ip)
+            + hint(tr("""
+**Indice 1.** La section @@ref:vlan-aware-bridge@@ donne les commandes dans l'ordre, pour un autre VLAN :
+le pont, ses ports, puis les VLAN de chaque port. Elle dit aussi à quoi servent `pvid` et `untagged`.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- `ip -d link show br0` doit afficher `vlan_filtering 1`. S'il vaut 0, `bridge vlan show` montre bien vos
+  réglages, mais le pont n'en tient pas compte : `ip link set br0 type bridge vlan_filtering 1`.
+- Dans `bridge vlan show`, `eth0` a trois VLAN (1, {odd} et {even}, les deux derniers sans aucun mot à
+  côté) ; `eth1` et `eth2` n'en ont qu'un, suivi de `PVID Egress Untagged`. Si le VLAN 1 y est encore,
+  retirez-le avec `bridge vlan del`.
+- `pvid` oublié sur `eth1` : les trames de `m7` n'entrent pas dans le VLAN {odd}. `untagged` oublié :
+  `m7` reçoit des trames étiquetées, qu'elle ignore. Dans les deux cas, le ping échoue.
+- Pas de `eth0.{odd}` sur `b3`, même inactive : elle prendrait les trames du VLAN {odd} avant le pont.
+- Pour trouver où les trames s'arrêtent, `tcpdump -e -n -i eth0 arp` sur `b3` pendant le ping de `m7` :
+  la requête doit sortir avec `vlan {odd}`.
+""").format(odd=VLAN_ODD, even=VLAN_EVEN), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `b3` :
+
+```
+{cmds}```
+
+puis `ping {m1}` sur `m7` et `ping {m2}` sur `m8`.
+""").format(cmds=_lines(self.net_scheme.cmds_b3_bridge()), m1=d.ips.m1.ip, m2=d.ips.m2.ip), level=3)
+            + instructor(tr("""
+**Solution.** Sur `b3` :
+
+```
+{cmds}```
+
+Les trames de `m7` entrent sans étiquette par `eth1`, le pont les place dans le VLAN {odd} (`pvid`) et les
+envoie étiquetées {odd} par `eth0` ; au retour, il retire l'étiquette à la sortie de `eth1` (`untagged`).
+`b1` fait la même chose avec deux ponts et deux sous-interfaces, et les deux méthodes communiquent : sur
+le câble, les trames sont les mêmes. `router` a une seule adresse MAC pour `eth1.{odd}` et `eth1.{even}`
+(celle de `eth1`) : le pont l'apprend dans chacun des deux VLAN, car il tient sa table par VLAN.
+
+L'évaluation lit `ip -d link` (pont `br0` actif, `vlan_filtering 1`, ses trois ports, aucune sous-interface
+VLAN sur eux) et `bridge vlan show` (VLAN de `eth0`, `eth1`, `eth2`), puis fait un `ping` de `m7` vers `m1`
+et de `m8` vers `m2` ; ces deux derniers points demandent le pont ci-dessus.
+""").format(cmds=_lines(self.net_scheme.cmds_b3_bridge()), odd=VLAN_ODD, even=VLAN_EVEN)),
+        )
+
+        self.question_dummy(
+            section=self.section(0),
+            title=tr("Les adresses de b3 sur son pont"),
+            hash="64127ad432a574f2",
+            description=tr("""
+`b3` commute les trames de `m7` et de `m8`, mais n'a elle-même aucune adresse. Donnez-lui, sur son pont :
+
+- `{b3_trunk}` sur le réseau `trunk`, dont les trames circulent sans étiquette ;
+- `{b3_odd}` dans le VLAN {odd}, sur une sous-interface `br0.{odd}` **du pont** (et non de `eth0`).
+
+Vérifiez que `b3` joint `router` sur le réseau `trunk` (`{router_trunk}`), puis `b1` (`{b1_odd}`) et `m7`
+(`{m7}`) dans le VLAN {odd}. Si la seconde adresse ne joint personne, relisez la ligne `br0` de
+`bridge vlan show` : la machine n'est peut-être pas dans ce VLAN.
+""").format(b3_trunk=d.ips.b3_trunk, b3_odd=d.ips.b3_odd, odd=VLAN_ODD, router_trunk=d.ips.router_trunk.ip,
+            b1_odd=d.ips.b1_odd.ip, m7=d.ips.m7.ip)
+            + hint(tr("""
+**Indice 1.** La fin de la section @@ref:vlan-aware-bridge@@ traite les deux cas : une adresse dans le VLAN
+des trames sans étiquette, et une adresse dans un autre VLAN.
+"""))
+            + hint(tr("""
+**Indice 2.**
+
+- Une adresse posée sur `eth0` ne servirait à rien : `eth0` est un port du pont, ses trames vont à `br0`.
+- `bridge vlan add dev br0 …` demande le mot-clé `self`, sinon la réponse est `RTNETLINK answers:
+  Operation not supported` : `br0` est le pont lui-même, et non l'un de ses ports.
+- `bridge vlan show` doit donner deux VLAN à `br0` : `1 PVID Egress Untagged` et {odd}, sans `untagged`
+  pour ce dernier (`br0.{odd}` attend des trames étiquetées).
+- `br0.{odd}` est créée inactive : `ip link set br0.{odd} up`.
+""").format(odd=VLAN_ODD), level=2)
+            + hint(tr("""
+**Indice 3.** Sur `b3` :
+
+```
+{cmds}```
+
+puis `ping {router_trunk}` et `ping {b1_odd}`.
+""").format(cmds=_lines(self.net_scheme.cmds_b3_addresses()), router_trunk=d.ips.router_trunk.ip,
+                  b1_odd=d.ips.b1_odd.ip), level=3)
+            + instructor(tr("""
+**Solution.** Sur `b3` :
+
+```
+{cmds}```
+
+`br0` est à la fois le pont et l'interface par laquelle `b3` y est reliée. Dans le VLAN 1, elle reçoit
+les trames sans étiquette : l'adresse du réseau `trunk` se pose directement dessus. Dans le VLAN {odd}
+(`self`), le pont lui livre des trames étiquetées {odd}, que `br0.{odd}` désétiquette. Sur `b1`, il n'y a
+rien de tel à faire : le pont `brodd` ne porte qu'un VLAN, sans étiquette.
+
+L'évaluation lit l'adresse de `br0` et celle de `br0.{odd}` (`ip addr`, `ip -d link`), la ligne `br0` de
+`bridge vlan show`, puis fait un `ping` de `b3` vers `router` (`{router_trunk}`) et vers `b1` (`{b1_odd}`).
+""").format(cmds=_lines(self.net_scheme.cmds_b3_addresses()), odd=VLAN_ODD,
+            router_trunk=d.ips.router_trunk.ip, b1_odd=d.ips.b1_odd.ip)),
+        )
+
+        # The points on what the machines reach need the bridge the question asks for: sub-interfaces
+        # and one bridge per VLAN, the method of b1, would give the same pings.
+        b3_bridge = _vlan_aware_bridge_has(links['b3'], B3_BRIDGE, 'eth0', 'eth1', 'eth2')
+        b3_odd_link = f"{B3_BRIDGE}.{VLAN_ODD}"
+        self.add_grade_element(
+            title=no_tr("b3_bridge"), max_grade=3, grade_part=part5,
+            grade=3 * int(b3_bridge),
+            description=tr("b3 : un seul pont br0, actif, avec vlan_filtering et les ports eth0, eth1, eth2, sans sous-interface VLAN sur ses ports"),
+        )
+        self.add_grade_element(
+            title=no_tr("b3_trunk_port"), max_grade=4, grade_part=part5,
+            grade=sum(2 * int(is_tagged_port(b3_vlans, 'eth0', vid)) for vid in (VLAN_ODD, VLAN_EVEN)),
+            description=tr("bridge vlan : eth0 de b3 transporte les VLAN {odd} et {even} étiquetés").format(odd=VLAN_ODD, even=VLAN_EVEN),
+        )
+        self.add_grade_element(
+            title=no_tr("b3_access_ports"), max_grade=4, grade_part=part5,
+            grade=2 * int(is_access_port(b3_vlans, 'eth1', VLAN_ODD)) + 2 * int(is_access_port(b3_vlans, 'eth2', VLAN_EVEN)),
+            description=tr("bridge vlan : eth1 de b3 est un port d'accès du VLAN {odd} seul, eth2 du VLAN {even} seul").format(odd=VLAN_ODD, even=VLAN_EVEN),
+        )
+        self.add_grade_element(
+            title=no_tr("b3_connectivity"), max_grade=4, grade_part=part5,
+            grade=2 * int(b3_bridge and p['m7_m1']) + 2 * int(b3_bridge and p['m8_m2']),
+            description=tr("m7 joint m1 (VLAN {odd}) et m8 joint m2 (VLAN {even}) par le pont br0 de b3").format(odd=VLAN_ODD, even=VLAN_EVEN),
+        )
+        self.add_grade_element(
+            title=no_tr("b3_addresses"), max_grade=3, grade_part=part5,
+            grade=int(interface_of_address(addrs['b3'], d.ips.b3_trunk) == B3_BRIDGE)
+                  + int(VLAN_ODD in b3_vlans.get(B3_BRIDGE, {}))
+                  + int(interface_of_address(addrs['b3'], d.ips.b3_odd) == b3_odd_link
+                        and _has_vlan(links['b3'], b3_odd_link, B3_BRIDGE, VLAN_ODD)),
+            description=tr("b3 : {b3_trunk} sur br0, br0 membre du VLAN {odd} (self), {b3_odd} sur br0.{odd}").format(
+                b3_trunk=d.ips.b3_trunk.ip, b3_odd=d.ips.b3_odd.ip, odd=VLAN_ODD),
+        )
+        self.add_grade_element(
+            title=no_tr("b3_reachable"), max_grade=2, grade_part=part5,
+            grade=int(b3_bridge and p['b3_router_trunk']) + int(b3_bridge and p['b3_b1_odd']),
+            description=tr("par son pont br0, b3 joint router sur le réseau trunk et b1 dans le VLAN {odd}").format(odd=VLAN_ODD),
+        )
+
+        # =====================================================================
+        # Part 6 — the brouter (question 10)
+        # =====================================================================
+        part6 = self.add_grade_part(no_tr("part6"), tr("Partie 6 — Brouter sur b2 (question 10)"))
 
         self.question_dummy(
             section=self.section(0),
@@ -1401,18 +1701,18 @@ couvrant `{m3}`, une autre `ip daddr {ext2} tcp dport 8080`), des `ping` de `m3`
         )
 
         self.add_grade_element(
-            title=no_tr("router2_nat"), max_grade=4, grade_part=part5,
+            title=no_tr("router2_nat"), max_grade=4, grade_part=part6,
             grade=int(forward['router2']) + 3 * int(_client_is(e['b2_ext1'], r2)),
             description=tr("router2 route et masque : ext1 voit les requêtes de b2 venir de {router2_ext}").format(
                 router2_ext=d.ips.router2_ext.ip),
         )
         self.add_grade_element(
-            title=no_tr("b2_default_route"), max_grade=2, grade_part=part5,
+            title=no_tr("b2_default_route"), max_grade=2, grade_part=part6,
             grade=2 * int(routes['b2'].get(('0.0.0.0', 0), ('',))[0] == str(d.ips.router2_trunk.ip)),
             description=tr("route par défaut de b2 via router2 ({router2_trunk})").format(router2_trunk=d.ips.router2_trunk.ip),
         )
         self.add_grade_element(
-            title=no_tr("router2_vlan_interfaces"), max_grade=4, grade_part=part5,
+            title=no_tr("router2_vlan_interfaces"), max_grade=4, grade_part=part6,
             grade=int(_has_vlan(links['router2'], f"eth1.{VLAN_ODD}", 'eth1', VLAN_ODD) and p['m3_router2'])
                   + int(interface_of_address(addrs['router2'], d.ips.router2_odd) == f"eth1.{VLAN_ODD}")
                   + int(_has_vlan(links['router2'], f"eth1.{VLAN_EVEN}", 'eth1', VLAN_EVEN) and p['m4_router2'])
@@ -1421,36 +1721,36 @@ couvrant `{m3}`, une autre `ip daddr {ext2} tcp dport 8080`), des `ping` de `m3`
                 odd=VLAN_ODD, router2_odd=d.ips.router2_odd.ip, even=VLAN_EVEN, router2_even=d.ips.router2_even.ip),
         )
         self.add_grade_element(
-            title=no_tr("b2_forwarding"), max_grade=1, grade_part=part5,
+            title=no_tr("b2_forwarding"), max_grade=1, grade_part=part6,
             grade=int(forward['b2']),
             description=tr("routage activé sur b2"),
         )
         self.add_grade_element(
-            title=no_tr("brouter_m3"), max_grade=6, grade_part=part5,
+            title=no_tr("brouter_m3"), max_grade=6, grade_part=part6,
             grade=4 * int(_client_is(e['m3_ext1'], r2)) + 2 * int(_client_is(e['m5_ext1'], r1)),
             description=tr("ext1 voit les requêtes de m3 venir de router2 et celles de m5 de router"),
         )
         self.add_grade_element(
-            title=no_tr("brouter_rules"), max_grade=2, grade_part=part5,
+            title=no_tr("brouter_rules"), max_grade=2, grade_part=part6,
             grade=int(bool(broute_rules_for(broute, src=d.ips.m3)))
                   + int(bool(broute_rules_for(broute, dst=d.ips.ext2, dport=HTTP_PORTS[1]))),
             description=tr("règles nftables de la famille bridge sur b2 : paquets de m3, paquets vers ext2 port 8080"),
         )
         self.add_grade_element(
-            title=no_tr("brouter_port_8080"), max_grade=9, grade_part=part5,
+            title=no_tr("brouter_port_8080"), max_grade=9, grade_part=part6,
             grade=4 * int(_client_is(e['m5_ext2_alt'], r2)) + 2 * int(_client_is(e['m5_ext2'], r1))
                   + 2 * int(_client_is(e['m5_ext1_alt'], r1)) + int(_client_is(e['m4_ext2_alt'], r1)),
             description=tr("depuis m5, seul ext2:8080 est joint par router2 (ext2:80 et ext1:8080 par router) ; m4 vers ext2:8080 par router"),
         )
 
         # =====================================================================
-        # Part 6 — the TTL (question 9)
+        # Part 7 — the TTL (question 11)
         # =====================================================================
-        part6 = self.add_grade_part(no_tr("part6"), tr("Partie 6 — TTL (question 9)"))
+        part7 = self.add_grade_part(no_tr("part7"), tr("Partie 7 — TTL (question 11)"))
 
-        q9_answers = {"ttl_m5": str(DEFAULT_TTL - 1), "ttl_m3": str(DEFAULT_TTL - 2), "why": "extra_hop",
+        q11_answers = {"ttl_m5": str(DEFAULT_TTL - 1), "ttl_m3": str(DEFAULT_TTL - 2), "why": "extra_hop",
                       "ttl_m5_after": str(TTL_M5 - 1)}
-        q9 = self.question_form(
+        q11 = self.question_form(
             section=self.section(0),
             title=tr("Impact du brouter sur le TTL"),
             hash="06b8d2c000f09c49",
@@ -1468,7 +1768,7 @@ sont au début de la section @@ref:ttl@@.
 **Indice 2.**
 
 - Avant de mesurer, vérifiez que `CLIENT_IP` est différent pour `m3` et pour `m5` : sinon le brouter de
-  la question 8 ne détourne pas les paquets de `m3`.
+  la question 10 ne détourne pas les paquets de `m3`.
 - Dans la capture, ne lisez que les paquets **reçus** par `ext1` : ses propres réponses partent avec
   leur TTL à elles.
 - Comptez, pour chacune des deux machines, les équipements traversés qui **routent** le paquet, et ceux
@@ -1545,21 +1845,21 @@ décrémente pas le TTL. (b) Sur `b2` : `{ttl_rule}` : les paquets de `m3` repar
   `net.ipv4.ip_default_ttl` sur `m5` ({ttl_m5_value}).
 """).format(ttl_m5=DEFAULT_TTL - 1, default=DEFAULT_TTL, ttl_m3=DEFAULT_TTL - 2, ttl_rule=self.net_scheme.cmds_ttl()[0],
             default_ttl=self.net_scheme.cmds_default_ttl()[0], ttl_m5_after=TTL_M5 - 1, m3=d.ips.m3.ip, ttl_m5_value=TTL_M5)),
-            cheat_answers={"final": q9_answers},
+            cheat_answers={"final": q11_answers},
         )
 
         self.add_grade_element(
-            title=no_tr("q_ttl_observed_typed"), max_grade=2, grade_part=part6,
-            grade=int(_is_int(q9.get("ttl_m5"), DEFAULT_TTL - 1)) + int(_is_int(q9.get("ttl_m3"), DEFAULT_TTL - 2)),
+            title=no_tr("q_ttl_observed_typed"), max_grade=2, grade_part=part7,
+            grade=int(_is_int(q11.get("ttl_m5"), DEFAULT_TTL - 1)) + int(_is_int(q11.get("ttl_m3"), DEFAULT_TTL - 2)),
             description=tr("TTL observés sur ext1 depuis m5 et depuis m3"),
         )
         self.add_grade_element(
-            title=no_tr("q_ttl_observed"), max_grade=3, grade_part=part6, scope=CHOICE_SCOPE,
-            grade=3 * int(_norm(q9.get("why")) == "extra_hop"),
+            title=no_tr("q_ttl_observed"), max_grade=3, grade_part=part7, scope=CHOICE_SCOPE,
+            grade=3 * int(_norm(q11.get("why")) == "extra_hop"),
             description=tr("explication des TTL observés sur ext1"),
         )
         self.add_grade_element(
-            title=no_tr("ttl_increment"), max_grade=6, grade_part=part6,
+            title=no_tr("ttl_increment"), max_grade=6, grade_part=part7,
             grade=4 * int(ttl_m3 == DEFAULT_TTL - 1 and _client_is(e['m3_ext1'], r2))
                   + 2 * int(any(rule['op'] == 'inc' and rule['value'] == 1 and (rule['src'] or '').startswith(str(d.ips.m3.ip))
                                 for rule in mangle)),
@@ -1567,14 +1867,14 @@ décrémente pas le TTL. (b) Sur `b2` : `{ttl_rule}` : les paquets de `m3` repar
                 ttl=DEFAULT_TTL - 1),
         )
         self.add_grade_element(
-            title=no_tr("default_ttl_m5"), max_grade=4, grade_part=part6,
+            title=no_tr("default_ttl_m5"), max_grade=4, grade_part=part7,
             grade=2 * int(default_ttl_m5 == TTL_M5) + 2 * int(ttl_m5 == TTL_M5 - 1 and _client_is(e['m5_ext1'], r1)),
             description=tr("net.ipv4.ip_default_ttl = {ttl_m5} sur m5 : ses paquets arrivent sur ext1 avec un TTL de {after}").format(
                 ttl_m5=TTL_M5, after=TTL_M5 - 1),
         )
         self.add_grade_element(
-            title=no_tr("q_ttl_after"), max_grade=1, grade_part=part6,
-            grade=int(_is_int(q9.get("ttl_m5_after"), TTL_M5 - 1)),
+            title=no_tr("q_ttl_after"), max_grade=1, grade_part=part7,
+            grade=int(_is_int(q11.get("ttl_m5_after"), TTL_M5 - 1)),
             description=tr("TTL des paquets de m5 après le changement de ip_default_ttl"),
         )
 
@@ -1798,6 +2098,120 @@ VLAN, the address goes on the **bridge** (not on `eth0.222`, which has become a 
 The persistent configuration (`/etc/network/interfaces`, `bridge_ports eth2 eth0.222`) is
 handled by the `bridge-utils` package.
 """,
+    "Un seul pont pour plusieurs VLAN (*bridge vlan*)": "One bridge for several VLANs (*bridge vlan*)",
+    """
+
+Avec la méthode précédente, chaque VLAN demande une sous-interface **et** un pont : dix VLAN, dix
+ponts. Un pont Linux sait aussi gérer les VLAN lui-même, comme un switch administrable : un **seul**
+pont, dont chaque port a sa liste de VLAN. Cette fonction (*VLAN filtering*) est désactivée par
+défaut ; elle s'active sur le pont, puis la commande `bridge vlan` règle les ports :
+
+```
+ip link add br0 type bridge vlan_filtering 1    # un pont qui tient compte des VLAN
+ip link set eth0 master br0                     # ses ports : les interfaces physiques
+ip link set eth1 master br0
+ip link set br0 up
+bridge vlan add dev eth0 vid 30                 # eth0 transporte le VLAN 30 étiqueté (trunk)
+bridge vlan add dev eth1 vid 30 pvid untagged   # eth1 : port d'accès du VLAN 30
+bridge vlan del dev eth1 vid 1                  # et du VLAN 30 seulement
+bridge vlan show                                # les VLAN de chaque port
+bridge fdb show br br0                          # table MAC : chaque adresse avec son VLAN
+```
+
+Deux mots décrivent ce que fait un port des trames **sans étiquette** :
+
+- `pvid` (*Port VLAN ID*) : une trame reçue sans étiquette entre dans ce VLAN (un seul par port) ;
+- `untagged` : les trames de ce VLAN sortent du port sans étiquette.
+
+Un port d'accès a les deux, un VLAN transporté par un trunk n'a ni l'un ni l'autre. Au départ, tous
+les ports sont dans le VLAN 1 avec les deux (`1 PVID Egress Untagged`) : c'est le VLAN par défaut du
+pont, où restent les trames sans étiquette d'un trunk. Un port d'accès doit le quitter, sinon les
+diffusions du VLAN 1 sortent encore par ce port.
+
+| | sous-interfaces et ponts | `bridge vlan` |
+|--------|----------|----------|
+| nombre de ponts | un par VLAN | un seul |
+| ports du pont | `eth0.30` et `eth1` | `eth0` et `eth1` |
+| qui met et retire l'étiquette | la sous-interface `eth0.30` | le pont, port par port |
+| un VLAN de plus | une sous-interface et un pont | une ligne par port concerné |
+
+Ce sont les réglages de la console d'un switch administrable (section @@ref:switch@@) : `bridge vlan
+add dev eth1 vid 30 pvid untagged` fait ce que fait `port/setvlan <port> 30`, et `bridge vlan add dev
+eth0 vid 30` ce que fait `vlan/addport 30 <port>`.
+
+**Ne mélangez pas les deux méthodes** sur une même interface : une sous-interface `eth0.30` prend les
+trames du VLAN 30 avant le pont dont `eth0` est un port, même si elle est inactive (`DOWN`).
+
+**L'adresse de la machine.** La machine est elle-même reliée à son pont par l'interface `br0`, qui a sa
+propre ligne dans `bridge vlan show` et commence aussi dans le VLAN 1. Une adresse posée sur `br0` est
+donc dans le VLAN des trames sans étiquette (et `eth0`, devenue un port, n'en porte plus). Pour une
+adresse dans le VLAN 30, il faut y faire entrer `br0` (mot-clé `self`), puis lire ces trames par une
+sous-interface **du pont** :
+
+```
+ip address add 10.0.1.1/24 dev br0              # dans le VLAN 1 : trames sans étiquette
+bridge vlan add dev br0 vid 30 self             # la machine entre aussi dans le VLAN 30
+ip link add link br0 name br0.30 type vlan id 30
+ip address add 10.0.30.1/24 dev br0.30
+ip link set br0.30 up
+```
+""": """
+
+With the previous method, each VLAN needs a sub-interface **and** a bridge: ten VLANs, ten bridges. A
+Linux bridge can also handle the VLANs itself, like a managed switch: a **single** bridge, each port of
+which has its list of VLANs. This feature (*VLAN filtering*) is off by default; it is turned on on
+the bridge, then the `bridge vlan` command sets the ports:
+
+```
+ip link add br0 type bridge vlan_filtering 1    # a bridge that takes the VLANs into account
+ip link set eth0 master br0                     # its ports: the physical interfaces
+ip link set eth1 master br0
+ip link set br0 up
+bridge vlan add dev eth0 vid 30                 # eth0 carries VLAN 30 tagged (trunk)
+bridge vlan add dev eth1 vid 30 pvid untagged   # eth1: access port of VLAN 30
+bridge vlan del dev eth1 vid 1                  # and of VLAN 30 only
+bridge vlan show                                # the VLANs of each port
+bridge fdb show br br0                          # MAC table: each address with its VLAN
+```
+
+Two words say what a port does with **untagged** frames:
+
+- `pvid` (*Port VLAN ID*): a frame received without a tag enters this VLAN (only one per port);
+- `untagged`: the frames of this VLAN leave the port without a tag.
+
+An access port has both, a VLAN carried by a trunk has neither. At first, all the ports are in VLAN 1
+with both (`1 PVID Egress Untagged`): it is the default VLAN of the bridge, where the untagged frames
+of a trunk stay. An access port must leave it, otherwise the broadcasts of VLAN 1 still go out through
+that port.
+
+| | sub-interfaces and bridges | `bridge vlan` |
+|--------|----------|----------|
+| number of bridges | one per VLAN | only one |
+| ports of the bridge | `eth0.30` and `eth1` | `eth0` and `eth1` |
+| what adds and removes the tag | the sub-interface `eth0.30` | the bridge, port by port |
+| one more VLAN | a sub-interface and a bridge | one line per port concerned |
+
+These are the settings of the console of a managed switch (section @@ref:switch@@): `bridge vlan
+add dev eth1 vid 30 pvid untagged` does what `port/setvlan <port> 30` does, and `bridge vlan add dev
+eth0 vid 30` what `vlan/addport 30 <port>` does.
+
+**Do not mix the two methods** on one interface: a sub-interface `eth0.30` takes the frames of VLAN 30
+before the bridge `eth0` is a port of, even when it is inactive (`DOWN`).
+
+**The address of the machine.** The machine itself is connected to its bridge by the interface `br0`,
+which has its own line in `bridge vlan show` and also starts in VLAN 1. An address set on `br0` is thus
+in the VLAN of the untagged frames (and `eth0`, which has become a port, no longer carries one). For an
+address in VLAN 30, `br0` must enter it (keyword `self`), then these frames are read through a
+sub-interface **of the bridge**:
+
+```
+ip address add 10.0.1.1/24 dev br0              # in VLAN 1: untagged frames
+bridge vlan add dev br0 vid 30 self             # the machine enters VLAN 30 too
+ip link add link br0 name br0.30 type vlan id 30
+ip address add 10.0.30.1/24 dev br0.30
+ip link set br0.30 up
+```
+""",
     "Routage entre VLAN : le routeur « on a stick »": "Routing between VLANs: the router on a stick",
     """
 
@@ -1906,7 +2320,7 @@ help                         liste des commandes
 exit                         ferme la console
 ```
 
-`port/print` décrit chaque port par la machine branchée (`kathara m7:eth0`) : le **numéro de
+`port/print` décrit chaque port par la machine branchée (`kathara m9:eth0`) : le **numéro de
 port** n'est pas prévisible, lisez-le dans cette sortie. Le VLAN `0000` est le VLAN par défaut
 du switch (les ports non configurés et les trames non étiquetées des trunks).
 """: """
@@ -1927,7 +2341,7 @@ help                         list of the commands
 exit                         closes the console
 ```
 
-`port/print` describes each port by the machine plugged into it (`kathara m7:eth0`): the **port
+`port/print` describes each port by the machine plugged into it (`kathara m9:eth0`): the **port
 number** cannot be predicted, read it in that output. VLAN `0000` is the default VLAN of the
 switch (the unconfigured ports and the untagged frames of the trunks).
 """,
@@ -2082,6 +2496,7 @@ a value: `ip ttl set 64`.)
 | interfaces, adresses | `ip -br address`, `ip -d link show eth0.111` |
 | sous-interface VLAN | `ip link add link eth0 name eth0.111 type vlan id 111` |
 | pont | `ip link add br0 type bridge`, `ip link set ethX master br0`, `bridge link`, `bridge fdb show` |
+| pont gérant les VLAN | `ip link add br0 type bridge vlan_filtering 1`, `bridge vlan add dev ethX vid N pvid untagged`, `bridge vlan show` |
 | routes | `ip route`, `ip route add default via A.B.C.D`, `ip route replace default via ...` |
 | routage | `sysctl -w net.ipv4.ip_forward=1` |
 | NAT | `iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE` |
@@ -2097,6 +2512,7 @@ a value: `ip ttl set 64`.)
 | interfaces, addresses | `ip -br address`, `ip -d link show eth0.111` |
 | VLAN sub-interface | `ip link add link eth0 name eth0.111 type vlan id 111` |
 | bridge | `ip link add br0 type bridge`, `ip link set ethX master br0`, `bridge link`, `bridge fdb show` |
+| VLAN-aware bridge | `ip link add br0 type bridge vlan_filtering 1`, `bridge vlan add dev ethX vid N pvid untagged`, `bridge vlan show` |
 | routes | `ip route`, `ip route add default via A.B.C.D`, `ip route replace default via ...` |
 | routing | `sysctl -w net.ipv4.ip_forward=1` |
 | NAT | `iptables -t nat -A POSTROUTING -o eth0 -j MASQUERADE` |
@@ -2109,16 +2525,16 @@ a value: `ip ttl set 64`.)
     """
 | réseau | préfixe | machines |
 |--------|---------|----------|
-| `trunk` (switch administrable, VLAN par défaut) | `{trunk}` | `b1` eth0 (`{b1_trunk}`), `b2` eth0 (`{b2_trunk}`), `router` eth1 (`{router_trunk}`), `router2` eth1 (`{router2_trunk}`), `m7` eth0 (non configurée) |
-| VLAN {vlan_odd} (machines impaires) | `{odd}` | `m1` (`{m1}`), `m3` (`{m3}`), `m5` (`{m5}`) ; à venir : `b1` (`{b1_odd}`), `b2` (`{b2_odd}`), `router` (`{router_odd}`, passerelle), `router2` (`{router2_odd}`), `m7` (`{m7}`) |
-| VLAN {vlan_even} (machines paires) | `{even}` | `m2` (`{m2}`), `m4` (`{m4}`), `m6` (`{m6}`) ; à venir : `router` (`{router_even}`, passerelle), `router2` (`{router2_even}`) |
+| `trunk` (switch administrable, VLAN par défaut) | `{trunk}` | `b1` eth0 (`{b1_trunk}`), `b2` eth0 (`{b2_trunk}`), `router` eth1 (`{router_trunk}`), `router2` eth1 (`{router2_trunk}`), `m9` eth0 (non configurée) ; à venir : `b3` (`{b3_trunk}`) |
+| VLAN {vlan_odd} (machines impaires) | `{odd}` | `m1` (`{m1}`), `m3` (`{m3}`), `m5` (`{m5}`), `m7` (`{m7}`) ; à venir : `b1` (`{b1_odd}`), `b2` (`{b2_odd}`), `b3` (`{b3_odd}`), `router` (`{router_odd}`, passerelle), `router2` (`{router2_odd}`), `m9` (`{m9}`) |
+| VLAN {vlan_even} (machines paires) | `{even}` | `m2` (`{m2}`), `m4` (`{m4}`), `m6` (`{m6}`), `m8` (`{m8}`) ; à venir : `router` (`{router_even}`, passerelle), `router2` (`{router2_even}`) |
 | `ext` (« l'extérieur ») | `{ext}` | `ext1` (`{ext1}`), `ext2` (`{ext2}`), `router` eth0 (`{router_ext}`), `router2` eth0 (`{router2_ext}`) |
 """: """
 | network | prefix | machines |
 |--------|---------|----------|
-| `trunk` (managed switch, default VLAN) | `{trunk}` | `b1` eth0 (`{b1_trunk}`), `b2` eth0 (`{b2_trunk}`), `router` eth1 (`{router_trunk}`), `router2` eth1 (`{router2_trunk}`), `m7` eth0 (not configured) |
-| VLAN {vlan_odd} (odd machines) | `{odd}` | `m1` (`{m1}`), `m3` (`{m3}`), `m5` (`{m5}`); to come: `b1` (`{b1_odd}`), `b2` (`{b2_odd}`), `router` (`{router_odd}`, gateway), `router2` (`{router2_odd}`), `m7` (`{m7}`) |
-| VLAN {vlan_even} (even machines) | `{even}` | `m2` (`{m2}`), `m4` (`{m4}`), `m6` (`{m6}`); to come: `router` (`{router_even}`, gateway), `router2` (`{router2_even}`) |
+| `trunk` (managed switch, default VLAN) | `{trunk}` | `b1` eth0 (`{b1_trunk}`), `b2` eth0 (`{b2_trunk}`), `router` eth1 (`{router_trunk}`), `router2` eth1 (`{router2_trunk}`), `m9` eth0 (not configured); to come: `b3` (`{b3_trunk}`) |
+| VLAN {vlan_odd} (odd machines) | `{odd}` | `m1` (`{m1}`), `m3` (`{m3}`), `m5` (`{m5}`), `m7` (`{m7}`); to come: `b1` (`{b1_odd}`), `b2` (`{b2_odd}`), `b3` (`{b3_odd}`), `router` (`{router_odd}`, gateway), `router2` (`{router2_odd}`), `m9` (`{m9}`) |
+| VLAN {vlan_even} (even machines) | `{even}` | `m2` (`{m2}`), `m4` (`{m4}`), `m6` (`{m6}`), `m8` (`{m8}`); to come: `router` (`{router_even}`, gateway), `router2` (`{router2_even}`) |
 | `ext` ("the outside") | `{ext}` | `ext1` (`{ext1}`), `ext2` (`{ext2}`), `router` eth0 (`{router_ext}`), `router2` eth0 (`{router2_ext}`) |
 """,
     "Organisation du TP": "Organisation of the lab",
@@ -2127,36 +2543,38 @@ Lisez l'onglet **Informations** : il présente les VLAN et l'étiquetage 802.1Q,
 sous-interfaces et les ponts Linux, le routeur « on a stick », le NAT, la console du switch,
 le brouter et le TTL.
 
-**La maquette** (onglet *Schéma*). Le switch administrable `trunk` relie les deux ponts `b1`
-et `b2` (eth0), les deux routeurs `router` et `router2` (eth1) et une machine `m7` non encore
-configurée. Ses ports vers `b1`, `b2`, `router` et `router2` sont des **trunks** : ils
+**La maquette** (onglet *Schéma*). Le switch administrable `trunk` relie les trois ponts `b1`, `b2`
+et `b3` (eth0), les deux routeurs `router` et `router2` (eth1) et une machine `m9` non encore
+configurée. Ses ports vers `b1`, `b2`, `b3`, `router` et `router2` sont des **trunks** : ils
 transportent les VLAN {vlan_odd} et {vlan_even} étiquetés, et les trames non étiquetées
 restent dans le VLAN par défaut du switch (le réseau `trunk` ci-dessous). `b1` est câblée
 directement à `m1` (eth1) et `m2` (eth2) ; `b2` atteint `m3` et `m5` par le switch `odd`
-(eth1), `m4` et `m6` par le switch `even` (eth2). Les machines impaires `m1`, `m3`, `m5`
-forment le réseau du VLAN {vlan_odd}, les paires `m2`, `m4`, `m6` celui du VLAN {vlan_even}.
+(eth1), `m4` et `m6` par le switch `even` (eth2) ; `b3` est câblée directement à `m7` (eth1) et `m8`
+(eth2). Les machines impaires `m1`, `m3`, `m5`, `m7` forment le réseau du VLAN {vlan_odd}, les paires
+`m2`, `m4`, `m6`, `m8` celui du VLAN {vlan_even}.
 Les deux routeurs ont leur eth0 sur le réseau `ext`, avec les serveurs `ext1` et `ext2`.
 """: """
 Read the **Informations** tab: it presents VLANs and 802.1Q tagging, Linux sub-interfaces and
 bridges, the router on a stick, NAT, the switch console, the brouter and the TTL.
 
-**The setup** (*Schema* tab). The managed switch `trunk` connects the two bridges `b1` and `b2`
-(eth0), the two routers `router` and `router2` (eth1) and a machine `m7`, not configured yet.
-Its ports towards `b1`, `b2`, `router` and `router2` are **trunks**: they carry VLANs
+**The setup** (*Schema* tab). The managed switch `trunk` connects the three bridges `b1`, `b2` and
+`b3` (eth0), the two routers `router` and `router2` (eth1) and a machine `m9`, not configured yet.
+Its ports towards `b1`, `b2`, `b3`, `router` and `router2` are **trunks**: they carry VLANs
 {vlan_odd} and {vlan_even} tagged, and the untagged frames stay in the default VLAN of the
 switch (the `trunk` network below). `b1` is cabled directly to `m1` (eth1) and `m2` (eth2);
 `b2` reaches `m3` and `m5` through the switch `odd` (eth1), `m4` and `m6` through the switch
-`even` (eth2). The odd machines `m1`, `m3`, `m5` form the network of VLAN {vlan_odd}, the even
-ones `m2`, `m4`, `m6` that of VLAN {vlan_even}. Both routers have their eth0 on the `ext`
+`even` (eth2); `b3` is cabled directly to `m7` (eth1) and `m8` (eth2). The odd machines `m1`, `m3`,
+`m5`, `m7` form the network of VLAN {vlan_odd}, the even ones `m2`, `m4`, `m6`, `m8` that of VLAN
+{vlan_even}. Both routers have their eth0 on the `ext`
 network, with the servers `ext1` and `ext2`.
 """,
     """
 Déjà en place (ne pas modifier) : les adresses ci-dessus (sauf celles marquées *à venir*, que
-vous configurerez), la route par défaut des machines `m1` à `m6` vers `router` (`.254`, qui
+vous configurerez), la route par défaut des machines `m1` à `m8` vers `router` (`.254`, qui
 ne route pas encore), celle de `b1` et `b2` vers `router` sur `trunk`, les noms dans
-`/etc/hosts` (`m1`... `m7`, `ext1`, `ext2`, `b1_trunk`, `b2_trunk`, `router_ext`,
+`/etc/hosts` (`m1`... `m9`, `ext1`, `ext2`, `b1_trunk`, `b2_trunk`, `b3_trunk`, `router_ext`,
 `router_trunk`, `router2_ext`, `router2_trunk`). Le routage est **désactivé** partout. Il n'y a
-pas de DNS. Sur `b1` et `b2`, seule `eth0` est configurée.
+pas de DNS. Sur `b1` et `b2`, seule `eth0` est configurée ; sur `b3`, rien ne l'est.
 
 Sur **chaque machine** tourne un serveur web sur les ports TCP **80 et 8080** : `curl
 http://ext1/` ou `curl http://ext1:8080/` affiche `SERVER=` (qui répond), `CLIENT_IP=` (l'adresse
@@ -2173,9 +2591,11 @@ paquet reçu). Les captures se font avec `tcpdump` (`-e` pour voir les étiquett
 4. **Pont `brodd`** (eth1 + eth0.{vlan_odd}) : m1 joint m3 et m5 ;
 5. **Routeur « on a stick »** : `router` relie les deux VLAN ;
 6. **NAT source** sur `router` : tout le monde joint ext1 et ext2 ;
-7. **Nouvelle machine `m7`** sur un port libre du switch `trunk` ;
-8. **Brouter** sur b2 : le trafic de m3 (puis certains flux) sort par `router2` ;
-9. **TTL** : effet du brouter, correction, TTL par défaut.
+7. **Nouvelle machine `m9`** sur un port libre du switch `trunk` ;
+8. **Un seul pont sur `b3`** pour les deux VLAN, avec `bridge vlan` : m7 joint m1, m8 joint m2 ;
+9. **Adresses de `b3`** sur ce pont, sans étiquette et dans le VLAN {vlan_odd} ;
+10. **Brouter** sur b2 : le trafic de m3 (puis certains flux) sort par `router2` ;
+11. **TTL** : effet du brouter, correction, TTL par défaut.
 
 Règles valables pour tout le TP :
 
@@ -2186,15 +2606,18 @@ Règles valables pour tout le TP :
 - les noms des ponts sont imposés : **`brodd`** (VLAN {vlan_odd}, machines impaires) et
   **`breven`** (VLAN {vlan_even}, machines paires) ; les sous-interfaces s'appellent
   `eth0.{vlan_odd}`, `eth0.{vlan_even}` (sur `b1`, `b2`) et `eth1.{vlan_odd}`, `eth1.{vlan_even}` (sur les routeurs) ;
-- l'évaluation observe la maquette telle qu'elle tourne (`ip`, `nft`, `iptables`, la console
+- deux méthodes sont à pratiquer, **chacune sur ses machines** : sur `b1` et `b2`, une sous-interface et un pont
+  par VLAN, **sans `bridge vlan` ni `vlan_filtering`** ; sur `b3` (questions 8 et 9), un seul pont réglé avec
+  `bridge vlan`, sans sous-interface sur `eth0`. L'évaluation vérifie la méthode ;
+- l'évaluation observe la maquette telle qu'elle tourne (`ip`, `bridge`, `nft`, `iptables`, la console
   du switch, puis des `ping` et des requêtes web **depuis vos machines** vers `ext1` et `ext2`).
 """: """
 Already in place (do not modify): the addresses above (except those marked *to come*, which you
-will configure), the default route of the machines `m1` to `m6` via `router` (`.254`, which
+will configure), the default route of the machines `m1` to `m8` via `router` (`.254`, which
 does not route yet), that of `b1` and `b2` via `router` on `trunk`, the names in `/etc/hosts`
-(`m1`... `m7`, `ext1`, `ext2`, `b1_trunk`, `b2_trunk`, `router_ext`, `router_trunk`,
+(`m1`... `m9`, `ext1`, `ext2`, `b1_trunk`, `b2_trunk`, `b3_trunk`, `router_ext`, `router_trunk`,
 `router2_ext`, `router2_trunk`). Routing is **disabled** everywhere. There is no DNS. On `b1`
-and `b2`, only `eth0` is configured.
+and `b2`, only `eth0` is configured; on `b3`, nothing is.
 
 A web server runs on **every machine** on TCP ports **80 and 8080**: `curl http://ext1/` or
 `curl http://ext1:8080/` shows `SERVER=` (who answers), `CLIENT_IP=` (the client address **as
@@ -2210,9 +2633,11 @@ packet). Captures are done with `tcpdump` (`-e` to see the 802.1Q tags), `tshark
 4. **Bridge `brodd`** (eth1 + eth0.{vlan_odd}): m1 reaches m3 and m5;
 5. **Router on a stick**: `router` connects the two VLANs;
 6. **Source NAT** on `router`: everyone reaches ext1 and ext2;
-7. **New machine `m7`** on a free port of the `trunk` switch;
-8. **Brouter** on b2: the traffic of m3 (then some flows) goes out through `router2`;
-9. **TTL**: effect of the brouter, correction, default TTL.
+7. **New machine `m9`** on a free port of the `trunk` switch;
+8. **A single bridge on `b3`** for both VLANs, with `bridge vlan`: m7 reaches m1, m8 reaches m2;
+9. **Addresses of `b3`** on that bridge, untagged and in VLAN {vlan_odd};
+10. **Brouter** on b2: the traffic of m3 (then some flows) goes out through `router2`;
+11. **TTL**: effect of the brouter, correction, default TTL.
 
 Rules for the whole lab:
 
@@ -2223,21 +2648,26 @@ Rules for the whole lab:
 - the names of the bridges are imposed: **`brodd`** (VLAN {vlan_odd}, odd machines) and
   **`breven`** (VLAN {vlan_even}, even machines); the sub-interfaces are called
   `eth0.{vlan_odd}`, `eth0.{vlan_even}` (on `b1`, `b2`) and `eth1.{vlan_odd}`, `eth1.{vlan_even}` (on the routers);
-- the evaluation observes the setup as it runs (`ip`, `nft`, `iptables`, the switch console,
+- two methods are to be practised, **each on its own machines**: on `b1` and `b2`, one sub-interface and one
+  bridge per VLAN, **without `bridge vlan` or `vlan_filtering`**; on `b3` (questions 8 and 9), a single bridge
+  set with `bridge vlan`, without a sub-interface on `eth0`. The evaluation checks the method;
+- the evaluation observes the setup as it runs (`ip`, `bridge`, `nft`, `iptables`, the switch console,
   then `ping`s and web requests **from your machines** to `ext1` and `ext2`).
 """,
     """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de ce
 projet. L'état `final` (onglet *Appliquer une configuration*) applique toute la solution et remplit
 les formulaires : sous-interfaces et ponts de `b1` / `b2`, sous-interfaces et NAT des deux routeurs,
-`m7` adressée et son port placé dans le VLAN {vlan_odd} (résolu par le numéro de port réel), route par
+`m9` adressée et son port placé dans le VLAN {vlan_odd} (résolu par le numéro de port réel), pont `br0` de
+`b3` avec les VLAN de ses ports et ses deux adresses, route par
 défaut de `b2` vers `router2`, la table `bridge brouter` et ses deux règles, la règle `TTL` et le
 `ip_default_ttl` de `m5`. Il est ré-applicable (ce qu'il trouve est d'abord supprimé).
 
-L'évaluation lit `ip -d link` / `ip addr` (sous-interfaces, ponts et leurs ports, adresses),
+L'évaluation lit `ip -d link` / `ip addr` (sous-interfaces, ponts, leurs ports et leur `vlan_filtering`,
+adresses), `bridge vlan show` sur `b3`,
 `ip route`, `ip_forward`, `nft list ruleset` et `iptables -t mangle -S` sur `b2`, la console du switch
-(`port/allprint`, `vlan/allprint` : VLAN du port de `m7`), puis des `ping` entre les machines et des
-`curl` vers les pages de `ext1` / `ext2` depuis `m1`... `m7` et `b2` : `CLIENT_IP` dit par quel
+(`port/allprint`, `vlan/allprint` : VLAN du port de `m9`), puis des `ping` entre les machines et des
+`curl` vers les pages de `ext1` / `ext2` depuis `m1`... `m9` et `b2` : `CLIENT_IP` dit par quel
 routeur la requête est sortie, `TTL` combien de routeurs elle a traversés. Une évaluation dure
 une dizaine de secondes. Le brouter est en nftables (famille `bridge`), voir la section @@ref:brouter@@ des
 Informations : l'`ebtables` de l'image (1.8.11, nft) refuse la cible `redirect` de la table `broute`.
@@ -2245,14 +2675,16 @@ Informations : l'`ebtables` de l'image (1.8.11, nft) refuse la cible `redirect` 
 **For the instructor.** Each question ends with its solution, computed for the addresses of this
 project. The `final` state (*Apply Configuration* tab) applies the whole solution and fills in
 the forms: sub-interfaces and bridges of `b1` / `b2`, sub-interfaces and NAT of both routers,
-`m7` addressed and its port placed in VLAN {vlan_odd} (resolved through the real port number),
+`m9` addressed and its port placed in VLAN {vlan_odd} (resolved through the real port number),
+bridge `br0` of `b3` with the VLANs of its ports and its two addresses,
 default route of `b2` via `router2`, the `bridge brouter` table and its two rules, the `TTL` rule
 and the `ip_default_ttl` of `m5`. It can be applied again (what it finds is removed first).
 
-The evaluation reads `ip -d link` / `ip addr` (sub-interfaces, bridges and their ports,
-addresses), `ip route`, `ip_forward`, `nft list ruleset` and `iptables -t mangle -S` on `b2`, the
-switch console (`port/allprint`, `vlan/allprint`: VLAN of the port of `m7`), then `ping`s between
-the machines and `curl` requests to the pages of `ext1` / `ext2` from `m1`... `m7` and `b2`:
+The evaluation reads `ip -d link` / `ip addr` (sub-interfaces, bridges, their ports and their
+`vlan_filtering`, addresses), `bridge vlan show` on `b3`, `ip route`, `ip_forward`,
+`nft list ruleset` and `iptables -t mangle -S` on `b2`, the switch console (`port/allprint`,
+`vlan/allprint`: VLAN of the port of `m9`), then `ping`s between the machines and `curl` requests
+to the pages of `ext1` / `ext2` from `m1`... `m9` and `b2`:
 `CLIENT_IP` tells through which router the request went out, `TTL` how many routers it crossed.
 An evaluation takes about ten seconds. The brouter is in nftables (`bridge` family), see section
 @@ref:brouter@@ of the Informations: the `ebtables` of the image (1.8.11, nft) refuses the
@@ -2265,14 +2697,14 @@ Vérifiez que `b1` (`{b1_trunk}`), `b2` (`{b2_trunk}`) et `router` (`{router_tru
 joignables entre elles (`ping`). Sur `b2`, capturez pendant ce temps avec `tcpdump -e -n -i eth0
 icmp` : ces trames traversent le switch `trunk` **sans étiquette** (VLAN par défaut des ports
 trunk). Ouvrez la console du switch (onglet *Réseaux*) et regardez `port/print` et `vlan/print` :
-repérez les ports de `b1`, `b2`, `router`, `router2` (étiquetés `tagged=1` dans les VLAN {vlan_odd}
-et {vlan_even}) et celui de `m7`.
+repérez les ports de `b1`, `b2`, `b3`, `router`, `router2` (étiquetés `tagged=1` dans les VLAN {vlan_odd}
+et {vlan_even}) et celui de `m9`.
 """: """
 Check that `b1` (`{b1_trunk}`), `b2` (`{b2_trunk}`) and `router` (`{router_trunk}`) can reach
 each other (`ping`). Meanwhile, capture on `b2` with `tcpdump -e -n -i eth0 icmp`: these frames
 cross the `trunk` switch **untagged** (default VLAN of the trunk ports). Open the switch console
-(*Networks* tab) and look at `port/print` and `vlan/print`: find the ports of `b1`, `b2`,
-`router`, `router2` (marked `tagged=1` in VLANs {vlan_odd} and {vlan_even}) and that of `m7`.
+(*Networks* tab) and look at `port/print` and `vlan/print`: find the ports of `b1`, `b2`, `b3`,
+`router`, `router2` (marked `tagged=1` in VLANs {vlan_odd} and {vlan_even}) and that of `m9`.
 """,
     """
 **Indice 1.** Le VLAN dans lequel arrivent les trames sans étiquette d'un port trunk est dans la section
@@ -2319,7 +2751,7 @@ ping -c 3 {router_trunk}
 ```
 
 Dans la console du switch, `port/print` : sous chaque ligne `Port …`, celle qui contient
-`kathara b1:eth0`, `kathara m7:eth0`… nomme la machine branchée. Puis `vlan/print` : ces numéros de
+`kathara b1:eth0`, `kathara m9:eth0`… nomme la machine branchée. Puis `vlan/print` : ces numéros de
 port, VLAN par VLAN, avec `tagged=1` ou `tagged=0`.
 """: """
 **Hint 3.** On `b2`, leave this running:
@@ -2336,20 +2768,20 @@ ping -c 3 {router_trunk}
 ```
 
 In the console of the switch, `port/print`: under each line `Port …`, the one that holds
-`kathara b1:eth0`, `kathara m7:eth0`… names the machine plugged there. Then `vlan/print`: these port
+`kathara b1:eth0`, `kathara m9:eth0`… names the machine plugged there. Then `vlan/print`: these port
 numbers, VLAN by VLAN, with `tagged=1` or `tagged=0`.
 """,
     """
 **Solution.** Rien à configurer : les trois adresses sont en place à l'ouverture. `vlan/print` montre
-le VLAN `0000` (tous les ports, `tagged=0`) et les VLAN `0111` / `0222` avec les quatre ports trunk
-`tagged=1` ; `port/print` donne `untagged_vlan=0000` pour chacun, dont celui de `m7`
-(`kathara m7:eth0`). L'évaluation fait `ping` depuis `b1` vers `b2` et `router` ; le point compte une fois
+le VLAN `0000` (tous les ports, `tagged=0`) et les VLAN `0111` / `0222` avec les cinq ports trunk
+`tagged=1` ; `port/print` donne `untagged_vlan=0000` pour chacun, dont celui de `m9`
+(`kathara m9:eth0`). L'évaluation fait `ping` depuis `b1` vers `b2` et `router` ; le point compte une fois
 les sous-interfaces VLAN de la question suivante créées.
 """: """
 **Solution.** Nothing to configure: the three addresses are in place when the project opens.
 `vlan/print` shows VLAN `0000` (all the ports, `tagged=0`) and VLANs `0111` / `0222` with the
-four trunk ports `tagged=1`; `port/print` gives `untagged_vlan=0000` for each of them, including
-that of `m7` (`kathara m7:eth0`). The evaluation runs `ping` from `b1` to `b2` and `router`; the point counts once the
+five trunk ports `tagged=1`; `port/print` gives `untagged_vlan=0000` for each of them, including
+that of `m9` (`kathara m9:eth0`). The evaluation runs `ping` from `b1` to `b2` and `router`; the point counts once the
 VLAN sub-interfaces of the next question are created.
 """,
     "VLAN {odd} et {even} sur b1 et b2": "VLANs {odd} and {even} on b1 and b2",
@@ -2359,6 +2791,9 @@ Sur l'interface `eth0` de `b1` et de `b2`, créez les deux sous-interfaces VLAN 
 
 - `{b1_odd}` à `eth0.{odd}` sur `b1`,
 - `{b2_odd}` à `eth0.{odd}` sur `b2`.
+
+Sur `b1` et `b2`, tout se fait avec ces sous-interfaces, puis un pont par VLAN dans les deux questions
+suivantes : **pas de `bridge vlan` ici**, cette commande est réservée à `b3` (question 8).
 
 Montez toutes les interfaces et vérifiez que `b1` et `b2` se joignent **à travers le VLAN
 {odd}** (`ping {b2_odd_ip}` depuis `b1`). Pendant ces pings, capturez sur `b1` avec `tcpdump -e -n
@@ -2370,6 +2805,9 @@ On the `eth0` interface of `b1` and of `b2`, create the two VLAN sub-interfaces 
 
 - `{b1_odd}` to `eth0.{odd}` on `b1`,
 - `{b2_odd}` to `eth0.{odd}` on `b2`.
+
+On `b1` and `b2`, everything is done with these sub-interfaces, then one bridge per VLAN in the next two
+questions: **no `bridge vlan` here**, that command is kept for `b3` (question 8).
 
 Bring all the interfaces up and check that `b1` and `b2` reach each other **through VLAN
 {odd}** (`ping {b2_odd_ip}` from `b1`). During these pings, capture on `b1` with
@@ -2495,6 +2933,9 @@ Informations), ajoutez-lui les interfaces `eth2` et `eth0.{even}`, montez toutes
 (y compris les nouveaux ponts) et vérifiez que `m2` (`{m2}`) peut joindre `m4` (`{m4}`) et
 `m6` (`{m6}`). Observez `bridge fdb show br breven` sur `b1` après ces pings.
 
+`breven` est un pont **ordinaire** : ni `vlan_filtering`, ni `bridge vlan`. C'est la sous-interface
+`eth0.{even}` qui met et retire l'étiquette.
+
 *Remarque* : les interfaces `eth0.{even}` de `b1` et `b2` n'ont pour l'instant pas d'adresse IP,
 et n'en auront pas besoin : `b1` et `b2` ne sont que des switchs pour le VLAN {even}.
 """: """
@@ -2502,6 +2943,9 @@ On each of the machines `b1` and `b2`, create a bridge named **`breven`** (secti
 @@ref:bridges@@ of the Informations), add the interfaces `eth2` and `eth0.{even}` to it, bring
 all the interfaces up (including the new bridges) and check that `m2` (`{m2}`) can reach `m4`
 (`{m4}`) and `m6` (`{m6}`). Look at `bridge fdb show br breven` on `b1` after these pings.
+
+`breven` is an **ordinary** bridge: no `vlan_filtering`, no `bridge vlan`. The sub-interface
+`eth0.{even}` adds and removes the tag.
 
 *Note*: the interfaces `eth0.{even}` of `b1` and `b2` have no IP address for now, and will not
 need one: `b1` and `b2` are only switches for VLAN {even}.
@@ -2572,16 +3016,16 @@ and the `ping`s from `m2` to `m4` and `m6`.
 """,
     "Pont brodd : m1 joint m3 et m5": "Bridge brodd: m1 reaches m3 and m5",
     """
-Faites la même chose avec des ponts **`brodd`** (interfaces `eth1` et `eth0.{odd}`) pour que
-`m1` (`{m1}`) puisse joindre `m3` (`{m3}`) et `m5` (`{m5}`).
+Faites la même chose, toujours sans `bridge vlan`, avec des ponts **`brodd`** (interfaces `eth1` et
+`eth0.{odd}`) pour que `m1` (`{m1}`) puisse joindre `m3` (`{m3}`) et `m5` (`{m5}`).
 
 N'oubliez pas de **supprimer** sur `b1` et `b2` l'adresse IP de `eth0.{odd}` et de la remettre
 ensuite sur `brodd` (`{b1_odd}` sur `b1`, `{b2_odd}` sur `b2`) : une interface devenue port d'un
 pont ne doit plus porter d'adresse. Vérifiez que `b1` et `b2` se joignent toujours par le VLAN
 {odd}, et que `m1` joint `b2` (`{b2_odd}`).
 """: """
-Do the same with bridges **`brodd`** (interfaces `eth1` and `eth0.{odd}`) so that `m1` (`{m1}`)
-can reach `m3` (`{m3}`) and `m5` (`{m5}`).
+Do the same, still without `bridge vlan`, with bridges **`brodd`** (interfaces `eth1` and
+`eth0.{odd}`) so that `m1` (`{m1}`) can reach `m3` (`{m3}`) and `m5` (`{m5}`).
 
 Do not forget to **remove** the IP address of `eth0.{odd}` on `b1` and `b2` and to put it back
 on `brodd` afterwards (`{b1_odd}` on `b1`, `{b2_odd}` on `b2`): an interface that has become a
@@ -2656,9 +3100,9 @@ bridge answers the ARP requests). The evaluation checks the ports of the `brodd`
 the addresses `{b1_odd}` / `{b2_odd}` are on `brodd` (and not on `eth0.{odd}`), the `ping` from
 `b1` to `b2` and those from `m1` to `m3` and `m5`.
 """,
-    "pont breven avec les ports eth2 et eth0.{even} sur b1 et sur b2": "bridge breven with the ports eth2 and eth0.{even} on b1 and on b2",
+    "pont breven, sans vlan_filtering, avec les ports eth2 et eth0.{even} sur b1 et sur b2": "bridge breven, without vlan_filtering, with the ports eth2 and eth0.{even} on b1 and on b2",
     "m2 joint m4 et m6 (VLAN {even} prolongé par les ponts)": "m2 reaches m4 and m6 (VLAN {even} extended by the bridges)",
-    "pont brodd avec les ports eth1 et eth0.{odd} sur b1 et sur b2": "bridge brodd with the ports eth1 and eth0.{odd} on b1 and on b2",
+    "pont brodd, sans vlan_filtering, avec les ports eth1 et eth0.{odd} sur b1 et sur b2": "bridge brodd, without vlan_filtering, with the ports eth1 and eth0.{odd} on b1 and on b2",
     "{b1_odd} sur brodd de b1 et {b2_odd} sur brodd de b2, plus rien sur eth0.{odd}": "{b1_odd} on brodd of b1 and {b2_odd} on brodd of b2, nothing left on eth0.{odd}",
     "m1 joint m3 et m5 (VLAN {odd} prolongé par les ponts)": "m1 reaches m3 and m5 (VLAN {odd} extended by the bridges)",
     "Partie 3 — Routeur « on a stick » et NAT (questions 5 et 6)": "Part 3 — Router on a stick and NAT (questions 5 and 6)",
@@ -2817,38 +3261,38 @@ evaluation reads `CLIENT_IP` on `ext1` / `ext2` from `m5`, `m2` and `m1`: `{rout
     "routage activé sur router (net.ipv4.ip_forward)": "routing enabled on router (net.ipv4.ip_forward)",
     "m1 joint m2 et m3 joint m6 (routage entre les VLAN par router)": "m1 reaches m2 and m3 reaches m6 (routing between the VLANs by router)",
     "ext1 et ext2 voient les requêtes de m5, m2 et m1 venir de router ({router_ext})": "ext1 and ext2 see the requests of m5, m2 and m1 come from router ({router_ext})",
-    "Partie 4 — Une nouvelle machine m7 (question 7)": "Part 4 — A new machine m7 (question 7)",
-    "m7 sur un port libre du switch trunk": "m7 on a free port of the trunk switch",
+    "Partie 4 — Une nouvelle machine m9 (question 7)": "Part 4 — A new machine m9 (question 7)",
+    "m9 sur un port libre du switch trunk": "m9 on a free port of the trunk switch",
     """
-La machine `m7` est branchée sur un port libre du switch `trunk`, dans le VLAN par défaut, et
-n'est pas configurée. Donnez-lui l'adresse `{m7}` et la passerelle par défaut de ce réseau
+La machine `m9` est branchée sur un port libre du switch `trunk`, dans le VLAN par défaut, et
+n'est pas configurée. Donnez-lui l'adresse `{m9}` et la passerelle par défaut de ce réseau
 (`{router_odd}`). Elle ne joint encore personne : ses trames, sans étiquette, restent dans le
 VLAN par défaut du switch.
 
-Ouvrez la console du switch `trunk` (onglet *Réseaux*), trouvez le numéro du port de `m7` avec
-`port/print` (ligne `kathara m7:eth0`) et placez ce port dans le VLAN {odd} :
+Ouvrez la console du switch `trunk` (onglet *Réseaux*), trouvez le numéro du port de `m9` avec
+`port/print` (ligne `kathara m9:eth0`) et placez ce port dans le VLAN {odd} :
 
 ```
 port/setvlan <port> {odd}
 ```
 
 Vérifiez avec `vlan/print` que le port est bien dans le VLAN {odd} (`tagged=0` : port d'accès),
-puis que `m7` peut joindre toutes les autres machines (`m1`, `m2` par `router`, `ext1` par le NAT).
+puis que `m9` joint `m1` (même VLAN), `m2` (par `router`) et `ext1` (par le NAT).
 """: """
-The machine `m7` is plugged into a free port of the `trunk` switch, in the default VLAN, and is
-not configured. Give it the address `{m7}` and the default gateway of that network
+The machine `m9` is plugged into a free port of the `trunk` switch, in the default VLAN, and is
+not configured. Give it the address `{m9}` and the default gateway of that network
 (`{router_odd}`). It cannot reach anyone yet: its frames, untagged, stay in the default VLAN of
 the switch.
 
-Open the console of the `trunk` switch (*Networks* tab), find the port number of `m7` with
-`port/print` (line `kathara m7:eth0`) and put that port in VLAN {odd}:
+Open the console of the `trunk` switch (*Networks* tab), find the port number of `m9` with
+`port/print` (line `kathara m9:eth0`) and put that port in VLAN {odd}:
 
 ```
 port/setvlan <port> {odd}
 ```
 
 Check with `vlan/print` that the port is indeed in VLAN {odd} (`tagged=0`: access port), then
-that `m7` can reach all the other machines (`m1`, `m2` through `router`, `ext1` through the NAT).
+that `m9` reaches `m1` (same VLAN), `m2` (through `router`) and `ext1` (through the NAT).
 """,
     """
 **Indice 1.** La console du switch et ses commandes sont dans la section @@ref:switch@@ ; la différence
@@ -2860,79 +3304,288 @@ between an access port and a trunk port is in section @@ref:vlans@@.
     """
 **Indice 2.**
 
-- Dans `port/print`, le numéro est sur la ligne `Port …` qui précède `kathara m7:eth0`. Vérifiez-le
+- Dans `port/print`, le numéro est sur la ligne `Port …` qui précède `kathara m9:eth0`. Vérifiez-le
   avant `port/setvlan` : le port de `b1` placé par erreur dans le VLAN {odd} couperait `b1` du réseau
   `trunk` (`port/setvlan <port> 0` le remet).
-- C'est bien `port/setvlan` qu'il faut, et non `vlan/addport`, qui ferait du port un trunk : `m7` ne
+- C'est bien `port/setvlan` qu'il faut, et non `vlan/addport`, qui ferait du port un trunk : `m9` ne
   sait pas lire les étiquettes, elle n'a que `eth0`.
-- Tant que le port est dans le mauvais VLAN, `ping` répond `Destination Host Unreachable` depuis `m7`
+- Tant que le port est dans le mauvais VLAN, `ping` répond `Destination Host Unreachable` depuis `m9`
   elle-même, même si son adresse est juste.
 - Vérifiez de proche en proche : `m1` (même VLAN), puis `m2` (par `router`), puis `ext1`.
 """: """
 **Hint 2.**
 
-- In `port/print`, the number is on the line `Port …` that comes before `kathara m7:eth0`. Check it
+- In `port/print`, the number is on the line `Port …` that comes before `kathara m9:eth0`. Check it
   before `port/setvlan`: the port of `b1` put in VLAN {odd} by mistake would cut `b1` off the `trunk`
   network (`port/setvlan <port> 0` puts it back).
-- `port/setvlan` is the right command, not `vlan/addport`, which would make the port a trunk: `m7`
+- `port/setvlan` is the right command, not `vlan/addport`, which would make the port a trunk: `m9`
   cannot read tags, it only has `eth0`.
-- As long as the port is in the wrong VLAN, `ping` answers `Destination Host Unreachable` from `m7`
+- As long as the port is in the wrong VLAN, `ping` answers `Destination Host Unreachable` from `m9`
   itself, even if its address is right.
 - Check step by step: `m1` (same VLAN), then `m2` (through `router`), then `ext1`.
 """,
     """
-**Indice 3.** Sur `m7` :
+**Indice 3.** Sur `m9` :
 
 ```
 {cmds}```
 
 Dans la console du switch `trunk`, `port/print`, puis, avec le numéro de la ligne `Port …` qui précède
-`kathara m7:eth0` :
+`kathara m9:eth0` :
 
 ```
 port/setvlan <port> {odd}
 ```
 """: """
-**Hint 3.** On `m7`:
+**Hint 3.** On `m9`:
 
 ```
 {cmds}```
 
 In the console of the `trunk` switch, `port/print`, then, with the number of the line `Port …` that
-comes before `kathara m7:eth0`:
+comes before `kathara m9:eth0`:
 
 ```
 port/setvlan <port> {odd}
 ```
 """,
     """
-**Solution.** Sur `m7` :
+**Solution.** Sur `m9` :
 
 ```
 {cmds}```
 
 puis sur la console du switch `port/setvlan N {odd}` (N lu dans `port/print` ; l'état `final` écrit
-`port/setvlan @m7 {odd}`, le numéro étant résolu par SRE). Le port devient un port d'accès du VLAN
-{odd} : le switch étiquette {odd} les trames de `m7` vers les trunks et désétiquette celles qui lui
-reviennent. L'évaluation lit le VLAN du port de `m7` sur le switch (`port/allprint`), l'adresse et
-la route de `m7`, puis des `ping` vers `m1` et `m2` et `CLIENT_IP` sur `ext1`.
+`port/setvlan @m9 {odd}`, le numéro étant résolu par SRE). Le port devient un port d'accès du VLAN
+{odd} : le switch étiquette {odd} les trames de `m9` vers les trunks et désétiquette celles qui lui
+reviennent. L'évaluation lit le VLAN du port de `m9` sur le switch (`port/allprint`), l'adresse et
+la route de `m9`, puis des `ping` vers `m1` et `m2` et `CLIENT_IP` sur `ext1`.
 """: """
-**Solution.** On `m7`:
+**Solution.** On `m9`:
 
 ```
 {cmds}```
 
 then on the switch console `port/setvlan N {odd}` (N read in `port/print`; the `final` state
-writes `port/setvlan @m7 {odd}`, the number being resolved by SRE). The port becomes an access
-port of VLAN {odd}: the switch tags the frames of `m7` with {odd} towards the trunks and untags
-those coming back to it. The evaluation reads the VLAN of the port of `m7` on the switch
-(`port/allprint`), the address and the route of `m7`, then `ping`s to `m1` and `m2` and
+writes `port/setvlan @m9 {odd}`, the number being resolved by SRE). The port becomes an access
+port of VLAN {odd}: the switch tags the frames of `m9` with {odd} towards the trunks and untags
+those coming back to it. The evaluation reads the VLAN of the port of `m9` on the switch
+(`port/allprint`), the address and the route of `m9`, then `ping`s to `m1` and `m2` and
 `CLIENT_IP` on `ext1`.
 """,
-    "sur le switch trunk, le port de m7 est un port d'accès du VLAN {odd}": "on the trunk switch, the port of m7 is an access port of VLAN {odd}",
-    "m7 : adresse {m7} sur eth0, route par défaut via {router_odd}": "m7: address {m7} on eth0, default route via {router_odd}",
-    "m7 joint m1 (même VLAN), m2 (par router) et ext1 (par le NAT de router)": "m7 reaches m1 (same VLAN), m2 (through router) and ext1 (through the NAT of router)",
-    "Partie 5 — Brouter sur b2 (question 8)": "Part 5 — Brouter on b2 (question 8)",
+    "sur le switch trunk, le port de m9 est un port d'accès du VLAN {odd}": "on the trunk switch, the port of m9 is an access port of VLAN {odd}",
+    "m9 : adresse {m9} sur eth0, route par défaut via {router_odd}": "m9: address {m9} on eth0, default route via {router_odd}",
+    "m9 joint m1 (même VLAN), m2 (par router) et ext1 (par le NAT de router)": "m9 reaches m1 (same VLAN), m2 (through router) and ext1 (through the NAT of router)",
+    "Partie 5 — Un seul pont pour les deux VLAN : b3 et bridge vlan (questions 8 et 9)": "Part 5 — A single bridge for both VLANs: b3 and bridge vlan (questions 8 and 9)",
+    "b3 : un seul pont pour les deux VLAN": "b3: a single bridge for both VLANs",
+    """
+`b3` est branchée comme `b1` : `eth0` sur un port trunk du switch `trunk` (VLAN {odd} et {even} étiquetés),
+`eth1` vers `m7` (`{m7}`, VLAN {odd}), `eth2` vers `m8` (`{m8}`, VLAN {even}). `m7` et `m8` sont déjà
+configurées ; sur `b3`, rien ne l'est.
+
+Cette fois, **ni sous-interface sur `eth0`, ni pont par VLAN** : créez sur `b3` un seul pont, nommé
+**`br0`**, qui gère lui-même les VLAN (section @@ref:vlan-aware-bridge@@ des Informations), avec `eth0`,
+`eth1` et `eth2` comme ports. Réglez ensuite les VLAN de chaque port avec `bridge vlan` :
+
+- `eth0` : port trunk, VLAN {odd} et {even} étiquetés (ses trames sans étiquette restent dans le VLAN 1) ;
+- `eth1` : port d'accès du VLAN {odd}, et d'aucun autre ;
+- `eth2` : port d'accès du VLAN {even}, et d'aucun autre.
+
+Relisez votre configuration avec `bridge vlan show`, puis vérifiez que `m7` joint `m1` (`{m1}`), que
+`m8` joint `m2` (`{m2}`) et que `m7` joint `m8` par `router`. Regardez enfin `bridge fdb show br br0` :
+pourquoi l'adresse MAC de l'interface `eth1` de `router` y est-elle présente dans les deux VLAN ?
+""": """
+`b3` is plugged in like `b1`: `eth0` on a trunk port of the `trunk` switch (VLANs {odd} and {even} tagged),
+`eth1` to `m7` (`{m7}`, VLAN {odd}), `eth2` to `m8` (`{m8}`, VLAN {even}). `m7` and `m8` are already
+configured; on `b3`, nothing is.
+
+This time, **no sub-interface on `eth0` and no bridge per VLAN**: create on `b3` a single bridge, named
+**`br0`**, which handles the VLANs itself (section @@ref:vlan-aware-bridge@@ of the Informations), with
+`eth0`, `eth1` and `eth2` as ports. Then set the VLANs of each port with `bridge vlan`:
+
+- `eth0`: trunk port, VLANs {odd} and {even} tagged (its untagged frames stay in VLAN 1);
+- `eth1`: access port of VLAN {odd}, and of no other;
+- `eth2`: access port of VLAN {even}, and of no other.
+
+Read your configuration again with `bridge vlan show`, then check that `m7` reaches `m1` (`{m1}`), that
+`m8` reaches `m2` (`{m2}`) and that `m7` reaches `m8` through `router`. Finally look at `bridge fdb show
+br br0`: why is the MAC address of the interface `eth1` of `router` there in both VLANs?
+""",
+    """
+**Indice 1.** La section @@ref:vlan-aware-bridge@@ donne les commandes dans l'ordre, pour un autre VLAN :
+le pont, ses ports, puis les VLAN de chaque port. Elle dit aussi à quoi servent `pvid` et `untagged`.
+""": """
+**Hint 1.** Section @@ref:vlan-aware-bridge@@ gives the commands in order, for another VLAN: the bridge,
+its ports, then the VLANs of each port. It also says what `pvid` and `untagged` are for.
+""",
+    """
+**Indice 2.**
+
+- `ip -d link show br0` doit afficher `vlan_filtering 1`. S'il vaut 0, `bridge vlan show` montre bien vos
+  réglages, mais le pont n'en tient pas compte : `ip link set br0 type bridge vlan_filtering 1`.
+- Dans `bridge vlan show`, `eth0` a trois VLAN (1, {odd} et {even}, les deux derniers sans aucun mot à
+  côté) ; `eth1` et `eth2` n'en ont qu'un, suivi de `PVID Egress Untagged`. Si le VLAN 1 y est encore,
+  retirez-le avec `bridge vlan del`.
+- `pvid` oublié sur `eth1` : les trames de `m7` n'entrent pas dans le VLAN {odd}. `untagged` oublié :
+  `m7` reçoit des trames étiquetées, qu'elle ignore. Dans les deux cas, le ping échoue.
+- Pas de `eth0.{odd}` sur `b3`, même inactive : elle prendrait les trames du VLAN {odd} avant le pont.
+- Pour trouver où les trames s'arrêtent, `tcpdump -e -n -i eth0 arp` sur `b3` pendant le ping de `m7` :
+  la requête doit sortir avec `vlan {odd}`.
+""": """
+**Hint 2.**
+
+- `ip -d link show br0` must show `vlan_filtering 1`. If it is 0, `bridge vlan show` does show your
+  settings, but the bridge ignores them: `ip link set br0 type bridge vlan_filtering 1`.
+- In `bridge vlan show`, `eth0` has three VLANs (1, {odd} and {even}, the last two with no word beside
+  them); `eth1` and `eth2` have only one, followed by `PVID Egress Untagged`. If VLAN 1 is still there,
+  remove it with `bridge vlan del`.
+- `pvid` forgotten on `eth1`: the frames of `m7` do not enter VLAN {odd}. `untagged` forgotten: `m7`
+  receives tagged frames, which it ignores. In both cases, the ping fails.
+- No `eth0.{odd}` on `b3`, even inactive: it would take the frames of VLAN {odd} before the bridge.
+- To find where the frames stop, `tcpdump -e -n -i eth0 arp` on `b3` during the ping of `m7`: the request
+  must leave with `vlan {odd}`.
+""",
+    """
+**Indice 3.** Sur `b3` :
+
+```
+{cmds}```
+
+puis `ping {m1}` sur `m7` et `ping {m2}` sur `m8`.
+""": """
+**Hint 3.** On `b3`:
+
+```
+{cmds}```
+
+then `ping {m1}` on `m7` and `ping {m2}` on `m8`.
+""",
+    """
+**Solution.** Sur `b3` :
+
+```
+{cmds}```
+
+Les trames de `m7` entrent sans étiquette par `eth1`, le pont les place dans le VLAN {odd} (`pvid`) et les
+envoie étiquetées {odd} par `eth0` ; au retour, il retire l'étiquette à la sortie de `eth1` (`untagged`).
+`b1` fait la même chose avec deux ponts et deux sous-interfaces, et les deux méthodes communiquent : sur
+le câble, les trames sont les mêmes. `router` a une seule adresse MAC pour `eth1.{odd}` et `eth1.{even}`
+(celle de `eth1`) : le pont l'apprend dans chacun des deux VLAN, car il tient sa table par VLAN.
+
+L'évaluation lit `ip -d link` (pont `br0` actif, `vlan_filtering 1`, ses trois ports, aucune sous-interface
+VLAN sur eux) et `bridge vlan show` (VLAN de `eth0`, `eth1`, `eth2`), puis fait un `ping` de `m7` vers `m1`
+et de `m8` vers `m2` ; ces deux derniers points demandent le pont ci-dessus.
+""": """
+**Solution.** On `b3`:
+
+```
+{cmds}```
+
+The frames of `m7` enter untagged through `eth1`, the bridge puts them in VLAN {odd} (`pvid`) and sends
+them tagged {odd} through `eth0`; on the way back, it removes the tag when they leave `eth1` (`untagged`).
+`b1` does the same with two bridges and two sub-interfaces, and the two methods talk to each other: on
+the cable, the frames are the same. `router` has a single MAC address for `eth1.{odd}` and `eth1.{even}`
+(that of `eth1`): the bridge learns it in each of the two VLANs, as it keeps its table per VLAN.
+
+The evaluation reads `ip -d link` (bridge `br0` up, `vlan_filtering 1`, its three ports, no VLAN
+sub-interface on them) and `bridge vlan show` (VLANs of `eth0`, `eth1`, `eth2`), then runs a `ping` from
+`m7` to `m1` and from `m8` to `m2`; these last points need the bridge above.
+""",
+    "Les adresses de b3 sur son pont": "The addresses of b3 on its bridge",
+    """
+`b3` commute les trames de `m7` et de `m8`, mais n'a elle-même aucune adresse. Donnez-lui, sur son pont :
+
+- `{b3_trunk}` sur le réseau `trunk`, dont les trames circulent sans étiquette ;
+- `{b3_odd}` dans le VLAN {odd}, sur une sous-interface `br0.{odd}` **du pont** (et non de `eth0`).
+
+Vérifiez que `b3` joint `router` sur le réseau `trunk` (`{router_trunk}`), puis `b1` (`{b1_odd}`) et `m7`
+(`{m7}`) dans le VLAN {odd}. Si la seconde adresse ne joint personne, relisez la ligne `br0` de
+`bridge vlan show` : la machine n'est peut-être pas dans ce VLAN.
+""": """
+`b3` switches the frames of `m7` and `m8`, but has no address itself. Give it, on its bridge:
+
+- `{b3_trunk}` on the `trunk` network, whose frames travel untagged;
+- `{b3_odd}` in VLAN {odd}, on a sub-interface `br0.{odd}` **of the bridge** (not of `eth0`).
+
+Check that `b3` reaches `router` on the `trunk` network (`{router_trunk}`), then `b1` (`{b1_odd}`) and `m7`
+(`{m7}`) in VLAN {odd}. If the second address reaches nobody, read the `br0` line of `bridge vlan show`
+again: the machine may not be in that VLAN.
+""",
+    """
+**Indice 1.** La fin de la section @@ref:vlan-aware-bridge@@ traite les deux cas : une adresse dans le VLAN
+des trames sans étiquette, et une adresse dans un autre VLAN.
+""": """
+**Hint 1.** The end of section @@ref:vlan-aware-bridge@@ covers both cases: an address in the VLAN of the
+untagged frames, and an address in another VLAN.
+""",
+    """
+**Indice 2.**
+
+- Une adresse posée sur `eth0` ne servirait à rien : `eth0` est un port du pont, ses trames vont à `br0`.
+- `bridge vlan add dev br0 …` demande le mot-clé `self`, sinon la réponse est `RTNETLINK answers:
+  Operation not supported` : `br0` est le pont lui-même, et non l'un de ses ports.
+- `bridge vlan show` doit donner deux VLAN à `br0` : `1 PVID Egress Untagged` et {odd}, sans `untagged`
+  pour ce dernier (`br0.{odd}` attend des trames étiquetées).
+- `br0.{odd}` est créée inactive : `ip link set br0.{odd} up`.
+""": """
+**Hint 2.**
+
+- An address set on `eth0` would be useless: `eth0` is a port of the bridge, its frames go to `br0`.
+- `bridge vlan add dev br0 …` needs the keyword `self`, otherwise the answer is `RTNETLINK answers:
+  Operation not supported`: `br0` is the bridge itself, not one of its ports.
+- `bridge vlan show` must give two VLANs to `br0`: `1 PVID Egress Untagged` and {odd}, without `untagged`
+  for the latter (`br0.{odd}` expects tagged frames).
+- `br0.{odd}` is created inactive: `ip link set br0.{odd} up`.
+""",
+    """
+**Indice 3.** Sur `b3` :
+
+```
+{cmds}```
+
+puis `ping {router_trunk}` et `ping {b1_odd}`.
+""": """
+**Hint 3.** On `b3`:
+
+```
+{cmds}```
+
+then `ping {router_trunk}` and `ping {b1_odd}`.
+""",
+    """
+**Solution.** Sur `b3` :
+
+```
+{cmds}```
+
+`br0` est à la fois le pont et l'interface par laquelle `b3` y est reliée. Dans le VLAN 1, elle reçoit
+les trames sans étiquette : l'adresse du réseau `trunk` se pose directement dessus. Dans le VLAN {odd}
+(`self`), le pont lui livre des trames étiquetées {odd}, que `br0.{odd}` désétiquette. Sur `b1`, il n'y a
+rien de tel à faire : le pont `brodd` ne porte qu'un VLAN, sans étiquette.
+
+L'évaluation lit l'adresse de `br0` et celle de `br0.{odd}` (`ip addr`, `ip -d link`), la ligne `br0` de
+`bridge vlan show`, puis fait un `ping` de `b3` vers `router` (`{router_trunk}`) et vers `b1` (`{b1_odd}`).
+""": """
+**Solution.** On `b3`:
+
+```
+{cmds}```
+
+`br0` is both the bridge and the interface that connects `b3` to it. In VLAN 1, it receives the untagged
+frames: the address of the `trunk` network is set directly on it. In VLAN {odd} (`self`), the bridge
+delivers it frames tagged {odd}, which `br0.{odd}` untags. On `b1`, there is nothing like this to do: the
+bridge `brodd` carries only one VLAN, untagged.
+
+The evaluation reads the address of `br0` and that of `br0.{odd}` (`ip addr`, `ip -d link`), the `br0` line
+of `bridge vlan show`, then runs a `ping` from `b3` to `router` (`{router_trunk}`) and to `b1` (`{b1_odd}`).
+""",
+    "b3 : un seul pont br0, actif, avec vlan_filtering et les ports eth0, eth1, eth2, sans sous-interface VLAN sur ses ports": "b3: a single bridge br0, up, with vlan_filtering and the ports eth0, eth1, eth2, without a VLAN sub-interface on its ports",
+    "bridge vlan : eth0 de b3 transporte les VLAN {odd} et {even} étiquetés": "bridge vlan: eth0 of b3 carries VLANs {odd} and {even} tagged",
+    "bridge vlan : eth1 de b3 est un port d'accès du VLAN {odd} seul, eth2 du VLAN {even} seul": "bridge vlan: eth1 of b3 is an access port of VLAN {odd} only, eth2 of VLAN {even} only",
+    "m7 joint m1 (VLAN {odd}) et m8 joint m2 (VLAN {even}) par le pont br0 de b3": "m7 reaches m1 (VLAN {odd}) and m8 reaches m2 (VLAN {even}) through the bridge br0 of b3",
+    "b3 : {b3_trunk} sur br0, br0 membre du VLAN {odd} (self), {b3_odd} sur br0.{odd}": "b3: {b3_trunk} on br0, br0 a member of VLAN {odd} (self), {b3_odd} on br0.{odd}",
+    "par son pont br0, b3 joint router sur le réseau trunk et b1 dans le VLAN {odd}": "through its bridge br0, b3 reaches router on the trunk network and b1 in VLAN {odd}",
+    "Partie 6 — Brouter sur b2 (question 10)": "Part 6 — Brouter on b2 (question 10)",
     "Brouter sur b2": "Brouter on b2",
     """
 On veut changer la configuration de `b2` afin que le trafic provenant de `m3` sorte vers
@@ -3101,7 +3754,7 @@ covering `{m3}`, another one `ip daddr {ext2} tcp dport 8080`), `ping`s from `m3
     "ext1 voit les requêtes de m3 venir de router2 et celles de m5 de router": "ext1 sees the requests of m3 come from router2 and those of m5 from router",
     "règles nftables de la famille bridge sur b2 : paquets de m3, paquets vers ext2 port 8080": "nftables rules of the bridge family on b2: packets from m3, packets to ext2 port 8080",
     "depuis m5, seul ext2:8080 est joint par router2 (ext2:80 et ext1:8080 par router) ; m4 vers ext2:8080 par router": "from m5, only ext2:8080 is reached through router2 (ext2:80 and ext1:8080 through router); m4 to ext2:8080 through router",
-    "Partie 6 — TTL (question 9)": "Part 6 — TTL (question 9)",
+    "Partie 7 — TTL (question 11)": "Part 7 — TTL (question 11)",
     "Impact du brouter sur le TTL": "Impact of the brouter on the TTL",
     """
 **(a)** Lancez sur `ext1` une capture des paquets TCP reçus (`tcpdump -n -v -i eth0 tcp`,
@@ -3125,7 +3778,7 @@ the start of section @@ref:ttl@@.
 **Indice 2.**
 
 - Avant de mesurer, vérifiez que `CLIENT_IP` est différent pour `m3` et pour `m5` : sinon le brouter de
-  la question 8 ne détourne pas les paquets de `m3`.
+  la question 10 ne détourne pas les paquets de `m3`.
 - Dans la capture, ne lisez que les paquets **reçus** par `ext1` : ses propres réponses partent avec
   leur TTL à elles.
 - Comptez, pour chacune des deux machines, les équipements traversés qui **routent** le paquet, et ceux
@@ -3134,7 +3787,7 @@ the start of section @@ref:ttl@@.
 **Hint 2.**
 
 - Before measuring, check that `CLIENT_IP` differs for `m3` and for `m5`: otherwise the brouter of
-  question 8 does not divert the packets of `m3`.
+  question 10 does not divert the packets of `m3`.
 - In the capture, read only the packets **received** by `ext1`: its own replies leave with a TTL of
   their own.
 - For each of the two machines, count the devices on the way that **route** the packet, and those that

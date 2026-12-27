@@ -14,9 +14,10 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 
 from switch import get_switch_ports  # noqa: E402
 from bridging import (  # noqa: E402
-    MANGLE_RULES_CMD, addresses_of, bridge_ports, broute_rules_for, get_broute_rules, get_ip_links, get_mangle_rules,
-    get_sysctl_int, interface_of_address, link_address, link_master, link_up, links_by_name, parse_broute_rules,
-    parse_ip_addr_json, parse_ip_links_json, parse_iptables_save, rule_diverts, ttl_rules, vlan_links,
+    BRIDGE_VLAN_CMD, MANGLE_RULES_CMD, addresses_of, bridge_ports, broute_rules_for, get_bridge_vlans, get_broute_rules, get_ip_links,
+    get_mangle_rules, get_sysctl_int, interface_of_address, is_access_port, is_tagged_port, link_address, link_master,
+    link_up, links_by_name, parse_bridge_vlan_json, parse_broute_rules, parse_ip_addr_json, parse_ip_links_json,
+    parse_iptables_save, rule_diverts, ttl_rules, vlan_filtering, vlan_links,
 )
 
 MOCK = Path(__file__).parent / 'mock_data' / 'vlan'
@@ -64,6 +65,59 @@ def test_links_of_a_router_and_of_a_plain_host():
     m7 = parse_ip_links_json(fixture('ip_link_m7.json'))
     assert vlan_links(m7) == {} and bridge_ports(m7) == {} and link_up(m7, 'eth0')
     assert vlan_links(parse_ip_links_json("garbage")) == {}
+
+
+# ---------------------------------------------------------------------------
+# bridge vlan: b3 of the VLAN lab, everything done (questions 8 and 9)
+# ---------------------------------------------------------------------------
+
+_BOTH = {'pvid': True, 'untagged': True}
+_TAGGED = {'pvid': False, 'untagged': False}
+
+
+def test_bridge_vlans_of_b3():
+    vlans = parse_bridge_vlan_json(fixture('bridge_vlan_b3.json'))
+    assert vlans == {'eth0': {1: _BOTH, 111: _TAGGED, 222: _TAGGED}, 'eth1': {111: _BOTH}, 'eth2': {222: _BOTH},
+                     'br0': {1: _BOTH, 111: _TAGGED}}
+    assert is_access_port(vlans, 'eth1', 111) and is_access_port(vlans, 'eth2', 222)
+    assert not is_access_port(vlans, 'eth1', 222) and not is_access_port(vlans, 'eth0', 1) and not is_access_port(vlans, 'x', 111)
+    assert is_tagged_port(vlans, 'eth0', 111) and is_tagged_port(vlans, 'eth0', 222) and is_tagged_port(vlans, 'br0', 111)
+    assert not is_tagged_port(vlans, 'eth0', 1) and not is_tagged_port(vlans, 'eth1', 111) and not is_tagged_port(vlans, 'x', 111)
+
+
+def test_vlan_filtering_of_the_bridges():
+    b3 = parse_ip_links_json(fixture('ip_link_b3.json'))
+    assert vlan_filtering(b3, 'br0') is True and vlan_filtering(b3, 'eth0') is None and vlan_filtering(b3, 'nope') is None
+    assert bridge_ports(b3) == {'br0': ['eth0', 'eth1', 'eth2']} and vlan_links(b3)['br0.111']['link'] == 'br0'
+    b2 = parse_ip_links_json(fixture('ip_link_b2.json'))
+    assert vlan_filtering(b2, 'brodd') is False and vlan_filtering(b2, 'breven') is False
+    assert vlan_filtering([], 'br0') is None
+
+
+@pytest.mark.parametrize('flags, access, tagged', [
+    (["PVID", "Egress Untagged"], True, False), (["PVID"], False, False), (["Egress Untagged"], False, False),
+    ([], False, True), (None, False, True),
+])
+def test_a_port_needs_both_words_or_none(flags, access, tagged):
+    vlan = {"vlan": 111} if flags is None else {"vlan": 111, "flags": flags}
+    vlans = parse_bridge_vlan_json(json.dumps([{"ifname": "eth1", "vlans": [vlan]}]))
+    assert is_access_port(vlans, 'eth1', 111) is access and is_tagged_port(vlans, 'eth1', 111) is tagged
+
+
+def test_parse_bridge_vlan_json_ranges_and_garbage():
+    ranged = [{"ifname": "eth0", "vlans": [{"vlan": 300, "vlanEnd": 303}, {"vlan": 4093, "vlanEnd": 99999}]}]
+    assert sorted(parse_bridge_vlan_json(json.dumps(ranged))['eth0']) == [300, 301, 302, 303, 4093, 4094]
+    for text in ("", "[]", "garbage", "{}", "null", None, '[1, {"vlans": []}]'):
+        assert parse_bridge_vlan_json(text) == {}, text
+    assert parse_bridge_vlan_json('[{"ifname": "eth0", "vlans": [3, {"vlan": "x"}]}, {"ifname": "eth1"}]') == {'eth0': {}, 'eth1': {}}
+
+
+def test_get_bridge_vlans_wrapper():
+    grade = make_grade({BRIDGE_VLAN_CMD: (fixture('bridge_vlan_b3.json'), 0)})
+    assert set(get_bridge_vlans(grade, 'b3')) == {'eth0', 'eth1', 'eth2', 'br0'}
+    grade.test.assert_called_once_with('b3', 'bridge -j vlan show', step=1, allow_error=True)
+    assert get_bridge_vlans(make_grade({}), 'b3') == {}
+    assert get_bridge_vlans(make_grade({BRIDGE_VLAN_CMD: (fixture('bridge_vlan_b3.json'), 255)}), 'b3') == {}
 
 
 def test_get_ip_links_wrapper():

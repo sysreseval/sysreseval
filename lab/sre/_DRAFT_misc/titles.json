@@ -79,7 +79,7 @@
     "tcp.py": 5,
     "tls.py": 17,
     "vagrant.py": 121,
-    "vlan.py": 13,
+    "vlan.py": 16,
     "voip.py": 46,
     "vrrp.py": 54,
     "vxlan-evpn.py": 130,
