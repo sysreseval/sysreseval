@@ -2983,6 +2983,71 @@ before it was asked (`not_before_duration`), so its lifetime is the TTL plus 30 
 `BAO_TOKEN`, and writes `key_provider.openbao.<name>` in the `meta` of the encrypted state. Example:
 `lab/sre/_DRAFT_misc/openbao.py`.
 
+### Single sign-on helpers (from `/opt/sre/lib/oidc.py`, `/opt/sre/lib/oidc_probe.py` and `/opt/sre/lib/oidc_app.py`)
+
+Since version 1.51 a machine of the image `sysreseval/web13` has LemonLDAP::NG 2.21 (an OpenID Connect and SAML
+provider: its portal, its administration API and its command line `lemonldap-ng-cli`), the Apache modules
+mod_auth_openidc and mod_auth_mellon, `jose` and `python3-jwcrypto`, all disabled. A provider and an Apache client need
+systemd: give their machine `"privileged": True` and `"entrypoint": "/sbin/init"`. Everything is served over TLS: the
+lab makes an authority and a certificate per machine in `Data.generate()` and puts the authority in the trust store of
+every machine.
+
+```python
+from oidc import (generate_signing_key, jwks, sign_token, altered_token, read_token, token_signed_by, audiences,
+                  parse_token_reply, Client, Person, provider_config, provider_portal_site, provider_api_site,
+                  directory_ldif, sp_metadata, app_config, firefox_policies, probe_cmd, parse_probe, at,
+                  oidc_directives_cmd, parse_directives)
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `generate_signing_key(bits=2048)` | `(private_pem, public_pem)` of an RSA key |
+| `jwks({kid: public_pem})`, `jwk(public_pem, kid)` | a key set, one of its entries |
+| `sign_token(claims, key, kid, alg="RS256")` | a token, always the same for the same arguments: it may stand in a command registered by `grade()`. `alg="none"` and `alg="HS256"` (*key* is then the shared secret) make the two classic forgeries |
+| `altered_token(token, **claims)` | the token with some claims changed and its signature as it was |
+| `read_token(token)` / `token_signed_by(token, public_pem)` / `audiences(claims)` | `(header, claims)` without any check (two empty dicts for anything else); whether it has an RS256 signature of that key; its audience as a list |
+| `parse_token_reply(text)` | the JSON object of a token endpoint saved in a file, with or without the headers of `curl -i` |
+| `Client(client_id, redirect_uris, secret=None, claims={}, scopes={}, code_seconds=0)` | an application registered at the provider; without a secret it is public and must use PKCE; *claims* `{claim: variable of the session}`, *scopes* `{scope: claims it gives}` |
+| `provider_config(portal, domain, directory, key, kid, clients, macros, saml, service_providers, saml_attributes)` | the settings of a provider that reads its accounts in an LDAP directory, for `lemonldap-ng-cli -yes 1 merge FILE` (the command becomes `www-data` before it reads the file) |
+| `provider_portal_site(host, cert, key)`, `provider_api_site(host, cert, key, names, users_file)` | the Apache sites of its portal, and of its administration API on port 8443, open with a password to the clients *names* only |
+| `directory_ldif(domain, people, groups, service_dn, service_password)` | the entries of the directory: `Person(login, first_name, last_name, mail, password)`, groups, the account of the provider; load it with `slapadd` after `openldap.render_slapd_config_ldif()` |
+| `sp_metadata(entity, endpoint, cert_pem)` | the SAML metadata of a site protected by mod_auth_mellon |
+| `app_config({section: {setting: value}})`, `app_source()` | the configuration file and the source of the given application |
+| `firefox_policies(ca_file=CA_FILE)` | the policy file (`FIREFOX_POLICIES`) with which Firefox trusts the authority of the lab |
+| `probe_cmd(part, spec)` / `parse_probe(out)` / `at(document, *path, default=None)` | the command that runs the grader's browser for one part, its document, and a value of that document read without ever raising |
+| `oidc_directives_cmd()` / `parse_directives(out)` | the `OIDC…` directives of the enabled configuration of Apache → `{directive in lower case: [values]}`, nothing when `apache2ctl configtest` fails |
+
+**The grader's browser, `oidc_probe.py`** (standard library alone), runs on a hidden machine. It signs in as people of
+the company do, a new `Browser` for each: redirects followed one by one, cookies kept, the login page filled once, the
+pages that post themselves posted (SAML messages, the question whether the user agrees). It prints **one JSON document**
+of facts, never a verdict; a step that failed is missing and its reason is under `errors`. Beside each page is the number
+of **passwords** the browser had to type: a page that opens with one password was protected, a second site that opens
+with none more is single sign-on.
+
+| Part | Spec keys | Facts |
+|------|-----------|-------|
+| `provider` | `portal`, `member`, `other`, `demo`, `app`, `client_id`, `elsewhere` | who signs in at the portal, the issuer and the keys it publishes, the sign-in of two people at an application, whether a code is sent to an address that is not registered |
+| `site` | `base`, `page`, `group_page`, `public`, `member`, `other`, `headers`, `forged` | what each page of an Apache site answers to each person and what it knows of them (lines `login: …`, `name: …`, `mail: …`), and the page asked again with forged headers |
+| `sites` | `sites`, `page`, `logout`, `portal`, `member` | two sites opened with one sign-in, the sign-out of the first, then both sites and the portal asked again by the same browser |
+| `apps` | `apps` (`{name: {base, tokens}}`), `member`, `other` | the sign-in at each application, the status of each token handed to `/api/me`, whether a browser is signed in by a code another one obtained |
+| `saml` | `base`, `page`, `group_page`, `portal`, `member`, `other` | the pages of a SAML site, and the page opened after a sign-in at the portal |
+
+**The given application, `oidc_app.py`** (standard library and `python3-jwcrypto`): a small web application whose users
+sign in at a provider, configured by an INI file (its docstring lists the settings). `/me` answers who is signed in,
+`/api/me` the same for a program that sends an ID token. The user reads a short message, the reason of a failure goes to
+the journal. Its settings `check_…` switch one protection off each: a troubleshooting question can give points for the
+service, and one more for the protections still there.
+
+Measured with LemonLDAP::NG 2.21.2, mod_auth_openidc 2.4.17 and mod_auth_mellon 0.19.1 (Kathara, Podman and kathara-kvm,
+2026-12-27): a client registered by the command line has no signature algorithm, and the token endpoint answers
+`server_error` until `oidcRPMetaDataOptionsIDTokenSignAlg` is set; the claims ignore the scopes unless
+`oidcServiceIgnoreScopeForClaims` is 0; a wrong PKCE verifier uses the code up; two portals of one domain need two names
+of cookie (`cookieName`); a portal reads a new configuration a second or two after it was written: a state that ends
+with one restarts Apache; mod_auth_openidc answers 401 to a user whose claim is refused (403 with
+`AuthzSendForbiddenOnFailure on`), mod_auth_mellon 403; without `MellonUser` the login is a random identifier; Debian's
+Firefox reads `/etc/firefox/policies`, not `/etc/firefox-esr/policies`; a provider uses 170 MiB, an Apache client 60 to
+190. Example: `lab/sre/_DRAFT_dummy/sso.py`.
+
 ### NTP and chrony helpers (from `/opt/sre/lib/ntp.py` and `/opt/sre/lib/ntp_probe.py`)
 
 ```python

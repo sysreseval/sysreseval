@@ -15,8 +15,9 @@ NAMESPACE ?= sysreseval
 # VERSION_identity13 := 1.35
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
+# 1.51: LemonLDAP::NG, mod_auth_openidc and mod_auth_mellon for the single sign-on lab
 # (nothing is built FROM web13)
-VERSION_web13 := 1.41
+VERSION_web13 := 1.51
 # devops13 1.42: Forgejo, forgejo-runner, the CI job image and actions/checkout for the CI/CD lab
 # (lab/sre/_DRAFT_misc/cicd.py); 1.44: Podman, skopeo and podman-compose for the Podman labs
 # (podman1.py, podman2.py, podman3.py); 1.45: OpenTofu with its Docker provider and OpenBao for the

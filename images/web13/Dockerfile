@@ -137,6 +137,63 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && ! test -e /etc/apache2/mods-enabled/security2.load \
  && sqlmap --version >/dev/null 2>&1
 
+# Since 1.51 (the single sign-on lab, lab/sre/_DRAFT_dummy/sso.py): LemonLDAP::NG 2.21 (an OpenID
+# Connect and SAML provider, portal and command line), the Apache modules mod_auth_openidc and
+# mod_auth_mellon, `jose` and python3-jwcrypto, in a layer of its own so that a host that built 1.41
+# reuses the layers above.
+# - Without the recommended packages, the Perl modules the portal and its command line load are named
+#   one by one; the two `perl -M` lines fail the build if one is missing.
+# - The packages enable Apache modules, a configuration, two units and two timers: they are disabled
+#   again, and the build fails if anything enabled differs from before (the other labs of this image
+#   start with the Apache they expect).
+# - The configuration keeps the example one of Debian (lmConf-1.json: the accounts of the "Demo" back end).
+RUN set -e; \
+    enabled() { ls -A /etc/apache2/mods-enabled /etc/apache2/sites-enabled /etc/apache2/conf-enabled \
+                      /etc/nginx/conf.d /etc/cron.d /etc/cron.daily; \
+                find /etc/systemd/system -type l | sort; }; \
+    enabled > /tmp/enabled.before; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        liblemonldap-ng-portal-perl \
+        liblemonldap-ng-manager-perl \
+        libapache2-mod-fcgid \
+        libcrypt-jwt-perl \
+        libemail-sender-perl \
+        libfcgi-perl \
+        libfcgi-procmanager-perl \
+        libgd-securityimage-perl \
+        libimage-magick-perl \
+        libio-socket-timeout-perl \
+        libio-string-perl \
+        liblasso-perl \
+        liblwp-protocol-https-perl \
+        libmime-tools-perl \
+        libnet-ldap-perl \
+        libstring-random-perl \
+        libxml-libxml-perl \
+        libapache2-mod-auth-openidc \
+        libapache2-mod-auth-mellon \
+        jose \
+        python3-jwcrypto \
+        ldap-utils; \
+    a2dismod -q auth_openidc auth_mellon fcgid; \
+    a2disconf -q auth_openidc; \
+    for part in portal handler; do \
+        systemctl disable liblemonldap-ng-$part-perl.service liblemonldap-ng-$part-perl.timer >/dev/null 2>&1; \
+        rm -f /etc/cron.d/liblemonldap-ng-$part-perl; \
+    done; \
+    apt-get clean; \
+    enabled > /tmp/enabled.after; \
+    diff /tmp/enabled.before /tmp/enabled.after; \
+    perl -MLemonldap::NG::Manager::Conf -MLemonldap::NG::Portal::Main -MLemonldap::NG::Portal::Auth::LDAP \
+         -MLemonldap::NG::Portal::UserDB::LDAP -MLemonldap::NG::Portal::Issuer::OpenIDConnect -e 1; \
+    perl -MLemonldap::NG::Portal::Issuer::SAML -MLemonldap::NG::Portal::Captcha::SecurityImage \
+         -MPlack::Handler::FCGI -MFCGI::ProcManager -e 1; \
+    python3 -c 'import jwcrypto.jwt'; \
+    jose --help >/dev/null 2>&1 || test -x /usr/bin/jose; \
+    test -x /usr/sbin/mellon_create_metadata; \
+    rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
+
 # Since 1.40: the pool of the S103 server project (the first stage above), served by its `mirror`
 # machine; nothing of it is installed here.
 COPY --from=s103-pool /pool/ /srv/sre-debian/pool/
