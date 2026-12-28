@@ -303,7 +303,8 @@
       "fr"
     ],
     "mongodb.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "mpls-vpn.py": [
       "fr",
@@ -833,7 +834,8 @@
     "fr": "PostgreSQL : administration et SQL"
   },
   "mongodb.py": {
-    "en": "MongoDB: servers, documents, aggregation, indexes, programs, recovery, replication"
+    "en": "MongoDB: servers, documents, aggregation, indexes, programs, recovery, replication",
+    "fr": "MongoDB : serveurs, documents, agrégation, index, programmes, restauration, réplication"
   },
   "ha-cluster.py": {
     "en": "A cluster with Pacemaker and Corosync: quorum, resources, fencing, failover",

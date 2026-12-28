@@ -224,8 +224,8 @@ def _text(value, lang='en'):
     return value.resolve(lang) if hasattr(value, 'resolve') else str(value)
 
 
-def _texts(lab, data, **kwargs):
-    return {q.question_hash: _text(q.description) for q in _questions(lab, data, **kwargs)}
+def _texts(lab, data, lang='en', **kwargs):
+    return {q.question_hash: _text(q.description, lang) for q in _questions(lab, data, **kwargs)}
 
 
 # ---------------------------------------------------------------------------
@@ -856,6 +856,78 @@ class TestHints:
         capture = _capture(name)
         taken = [entry(question_hash, n) for question_hash in PART_HASHES.values() for n in LEVELS]
         assert _grades(_replay(lab, capture, hints=taken)) == _grades(_replay(lab, capture))
+
+
+def _blocks(text):
+    return re.findall(r'(?ms)^```[a-z]*\n(.*?)^```$', text)
+
+
+class TestFrench:
+    """English is the source; the French is in _TRANSLATIONS['fr'] (its completeness: the shared test of the
+    English-first labs)."""
+
+    def test_the_languages(self, lab):
+        assert set(lab._TRANSLATIONS) == {'fr'}
+        assert _text(lab.title, 'fr') == ("MongoDB : serveurs, documents, agrégation, index, programmes, restauration, "
+                                          "réplication")
+
+    def test_the_course(self, lab, ns, tmp_pub_dir):
+        other = lab.NetScheme(data=lab.Data.generate(), running_lab_name=_running_name())
+        course = _text(ns.informations, 'fr')
+        assert course == _text(other.informations, 'fr')
+        assert "**Sommaire**" in course and "Seul ce membre peut déjà avoir des documents" in course
+
+    def test_the_code_of_the_course_is_the_same(self, ns):
+        """The examples differ by their comments alone, and the two drawings by their words."""
+        def code(lang):
+            return [re.sub(r'(?m)\s+(#|//)\s.*$', '', block) for block in _blocks(_text(ns.informations, lang))
+                    if '+--' not in block]
+        assert len(code('en')) > 30 and code('en') == code('fr')
+
+    def test_every_script_is_the_same_in_both_languages(self, lab, data, tmp_pub_dir):
+        for instructor in (False, True):
+            english, french = (_texts(lab, data, lang, instructor=instructor) for lang in ('en', 'fr'))
+            for question_hash, text in english.items():
+                assert _blocks(text) == _blocks(french[question_hash]), question_hash
+                assert text != french[question_hash]
+
+    def test_the_steps_name_their_machine_in_french(self, lab, data, tmp_pub_dir):
+        texts = _texts(lab, data, 'fr', instructor=True)
+        for machine, _lines in lab.sol_replica(data):
+            assert f"\n`{machine}` :\n" in texts[PART_HASHES['part7']]
+        for ticket in lab.TICKETS:
+            assert f"ur `{lab.ticket_fix(data, ticket)[0]}` :\n" in texts[PART_HASHES['part8']]
+        for question_hash, text in texts.items():
+            outside = re.sub(r'(?ms)^```.*?^```', '', text)
+            assert not re.search(r'(?m)`:\s*$|^On `|\*\*Hint|\bTicket \d:', outside), question_hash
+
+    def test_the_faults_in_french(self, lab, data, tmp_pub_dir):
+        for i in range(3):
+            d = _with(data, **{t: faults[i] for t, faults in lab.FAULTS.items()})
+            texts = _texts(lab, d, 'fr', instructor=True)
+            for ticket in lab.TICKETS:
+                story = lab._ticket_story(d, ticket)
+                assert _text(story, 'fr') != _text(story)
+                for title in ('MongoDB: this session', None):
+                    text = texts[HASHES[title] if title else PART_HASHES['part8']]
+                    assert _text(story, 'fr') in text and _text(story) not in text, (ticket, title)
+
+    def test_the_hints(self, lab, data, tmp_pub_dir):
+        texts = _texts(lab, data, 'fr')
+        for part, question_hash in PART_HASHES.items():
+            text = texts[question_hash]
+            assert hint_levels(text) == list(LEVELS), part
+            assert [text.count(f"**Indice {n}.**") for n in LEVELS] == [1, 1, 1], part
+            assert '**Solution.**' not in keep_fragments(text, instructor=False, hints=3)
+
+    def test_the_answer_is_asked_in_the_same_field(self, lab, data, tmp_pub_dir):
+        fields = [re.findall(r'@@\{[^@]*\}@@', "".join(_texts(lab, data, lang).values())) for lang in ('en', 'fr')]
+        assert fields[0] == fields[1] == ['@@{moment:[0-9]+:[0-9]+}@@']
+
+    def test_no_text_holds_a_placeholder(self, lab, data, tmp_pub_dir):
+        for question_hash, text in _texts(lab, data, 'fr', instructor=True).items():
+            text = re.sub(r'@@\{[^@]*\}@@', '', re.sub(r'(?ms)^```.*?^```', '', text))
+            assert not re.findall(r'\{[a-z_][a-z0-9_.]*\}', text), question_hash
 
 
 class TestTitles:
