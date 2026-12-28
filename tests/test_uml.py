@@ -53,12 +53,58 @@ class Scheme:
 class TestLibrary:
     def test_configuration(self):
         conf = json.loads(uml.guest_configuration('m', {'b': 800, 'p': 10}, absent=['p'], memory=300))
-        assert conf == {'name': 'm', 'mem': 300, 'disks': {'b': 800, 'p': 10}, 'absent': ['p']}
+        assert conf == {'name': 'm', 'mem': 300, 'disks': {'b': 800, 'p': 10}, 'absent': ['p'], 'nets': []}
 
     @pytest.mark.parametrize('disks, absent', [({'a': 1}, ()), ({'q': 1}, ()), ({'bb': 1}, ()), ({'b\n': 1}, ()), ({'b': 1}, ['c'])])
     def test_a_disk_that_cannot_be(self, disks, absent):
         with pytest.raises(ValueError):
             uml.guest_configuration('m', disks, absent)
+
+    def test_the_interfaces_of_the_machine_that_the_guest_takes_over(self):
+        assert json.loads(uml.guest_configuration('m', {}, nets=['eth0', 'eth1']))['nets'] == ['eth0', 'eth1']
+        ns = Scheme()
+        uml.start_guest(ns, 'm', {}, nets=['eth0'])
+        assert json.loads(next(op[3] for op in ns.ops if op[2] == uml.CONF_PATH))['nets'] == ['eth0']
+
+    @pytest.mark.parametrize('nets', [['eth1'], ['eth0', 'eth2'], ['eth1', 'eth0'], ['lo'], 'eth0', ['eth0'] * 2,
+                                      [f'eth{i}' for i in range(5)]])
+    def test_interfaces_that_cannot_be(self, nets):
+        with pytest.raises(ValueError):
+            uml.guest_configuration('m', {}, nets=nets)
+
+    def test_the_network_of_a_guest(self, tmp_path):
+        script = uml.network_script({'eth0': ['10.1.0.11/24', '10.1.0.12/24'], 'eth1': ['10.2.0.11/24']},
+                                    [('eth0', '0.0.0.0/0', '10.1.0.1')], hosts='10.1.0.10 files\n')
+        stand_ins = ''.join(f'{name}() {{ echo "{name} $*"; }}\n' for name in ('systemctl', 'networkctl', 'chown'))
+        (tmp_path / 'etc/systemd/network').mkdir(parents=True)
+        script = script.replace('/etc/', f'{tmp_path}/etc/').replace('/usr/lib/systemd/systemd-networkd-wait-online', 'echo waited')
+        done = subprocess.run(['sh', '-e', '-c', stand_ins + script], capture_output=True, text=True)
+        assert done.returncode == 0, done.stderr
+        assert (tmp_path / 'etc/hosts').read_text() == '127.0.0.1 localhost\n10.1.0.10 files\n'
+        first, second = ((tmp_path / f'etc/systemd/network/20-eth{i}.network').read_text() for i in (0, 1))
+        assert first.startswith('[Match]\nName=eth0\n') and '[Route]\nDestination=0.0.0.0/0\nGateway=10.1.0.1\n' in first
+        assert first.count('Address=') == 2 and 'Route' not in second and 'Address=10.2.0.11/24\n' in second
+        lines = done.stdout.splitlines()
+        assert 'networkctl reload' in lines and lines[-1] == 'waited --timeout=30 -i eth0 -i eth1'
+
+    @pytest.mark.parametrize('addresses, routes', [({'eth0\n': []}, []), ({'vec0': []}, []),
+                                                   ({'eth0': ['10.0.0.1/24']}, [('eth1', '0.0.0.0/0', '10.0.0.2')])])
+    def test_a_network_that_cannot_be(self, addresses, routes):
+        with pytest.raises(ValueError):
+            uml.network_script(addresses, routes)
+
+    def test_the_image_names_every_interface(self):
+        """vec1 of the kernel is eth0 of the guest, and so on: the files of the image and the library go together."""
+        directory = _REPO / 'images' / 'storage13' / 'guest' / 'etc' / 'systemd' / 'network'
+        for i in range(4):
+            text = (directory / f'05-eth{i}.link').read_text()
+            assert f'OriginalName=vec{i + 1}\n' in text and f'Name=eth{i}\n' in text
+            assert uml._INTERFACE.fullmatch(f'eth{i}')
+
+    def test_a_guest_short_of_memory_keeps_its_terminals(self):
+        """Without it systemd stops the whole of ssh.service when one process of it is killed: every terminal, and the evaluation."""
+        unit = _REPO / 'images' / 'storage13' / 'guest' / 'etc' / 'systemd' / 'system' / 'ssh.service.d' / '10-guest.conf'
+        assert 'OOMPolicy=continue' in unit.read_text().splitlines()
 
     def test_start(self):
         ns = Scheme()
@@ -150,6 +196,25 @@ class TestTool:
 
     def test_unpack_without_a_pack(self, tool, capsys):
         assert tool.main(['unpack']) == 1
+
+    @pytest.mark.parametrize('own, guest', [('02:42:ac:11:00:02', '06:42:ac:11:00:02'), ('06:00:00:00:00:01\n', '02:00:00:00:00:01'),
+                                            ('00:16:3e:00:00:01', '06:16:3e:00:00:01')])
+    def test_the_guest_has_a_hardware_address_of_its_own(self, tool, own, guest):
+        assert tool.hardware_address(own) == guest
+        first = int(guest[:2], 16)
+        assert first & 1 == 0 and first & 2                           # one machine, an address given locally
+
+    def test_the_interfaces_on_the_command_line(self, tool, monkeypatch):
+        monkeypatch.setattr(tool, 'take_over', lambda name: f'06:00:00:00:00:0{name[-1]}')
+        assert tool.interfaces({'nets': []}) == [f'vec0:transport=raw,ifname={tool.INNER},depth=64,mac={tool.GUEST_MAC}']
+        assert tool.interfaces({'nets': ['eth0', 'eth1']})[1:] == [
+            'vec1:transport=raw,ifname=eth0,depth=64,mac=06:00:00:00:00:00', 'vec2:transport=raw,ifname=eth1,depth=64,mac=06:00:00:00:00:01']
+
+    def test_a_configuration_written_before_there_were_networks(self, tool):
+        conf = json.loads(Path(tool.CONF).read_text())
+        del conf['nets']
+        Path(tool.CONF).write_text(json.dumps(conf))
+        assert tool.configuration()['nets'] == []
 
     def test_only_the_standard_library(self):
         """The program is alone on its machine."""

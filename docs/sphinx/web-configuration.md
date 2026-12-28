@@ -2757,7 +2757,7 @@ while the host has a project of that engine.
 One thing is added to the memory of such a project: **9 MiB per container**. Docker keeps a
 helper process for each container outside the container's own group, and the kernel some
 memory. On a host the free memory shows it; in the machine nothing does, and it decides how
-many projects the machine holds: a project of `nfs.py`, six small machines, holds 27 MiB in
+many projects the machine holds: a project of `nfs.py` as it was then, six small machines, holds 27 MiB in
 its containers and costs its virtual machine 65 (measured, 9.0 to 9.3 MiB per container).
 The cost of a lab with this engine is therefore higher than with the others. Until three
 projects of a lab were measured in a machine, its cost there comes from what is known

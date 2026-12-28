@@ -1850,7 +1850,8 @@ class Grade(Grade0):
 | Function | Use |
 |----------|-----|
 | `GUEST_MACHINE` | the keys of the specification of such a machine: `image`, `shell` (what *Connect* runs), `weight` (`GUEST_WEIGHT`: about 200 MiB once the guest has worked) |
-| `start_guest(net_scheme, machine, disks, absent=(), memory=192, step=1, fresh=False)` | writes the program of the machine and its configuration, starts the guest and waits for the end of its boot (5 to 10 s, more on a host where many start at once). `disks` = `{letter: MiB}`: the disks are `/dev/ubd<letter>`, from `b` on (`a` is the system), files with holes; `absent`: disks that exist but are not plugged in. `fresh=True` throws away the guest that was there, for a state that starts a part again |
+| `start_guest(net_scheme, machine, disks, absent=(), memory=192, step=1, fresh=False, nets=())` | writes the program of the machine and its configuration, starts the guest and waits for the end of its boot (5 to 10 s, more on a host where many start at once). `disks` = `{letter: MiB}`: the disks are `/dev/ubd<letter>`, from `b` on (`a` is the system), files with holes; `absent`: disks that exist but are not plugged in. `fresh=True` throws away the guest that was there, for a state that starts a part again. `nets=["eth0"]`: the interfaces of the machine on the networks of the lab that become those of the guest |
+| `network_script(addresses, routes, hosts)` | the lines of a script that give the guest its addresses (`{"eth0": ["192.0.2.7/24"]}`), its routes (`[("eth0", "0.0.0.0/0", "192.0.2.1")]`) and `/etc/hosts`, for good |
 | `guest_script(net_scheme, machine, script, step, timeout, allow_error)` | a bash script in the guest, during a state; it stops at the first command that fails |
 | `guest_cmd(command)`, `script_cmd(script)` | the command of the machine that runs a shell command, or a whole script, in its guest: for `test()` and `cmd()`. A guest that a student shut down is started again by it |
 | `write_file(path, content, mode, owner)` | the lines of a script that write a file of the guest |
@@ -1861,7 +1862,9 @@ Things to know when writing such a lab:
 
 - a file written by `self.file()` goes on the machine, where the students never are: use `write_file()` in a script;
 - the evaluation goes through ssh inside the machine: one `test()` with every command (`marked_cmd()` of `sysadmin.py`) rather than twenty;
-- the machine has no network interface for the guest: these guests are for storage. The kernel has no `nf_tables`;
+- an interface given to the guest (`nets`) is no longer the machine's: no address is left there, and `tcpdump` belongs in the guest. The guest has a hardware address of its own, always the same for a machine and an interface;
+- the kernel has no `nf_tables` and no asymmetric key type: no firewall in a guest, no client certificate for NFS over TLS (`xprtsec=mtls`);
+- a guest is small, and nothing is swapped: a grader's program that starts ten interpreters at once in 128 MiB has them killed. `lib/nfs_probe.py` forks instead;
 - the guest does not stop in emergency mode when a file system of `/etc/fstab` cannot be mounted: it goes on, and the unit is shown by `systemctl --failed`. A device that does not come is given up after 30 s;
 - the UUID of a disk, its label and its content are in the guest: `lsblk` of the machine shows those of the host.
 
@@ -1885,6 +1888,37 @@ st.mounted(docs, "/srv/docs", "ext4") and st.in_fstab(docs, "/srv/docs", "ext4")
 - for the states: `random_uuid()`, `set_option(section, option, value)` (a line of `/etc/lvm/lvm.conf`), `wait_in_sync("group/volume", …)`, and `note_in_use()` / `use_again()`, two scripts for `save()` and `restore()` that activate and mount again what was in use.
 
 Facts worth knowing (LVM 2.03.31, measured): `dmeventd` extends a thin pool when it **fills up further**, not when `lvm.conf` changes; the extension leaves its command in `/etc/lvm/archive`; the merge of a snapshot whose origin is mounted waits for the next activation; a thin snapshot is not activated by itself (`-K`); a group with a missing disk is not activated at boot; the default LUKS format takes some ten seconds, and `cryptsetup` may warn about the memory and succeed.
+
+### NFS helpers (from `/opt/sre/lib/nfs.py` and `/opt/sre/lib/nfs_probe.py`)
+
+Helpers of the NFS lab (`lab/sre/_DRAFT_misc/nfs.py`: exports for two networks; permanent mounts of versions 3 and 4.2; users whose numbers differ; an NFSv4 tree, fixed ports and a firewall; a power cut, a client that gives up and locks; Kerberos; three repairs; bonuses NFS over TLS, home directories by autofs, quotas read by the clients). Its servers and its clients are guests with a kernel of their own (`uml.py`, above), so that the lab runs with every engine.
+
+**What the servers really give** is asked by a client the students do not see. `install_probe()` is the script that writes its program (`nfs-probe`, the standard library only) in a hidden guest, `probe_cmd(jobs)` the command that runs it, once per evaluation:
+
+```python
+import nfs, uml
+
+jobs = [nfs.job("docs_office", files_ip, "/srv/docs", "vers=3", nfs.read("read", "about.txt", 5123), nfs.write("root"), lane="files"),
+        nfs.job("secret", files_ip, "/srv/secret", "", lane="files"),
+        nfs.ports("open", [(files_ip, 2049), (files_ip, 22)], lane="files")]
+probe = nfs.Probe(self.test("probe", uml.guest_cmd(nfs.probe_cmd(jobs)), timeout=150)[0])
+probe.mounted("docs_office") and probe.sha256("docs_office", "read") == wanted      # the right export
+probe.owner("docs_office", "root") == (65534, 65534)                                # root is squashed
+probe.mounted("docs_office") and probe.refused("secret")                            # a refusal counts when the server works
+```
+
+- a job mounts one export in a mount namespace of its own and does its acts there: `read(name, file, uid, gid, groups, ticket)`, `write(name, uid, …, directory)`, `quota(name, uid)`; `ticket=(principal, password)` gets a Kerberos ticket for that act. `ports()` tries TCP ports;
+- the jobs of one `lane` are done one after another, the lanes at the same time. **Put all the addresses of one server in one lane**: a client of NFS 4.1 or later that reaches a server by a second address recognises it and goes on with its first connection, and the server then applies the rights of the first network;
+- nothing blocks: the mounts are `soft`, a job that takes too long is killed. An empty answer is a failure everywhere, never a refusal.
+
+The files and the state of the machines:
+
+- `parse_exports(text)` reads `/etc/exports` and the output of `exportfs -s` alike → `Export` (`path`, `client`, `options`, `writable`, `security`, `synchronous`); `lasting(running, written, path, *options)`: what is exported now is also in the files, so it comes back at the next boot;
+- `parse_mounts(text)` reads `/proc/mounts` and `/etc/fstab` alike → `Mount` (`version`, `security`, `soft`, `local_locks`, `patience`: the seconds after which a `soft` mount gives up); `mounted_on(mounts, directory, path)`. Never `stat` a mounted directory in a test: a server that is off would hold the evaluation;
+- `parse_rpcinfo()`, `parse_quota()`, `parse_klist_keytab()`; `keytab_script(principal, admin, password)`: the lines of a script that put a key of a service in the keytab of the machine, once;
+- `mount_here_cmd(server, path, options, command)`: mounts an export for the time of one command, on a machine of the students, without a trace.
+
+Facts worth knowing (Debian 13, nfs-utils 2.8, measured): the kernel keeps what a Kerberos ticket gave as long as the export stays mounted, after `kdestroy` too; `rpc-gssd` does not start without a keytab, and `mount` then says *an incorrect mount option was specified*; `rpc.rquotad` starts only when `/etc/fstab` has a quota option; Debian sets `manage-gids=y`, so the groups of a user are those **the server** knows; no lock is given for about 50 s after a start of the server with clients to wait for; a file written some seconds before a power cut is lost, the configuration of the students too: a program that cuts the power calls `sync` first. A server that starts again from nothing leaves its clients with stale mounts (`Stale file handle`), on which `find`, `mountpoint` and `mount` fail: a state that does it also takes them away on the clients (`umount -i -l`) and mounts again.
 
 ### File services helpers (from `/opt/sre/lib/samba.py`, `/opt/sre/lib/ftp.py` and `/opt/sre/lib/pxe.py`)
 
@@ -3903,7 +3937,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `ipv6` | `bool` | `params.default_ipv6` (`None`: Kathara's own setting, off) | If `True`, IPv6 is enabled in every machine (`disable_ipv6=0`, forwarding and `accept_ra=0` set by Kathara); `Machine(ipv6=...)` overrides it per machine. The effective value is written to the `lab.conf` of `sre export`. See [IPv6 labs](#ipv6-labs) |
-| `container_engines` | tuple of names | every engine | The container engines the lab accepts, among `"kathara"` (Docker on the host), `"podman"` and `"kathara-kvm"` (Docker in a virtual machine of the host): `("kathara", "kathara-kvm")` for a lab that needs a machine whose root is root for a kernel (a kernel NFS server, an eBPF program), `("podman",)`, or any other choice. A project of the lab is started with the first engine of the host that is in the list, and refused on a host that allows none of them (see [Both engines on one host](installation.md#podman-engine-rootless-containers)). `sre check` refuses a value that is not a list of engines. Run `sre make-titles` on the directory afterwards: it stores the engines of the labs that restrict them under `"@engines"` of `titles.json`, which is what the web site places a project by. |
+| `container_engines` | tuple of names | every engine | The container engines the lab accepts, among `"kathara"` (Docker on the host), `"podman"` and `"kathara-kvm"` (Docker in a virtual machine of the host): `("kathara", "kathara-kvm")` for a lab that needs a machine whose root is root for a kernel (`mount.cifs`, an eBPF program), `("podman",)`, or any other choice. A project of the lab is started with the first engine of the host that is in the list, and refused on a host that allows none of them (see [Both engines on one host](installation.md#podman-engine-rootless-containers)). `sre check` refuses a value that is not a list of engines. Run `sre make-titles` on the directory afterwards: it stores the engines of the labs that restrict them under `"@engines"` of `titles.json`, which is what the web site places a project by. |
 | `cables_required` | `bool` | `False` | If `True`, the lab is refused on a host whose engine cannot make the networks of mode `'cable'`, before anything is started. By default they are hubs there: the traffic is the same, but a machine does not see the interface at the other end go down. For a lab whose questions or grading need the link state. `sre check` refuses a value that is not a boolean. See [A cable between two machines](switches.md#a-cable-between-two-machines) |
 | `show_link_states` | `bool` | `True` | If `False`, the students do not get the *Link state* column of the Networks tab, and `sre links` refuses to tell them: for a troubleshooting lab whose answer is an interface that is down. Instructors on the web site and debug projects keep it. Without it, the state of a machine the students may not open is never told to them. `sre check` refuses a value that is not a boolean. See [The state of the links](switches.md#the-state-of-the-links) |
 | `disable_local_run` | `bool` | `False` | If `True`, students start the lab **from the web site only**: at a workstation `sre start` refuses it to a student (the lab is greyed in the *Open project* dialog of the GUI), and `sre restore` too. Instructors of the host, privileged callers, the web site and the labs of an exam are not concerned. See [A lab started from the web site only](#a-lab-started-from-the-web-site-only) |
@@ -4066,7 +4100,7 @@ Every key starting with `@` is an option, never an entry. These are all of them;
 | `"@subtitle…"` | hand | A line of text above a group of entries: [Groups of a manual order](#groups-of-a-manual-order-subtitles) |
 | `"@flavors"`, `"@attributes"` | hand | The flavor the labs start with and the attributes the directory overwrites: [The flavor and the attributes of a lab in its directory](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes) |
 | `"@weights"` | `sre make-titles` | [The weight of a lab](#the-weight-of-a-lab) |
-| `"@engines"` | `sre make-titles` | The container engines of the labs that do not accept all of them, `{"nfs.py": ["kathara", "kathara-kvm"]}`: `container_engines` in [Module-level Attributes](#module-level-attributes) |
+| `"@engines"` | `sre make-titles` | The container engines of the labs that do not accept all of them, `{"quic.py": ["kathara", "kathara-kvm"]}`: `container_engines` in [Module-level Attributes](#module-level-attributes) |
 | `"@languages"`, `"@save_restore"` | `sre make-titles` | [The details of a lab](#the-details-of-a-lab-its-languages-save-and-restore) |
 | `"@disable_local_run"` | `sre make-titles` | [A lab started from the web site only](#a-lab-started-from-the-web-site-only) |
 

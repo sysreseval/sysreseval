@@ -102,7 +102,7 @@ the status says which directory that is:
 | DNS 4 | `dns4.py` | Encrypted DNS: DoT and DoH servers and clients, forwarding over TLS, zone transfers over TLS, troubleshooting. | Draft |
 | NTP and chrony | `ntp.py` | Offset and delay by hand, public servers of which one lies, a time server for the offices, symmetric keys, NTS. | Draft |
 | LDAP | `ldap.py` | An OpenLDAP directory of Unix accounts, logins through it, access rules, TLS, replication as a bonus. | Draft |
-| NFS | `nfs.py` | Exports and access control, clients, user identities, NFSv4, permanent mounts, a server failure. | Draft |
+| NFS | `nfs.py` | Exports, permanent mounts, user identities, an NFSv4 tree behind a firewall, failures and locks, Kerberos, repairs; TLS, autofs and quotas as bonuses. | Draft |
 | File services | `file-services.py` | A Samba server and its clients, FTP over TLS behind a firewall, network boot with DHCP, TFTP and iPXE, troubleshooting. | Draft |
 | Active Directory with Samba | `samba-ad.py` | A domain and its accounts, a Linux workstation and a file server as members, a second controller, troubleshooting. | Draft |
 | Mail 1 | `mail1.py` | SMTP by hand, a Postfix server, aliases, the queue, an authenticated relay, IMAP. | Draft |

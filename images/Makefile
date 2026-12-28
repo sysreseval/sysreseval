@@ -18,7 +18,7 @@ NAMESPACE ?= sysreseval
 VERSION_base12 := 1.38
 VERSION_init12 := 1.38
 VERSION_mongo13 := 1.56
-VERSION_storage13 := 1.57
+VERSION_storage13 := 1.58
 # What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
@@ -51,6 +51,8 @@ VERSION_storage13 := 1.57
 # MongoDB lab (lab/sre/_DRAFT_misc/mongodb.py), FROM init13; amd64 only; nothing is built FROM mongo13
 # storage13 1.57: a new image, a small Debian 13 under a User Mode Linux kernel, with the LVM, RAID, encryption and
 # NFS tools, for the LVM lab (lab/sre/_DRAFT_misc/lvm.py), FROM base13; amd64 only; nothing is built FROM storage13
+# storage13 1.58: Kerberos client, autofs, tlshd, quotas and tcpdump in the guest, which may have network interfaces, for
+# the NFS lab (lab/sre/_DRAFT_misc/nfs.py)
 
 IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 storage13 base12 init12
 

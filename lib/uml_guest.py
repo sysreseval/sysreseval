@@ -3,11 +3,12 @@
 
 This program is written on the machine by lib/uml.py (standard library only).  It reads /etc/sre-guest.json:
 
-    {"name": "disks1", "mem": 192, "disks": {"b": 800, "c": 800}, "absent": ["c"]}
+    {"name": "disks1", "mem": 192, "disks": {"b": 800, "c": 800}, "absent": ["c"], "nets": ["eth0"]}
 
 ``name`` is the host name of the guest, ``mem`` its memory in MiB, ``disks`` its disks (the letter of /dev/ubd<letter> and
 the size in MiB: files with holes, which take the room of what is written in them), ``absent`` the disks that are not
-plugged in.
+plugged in, ``nets`` the interfaces of the machine that the guest takes over: the guest has them under the same names
+(eth0, eth1...), with its own addresses, and the machine keeps none there.
 
     sre-guest start             starts the guest and waits until its system is up (nothing to do when it runs)
     sre-guest run COMMAND       runs a shell command in the guest: its output, its standard input, its exit status
@@ -24,7 +25,9 @@ The guest is an ordinary process of the machine, whatever the container engine: 
 under /tmp, which a save leaves out: a save writes a file with holes at its full size, hence ``pack``.  Its memory is a
 file too, in a tmpfs of its own (/dev/shm is 64 MB in a machine).  Its first network interface is one end of a veth
 pair, opened as a raw socket: a tap device would be lost at a reboot of the guest (the kernel executes itself again), and
-the machines of some engines have none.
+the machines of some engines have none.  The next ones (vec1 for eth0...) are raw sockets on the interfaces of the
+machine.  They have a hardware address of their own: with that of the machine, whose kernel sees the same frames, a machine
+that forwards (Kathara's do) would send every packet of its guest a second time.
 """
 import base64
 import contextlib
@@ -75,6 +78,7 @@ def configuration():
     conf.setdefault("mem", 192)
     conf.setdefault("disks", {})
     conf.setdefault("absent", [])
+    conf.setdefault("nets", [])
     return conf
 
 
@@ -166,6 +170,32 @@ def link():
     must("ip", "neigh", "replace", GUEST_ADDRESS, "lladdr", GUEST_MAC, "dev", OUTER, "nud", "permanent")
 
 
+def hardware_address(address):
+    """The hardware address of the guest behind the interface of the machine that has *address*: another one, always the
+    same, and as unique on the network (one bit of the first byte is turned over)."""
+    first, rest = address.strip().split(":", 1)
+    return f"{(int(first, 16) ^ 4 | 2) & 254:02x}:{rest}"
+
+
+def take_over(interface):
+    """The interface of the machine becomes that of the guest: up, without any address.  Returns the hardware address of
+    the guest there."""
+    must("ip", "addr", "flush", "dev", interface)
+    must("ip", "link", "set", interface, "up", "promisc", "on")
+    with contextlib.suppress(OSError):         # no address of its own either in IPv6, where the machine may write this
+        with open(f"/proc/sys/net/ipv6/conf/{interface}/disable_ipv6", "w") as f:
+            f.write("1")
+    with open(f"/sys/class/net/{interface}/address") as f:
+        return hardware_address(f.read())
+
+
+def interfaces(conf):
+    """The interfaces of the guest on the command line of its kernel: vec0 leads to the machine, vec1... to the networks
+    of the lab."""
+    found = [(INNER, GUEST_MAC)] + [(name, take_over(name)) for name in conf["nets"]]
+    return [f"vec{i}:transport=raw,ifname={name},depth=64,mac={mac}" for i, (name, mac) in enumerate(found)]
+
+
 def start_kernel(conf):
     for directory in (WORK, MEMORY, RUN):
         os.makedirs(directory, mode=0o700, exist_ok=True)
@@ -185,8 +215,8 @@ def start_kernel(conf):
     with open(KEY + ".pub", "rb") as f:
         key = base64.b64encode(f.read()).decode()
     args = [KERNEL, f"mem={conf['mem']}M", "umid=guest", f"uml_dir={RUN}", f"ubda={WORK}/root.cow,{ROOT_IMAGE}", *disks,
-            "root=/dev/ubda", "rw", f"vec0:transport=raw,ifname={INNER},depth=64,mac={GUEST_MAC}", "con=null", "con0=null,fd:1",
-            "ssl=null", "quiet", "systemd.show_status=0", f"systemd.hostname={conf['name']}",
+            "root=/dev/ubda", "rw", *interfaces(conf), "con=null", "con0=null,fd:1", "ssl=null", "quiet",
+            "systemd.show_status=0", f"systemd.hostname={conf['name']}",
             f"systemd.set_credential_binary=ssh.authorized_keys.root:{key}"]
     with open(CONSOLE, "wb") as console:
         subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=console, stderr=console, start_new_session=True,

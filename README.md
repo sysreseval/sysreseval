@@ -23,7 +23,7 @@ Each "lab" or project is a small virtual network of Linux machines: containers l
 - **Podman** — rootless [Podman](https://podman.io) containers of an unprivileged account: no Docker on the host, the root of a machine is an ordinary user there, and the code of a lab never runs as root;
 - **kathara-kvm** — Kathara and Docker inside a KVM virtual machine of the host, which needs no Docker either: for the labs that need a kernel of their own.
 
-In practice a host has either Docker (Kathara), or no Docker at all: Podman then runs the labs, with kathara-kvm beside it for the two labs Podman cannot run today (a kernel NFS server, an eBPF program). See the [installation guide](docs/sphinx/installation.md).
+In practice a host has either Docker (Kathara), or no Docker at all: Podman then runs the labs, with kathara-kvm beside it for the seven labs Podman cannot run today (they need the root of a kernel: a CIFS mount, PPP, an eBPF program...). See the [installation guide](docs/sphinx/installation.md).
 
 Students work on the labs **in a browser, through the web portal**, and **in the desktop GUI of a workstation**: two interfaces on the same labs, with the same tabs and the same grading. A site sets up one of them, or both.
 Instructors monitor the sessions and run time-limited exams with automatic, reproducible grading, from the pages of the portal or from the command line.

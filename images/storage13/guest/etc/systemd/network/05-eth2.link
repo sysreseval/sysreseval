@@ -1,0 +1,6 @@
+# the interface eth2 of the machine, taken over by the guest (lib/uml_guest.py)
+[Match]
+OriginalName=vec3
+
+[Link]
+Name=eth2

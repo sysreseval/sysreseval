@@ -24,7 +24,7 @@ Chaque « lab » ou projet est un petit réseau virtuel de machines Linux : des 
 - **Podman** — des conteneurs [Podman](https://podman.io) *rootless* d'un compte sans privilège : pas de Docker sur l'hôte, le root d'une machine y est un utilisateur ordinaire, et le code d'un TP ne tourne jamais en root ;
 - **kathara-kvm** — Kathara et Docker dans une machine virtuelle KVM de l'hôte, qui n'a pas besoin de Docker non plus : pour les TP qui ont besoin de leur propre noyau.
 
-En pratique un hôte a soit Docker (Kathara), soit pas de Docker du tout : Podman fait alors tourner les TP, avec kathara-kvm à ses côtés pour les deux TP que Podman ne sait pas faire tourner aujourd'hui (un serveur NFS noyau, un programme eBPF). Voir le [guide d'installation](docs/sphinx/installation.md).
+En pratique un hôte a soit Docker (Kathara), soit pas de Docker du tout : Podman fait alors tourner les TP, avec kathara-kvm à ses côtés pour les sept TP que Podman ne sait pas faire tourner aujourd'hui (il leur faut le root d'un noyau : un montage CIFS, PPP, un programme eBPF...). Voir le [guide d'installation](docs/sphinx/installation.md).
 
 Les étudiants travaillent sur les TP **dans un navigateur, via le portail web**, et **dans l'interface graphique d'un poste de travail** : deux interfaces sur les mêmes TP, avec les mêmes onglets et la même notation. Un site met en place l'une des deux, ou les deux.
 Les enseignants supervisent les séances et organisent des examens à durée limitée avec une notation automatique et reproductible, depuis les pages du portail ou en ligne de commande.

@@ -52,7 +52,7 @@
     "nagios.py": 71,
     "netflow.py": 32,
     "network-performance.py": 28,
-    "nfs.py": 6,
+    "nfs.py": 459,
     "nsm-forensics.py": 94,
     "ntp.py": 13,
     "observability.py": 237,
@@ -102,10 +102,6 @@
       "kathara-kvm"
     ],
     "isp-access.py": [
-      "kathara",
-      "kathara-kvm"
-    ],
-    "nfs.py": [
       "kathara",
       "kathara-kvm"
     ],
@@ -341,7 +337,6 @@
       "fr"
     ],
     "nfs.py": [
-      "fr",
       "en"
     ],
     "nsm-forensics.py": [
@@ -517,7 +512,8 @@
   },
   "@save_restore": {
     "anycast.py": true,
-    "lvm.py": true
+    "lvm.py": true,
+    "nfs.py": true
   },
   "@subtitle linux-admin": {
     "en": "Linux system administration",
@@ -804,8 +800,7 @@
     "fr": "LDAP : annuaire OpenLDAP, comptes Unix centralisés, ACL, TLS et réplication"
   },
   "nfs.py": {
-    "en": "NFS: network file sharing",
-    "fr": "NFS : partage de fichiers en réseau"
+    "en": "NFS: exports, mounts, identities, NFSv4, Kerberos, failures and repairs"
   },
   "file-services.py": {
     "en": "File services: Samba, FTP and TFTP / PXE",
