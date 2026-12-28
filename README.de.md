@@ -140,7 +140,7 @@ Die vollständige Schritt-für-Schritt-Einrichtung, die manuelle Installation, d
 
 Die Dokumentation ist auf Englisch:
 
-- **Aktuelle Labore:** [die 112 Labore, nach Themen](https://sysreseval.github.io/sysreseval/html/main/labs.html): **20 veröffentlichte Labore** und **92 Entwürfe**
+- **Aktuelle Labore:** [die 114 Labore, nach Themen](https://sysreseval.github.io/sysreseval/html/main/labs.html): **20 veröffentlichte Labore** und **94 Entwürfe**
 - **Benutzung:** [Überblick](https://sysreseval.github.io/sysreseval/html/main/overview.html) · [Webportal](https://sysreseval.github.io/sysreseval/html/main/web.html) · [Desktop-GUI](https://sysreseval.github.io/sysreseval/html/main/gui.html)
 - **Prüfungen:** [im Portal](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html#exams) · [auf den Arbeitsplätzen](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [Prüfungsreferenz](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
 - **Labore verfassen:** [Labore verfassen](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [Hubs, Switches und VLANs](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [Übersetzungen](https://sysreseval.github.io/sysreseval/html/main/translations.html)
