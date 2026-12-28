@@ -86,6 +86,7 @@ tr = make_tr(default_language)
 
 title = tr("ISP access network: PPPoE, RADIUS, prefix delegation and CGNAT",
            fr="Réseau d'accès d'un FAI : PPPoE, RADIUS, délégation de préfixe et CGNAT")
+lab_version = "1.0"
 
 allow_self_grade = True
 no_mark_on_self_grade = True

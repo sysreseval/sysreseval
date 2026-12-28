@@ -66,6 +66,7 @@ default_language = "fr"
 tr = make_tr(default_language)
 
 title = tr("SMTP et IMAP : courrier électronique avec Postfix", en="SMTP and IMAP: electronic mail with Postfix")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

@@ -81,6 +81,7 @@ default_language = "fr"
 tr = make_tr(default_language)
 
 title = tr("Voix sur IP : SIP et RTP avec Asterisk", en="VoIP: SIP and RTP with Asterisk")
+lab_version = "1.0"
 shared_path = True  # the softphones record what they receive under /shared
 allow_self_grade = True
 no_mark_on_self_grade = True

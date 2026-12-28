@@ -67,6 +67,7 @@ tr = make_tr(default_language)
 
 title = tr("nftables : pare-feu d'un réseau (client, serveur, routeur et DMZ)",
            en="nftables: network firewall (client, server, router and DMZ)")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 60

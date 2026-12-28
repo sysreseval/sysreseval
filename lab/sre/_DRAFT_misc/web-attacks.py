@@ -51,6 +51,7 @@ default_language = "en"
 tr = make_tr(default_language)
 
 title = tr("Web application security: attacks and a WAF", fr='Sécurité des applications web : attaques et WAF')
+lab_version = "1.0"
 
 shared_path = True
 allow_self_grade = True

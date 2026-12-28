@@ -63,6 +63,7 @@ tr = make_tr(default_language)
 
 title = tr("AAA : RADIUS, 802.1X, double authentification et Kerberos",
            en="AAA: RADIUS, 802.1X, two-factor authentication and Kerberos")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

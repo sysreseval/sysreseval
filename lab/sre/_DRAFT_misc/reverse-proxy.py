@@ -77,6 +77,7 @@ tr = make_tr(default_language)
 
 title = tr("HTTP : reverse proxy, cache, répartition de charge et haute disponibilité",
            en="HTTP: reverse proxy, cache, load balancing and high availability")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

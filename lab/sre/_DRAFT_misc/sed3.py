@@ -53,6 +53,7 @@ default_language = "en"
 tr = make_tr(default_language)
 
 title = tr("sed 3: hold space, multi-line and scripts", fr="sed 3 : espace de réserve, plusieurs lignes et scripts")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

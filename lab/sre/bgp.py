@@ -51,6 +51,7 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("BGP : routage inter-domaine", en="BGP: inter-domain routing", de="BGP: Inter-Domain-Routing")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

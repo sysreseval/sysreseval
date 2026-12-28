@@ -61,6 +61,7 @@ tr = make_tr(default_language)
 title = tr("Traceroute et TTL : tracer un chemin, boucles de routage, chemins asymétriques",
            en="Traceroute and TTL: tracing a path, routing loops, asymmetric paths",
            de="Traceroute und TTL: einen Pfad verfolgen, Routing-Schleifen, asymmetrische Pfade")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

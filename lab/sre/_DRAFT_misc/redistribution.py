@@ -49,6 +49,7 @@ tr = make_tr(default_language)
 title = tr("Redistribution : échanger des routes entre RIP, OSPF, BGP et routes statiques",
            en="Route redistribution: exchanging routes between RIP, OSPF, BGP and static routes",
            de="Redistribution: Routen zwischen RIP, OSPF, BGP und statischen Routen austauschen")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

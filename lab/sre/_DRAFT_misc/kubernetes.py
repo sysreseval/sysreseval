@@ -67,6 +67,7 @@ tr = make_tr(default_language)
 
 title = tr("Kubernetes : déploiements, services et réseau d'un cluster",
            en="Kubernetes: deployments, services and the network of a cluster")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

@@ -50,6 +50,7 @@ tr = make_tr(default_language)
 title = tr("Latence : mesurer le délai d'un réseau opaque dans chaque sens",
            en="Latency: measuring the delay of an opaque network in each direction",
            de="Latenz: die Verzögerung eines undurchsichtigen Netzes in jeder Richtung messen")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

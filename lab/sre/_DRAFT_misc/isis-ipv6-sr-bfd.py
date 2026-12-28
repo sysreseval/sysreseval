@@ -47,6 +47,7 @@ tr = make_tr(default_language)
 title = tr("IS-IS : IPv6 multi-topologie, segment routing et BFD",
            en="IS-IS: IPv6 multi-topology, segment routing and BFD",
            de="IS-IS: IPv6-Multi-Topologie, Segment Routing und BFD")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

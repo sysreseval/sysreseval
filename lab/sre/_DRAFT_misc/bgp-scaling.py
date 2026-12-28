@@ -42,6 +42,7 @@ tr = make_tr(default_language)
 title = tr("BGP : communautés, multichemin, confédérations et amortissement",
            en="BGP: communities, multipath, confederations and dampening",
            de="BGP: Communities, Multipath, Konföderationen und Dampening")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

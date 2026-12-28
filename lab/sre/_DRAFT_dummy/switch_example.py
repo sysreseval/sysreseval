@@ -36,6 +36,7 @@ eval_before_exit = False
 default_language = 'fr'
 tr = make_tr(default_language)
 title = tr("Exemple switchs et VLAN", en="Switches and VLANs example")
+lab_version = "1.0"
 
 VLAN_A = 10
 VLAN_B = 20

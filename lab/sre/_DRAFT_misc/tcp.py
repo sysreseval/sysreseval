@@ -40,6 +40,7 @@ tr = make_tr(default_language)
 
 title = tr("TCP : connexions, fenêtres, Nagle, congestion, MPTCP",
            en="TCP: connections, windows, Nagle, congestion, MPTCP")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

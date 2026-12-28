@@ -63,6 +63,7 @@ title = tr("DNS 2 : racine privée, résolveur, zones, délégation, secondaires
            "dépannage",
            en="DNS 2: private root, resolver, zones, delegation, secondaries, dynamic updates, views and "
               "troubleshooting")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

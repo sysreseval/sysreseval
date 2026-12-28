@@ -57,6 +57,7 @@ tr = make_tr(default_language)
 
 title = tr("SDN 2 : pipelines, groupes et applications de contrôle",
            en="SDN 2: pipelines, groups and controller applications")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

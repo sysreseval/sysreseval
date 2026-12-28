@@ -66,6 +66,7 @@ tr = make_tr(default_language)
 
 title = tr("Git 1: commits, history, undoing, branches and rewriting",
            fr="Git 1 : commits, historique, annulations, branches et réécriture")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

@@ -56,6 +56,7 @@ tr = make_tr(default_language)
 
 title = tr("Scheduled tasks and logs: cron, at, systemd timers and the journal",
            fr="Tâches planifiées et journaux : cron, at, timers systemd et le journal")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

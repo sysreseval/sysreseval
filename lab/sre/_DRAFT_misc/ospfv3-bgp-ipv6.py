@@ -50,6 +50,7 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("OSPFv3 et BGP : routage IPv6", en="OSPFv3 and BGP: IPv6 routing", de="OSPFv3 und BGP: IPv6-Routing")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

@@ -62,6 +62,7 @@ tr = make_tr(default_language)
 
 title = tr("Open vSwitch : VLAN, agrégation, tunnels, pare-feu avec état et QoS",
            en="Open vSwitch: VLANs, bonding, tunnels, stateful firewall and QoS")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

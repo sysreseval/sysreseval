@@ -81,6 +81,7 @@ tr = make_tr(default_language)
 
 title = tr("SNMP : interroger, configurer et sécuriser des agents",
            en="SNMP: querying, configuring and securing agents")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

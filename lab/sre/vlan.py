@@ -72,6 +72,7 @@ tr = make_tr(default_language)
 
 title = tr("VLAN : 802.1Q, routeur « on a stick », ponts et brouter",
            en="VLANs: 802.1Q, router on a stick, bridges and brouter")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

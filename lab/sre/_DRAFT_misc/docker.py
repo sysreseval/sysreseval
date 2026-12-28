@@ -54,6 +54,7 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("Docker : conteneurs, images, volumes et réseaux", en="Docker: containers, images, volumes and networks")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

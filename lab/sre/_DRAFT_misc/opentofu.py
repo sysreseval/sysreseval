@@ -73,6 +73,7 @@ default_language = "en"
 tr = make_tr(default_language)
 
 title = tr("OpenTofu: infrastructure as code", fr="OpenTofu : l'infrastructure as code")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

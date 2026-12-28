@@ -47,6 +47,7 @@ tr = make_tr(default_language)
 
 title = tr("MPLS : VPN BGP/MPLS et ingénierie de trafic segment routing",
            en="MPLS: BGP/MPLS VPNs and segment routing traffic engineering")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

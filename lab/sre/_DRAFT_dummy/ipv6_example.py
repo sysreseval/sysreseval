@@ -34,6 +34,7 @@ eval_before_exit = False
 default_language = 'fr'
 tr = make_tr(default_language)
 title = tr("Exemple IPv6 (double pile)", en="IPv6 example (dual stack)")
+lab_version = "1.0"
 
 _TOPOLOGY = {
     "lan": ["gw", "pc1", "old"],

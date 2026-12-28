@@ -57,6 +57,7 @@ tr = make_tr(default_language)
 
 title = tr("Denial of service: capped attacks and their mitigations",
            fr="Déni de service : attaques bridées et leurs parades")
+lab_version = "1.0"
 
 allow_self_grade = True
 no_mark_on_self_grade = True

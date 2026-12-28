@@ -67,6 +67,7 @@ tr = make_tr(default_language)
 
 title = tr("SD-WAN : tunnels, contrôle, routage par application et SLA",
            en="SD-WAN: tunnels, control plane, application-aware routing and SLA")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

@@ -51,6 +51,7 @@ tr = make_tr(default_language)
 
 title = tr("Network performance: bottleneck, BDP, congestion control, bufferbloat",
            fr="Performances réseau : goulot d'étranglement, BDP, contrôle de congestion, bufferbloat")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

@@ -63,6 +63,7 @@ tr = make_tr(default_language)
 
 title = tr("Linux accounts: users, groups, sudo and permissions",
            fr="Les comptes Linux : utilisateurs, groupes, sudo et permissions")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

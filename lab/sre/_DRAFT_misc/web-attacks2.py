@@ -67,6 +67,7 @@ tr = make_tr(default_language)
 
 title = tr("Web application security 2: access control and sessions",
            fr="Sécurité des applications web 2 : contrôle d'accès et sessions")
+lab_version = "1.0"
 
 shared_path = True
 allow_self_grade = True

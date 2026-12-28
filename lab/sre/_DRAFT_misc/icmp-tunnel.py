@@ -52,6 +52,7 @@ tr = make_tr(default_language)
 
 title = tr("ICMP tunnelling: a covert channel, its detection and its mitigation",
            fr="Tunnel ICMP : un canal caché, sa détection et sa parade")
+lab_version = "1.0"
 
 allow_self_grade = True
 no_mark_on_self_grade = True

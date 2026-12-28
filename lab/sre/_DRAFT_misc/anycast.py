@@ -58,6 +58,7 @@ tr = make_tr(default_language)
 title = tr("Anycast : un service annoncé depuis plusieurs sites (OSPF et BGP)",
            en="Anycast: one service announced from several sites (OSPF and BGP)",
            de="Anycast: ein Dienst, der von mehreren Standorten aus angekündigt wird (OSPF und BGP)")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

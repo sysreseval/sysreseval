@@ -61,6 +61,7 @@ tr = make_tr(default_language)
 
 title = tr("Debian packages: dpkg and APT",
            fr="Les paquets Debian : dpkg et APT")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

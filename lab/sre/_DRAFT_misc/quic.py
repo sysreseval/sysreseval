@@ -72,6 +72,7 @@ tr = make_tr(default_language)
 
 title = tr("QUIC and HTTP/3: handshake, encryption, migration, 0-RTT",
            fr="QUIC et HTTP/3 : poignée de main, chiffrement, migration, 0-RTT")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

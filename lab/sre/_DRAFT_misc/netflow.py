@@ -56,6 +56,7 @@ tr = make_tr(default_language)
 
 title = tr("NetFlow : métrologie des flux avec softflowd et nfdump",
            en="NetFlow: flow metrology with softflowd and nfdump")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

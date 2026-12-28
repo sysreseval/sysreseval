@@ -62,6 +62,7 @@ default_language = "fr"
 tr = make_tr(default_language)
 
 title = tr("SDN 1 : Open vSwitch, OpenFlow et contrôleurs", en="SDN 1: Open vSwitch, OpenFlow and controllers")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

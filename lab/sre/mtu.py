@@ -38,6 +38,7 @@ tr = make_tr(default_language)
 title = tr("MTU et découverte du PMTU en IPv4 (fragmentation, trou noir, tunnel GRE)",
            en="MTU and path MTU discovery in IPv4 (fragmentation, black hole, GRE tunnel)",
            de="MTU und Path MTU Discovery in IPv4 (Fragmentierung, Blackhole, GRE-Tunnel)")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

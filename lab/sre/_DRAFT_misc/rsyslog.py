@@ -82,6 +82,7 @@ tr = make_tr(default_language)
 
 title = tr("Syslog : journaux centralisés avec rsyslog et logrotate",
            en="Syslog: central logs with rsyslog and logrotate")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

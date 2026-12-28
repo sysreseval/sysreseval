@@ -83,6 +83,7 @@ tr = make_tr(default_language)
 
 title = tr("Active Directory with Samba: a domain, its members, a second controller",
            fr="Active Directory avec Samba : un domaine, ses membres, un second contrôleur")
+lab_version = "1.0"
 shared_path = False
 allow_self_grade = True
 no_mark_on_self_grade = True

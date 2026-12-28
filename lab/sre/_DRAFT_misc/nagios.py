@@ -80,6 +80,7 @@ tr = make_tr(default_language)
 
 title = tr("Nagios : superviser des hôtes et des services",
            en="Nagios: supervising hosts and services")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

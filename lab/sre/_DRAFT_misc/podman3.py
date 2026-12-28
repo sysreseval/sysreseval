@@ -65,6 +65,7 @@ tr = make_tr(default_language)
 
 title = tr("Podman and systemd: Quadlet, automatic updates and the API",
            fr="Podman et systemd : Quadlet, mises à jour automatiques et l'API")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

@@ -59,6 +59,7 @@ tr = make_tr(default_language)
 
 title = tr("Scan et durcissement : nmap, scripts NSE et réduction de la surface d'attaque",
            en="Scanning and hardening: nmap, NSE scripts and attack surface reduction")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

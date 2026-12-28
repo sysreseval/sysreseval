@@ -65,6 +65,7 @@ tr = make_tr(default_language)
 
 title = tr("Podman: containers without a daemon, registries and images",
            fr="Podman : conteneurs sans démon, registres et images")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

@@ -41,6 +41,7 @@ tr = make_tr(default_language)
 # evaluated at import time, before _TRANSLATIONS (end of the file): the English inline too
 title = tr("nftables : aspects avancés (sets, limit, reject) (misc)",
            en="nftables: advanced features (sets, limit, reject) (misc)")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

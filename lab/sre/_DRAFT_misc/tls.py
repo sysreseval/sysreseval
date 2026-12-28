@@ -47,6 +47,7 @@ tr = make_tr(default_language)
 # evaluated at import time, before _TRANSLATIONS (end of the file): the English inline too
 title = tr("TLS : autorité de certification, nginx, apache2, CRL, step-ca et ACME",
            en="TLS: certification authority, nginx, apache2, CRL, step-ca and ACME")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

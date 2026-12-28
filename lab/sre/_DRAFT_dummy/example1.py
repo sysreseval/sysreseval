@@ -52,6 +52,7 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("Exemple 1", en="Example 1")
+lab_version = "1.0"
 
 
 @dataclass(slots=True)

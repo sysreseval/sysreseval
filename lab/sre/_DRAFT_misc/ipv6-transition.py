@@ -68,6 +68,7 @@ tr = make_tr(default_language)
 
 title = tr("IPv6 transition: dual stack, NAT64, DNS64, 464XLAT and DS-Lite",
            fr="Transition IPv6 : double pile, NAT64, DNS64, 464XLAT et DS-Lite")
+lab_version = "1.0"
 
 allow_self_grade = True
 no_mark_on_self_grade = True

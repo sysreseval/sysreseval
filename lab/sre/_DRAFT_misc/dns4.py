@@ -69,6 +69,7 @@ tr = make_tr(default_language)
 
 title = tr("DNS 4 : DNS chiffré — DoT, DoH, stubby, systemd-resolved et XoT",
            en="DNS 4: encrypted DNS — DoT, DoH, stubby, systemd-resolved and XoT")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

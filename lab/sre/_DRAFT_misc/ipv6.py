@@ -56,6 +56,7 @@ tr = make_tr(default_language)
 
 title = tr("IPv6 : adressage, routage statique, SLAAC, DHCPv6, MTU et tunnel 6in4",
            en="IPv6: addressing, static routing, SLAAC, DHCPv6, MTU and 6in4 tunnel")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

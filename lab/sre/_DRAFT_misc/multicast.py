@@ -54,6 +54,7 @@ tr = make_tr(default_language)
 
 title = tr("Multicast IP : IGMP, PIM et MSDP", en="IP multicast: IGMP, PIM and MSDP",
            de="IP-Multicast: IGMP, PIM und MSDP")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

@@ -68,6 +68,7 @@ tr = make_tr(default_language)
 
 title = tr("Git 2: remotes, a server over SSH, hooks and signatures",
            fr="Git 2 : dépôts distants, serveur par SSH, hooks et signatures")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

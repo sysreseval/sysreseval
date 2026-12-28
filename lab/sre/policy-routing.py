@@ -64,6 +64,7 @@ tr = make_tr(default_language)
 title = tr("Routage par politique : ip rule, deux fournisseurs d'accès et VRF",
            en="Policy routing: ip rule, two ISPs and VRFs",
            de="Policy Routing: ip rule, zwei Internetanbieter und VRF")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

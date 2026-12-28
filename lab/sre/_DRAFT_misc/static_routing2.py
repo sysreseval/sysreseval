@@ -54,6 +54,7 @@ tr = make_tr(default_language)
 
 title = tr("Static routing 2: prefixes, summaries, null routes, backup routes and troubleshooting",
            fr="Routage statique 2 : préfixes, résumés de routes, routes nulles, routes de secours et dépannage")
+lab_version = "1.0"
 
 allow_self_grade = True
 no_mark_on_self_grade = True

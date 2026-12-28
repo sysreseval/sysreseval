@@ -52,6 +52,7 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("OSPF : routage dynamique", en="OSPF: dynamic routing", de="OSPF: dynamisches Routing")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

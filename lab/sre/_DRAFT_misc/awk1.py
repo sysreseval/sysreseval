@@ -51,6 +51,7 @@ default_language = "en"
 tr = make_tr(default_language)
 
 title = tr("awk 1: fields, patterns, computing and arrays", fr="awk 1 : champs, motifs, calculs et tableaux")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

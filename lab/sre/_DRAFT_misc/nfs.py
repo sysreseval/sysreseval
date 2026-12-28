@@ -60,6 +60,7 @@ tr = make_tr(default_language)
 
 title = tr("NFS: exports, mounts, identities, NFSv4, Kerberos, failures and repairs",
            fr="NFS : exports, montages, identités, NFSv4, Kerberos, pannes et réparations")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

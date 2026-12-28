@@ -82,6 +82,7 @@ tr = make_tr(default_language)
 
 title = tr("A cluster with Pacemaker and Corosync: quorum, resources, fencing, failover",
            fr="Un cluster avec Pacemaker et Corosync : quorum, ressources, fencing, bascule")
+lab_version = "1.0"
 shared_path = False
 allow_self_grade = True
 no_mark_on_self_grade = True

@@ -74,6 +74,7 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = no_tr("SSH")
+lab_version = "1.0"
 
 
 @dataclass(slots=True)

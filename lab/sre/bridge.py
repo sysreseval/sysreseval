@@ -75,6 +75,7 @@ tr = make_tr(default_language)
 # evaluated at import time, before _TRANSLATIONS (end of the file): the English inline too
 title = tr("Ponts réseaux",
            en="Network bridges")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

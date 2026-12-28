@@ -88,6 +88,7 @@ tr = make_tr(default_language)
 
 title = tr("Web hosting: Apache, nginx, PHP-FPM and WordPress on MariaDB",
            fr="Hébergement web : Apache, nginx, PHP-FPM et WordPress sur MariaDB")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

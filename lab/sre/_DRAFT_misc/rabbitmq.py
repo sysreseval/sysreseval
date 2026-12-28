@@ -59,6 +59,7 @@ tr = make_tr(default_language)
 
 title = tr("RabbitMQ: message queues, routing, reliability, TLS and clustering",
            fr="RabbitMQ : files de messages, routage, fiabilité, TLS et cluster")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

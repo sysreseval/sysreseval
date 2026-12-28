@@ -89,6 +89,7 @@ default_language = "en"
 tr = make_tr(default_language)
 
 title = tr("File services: Samba, FTP and TFTP / PXE", fr="Services de fichiers : Samba, FTP et TFTP / PXE")
+lab_version = "1.0"
 shared_path = False
 allow_self_grade = True
 no_mark_on_self_grade = True

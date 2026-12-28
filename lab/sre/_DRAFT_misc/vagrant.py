@@ -60,6 +60,7 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("Vagrant : environnements reproductibles", en="Vagrant: reproducible environments")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

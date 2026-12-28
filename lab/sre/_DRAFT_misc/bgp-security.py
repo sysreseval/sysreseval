@@ -46,6 +46,7 @@ tr = make_tr(default_language)
 title = tr("BGP : sécuriser les sessions et les annonces (RPKI, maximum-prefix, GTSM, RTBH)",
            en="BGP: securing sessions and announcements (RPKI, maximum-prefix, GTSM, RTBH)",
            de="BGP: Sitzungen und Ankündigungen absichern (RPKI, maximum-prefix, GTSM, RTBH)")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

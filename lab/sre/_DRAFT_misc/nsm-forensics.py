@@ -52,6 +52,7 @@ tr = make_tr(default_language)
 
 title = tr("Supervision de sécurité et investigation réseau : Zeek, analyse de capture, Cowrie",
            en="Network security monitoring and forensics: Zeek, a pcap investigation, Cowrie")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

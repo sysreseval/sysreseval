@@ -63,6 +63,7 @@ title = tr("Static routing 3: FRR and vtysh (static routes, distances, recursion
            "troubleshooting)",
            fr="Routage statique 3 : FRR et vtysh (routes statiques, distances, récursion, ECMP, BFD, enregistrement, "
               "dépannage)")
+lab_version = "1.0"
 
 allow_self_grade = True
 no_mark_on_self_grade = True

@@ -68,6 +68,7 @@ tr = make_tr(default_language)
 
 title = tr("Shell scripting 2: functions, robust scripts and scheduled runs",
            fr="Scripts shell 2 : fonctions, scripts robustes et exécutions planifiées")
+lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30

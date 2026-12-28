@@ -52,6 +52,7 @@ delay_between_self_grade = 60
 export_kathara_project = False
 
 title = no_tr("Wireshark")
+lab_version = "1.0"
 shared_path = True
 # archive_dirs = ["/home/.resultats"]
 

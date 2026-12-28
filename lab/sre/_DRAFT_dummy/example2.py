@@ -35,6 +35,7 @@ host_network_name = "Internet"  # the Docker bridge gw is connected to, on the s
 default_language = 'fr'
 tr = make_tr(default_language)
 title = tr("Exemple 2", en="Example 2")
+lab_version = "1.0"
 
 DOMAIN = "example.lan"
 ROUTERS = ("gw", "routeur")

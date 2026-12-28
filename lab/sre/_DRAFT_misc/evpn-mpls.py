@@ -49,6 +49,7 @@ tr = make_tr(default_language)
 
 # evaluated at import time, before _TRANSLATIONS (end of the file): the English inline too
 title = tr("EVPN et MPLS : interconnexion de data centres", en="EVPN and MPLS: data centre interconnection")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

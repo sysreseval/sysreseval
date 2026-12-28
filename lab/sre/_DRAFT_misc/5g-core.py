@@ -62,6 +62,7 @@ default_language = "en"
 tr = make_tr(default_language)
 
 title = tr("5G core network: Open5GS and UERANSIM", fr="Cœur de réseau 5G : Open5GS et UERANSIM")
+lab_version = "1.0"
 
 allow_self_grade = True
 no_mark_on_self_grade = True

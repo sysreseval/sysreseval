@@ -76,6 +76,7 @@ tr = make_tr(default_language)
 
 title = tr("DNS 3 : DNSSEC — validation, signature, NSEC3, DANE et SSHFP",
            en="DNS 3: DNSSEC — validation, signing, NSEC3, DANE and SSHFP")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True

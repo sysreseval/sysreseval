@@ -81,6 +81,7 @@ default_language = "fr"
 tr = make_tr(default_language)
 
 title = tr("Routage statique", en="Static routing", de="Statisches Routing")
+lab_version = "1.0"
 shared_path = True
 
 flavor_form_at_startup = True

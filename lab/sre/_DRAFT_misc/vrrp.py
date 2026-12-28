@@ -48,6 +48,7 @@ default_language = 'fr'
 tr = make_tr(default_language)
 
 title = tr("VRRP et keepalived : redondance de la passerelle", en="VRRP and keepalived: gateway redundancy")
+lab_version = "1.0"
 ipv6 = True
 allow_self_grade = True
 no_mark_on_self_grade = True

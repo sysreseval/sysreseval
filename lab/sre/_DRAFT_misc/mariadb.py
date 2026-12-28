@@ -109,6 +109,7 @@ tr = make_tr(default_language)
 
 title = tr("MariaDB administration: configuration, security, SQL, backups, replication and performance",
            fr="Administration de MariaDB : configuration, sécurité, SQL, sauvegardes, réplication et performances")
+lab_version = "1.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
