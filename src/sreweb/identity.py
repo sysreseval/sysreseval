@@ -116,15 +116,19 @@ START_ENGINE_KEY = 'engine'
 STATUS_HINTS_SERIAL = 'hints_serial'
 #: ``GET /v1/hints`` → ``{serial, projects: [{rln, lab, hints: {question hash: levels taken}}]}``:
 #: every project of the host whose lab has hints, ``lab`` being the lab file it really runs.
+#: A project of the web site whose owner has done nothing in it for some minutes also carries
+#: ``idle: true``: nobody has its hints before them, so the portal no longer counts them as seen
+#: (an agent that never sends the key, an older one, has every running project counted).
 HINTS_SERIAL = 'serial'
 HINTS_PROJECTS = 'projects'
 HINTS_RLN = 'rln'
 HINTS_LAB = 'lab'
 HINTS_LEVELS = 'hints'
+HINTS_IDLE = 'idle'
 #: ``POST /v1/hints`` ``{rln, hints: [{question, level, taken, seen, from}]}`` → ``{added}`` or
 #: ``{skipped: <why>}``: the hints of the other projects given to one (``sre transfer-hints``,
 #: which keeps those its lab allows).  ``taken``: when the portal first saw the hint taken,
-#: ``seen``: when it last saw the project it was taken in still running with it, both in
+#: ``seen``: when it last saw the project it was taken in running with it and not idle, both in
 #: seconds since the epoch; ``from``: the running lab name of that project.  The five names of
 #: a hint are ``SRE.params.hint_*_keyword``, and ``added`` ``params.transfer_hints_added_keyword``,
 #: which the portal does not import: kept equal by tests/test_agent_hint_transfer.py.

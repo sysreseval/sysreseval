@@ -9,13 +9,14 @@ input, one JSON object::
     {"hints": [{"question": "<hash>", "level": 2, "taken": 1798121000.0, "seen": 1798124600.0,
                 "from": "<running lab name>"}]}
 
-``taken`` is the time the hint was taken and ``seen`` (optional) the last time it was seen in
-the project it comes from while that project ran, both in seconds since the epoch.  The project
+``taken`` is the time the hint was taken and ``seen`` (optional) the last time its student had
+it before them in the project it comes from, both in seconds since the epoch.  The project
 takes those its lab allows (``hint_transfer_period``, ``params.default_hint_transfer_period``
 when the lab says nothing): the hints its student still had before them that long before the
-start of the project (``seen``, else ``taken``: a hint stays on the screen of a project as long
-as it runs, so the hints of a project that still runs always count, and those of a closed one
-for that long after it was closed), whenever with ``"infinity"``, none with 0.  A question the
+start of the project (``seen``, else ``taken``: a hint stays on the screen of its project, and
+the portal tells until when its student was there: the last action of the student in a project
+of the web site, the close of a project of the Qt GUI), whenever with ``"infinity"``, none
+with 0.  A question the
 project does not have, or one without hints (every
 question of a lab that says ``no_hints = True``), is left out, a level is never above the
 levels of its question, and the levels below a level taken come with it.

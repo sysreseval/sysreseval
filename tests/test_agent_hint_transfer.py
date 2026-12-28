@@ -92,8 +92,11 @@ async def until(condition, timeout=5.0):
             await asyncio.sleep(0.02)
 
 
-def project(rln, questions, *, lab='sre@dhcp.py', canonical='') -> SimpleNamespace:
-    return SimpleNamespace(rln=rln, lab_name=lab, canonical_lab=canonical, info={'questions': questions})
+def project(rln, questions, *, lab='sre@dhcp.py', canonical='', managed=False, inactive=0) -> SimpleNamespace:
+    """A project as the report reads it; *managed*: one of the web site, whose owner did nothing
+    for *inactive* seconds."""
+    return SimpleNamespace(rln=rln, lab_name=lab, canonical_lab=canonical, info={'questions': questions},
+                           managed=managed, inactive_seconds=lambda: inactive)
 
 
 def with_hints(name, levels, taken=0, **more) -> dict:
@@ -196,6 +199,41 @@ class TestTheReport:
         assert (hinttransfer.serial_of(hinttransfer.report([first, second]))
                 == hinttransfer.serial_of(hinttransfer.report([second, swapped])))
 
+    def test_a_web_project_nobody_uses_is_told_idle(self):
+        """Its owner did nothing in it for ``SHOWN_FOR`` seconds: nobody has its hints before
+        them.  The row of a project in use is the one of before, without the key."""
+        def rows(**project_of):
+            return hinttransfer.report([project('1@@@l@@@alice', [with_hints('q1', 2, 1)], **project_of)])
+        used = [{ident.HINTS_RLN: '1@@@l@@@alice', ident.HINTS_LAB: 'sre@dhcp.py', ident.HINTS_LEVELS: {'q1': 1}}]
+        idle = [{**used[0], ident.HINTS_IDLE: True}]
+        assert hinttransfer.SHOWN_FOR == 300
+        assert rows(managed=True, inactive=299) == used
+        assert rows(managed=True, inactive=300) == rows(managed=True, inactive=10 ** 6) == idle
+        assert rows(managed=True) == used
+        # the time is the caller's to give
+        assert hinttransfer.report([project('1@@@l@@@alice', [with_hints('q1', 2, 1)], managed=True, inactive=60)],
+                                   shown_for=60) == idle
+        assert hinttransfer.report([project('1@@@l@@@alice', [with_hints('q1', 2, 1)], managed=True, inactive=59)],
+                                   shown_for=60) == used
+
+    def test_a_project_of_the_qt_gui_is_never_told_idle(self):
+        """The agent sees no action there: such a project shows its hints as long as it runs."""
+        rows = hinttransfer.report([project('1@@@l@@@alice', [with_hints('q1', 2, 1)], inactive=10 ** 6)])
+        assert rows == [{ident.HINTS_RLN: '1@@@l@@@alice', ident.HINTS_LAB: 'sre@dhcp.py',
+                         ident.HINTS_LEVELS: {'q1': 1}}]
+
+    def test_a_project_without_hints_is_not_told_when_idle_either(self):
+        assert hinttransfer.report([project('1@@@l@@@alice', [{'question_hash': 'q1'}], managed=True,
+                                            inactive=10 ** 6)]) == []
+
+    def test_the_serial_changes_when_a_project_is_idle_and_when_it_is_used_again(self):
+        """How the portal learns of both: it reads the report again when the serial moved."""
+        def serial(inactive):
+            return hinttransfer.serial_of(hinttransfer.report(
+                [project('1@@@l@@@alice', [with_hints('q1', 2, 1)], managed=True, inactive=inactive),
+                 project('2@@@l@@@bob', [with_hints('q1', 2)], managed=True)]))
+        assert serial(0) == serial(299) != serial(300) == serial(5000)
+
     def test_a_name_that_is_not_ascii(self):
         rows = hinttransfer.report([project('1@@@é@@@alice', [with_hints('q1', 1)], lab='é')])
         assert hinttransfer.serial_of(rows) != hinttransfer.serial_of([])
@@ -285,6 +323,105 @@ class TestWhatTheAgentTells:
                     return (await told())[1][TEXT_HASH] == 1
                 await until(followed)
                 assert await serial_of_status(h) != before
+        run(go())
+
+    def test_a_web_project_its_owner_no_longer_uses(self, tmp_path):
+        """Told idle once its owner has done nothing in it for five minutes, and no longer as
+        soon as they do something: an answer, a hint, a gesture their page reports.  What an
+        instructor does there is not the student's action."""
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                project = h.agent.registry.get(rln)
+
+                async def idle():
+                    row, = (await report(h))[ident.HINTS_PROJECTS]
+                    assert set(row) - {ident.HINTS_IDLE} == {ident.HINTS_RLN, ident.HINTS_LAB, ident.HINTS_LEVELS}
+                    assert row.get(ident.HINTS_IDLE, False) in (True, False)
+                    return row.get(ident.HINTS_IDLE, False)
+
+                def left(seconds=301):
+                    """The owner's last action was that long ago."""
+                    project.last_action_at = time.time() - seconds
+
+                # just started, nothing done yet: the student is there
+                assert project.managed and project.last_action_at is None and await idle() is False
+                used = await serial_of_status(h)
+                # started long ago and nothing done since
+                project.created_at -= 301
+                assert await idle() is True
+                unused = await serial_of_status(h)
+                assert unused != used and unused == (await report(h))[ident.HINTS_SERIAL]
+                # a hint taken: an action, and a level more
+                assert (await take(h, rln))[0] == 200
+                assert await idle() is False
+                used = await serial_of_status(h)
+                left(299)
+                assert await idle() is False and await serial_of_status(h) == used
+                left()
+                assert await idle() is True and await serial_of_status(h) not in (used, unused)
+                # an answer of the owner
+                resp = await h.client.put(f'/v1/projects/{rln}/answers', json={'answers': {TEXT_HASH: 'gw'}},
+                                          headers=headers())
+                assert resp.status == 200, await resp.text()
+                assert await idle() is False and await serial_of_status(h) == used
+                # an instructor who helps on the project is not the student
+                left()
+                resp = await h.client.put(f'/v1/projects/{rln}/answers', json={'answers': {TEXT_HASH: 'gw2'}},
+                                          headers=headers(PROF))
+                assert resp.status == 200, await resp.text()
+                helper = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers(PROF))
+                await helper.send_str(json.dumps({'t': 'activity', 'ago': 0}))
+                await asyncio.sleep(0.2)
+                assert await idle() is True
+                # a page load and the keep-alive of an open page are no action
+                assert (await h.client.get(f'/v1/projects/{rln}', headers=headers())).status == 200
+                assert (await h.client.post(f'/v1/projects/{rln}/touch', headers=headers())).status == 204
+                assert await idle() is True
+                # a gesture on the page of the owner, told late: six minutes ago is still idle
+                own = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers())
+                left(1000)
+                await own.send_str(json.dumps({'t': 'activity', 'ago': 360}))
+
+                async def told(least, most):
+                    return least <= project.inactive_seconds() <= most
+                await until(lambda: told(360, 400))
+                assert await idle() is True
+                await own.send_str(json.dumps({'t': 'activity', 'ago': 0}))
+                await until(lambda: told(0, 5))
+                assert await idle() is False and await serial_of_status(h) == used
+                await own.close()
+                await helper.close()
+        run(go())
+
+    def test_the_time_a_web_project_shows_its_hints_is_the_agents(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                assert h.agent.hints_shown_for == hinttransfer.SHOWN_FOR
+                h.agent.registry.get(rln).last_action_at = time.time() - 400
+                row, = (await report(h))[ident.HINTS_PROJECTS]
+                assert row[ident.HINTS_IDLE] is True
+                idle = await serial_of_status(h)
+                h.agent.hints_shown_for = 1000
+                row, = (await report(h))[ident.HINTS_PROJECTS]
+                assert ident.HINTS_IDLE not in row
+                assert await serial_of_status(h) != idle
+        run(go())
+
+    def test_a_project_of_the_qt_gui_shows_its_hints_as_long_as_it_runs(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = started_by_hand(h)
+
+                async def told():
+                    return [row for row in (await report(h))[ident.HINTS_PROJECTS] if row[ident.HINTS_RLN] == rln]
+                row, = await until(told)
+                project = h.agent.registry.get(rln)
+                assert not project.managed
+                project.created_at -= 10 * 24 * HOUR
+                project.last_action_at = time.time() - 24 * HOUR
+                assert await told() == [row] and ident.HINTS_IDLE not in row
         run(go())
 
     def test_the_lab_file_really_run(self, tmp_path):

@@ -273,9 +273,11 @@ def clean_given(value) -> list:
     ``[{question, level, taken, from}]`` with the hash of a question, a level from 1, the time
     the hint was taken (seconds since the epoch, a finite number from 0) and the running lab
     name of the project it was taken in; and ``seen`` when the hint says so with such a time
-    that is later than ``taken``: the last time the hint was seen in that project while it
-    ran (a hint stays on the screen of a project as long as it runs).  ``[]`` for anything
-    that is no list."""
+    that is later than ``taken``: the last time its student had the hint before them in that
+    project (a hint stays on the screen of its project; who gives the hints says until when:
+    the portal of the web site counts a project of the site until the last action of its
+    student in it, one of the Qt GUI until it is closed).  ``[]`` for anything that is no
+    list."""
     if not isinstance(value, (list, tuple)):
         return []
     given = []
@@ -307,8 +309,8 @@ def to_transfer(entries, given, levels_of, *, since: float) -> list:
     each takes the hints of the other.
 
     A hint is taken into account by the last time it was seen in the project it comes from
-    (``seen``: that project went on showing it as long as it ran), by the time it was taken
-    when nothing says more.  A level is never above the levels of its question.  The levels
+    (``seen``: that project went on showing it to its student after it was taken), by the
+    time it was taken when nothing says more.  A level is never above the levels of its question.  The levels
     below a level given are taken with it (a level shows the ones before it): one that is not
     given itself, or does not count, gets the time and the project of the nearest level above
     it that counts.  The time of a line is the time the hint was taken, the earliest among

@@ -433,9 +433,10 @@ allowed = "no-by-default"
 # view of the hints.  The portal learns the levels from the agents of the hosts (the projects of
 # the web site and those of the Qt GUI of a pool host alike) and remembers them per student and
 # lab in the directory hints/ beside [admin] state_file (in memory alone without one); each
-# lab says how long after a project was closed its hints still count (hint_transfer_period of
-# the lab, 4 hours by default, "infinity", 0 = this lab takes none).
-# transfer = false: nothing is passed on.  keep: what was not seen in a running project for
+# lab says how long the hints of a project still count after its student last used it (a
+# project of the web site, closed or left running) or after it was closed (one of the Qt GUI):
+# hint_transfer_period of the lab, 4 hours by default, "infinity", 0 = this lab takes none.
+# transfer = false: nothing is passed on.  keep: what was not seen in a project in use for
 # that long is forgotten ("0": never, so that a lab that says "infinity" means it); a cron line
 # may forget by hand: sre-web-tool forget-hints --all (or --user LOGIN, --lab sre/dhcp.py).
 # The pool hosts need an agent and an sre that know it; the others are left alone.

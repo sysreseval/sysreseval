@@ -702,7 +702,8 @@ class HintsConfig:
     the same lab (``sreweb/portal/hinttransfer.py``), on whatever host of the pool they run.
     ``transfer``: false = nothing is asked of the hosts, remembered nor passed on.  ``keep``:
     how long what a student took is remembered after the project it was taken in was last seen
-    running; 0 = for ever, which a lab whose ``hint_transfer_period`` is ``"infinity"`` needs
+    running and in use (never forgotten while that project runs); 0 = for ever, which a lab
+    whose ``hint_transfer_period`` is ``"infinity"`` needs
     (how long a hint counts for another project is the lab's matter: ``sre`` applies it)."""
     transfer: bool = True
     keep: float = 0.0                   # seconds; 0 = for ever

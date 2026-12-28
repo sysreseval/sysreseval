@@ -1,6 +1,7 @@
 """The portal's part of the hints that follow a student from one project of a lab to the others:
 what it remembers (``sreweb/portal/hintstore.py``: the levels each host tells, per student and
-lab file, with the time each was first seen and the time its project was last seen running),
+lab file, with the time each was first seen and the time its project was last seen running
+with somebody using it: a project its host tells idle is not seen again),
 the rounds that ask the hosts and give each project what the others hold
 (``sreweb/portal/hinttransfer.py``), ``[hints]`` of web.toml, and ``sre-web-tool forget-hints``.
 
@@ -50,15 +51,17 @@ B = '20260102110000@@@sre@dhcp.py@@@alice'
 C = '20260102120000@@@sre@dhcp.py@@@alice'
 ELSE = '20260102100100@@@sre@ospf.py@@@alice'       # her project of another lab
 BOB = '20260102100500@@@sre@dhcp.py@@@bob'          # somebody else's project of the lab
+PERIOD = 2                                          # seconds: a short hint_transfer_period for the real sre
 
 
-def row(rln, levels, lab=LAB, host='h1') -> HS.ProjectHints:
-    return HS.ProjectHints(host, rln, ident.running_lab_name_owner(rln), lab, dict(levels))
+def row(rln, levels, lab=LAB, host='h1', idle=False) -> HS.ProjectHints:
+    return HS.ProjectHints(host, rln, ident.running_lab_name_owner(rln), lab, dict(levels), idle)
 
 
-def reported(rln, levels, lab=LAB) -> dict:
-    """A project as the agent of its host tells it."""
-    return {ident.HINTS_RLN: rln, ident.HINTS_LAB: lab, ident.HINTS_LEVELS: levels}
+def reported(rln, levels, lab=LAB, idle=False) -> dict:
+    """A project as the agent of its host tells it; *idle*: a project of the web site nobody uses."""
+    return {ident.HINTS_RLN: rln, ident.HINTS_LAB: lab, ident.HINTS_LEVELS: levels,
+            **({ident.HINTS_IDLE: True} if idle else {})}
 
 
 def hint(question, level, taken, seen, origin=A) -> dict:
@@ -113,6 +116,18 @@ class TestTheReportOfAHost:
         _, rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {'q': 1}), reported(A, {'q': 9})]})
         assert rows == [row(A, {'q': 1})]
 
+    def test_a_project_its_host_tells_idle(self):
+        _, rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {'q': 1}, idle=True),
+                                                         reported(B, {'q': 1})]})
+        assert [(project.rln, project.idle) for project in rows] == [(A, True), (B, False)]
+        assert rows == [row(A, {'q': 1}, idle=True), row(B, {'q': 1})] and rows[0] != row(A, {'q': 1})
+        assert row(A, {'q': 1}).idle is False               # what an older agent tells: no key
+
+    @pytest.mark.parametrize('value', [False, None, 1, 0, 'true', 'yes', [True], {'idle': True}])
+    def test_only_true_is_idle(self, value):
+        _, rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [{**reported(A, {'q': 1}), ident.HINTS_IDLE: value}]})
+        assert rows == [row(A, {'q': 1})] and rows[0].idle is False
+
     def test_no_more_projects_nor_questions_than_the_bounds(self, monkeypatch):
         monkeypatch.setattr(HS, 'MAX_PROJECTS', 2)
         monkeypatch.setattr(HS, 'MAX_QUESTIONS', 3)
@@ -157,6 +172,42 @@ class TestWhatIsRemembered:
         # a time that goes back (the clock of the portal set again) never moves the last sight back
         store.record(row(A, {'q': 2}), 50)
         assert store.given_to(row(B, {'q': 0})) == [hint('q', 1, 100, 200), hint('q', 2, 200, 200)]
+
+    def test_an_idle_project_is_not_seen_again(self):
+        """It still runs, but nobody has its hints before them: the time they were last seen stays."""
+        store = HS.HintStore()
+        store.record(row(A, {'q': 1}), 100)
+        store.record(row(A, {'q': 1}), 160)
+        store.touched.clear()
+        assert store.record(row(A, {'q': 1}, idle=True), 500) == 0
+        assert store.given_to(row(B, {'q': 0})) == [hint('q', 1, 100, 160)]
+        assert store.touched == set()                       # no time to write either
+        # used again: seen again
+        assert store.record(row(A, {'q': 1}), 900) == 0
+        assert store.given_to(row(B, {'q': 0})) == [hint('q', 1, 100, 900)]
+        assert store.touched == {'alice'}
+
+    def test_a_level_first_seen_in_an_idle_project_is_taken_then(self):
+        """It was just given to it, or the portal knew nothing of it: it is remembered all the same."""
+        store = HS.HintStore()
+        assert store.record(row(A, {'q': 1}, idle=True), 100) == 1
+        assert store.record(row(A, {'q': 2}, idle=True), 400) == 1
+        assert store.given_to(row(B, {'q': 0})) == [hint('q', 1, 100, 100), hint('q', 2, 400, 400)]
+
+    def test_a_project_used_again_changes_the_revision_alone(self):
+        store = HS.HintStore()
+        store.record(row(A, {'q': 1}), 100)
+        first, given = store.revision('alice', LAB), store.given_to(row(B, {'q': 0}))
+        store.dirty.clear()
+        store.renew('alice', LAB)
+        second = store.revision('alice', LAB)
+        assert second != first and store.revision('bob', LAB) == 0 and store.revision('alice', OTHER_LAB) == 0
+        assert store.given_to(row(B, {'q': 0})) == given and store.counts() == (1, 1)
+        assert store.dirty == set() and store.touched == set()      # nothing to write
+        store.renew('alice', LAB)
+        assert store.revision('alice', LAB) not in (first, second)
+        store.renew('carol', LAB)                           # a student nothing is remembered of
+        assert store.counts() == (1, 1)
 
     def test_a_project_is_not_given_its_own_hints(self):
         store = HS.HintStore()
@@ -235,6 +286,31 @@ class TestWhatIsRemembered:
         assert store.record(row(ELSE, {'q': 1}, 'third@lab.py'), 700) == 0
         assert store.given_to(row(B, {}, 'third@lab.py')) == []
 
+    def test_an_idle_project_takes_the_place_of_no_other(self, monkeypatch):
+        """A level is remembered in so many projects, the one seen longest ago leaving first: an
+        idle one that left is not put back at the next round as a project seen then."""
+        monkeypatch.setattr(HS, 'MAX_ORIGINS', 2)
+        store = HS.HintStore()
+        store.record(row(A, {'q': 1}), 100)
+        store.record(row(B, {'q': 1}), 200)
+        store.record(row(A, {'q': 1}, idle=True), 250)
+        store.record(row(C, {'q': 1}), 300)                 # A, seen longest ago, leaves
+        given = [hint('q', 1, 200, 200, B), hint('q', 1, 300, 300, C)]
+        assert store.given_to(row(ELSE, {}, LAB)) == given
+        revision = store.revision('alice', LAB)
+        store.dirty.clear()
+        assert store.record(row(A, {'q': 1}, idle=True), 400) == 0
+        assert store.given_to(row(ELSE, {}, LAB)) == given
+        assert store.revision('alice', LAB) == revision and store.dirty == set()
+        # a level of its own, remembered in fewer projects, is taken as usual
+        assert store.record(row(A, {'q': 1, 'r': 1}, idle=True), 450) == 1
+        assert [h for h in store.given_to(row(ELSE, {}, LAB)) if h[ident.HINT_QUESTION] == 'r'] == [
+            hint('r', 1, 450, 450, A)]
+        # used again: seen then, in the place of the one seen longest ago
+        assert store.record(row(A, {'q': 1, 'r': 1}), 500) == 1
+        assert [h for h in store.given_to(row(ELSE, {}, LAB)) if h[ident.HINT_QUESTION] == 'q'] == [
+            hint('q', 1, 500, 500, A), hint('q', 1, 300, 300, C)]
+
     def test_no_more_hints_given_than_the_bound(self, monkeypatch):
         monkeypatch.setattr(HS, 'MAX_GIVEN', 2)
         store = HS.HintStore()
@@ -287,6 +363,17 @@ class TestForgetting:
         assert store.prune(1101) == 1                   # level 2 was only in A
         assert store.given_to(row(C, {})) == [hint('q', 1, 100, 900, B)]
         assert store.prune(1901) == 1 and store.counts() == (0, 0)
+
+    def test_what_a_running_project_holds_is_kept_whatever_its_age(self):
+        """An idle project is not seen again: what it holds is not forgotten for that, which
+        would have it learnt anew, as taken at that moment, at the next round."""
+        store = HS.HintStore(keep=1000)
+        store.record(row(A, {'q': 2}), 100)
+        store.record(row(B, {'q': 1, 'r': 1}), 100)
+        assert store.prune(5000, running=[('h1', A)]) == 1          # r was in B alone, q in both
+        assert store.given_to(row(C, {})) == [hint('q', 1, 100, 100), hint('q', 2, 100, 100)]
+        assert store.prune(5000, running={('h2', A), ('h1', B)}) == 2       # a project is a host and a name
+        assert store.counts() == (0, 0)
 
     def test_for_ever_by_default(self):
         store = HS.HintStore()
@@ -542,6 +629,8 @@ class FakeHost:
     def __init__(self):
         self.projects = {}          # rln -> {question: levels taken}
         self.labs = {}              # rln -> its lab, when not LAB
+        self.idle = set()           # the projects told idle (those of the web site nobody uses)
+        self.since = None           # a hint last seen before this time is not taken (the period of the lab)
         self.reports = 0            # GET /v1/hints answered
         self.given = []             # (rln, hints) of each POST /v1/hints
         self.tokens = set()
@@ -551,7 +640,8 @@ class FakeHost:
         self.server = None
 
     def serial(self) -> str:
-        return hashlib.sha256(json.dumps([self.projects, self.labs], sort_keys=True).encode()).hexdigest()[:16]
+        told = [self.projects, self.labs, sorted(self.idle & set(self.projects))]
+        return hashlib.sha256(json.dumps(told, sort_keys=True).encode()).hexdigest()[:16]
 
     @staticmethod
     def _scripted(answer):
@@ -561,7 +651,7 @@ class FakeHost:
         self.tokens.add(request.headers.get('Authorization'))
         self.reports += 1
         report = {ident.HINTS_SERIAL: self.serial(), ident.HINTS_PROJECTS: [
-            reported(rln, levels, self.labs.get(rln, LAB)) for rln, levels in self.projects.items()]}
+            reported(rln, levels, self.labs.get(rln, LAB), rln in self.idle) for rln, levels in self.projects.items()]}
         if self.report_answer == TOO_LONG:      # the report itself, right but for its length
             return self._scripted((200, json.dumps(report)[:-1] + ' ' * (1 << 20) + '}'))
         if self.report_answer is not None:
@@ -583,6 +673,8 @@ class FakeHost:
         added = 0
         for given in hints:
             question, level = given[ident.HINT_QUESTION], given[ident.HINT_LEVEL]
+            if self.since is not None and given[ident.HINT_SEEN] < self.since:
+                continue
             if question in levels and level > levels[question]:
                 added += level - levels[question]
                 levels[question] = level
@@ -778,6 +870,138 @@ class TestTheRounds:
                 rig.now = 5001.0
                 await rig.round()
                 assert rig.hosts['h2'].given == [(B, [hint('q', 1, 1000.0, 5001.0)])]
+        run(go())
+
+    def test_an_idle_project_is_no_longer_seen(self):
+        """A project of the web site its owner left: it runs, and its hints are last seen when
+        the student was there, however long it goes on running."""
+        async def go():
+            async with Rig('h1', 'h2') as rig:
+                h1, h2 = rig.hosts['h1'], rig.hosts['h2']
+                h1.projects[A] = {'q': 1}
+                await rig.round()                   # taken at 1000
+                rig.now = 1300.0
+                await rig.round()                   # the student still there at 1300
+                h1.idle.add(A)
+                for rig.now in (2000.0, 5000.0, 90000.0):
+                    await rig.round()
+                assert h1.reports == 2              # read again once, when it was told idle
+                h2.projects[B] = {'q': 0}
+                rig.now = 90001.0
+                await rig.rounds()
+                assert h2.given == [(B, [hint('q', 1, 1000.0, 1300.0)])]
+        run(go())
+
+    def test_an_idle_project_closed_later_was_last_seen_when_its_student_was_there(self):
+        """What a site saw: a copy left running a whole day, closed for its idleness, and the
+        lab started again soon after.  The close is not the last time the hints were seen."""
+        async def go():
+            async with Rig('h1') as rig:
+                h1 = rig.hosts['h1']
+                h1.projects[A] = {'q': 1}
+                await rig.round()
+                h1.idle.add(A)
+                rig.now = 1400.0
+                await rig.round()
+                rig.now = 87000.0
+                await rig.round()
+                del h1.projects[A]                  # closed a day later
+                rig.now = 87400.0
+                await rig.round()
+                h1.projects[B] = {'q': 0}
+                h1.since = 87500.0 - 4 * 3600       # the period of the lab, before the start of the new copy
+                rig.now = 87500.0
+                await rig.rounds()
+                assert h1.given == [(B, [hint('q', 1, 1000.0, 1000.0)])]
+                assert h1.projects[B] == {'q': 0}   # too old: not taken
+        run(go())
+
+    def test_a_project_idle_when_the_portal_first_hears_of_it(self):
+        async def go():
+            async with Rig('h1', 'h2') as rig:
+                h1, h2 = rig.hosts['h1'], rig.hosts['h2']
+                h1.projects[A] = {'q': 1}
+                h1.idle.add(A)
+                await rig.round()                   # learnt at 1000, as taken then
+                rig.now = 7000.0
+                await rig.round()
+                h2.projects[B] = {'q': 0}
+                await rig.rounds()
+                assert h2.given == [(B, [hint('q', 1, 1000.0, 1000.0)])]
+        run(go())
+
+    def test_a_project_used_again_is_seen_again_and_its_hints_given_once_more(self):
+        """A copy started while the first one was idle was refused its hints (too old for the
+        period of the lab) and is asked nothing more.  The student goes back to the first copy:
+        they have its hints before them again, so the second one is given them again."""
+        async def go():
+            async with Rig('h1', 'h2') as rig:
+                h1, h2 = rig.hosts['h1'], rig.hosts['h2']
+                h1.projects[A] = {'q': 1}
+                await rig.round()
+                h1.idle.add(A)
+                rig.now = 1100.0
+                await rig.round()
+                rig.now = 9000.0
+                h2.projects[B] = {'q': 0}
+                h2.since = 9000.0 - 3600
+                await rig.rounds()
+                assert h2.given == [(B, [hint('q', 1, 1000.0, 1000.0)])] and h2.projects[B] == {'q': 0}
+                rig.now = 9400.0
+                await rig.rounds()
+                assert len(h2.given) == 1           # nothing changed: not asked again
+                h1.idle.discard(A)
+                rig.now = 9500.0
+                await rig.round()
+                assert h2.given[1:] == [(B, [hint('q', 1, 1000.0, 9500.0)])] and h2.projects[B] == {'q': 1}
+                assert rig.transfer.given == 1
+                rig.now = 9600.0
+                await rig.rounds()
+                assert len(h2.given) == 2 and h1.given == []
+        run(go())
+
+    def test_a_project_used_again_asks_nothing_of_a_copy_that_lacks_nothing(self):
+        async def go():
+            async with Rig('h1', 'h2') as rig:
+                h1, h2 = rig.hosts['h1'], rig.hosts['h2']
+                h1.projects[A] = {'q': 1}
+                h2.projects[B] = {'q': 0}
+                await rig.rounds()
+                assert rig.posts() == [('h2', B)] and h2.projects[B] == {'q': 1}
+                for idle in (True, False, True, False):
+                    (h1.idle.add if idle else h1.idle.discard)(A)
+                    rig.now += 500.0
+                    await rig.rounds()
+                assert rig.posts() == [('h2', B)]
+                assert h1.reports == 1 + 4          # read when it went idle and when it was used again
+        run(go())
+
+    def test_a_project_used_again_on_one_host_renews_nothing_for_another_student(self):
+        async def go():
+            async with Rig('h1') as rig:
+                h1 = rig.hosts['h1']
+                h1.projects.update({A: {'q': 1}, BOB: {'q': 1}})
+                h1.labs[ELSE] = OTHER_LAB
+                h1.projects[ELSE] = {'q': 1}
+                await rig.round()
+                store = rig.transfer.store
+                before = {key: store.revision(*key) for key in (('alice', LAB), ('alice', OTHER_LAB), ('bob', LAB))}
+                h1.idle.add(A)
+                await rig.round()
+                assert {key: store.revision(*key) for key in before} == before      # going idle renews nothing
+                h1.projects[ELSE]['q'] = 2          # the report is read again with her project still idle
+                await rig.round()
+                assert h1.reports == 3
+                assert store.revision('alice', LAB) == before[('alice', LAB)]       # ... and staying so neither
+                before[('alice', OTHER_LAB)] = store.revision('alice', OTHER_LAB)
+                h1.idle.discard(A)
+                await rig.round()
+                after = {key: store.revision(*key) for key in before}
+                assert after[('alice', LAB)] != before[('alice', LAB)]
+                assert {key: after[key] for key in after if key != ('alice', LAB)} == {
+                    key: before[key] for key in before if key != ('alice', LAB)}
+                await rig.rounds()                  # used at each round since: renewed once
+                assert {key: store.revision(*key) for key in before} == after
         run(go())
 
     def test_a_host_is_asked_when_its_status_tells_another_serial(self):
@@ -1200,6 +1424,24 @@ class TestTheRounds:
                 assert rig.transfer.status()[HS.STATUS_KEEP] == 3600.0
         run(go())
 
+    def test_what_an_idle_project_holds_is_kept_as_long_as_it_runs(self):
+        """It is not seen again, and yet not forgotten for its age: forgotten, it would be learnt
+        anew at the next round, as taken then."""
+        async def go():
+            async with Rig('h1', keep=3600.0) as rig:
+                h1 = rig.hosts['h1']
+                h1.projects[A] = {'q': 1}
+                await rig.round()
+                h1.idle.add(A)
+                rig.now = 1000.0 + 3601
+                await rig.rounds(3)
+                assert rig.transfer.store.given_to(row(B, {})) == [hint('q', 1, 1000.0, 1000.0)]
+                del h1.projects[A]                  # closed: forgotten once its time is over
+                rig.now += 10.0
+                await rig.round()
+                assert rig.transfer.store.counts() == (0, 0)
+        run(go())
+
     def test_the_levels_are_written_at_once_and_the_times_now_and_then(self, tmp_path):
         async def go():
             directory = tmp_path / 'hints'
@@ -1478,6 +1720,25 @@ def transfers(h, host: str) -> list:
     return [entry['argv'][-1] for entry in calls if 'transfer-hints' in entry['argv']]
 
 
+async def idle_for_the_portal(h, project: tuple) -> float:
+    """Wait until the portal has read, from the host of *project*, that nobody uses it; the time
+    then (its hints were last seen before it)."""
+    async def told():
+        return any(row.rln == project[1] and row.idle for row in h.portal.hints._reports.get(project[0], ()))
+    await until(told)
+    return time.time()
+
+
+async def given_nothing(h, project: tuple, user):
+    """Wait until the sre of the host of *project* was asked to give it hints, and check that it
+    kept none."""
+    async def asked():
+        return project[1] in transfers(h, project[0])
+    await until(asked)
+    await h.portal.hints.settled()
+    assert log_of(h, project) == [] and taken_in(await view(h, project, user)) == (0, 0)
+
+
 @pytest.fixture
 def quick_rounds(monkeypatch):
     """A round of the portal every 50 ms: what no page tells it is seen at the next status."""
@@ -1534,6 +1795,69 @@ class TestThroughThePortal:
                 await take(h, second, ALICE)
                 assert taken_in(await has(h, first, ALICE, 1)) == (1, 1)
                 assert transfers(h, 'a01') == [first[1]]
+        run(go())
+
+    def test_a_copy_its_owner_left_gives_nothing_until_they_come_back(self, tmp_path, quick_rounds):
+        """The hints of a copy nobody uses are seen no more: a copy started later than the period
+        of the lab after the student left the first one starts without them.  The student goes
+        back to the first copy: its hints are before them again, and the second one takes them."""
+        async def go():
+            async with harness(tmp_path, MOCK_HINT_TRANSFER_PERIOD=f'{PERIOD}s') as h:
+                first = await start(h, ALICE)
+                assert first[0] == 'a01' and (await take(h, first, ALICE))[0] == 200
+                project = h.agent.registry.get(first[1])
+                assert project.managed
+                project.last_action_at = time.time() - 400              # the student left it some minutes ago
+                left = await idle_for_the_portal(h, first)
+                await asyncio.sleep(max(0.0, left + PERIOD + 1.1 - time.time()))
+                second = await start(h, ALICE)
+                assert second[0] == 'a02'
+                await given_nothing(h, second, ALICE)
+                # still idle a moment later: the second copy is asked nothing more
+                await asyncio.sleep(0.5)
+                assert transfers(h, 'a02') == [second[1]]
+                # back in the first copy: an answer
+                status, answer = await call(h, 'PUT', base_of(first) + '/answers', ALICE,
+                                            json={'answers': {TEXT_HASH: 'gw'}})
+                assert status == 200, answer
+                after = await has(h, second, ALICE, 1)
+                assert taken_in(after) == (1, 1)
+                assert [entry[hints_log.FROM] for entry in log_of(h, second)] == [first[1]]
+                assert transfers(h, 'a02') == [second[1]] * 2 and transfers(h, 'a01') == []
+        run(go())
+
+    def test_a_copy_left_running_gives_nothing_by_the_time_of_its_close(self, tmp_path, quick_rounds):
+        """What a site saw: a copy its owner had left, closed long after, and the lab started
+        again right after that close.  The period of the lab runs from the last time the student
+        used the copy, not from its close."""
+        async def go():
+            async with harness(tmp_path, second=False, MOCK_HINT_TRANSFER_PERIOD=f'{PERIOD}s') as h:
+                first = await start(h, ALICE)
+                assert (await take(h, first, ALICE))[0] == 200
+                h.agent.registry.get(first[1]).last_action_at = time.time() - 400
+                left = await idle_for_the_portal(h, first)
+                await asyncio.sleep(max(0.0, left + PERIOD + 1.1 - time.time()))
+                status, _ = await call(h, 'DELETE', base_of(first), ALICE)
+                assert status == 200
+                second = await start(h, ALICE)
+                assert second[1] != first[1]
+                await given_nothing(h, second, ALICE)
+        run(go())
+
+    def test_a_copy_in_use_closed_and_started_again_at_once_has_its_hints(self, tmp_path, quick_rounds):
+        """The same with a student who was there until the close: the hints follow.  (A longer
+        period than in the tests above: here the new copy must start within it, on a busy host too.)"""
+        async def go():
+            period = 3 * PERIOD
+            async with harness(tmp_path, second=False, MOCK_HINT_TRANSFER_PERIOD=f'{period}s') as h:
+                first = await start(h, ALICE)
+                assert (await take(h, first, ALICE))[0] == 200
+                await asyncio.sleep(period + 0.6)                       # longer than the period after the hint
+                status, _ = await call(h, 'DELETE', base_of(first), ALICE)
+                assert status == 200
+                await another_second(first[1])
+                second = await start(h, ALICE)
+                assert taken_in(await has(h, second, ALICE, 1)) == (1, 1)
         run(go())
 
     def test_a_copy_started_after_the_hints_were_taken_and_the_project_closed(self, tmp_path):

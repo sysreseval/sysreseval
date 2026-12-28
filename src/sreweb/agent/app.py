@@ -369,6 +369,9 @@ class Agent:
         #: An agent given its own projects directory (``--pub-dir``: the tests, the fake pool)
         #: is not the agent of the machine, whose GUIs show the real projects directory.
         self.proc_dir: str | None = '/proc' if pub_dir is None else None
+        #: How long after the last action of its owner a web project still counts as showing its
+        #: hints to the other projects of the lab (``hinttransfer.SHOWN_FOR``; a test sets it).
+        self.hints_shown_for: float = hinttransfer.SHOWN_FOR
         self.user_of = localgui.Users()
         self._gui_users: tuple[float, list] | None = None
         self._started_at = time.monotonic()
@@ -1805,8 +1808,9 @@ class Agent:
 
     def _hints_report(self) -> list:
         """The levels of hints taken in each project of the host whose lab has hints, a project
-        of the Qt GUI as well as one of the web site (``hinttransfer.report``)."""
-        return hinttransfer.report(self.registry.projects.values())
+        of the Qt GUI as well as one of the web site, and which of the latter nobody uses
+        (``hinttransfer.report``)."""
+        return hinttransfer.report(self.registry.projects.values(), shown_for=self.hints_shown_for)
 
     async def hints_report(self, request):
         """What the portal asks when the ``hints_serial`` of the status changed.  Hashes of

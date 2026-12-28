@@ -10,9 +10,16 @@ the projects of every host, so it carries the hints over:
   the projects of the web site and those of the Qt GUI of the host alike;
 - the portal remembers them per student and per lab file (``hintstore.HintStore``): for each
   level, in which project it was seen, when it was first seen there and when that project was
-  last seen running with it.  Two projects are copies of one lab when they run the same lab
-  file, links resolved (what the agent tells), whatever the host.  A project is a host and a
-  running lab name: two projects started in the same second on two hosts have one name;
+  last seen running with it **while somebody used it**.  A hint counts as long as the student
+  has it before them: a project of the web site whose owner has done nothing in it for some
+  minutes is told *idle* by its agent, and the time its hints were last seen stops there (a
+  project left running overnight gives nothing to the one started the next morning).  When it
+  is used again its hints are seen again, and the student's other projects of the lab are given
+  them once more.  A project of the Qt GUI, and any project of an older agent, is never told
+  idle: its hints are seen as long as it runs.  Two projects are copies of one lab when they
+  run the same lab file, links resolved (what the agent tells), whatever the host.  A project
+  is a host and a running lab name: two projects started in the same second on two hosts have
+  one name;
 - each project is then given what the other projects of its student and lab hold
   (``POST /v1/hints``), and the ``sre`` of its host writes in its log the levels it lacks among
   those its lab allows (``hint_transfer_period`` of the lab: the hints the student still had
@@ -142,7 +149,7 @@ class HintTransfer:
         rows = [(name, row) for name in able for row in self._reports.get(name, ())]
         for _, row in rows:
             self.store.record(row, now)
-        self.store.prune(now)
+        self.store.prune(now, running={row.origin for _, row in rows})
         running = {(name, row.rln) for name, report in self._reports.items() for row in report}
         for known in (self._delivered, self._retry_at, self._warned):
             for key in [key for key in known if isinstance(key, tuple) and key not in running]:
@@ -175,8 +182,14 @@ class HintTransfer:
         if found is None:
             return self._warn(name, "GET /v1/hints: not a report")
         self._warned.pop(name, None)
+        idle = {row.rln for row in self._reports.get(name, ()) if row.idle}
         self._report_serial[name], self._reports[name] = found
         self._asked_status[name] = status
+        for row in self._reports[name]:
+            if row.rln in idle and not row.idle:
+                # used again: its hints are seen again, and a project that was refused them
+                # while it was idle (too old for the period of its lab) may take them now
+                self.store.renew(row.login, row.lab)
 
     def _warn(self, key, message: str):
         """One warning per host or project and message."""

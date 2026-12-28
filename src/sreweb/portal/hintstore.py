@@ -4,11 +4,13 @@ that ``sre-web-tool`` imports the names of the administration API from here.
 
 ``login → lab → question → level → project → [taken, seen]``: for each level of the hints of a
 question of a lab file, the projects of the student it was seen taken in, with the time it was
-first seen there (*taken*) and the time that project was last seen running with it (*seen*),
-both in seconds since the epoch on the clock of the portal.  A lab is the lab file a project
-really runs, links resolved, as the agent of its host names it (``sre@dhcp.py``).  **A project
-is a host and a running lab name**: the name holds the second the project started, so two
-projects of one student and lab started in the same second on two hosts have one name.
+first seen there (*taken*) and the time that project was last seen running with it while
+somebody used it (*seen*: a project its host tells idle still runs, but nobody has its hints
+before them), both in seconds since the epoch on the clock of the portal.  A lab is the lab
+file a project really runs, links resolved, as the agent of its host names it
+(``sre@dhcp.py``).  **A project is a host and a running lab name**: the name holds the second
+the project started, so two projects of one student and lab started in the same second on two
+hosts have one name.
 
 Kept in one small JSON file per student in a directory beside the state file of the pool
 (written through a temporary file, mode 0600; a file that cannot be read is set aside, never
@@ -23,7 +25,8 @@ import math
 import os
 from dataclasses import dataclass
 
-from ..identity import (HINTS_SERIAL, HINTS_PROJECTS, HINTS_RLN, HINTS_LAB, HINTS_LEVELS, HINT_QUESTION, HINT_LEVEL,
+from ..identity import (HINTS_SERIAL, HINTS_PROJECTS, HINTS_RLN, HINTS_LAB, HINTS_LEVELS, HINTS_IDLE,
+                        HINT_QUESTION, HINT_LEVEL,
                         HINT_TAKEN, HINT_SEEN, HINT_FROM, HINT_MAX_LEVEL, HINT_MAX_QUESTION, is_valid_login,
                         running_lab_name_owner)
 
@@ -104,12 +107,15 @@ def owner_of(rln) -> str | None:
 @dataclass(frozen=True)
 class ProjectHints:
     """One project of a report: its host, its running lab name, its owner, the lab file it runs
-    and, for each of its questions that have hints, how many levels were taken."""
+    and, for each of its questions that have hints, how many levels were taken; *idle*: its host
+    says that nobody uses it (a project of the web site whose owner has done nothing for some
+    minutes), so its hints are not seen again as long as it stays so."""
     host: str
     rln: str
     login: str
     lab: str
     levels: dict
+    idle: bool = False
 
     @property
     def origin(self) -> tuple:
@@ -132,7 +138,7 @@ def _row(host: str, entry) -> ProjectHints | None:
         levels[question] = taken
         if len(levels) >= MAX_QUESTIONS:
             break
-    return ProjectHints(host, rln, login, lab, levels) if levels else None
+    return ProjectHints(host, rln, login, lab, levels, entry.get(HINTS_IDLE) is True) if levels else None
 
 
 def report_rows(host: str, value) -> tuple | None:
@@ -202,7 +208,10 @@ class HintStore:
 
     def record(self, row: ProjectHints, now: float) -> int:
         """The levels of a running project, seen at *now*: those not remembered for it yet are
-        taken then, the others are seen again.  How many were new."""
+        taken then, the others are seen again, unless the project is idle (nobody has them
+        before them: the time they were last seen stays; and an idle project takes the place
+        of no other when a level is remembered in ``MAX_ORIGINS`` projects).  How many were
+        new."""
         labs = self._logins.get(row.login, {})
         if row.lab not in labs and len(labs) >= MAX_LABS:
             return 0
@@ -216,11 +225,15 @@ class HintStore:
                 origins = levels.setdefault(level, {})
                 sighting = origins.get(row.origin)
                 if sighting is not None:
-                    if now > sighting[1]:
+                    if not row.idle and now > sighting[1]:
                         sighting[1] = now
                         self.touched.add(row.login)
                     continue
                 if len(origins) >= MAX_ORIGINS:
+                    if row.idle:
+                        # the project seen longest ago was this one: every project remembered
+                        # was seen later, and it is not put back as one seen now
+                        continue
                     del origins[min(origins, key=lambda origin: origins[origin][1])]
                 origins[row.origin] = [now, now]
                 added += 1
@@ -234,9 +247,17 @@ class HintStore:
         self._revisions[(login, lab)] = self._revisions.get((login, lab), 0) + 1
         self.dirty.add(login)
 
+    def renew(self, login: str, lab: str):
+        """A project of this student and lab is used again after a time it was idle: its hints
+        are seen again, and the other projects, which may have been refused them meanwhile (too
+        old for the period of their lab), are to be given them once more.  The revision alone
+        changes: nothing more is remembered."""
+        self._revisions[(login, lab)] = self._revisions.get((login, lab), 0) + 1
+
     def revision(self, login: str, lab: str) -> int:
         """A number that changes whenever what is remembered for this student and lab does (the
-        times a project was last seen apart)."""
+        times a project was last seen apart), and when a project of theirs is used again
+        (:meth:`renew`)."""
         return self._revisions.get((login, lab), 0)
 
     def given_to(self, row: ProjectHints) -> list:
@@ -262,7 +283,7 @@ class HintStore:
                                       for levels in questions.values())
 
     def _drop(self, keep_sighting) -> int:
-        """Forget every sighting ``keep_sighting(login, lab, sighting)`` refuses; how many
+        """Forget every sighting ``keep_sighting(login, lab, origin, sighting)`` refuses; how many
         levels are no longer remembered at all."""
         forgotten = 0
         for login in list(self._logins):
@@ -273,7 +294,8 @@ class HintStore:
                     levels = questions[question]
                     for level in list(levels):
                         origins = levels[level]
-                        for origin in [o for o, sighting in origins.items() if not keep_sighting(login, lab, sighting)]:
+                        for origin in [o for o, sighting in origins.items()
+                                       if not keep_sighting(login, lab, o, sighting)]:
                             del origins[origin]
                             changed = True
                         if not origins:
@@ -293,15 +315,17 @@ class HintStore:
         """Forget what is remembered for the students *logins* and for the lab files *labs*
         (both empty: everything; both given: those labs of those students); how many levels."""
         logins, labs = set(logins), {lab_key(lab) for lab in labs}
-        return self._drop(lambda login, lab, sighting: (bool(logins) and login not in logins)
+        return self._drop(lambda login, lab, origin, sighting: (bool(logins) and login not in logins)
                           or (bool(labs) and lab_key(lab) not in labs))
 
-    def prune(self, now: float) -> int:
-        """Forget what was last seen more than ``keep`` seconds before *now*."""
+    def prune(self, now: float, running=()) -> int:
+        """Forget what was last seen more than ``keep`` seconds before *now*, except in the
+        projects *running* (their ``origin``): an idle project is not seen again, and what it
+        holds would otherwise be forgotten, then learnt anew as taken at that moment."""
         if self.keep <= 0:
             return 0
-        oldest = now - self.keep
-        return self._drop(lambda login, lab, sighting: sighting[1] >= oldest)
+        oldest, running = now - self.keep, set(running)
+        return self._drop(lambda login, lab, origin, sighting: sighting[1] >= oldest or origin in running)
 
     # -- the files ----------------------------------------------------------------------------------
 

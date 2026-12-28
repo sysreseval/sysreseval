@@ -9,6 +9,12 @@ hints, a project of the Qt GUI as well as one of the web site) and what it accep
 (``POST /v1/hints``: the hints given to one project, which ``sre transfer-hints`` then writes in
 the log of that project, keeping those the period of its lab allows).
 
+A hint counts for the other projects of the lab as long as the student has it before them.  For a
+project of the web site that is while its owner uses it: once they have done nothing in it for
+``SHOWN_FOR`` seconds the report tells the project *idle*, and the portal stops counting its hints
+as seen (a project left running overnight gives nothing to the one started the next morning).  A
+project of the Qt GUI of the host has no such clock: it is told as long as it runs.
+
 Nothing here is a secret of the lab: a report holds hashes of questions and numbers of levels,
 never a text.  Both routes are the portal's own (the token, no user behind them).
 """
@@ -17,11 +23,16 @@ import json
 
 from SRE import hints as hints_log
 
-from ..identity import HINTS_RLN, HINTS_LAB, HINTS_LEVELS
+from ..identity import HINTS_RLN, HINTS_LAB, HINTS_LEVELS, HINTS_IDLE
 
 #: The most hints given to one project in one request (a lab has some tens of questions with a
 #: few levels each, and a hint is given once per project it was taken in).
 MAX_GIVEN = 4096
+
+#: How long after the last action of its owner a project of the web site still counts as showing
+#: its hints, in seconds: what the period of a lab (``hint_transfer_period``) is counted from is
+#: known to within this.
+SHOWN_FOR = 300.0
 
 #: Why a project was given nothing (the ``skipped`` of the answer): it is no longer on this
 #: host, it is being closed, its exam is over.
@@ -42,22 +53,36 @@ def levels_taken(info) -> dict | None:
     return taken or None
 
 
-def report(projects) -> list:
+def idle(project, shown_for: float = SHOWN_FOR) -> bool:
+    """Whether nobody has the hints of the project before them: a project of the web site (one
+    the agent manages) in which its owner, or a participant, has done nothing for *shown_for*
+    seconds (``Project.inactive_seconds()``: since their last action, since the project was
+    created when there was none).  Never a project of the Qt GUI: the agent sees no action
+    there, so it shows its hints as long as it runs."""
+    return project.managed and project.inactive_seconds() >= shown_for
+
+
+def report(projects, *, shown_for: float = SHOWN_FOR) -> list:
     """What the portal is told: one row per project whose lab has hints, in the order of the
     running lab names, with the lab file the project really runs (the name two copies of a lab
-    share, whatever link each was started through)."""
+    share, whatever link each was started through), and ``idle: true`` for one nobody uses
+    (:func:`idle`; no key otherwise: the row of a project in use is the one of before)."""
     rows = []
     for project in sorted(projects, key=lambda p: p.rln):
         taken = levels_taken(project.info)
         if taken is not None:
-            rows.append({HINTS_RLN: project.rln, HINTS_LAB: project.canonical_lab or project.lab_name,
-                         HINTS_LEVELS: taken})
+            row = {HINTS_RLN: project.rln, HINTS_LAB: project.canonical_lab or project.lab_name,
+                   HINTS_LEVELS: taken}
+            if idle(project, shown_for):
+                row[HINTS_IDLE] = True
+            rows.append(row)
     return rows
 
 
 def serial_of(rows: list) -> str:
     """A short word that changes whenever the report does: a project more or less, a level
-    more.  The portal compares it with the one of the report it last read."""
+    more, a project nobody uses any more or one used again.  The portal compares it with the
+    one of the report it last read."""
     text = json.dumps(rows, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
     return hashlib.sha256(text.encode('ascii')).hexdigest()[:16]
 

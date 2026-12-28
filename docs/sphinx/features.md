@@ -110,7 +110,8 @@ On the hosts of a web portal the hints follow the student: a hint taken in one p
 in the student's other projects of the same lab, so reading the hints in one copy to answer in another
 gains nothing. By default a new project takes over the hints the student still had before them in the
 four hours before it started; a lab changes that with `hint_transfer_period` (`"infinity"`, `"30m"`, `0`
-for never).
+for never). On the web site the time runs from the student's last action in the copy that holds the
+hints, so a copy left running overnight gives nothing to the one started the next morning.
 
 ### What the instructor sees
 

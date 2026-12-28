@@ -178,8 +178,9 @@ default_eval_interval_without_exam_mode = 60  # default interval (seconds) for e
 default_save_record_interval_during_exams = 60     # use 0 to disable saving
 # The hints a project takes from the other projects of the same lab of its student (`sre transfer-hints`, which the
 # web agent runs for the portal): those the student still had before them that long before the start of the project
-# (a hint stays on the screen of a project as long as it runs: the hints of a project that still runs, and those of a
-# project closed less than that long before).  A number of seconds, "30m", "4h", "2d", or "infinity"; 0 = none.
+# (a hint stays on the screen of its project: who gives the hints tells the last time the student had that project
+# before them: the portal of the web site counts a project of the site until its student's last action in it, and a
+# project of the Qt GUI until it is closed).  A number of seconds, "30m", "4h", "2d", or "infinity"; 0 = none.
 # The lab attribute hint_transfer_period wins over it.
 default_hint_transfer_period = "4h"
 
@@ -1128,9 +1129,9 @@ info_hints_text_keyword = "hints_text"
 # A hint taken in another project of the same lab of the student and given to this one (`sre transfer-hints`): the
 # key of its line of hints.log, and of its entry in an archive, that names the project it was taken in; what
 # that command reads ({"hints": [{question, level, taken, seen, from}]}: `taken` the time it was taken, `seen`
-# the last time it was seen in that project while it ran, both in seconds since the epoch, the second optional) and
-# prints ({"added": the lines the log gained}); and, in info.json, how many of the levels taken of a question came
-# that way (only when there is one)
+# the last time its student had it before them in that project, both in seconds since the epoch, the second
+# optional) and prints ({"added": the lines the log gained}); and, in info.json, how many of the levels taken of a
+# question came that way (only when there is one)
 hint_from_keyword = "from"
 hint_taken_keyword = "taken"
 hint_seen_keyword = "seen"
