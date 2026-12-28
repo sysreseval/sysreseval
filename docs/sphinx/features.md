@@ -336,7 +336,7 @@ them.
 | Word | Example of value | What it tells | Read in the lab |
 |---|---|---|---|
 | `"@weights"` | `{"dhcp.py": 45}` | How much a project of the lab loads a host of the web portal | `lab_weight`, else its machines |
-| `"@engines"` | `{"quic.py": ["kathara", "kathara-kvm"]}` | The labs that do not run with every container engine: the portal starts them only on a host that allows one of the engines named | `container_engines` |
+| `"@engines"` | `{"samba-ad.py": ["kathara", "kathara-kvm"]}` | The labs that do not run with every container engine: the portal starts them only on a host that allows one of the engines named | `container_engines` |
 | `"@languages"` | `{"dhcp.py": ["fr", "de", "en"]}` | The languages shown by the *Details* button of the list | its texts |
 | `"@save_restore"` | `{"dhcp.py": true}` | The labs whose projects can be saved, marked *save* by the same button | `allow_save_restore` |
 | `"@disable_local_run"` | `{"kubernetes.py": true}` | The labs started from the web site only, greyed in the list of a student at a workstation | `disable_local_run` |

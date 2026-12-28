@@ -23,7 +23,7 @@ Jedes „Labor“ oder Projekt ist ein kleines virtuelles Netzwerk aus Linux-Mas
 - **Podman** — Rootless-Container von [Podman](https://podman.io) unter einem unprivilegierten Konto: kein Docker auf dem Rechner, der Root einer Maschine ist dort ein gewöhnlicher Benutzer, und der Code eines Labors läuft nie als Root;
 - **kathara-kvm** — Kathara und Docker in einer virtuellen KVM-Maschine des Rechners, der ebenfalls kein Docker braucht: für die Labore, die einen eigenen Kernel benötigen.
 
-In der Praxis hat ein Rechner entweder Docker (Kathara) oder gar kein Docker: Dann betreibt Podman die Labore, mit kathara-kvm daneben für die sieben Labore, die Podman heute nicht betreiben kann (sie brauchen das root eines Kernels: ein CIFS-Mount, PPP, ein eBPF-Programm...). Siehe die [Installationsanleitung](docs/sphinx/installation.md).
+In der Praxis hat ein Rechner entweder Docker (Kathara) oder gar kein Docker: Dann betreibt Podman die Labore, mit kathara-kvm daneben für die sechs Labore, die Podman heute nicht betreiben kann (sie brauchen das root eines Kernels oder mehr Benutzer-IDs: ein CIFS-Mount, PPP, Podman in einer Maschine...). Siehe die [Installationsanleitung](docs/sphinx/installation.md).
 
 Die Studierenden bearbeiten die Labore **in einem Browser, über das Webportal**, und **in der Desktop-GUI eines Arbeitsplatzes**: zwei Oberflächen für dieselben Labore, mit denselben Reitern und derselben Bewertung. Ein Standort richtet eine davon ein oder beide.
 Die Lehrkräfte verfolgen die Sitzungen und führen zeitlich begrenzte Prüfungen mit automatischer, reproduzierbarer Bewertung durch, über die Seiten des Portals oder von der Kommandozeile aus.

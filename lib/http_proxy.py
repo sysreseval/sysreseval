@@ -248,7 +248,7 @@ def _shell_url(url: str) -> str:
 
 
 def request_cmd(url: str, connect_ip=None, connect_port: Optional[int] = None, max_time: int = 6,
-                no_body: bool = False, shell_url: bool = False, **options) -> str:
+                no_body: bool = False, shell_url: bool = False, retry: int = 0, **options) -> str:
     """One ``curl`` of *url*, the connection sent to *connect_ip* (and *connect_port*) whatever
     the name and the port of the URL (``--connect-to``: the ``Host`` header and the SNI stay
     those of the URL).  Options: ``method``, ``headers`` (dict), ``data`` (a POST body),
@@ -262,14 +262,21 @@ def request_cmd(url: str, connect_ip=None, connect_port: Optional[int] = None, m
     and the ``CONNECT`` status in the output appear only when ``proxy`` is given, so that the
     other commands keep their text (the lab archives are keyed by command).  *no_body* drops the
     body (a compressed one is not text); *shell_url* leaves ``$variables`` of the URL to the shell
-    (:func:`sequence_cmd`).  The output holds the response headers, the body, then the HTTP
+    (:func:`sequence_cmd`).  *retry*: that many more tries after a timeout, each one a new ``curl``, hence
+    a new connection (``curl --retry`` asks again on the connection that hangs, and waits again), for HTTP/3:
+    a worker of nginx that has just started now and then leaves a request without an answer (1.30, about 1
+    in 1000 just after a restart).  The output holds the response headers, the body, then the HTTP
     version, the duration (and the status of ``CONNECT``) and the status (:func:`parse_reply`)."""
     opts = _curl_options(connect_ip, connect_port, **options)
     target = _shell_url(url) if shell_url else shlex.quote(url)
     connect = ' %{http_connect}' if options.get('proxy') is not None else ''
-    return (f"curl -s -S --max-time {int(max_time)} {' '.join(opts)} -D - -o {'/dev/null' if no_body else '-'} "
-            f"-w '\\n{META_MARK}%{{http_version}} %{{time_total}}{connect}\\n===SRE_CODE %{{http_code}}' "
-            f"{target} 2>&1")
+    command = (f"curl -s -S --max-time {int(max_time)} {' '.join(opts)} -D - -o {'/dev/null' if no_body else '-'} "
+               f"-w '\\n{META_MARK}%{{http_version}} %{{time_total}}{connect}\\n===SRE_CODE %{{http_code}}' "
+               f"{target} 2>&1")
+    if not retry:
+        return command
+    return (f"for i in $(seq {int(retry) + 1}); do o=$({command}); c=$?; [ $c -eq 28 ] || break; done; "
+            "printf '%s' \"$o\"; (exit $c)")
 
 
 def parse_reply(out: str, exit_code: int = 0) -> HttpReply:
@@ -302,7 +309,7 @@ def http_request(grade: Grade0, src: str, url: str, connect_ip=None, connect_por
     """Run :func:`request_cmd` on *src* and parse the answer (an empty :class:`HttpReply`, code
     ``None``, until the tests have run or when no HTTP answer came)."""
     cmd = request_cmd(url, connect_ip, connect_port, max_time=max_time, **options)
-    out, code = grade.test(src, cmd, step=step, timeout=max_time + 6, allow_error=True)
+    out, code = grade.test(src, cmd, step=step, timeout=max_time * (options.get('retry', 0) + 1) + 6, allow_error=True)
     return parse_reply(out, code)
 
 

@@ -66,7 +66,7 @@
     "podman3.py": 76,
     "postgresql.py": 187,
     "prometheus.py": 58,
-    "quic.py": 52,
+    "quic.py": 126,
     "rabbitmq.py": 406,
     "redistribution.py": 164,
     "reverse-proxy.py": 45,
@@ -114,10 +114,6 @@
       "kathara-kvm"
     ],
     "podman3.py": [
-      "kathara",
-      "kathara-kvm"
-    ],
-    "quic.py": [
       "kathara",
       "kathara-kvm"
     ],
@@ -394,7 +390,6 @@
       "en"
     ],
     "quic.py": [
-      "fr",
       "en"
     ],
     "rabbitmq.py": [
@@ -514,7 +509,8 @@
   "@save_restore": {
     "anycast.py": true,
     "lvm.py": true,
-    "nfs.py": true
+    "nfs.py": true,
+    "quic.py": true
   },
   "@subtitle linux-admin": {
     "en": "Linux system administration",
@@ -605,8 +601,7 @@
     "fr": "TCP : connexions, fenêtres, Nagle, congestion, MPTCP"
   },
   "quic.py": {
-    "en": "QUIC and HTTP/3: handshake, encryption, migration, 0-RTT",
-    "fr": "QUIC et HTTP/3 : poignée de main, chiffrement, migration, 0-RTT"
+    "en": "QUIC and HTTP/3: handshake, encryption, migration, 0-RTT"
   },
   "tc.py": {
     "en": "tc: traffic control (netem, tbf, htb, cake)",

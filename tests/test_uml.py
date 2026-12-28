@@ -4,6 +4,7 @@ import base64
 import importlib.util
 import json
 import os
+import re
 import socket
 import struct
 import subprocess
@@ -100,6 +101,11 @@ class TestLibrary:
             text = (directory / f'05-eth{i}.link').read_text()
             assert f'OriginalName=vec{i + 1}\n' in text and f'Name=eth{i}\n' in text
             assert uml._INTERFACE.fullmatch(f'eth{i}')
+
+    def test_nginx_waits_for_the_lab_that_wants_it(self):
+        """It is in the system of every guest: started at boot, it would take the port 80 of the labs that do not use it."""
+        text = (_REPO / 'images' / 'storage13' / 'Dockerfile').read_text()
+        assert re.search(r'systemctl [^\n&;]*disable[^\n&;]* nginx', text)
 
     def test_a_guest_short_of_memory_keeps_its_terminals(self):
         """Without it systemd stops the whole of ssh.service when one process of it is killed: every terminal, and the evaluation."""

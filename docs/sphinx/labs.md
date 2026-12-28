@@ -40,7 +40,7 @@ the status says which directory that is:
 | IPv6 | `ipv6.py` | Addressing, neighbour discovery and static routes, SLAAC, DHCPv6, path MTU, a 6in4 tunnel. | Draft |
 | IPv6 transition | `ipv6-transition.py` | Dual stack with a broken path, NAT64, DNS64, 464XLAT and DS-Lite. | Draft |
 | TCP | `tcp.py` | Connection set-up and close, options, the receive window, Nagle's algorithm, congestion control, Multipath TCP. | Draft |
-| QUIC and HTTP/3 | `quic.py` | Decrypting a QUIC capture, HTTP/3 with nginx, the fallback to TCP, connection migration, address validation, 0-RTT. | Draft |
+| QUIC and HTTP/3 | `quic.py` | Decrypting a QUIC capture, HTTP/3 with nginx, the DNS record that announces it, a firewall and the fallback to TCP, connection migration, address validation, 0-RTT in front of an application, three sites to repair; Caddy, version negotiation and UDP buffers as bonuses. | Draft |
 | Traffic control | `tc.py` | `tc` on Linux: netem, tbf, htb, fq_codel and cake, filters and marks, incoming traffic through ifb. | Draft |
 | Network performance | `network-performance.py` | Finding the bottleneck of a path, bandwidth-delay product and TCP buffers, CUBIC and BBR on a lossy link, bufferbloat. | Draft |
 | **Routing** | | | |

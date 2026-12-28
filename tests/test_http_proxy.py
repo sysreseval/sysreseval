@@ -5,6 +5,7 @@ on 2026-11-11 in the running lab after its `final` state (sysreseval/proxy:1.32:
 Varnish 7.1.1, HAProxy 2.6.12, keepalived 2.2.7, curl 7.88.1); facts.json holds the addresses of
 that instance and the command of each fixture."""
 import json
+import subprocess
 import sys
 from pathlib import Path
 from unittest.mock import MagicMock
@@ -90,6 +91,20 @@ class TestCommands:
         cmd = hp.request_cmd('https://www.quic.tp/', '192.0.2.10', 443, http3=True)
         assert "--http3-only" in cmd and "--connect-to ::192.0.2.10:443" in cmd and "--http2" not in cmd
         assert "--http3" not in hp.request_cmd('https://www.quic.tp/', '192.0.2.10', 443)
+
+    def test_a_request_asked_again_after_a_timeout(self, tmp_path):
+        """A new curl each time, and only after a timeout: the answer and the exit code are those of the last one."""
+        fake, count = tmp_path / 'curl', tmp_path / 'count'
+        for codes, tries in (([28, 0], 2), ([28, 28], 2), ([7], 1), ([0], 1)):
+            count.write_text('')
+            fake.write_text(f'#!/bin/bash\necho x >> {count}; n=$(wc -l < {count}); codes=({" ".join(map(str, codes))})\n'
+                            'printf "try %d\\n" $n; exit ${codes[$((n-1))]}\n')
+            fake.chmod(0o755)
+            done = subprocess.run(['bash', '-c', hp.request_cmd('https://a.tp/', max_time=1, retry=1)], capture_output=True, text=True,
+                                  env={'PATH': f'{tmp_path}:/usr/bin:/bin'})
+            assert (done.returncode, len(count.read_text().split())) == (codes[-1], tries)
+            assert done.stdout.strip() == f'try {tries}'
+        assert 'seq' not in hp.request_cmd('https://a.tp/')
 
     def test_request_cmd_through_a_proxy(self):
         """The forward proxy lab: -x / -U / -p, and the status of CONNECT in the META line."""

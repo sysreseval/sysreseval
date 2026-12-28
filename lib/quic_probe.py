@@ -22,9 +22,9 @@ Sub-commands::
     quic-client resume URL [URL...]         two connections: the first saves the session ticket
                                             and the token, the second sends the URLs in 0-RTT
     quic-client migrate URL [--connections M] [--rebinds N]
-                                            M connections, each: the URL, then N times a new UDP
-                                            socket (new source port), a new connection ID, the
-                                            URL again (nginx answers one rebinding per connection)
+                                            M connections at the same time, each: the URL, then N
+                                            times a new UDP socket (new source port), a new
+                                            connection ID, the URL again
     quic-client vn HOST [PORT]              a datagram with an unknown version: the Version
                                             Negotiation packet of the server (standard library)
 
@@ -280,6 +280,15 @@ def _received_frames(events: List[dict], frame_type: str) -> int:
     return count
 
 
+def _server_parameters(events: List[dict]) -> dict:
+    """The transport parameters the server announced (integers only)."""
+    for event in events:
+        data = event.get('data', {})
+        if event.get('name') == 'transport:parameters_set' and data.get('owner') == 'remote':
+            return {k: v for k, v in data.items() if isinstance(v, int)}
+    return {}
+
+
 def _retry_seen(protocol, events: List[dict]) -> bool:
     if getattr(protocol._quic, '_retry_count', 0):
         return True
@@ -429,6 +438,7 @@ async def _one_connection(args, target: _Target, zero_rtt: bool, ticket=None, to
     result['time'] = round(time.monotonic() - started, 3)
     if protocol is not None:
         result.update(_connection_facts(protocol, configuration))
+        result['server_parameters'] = _server_parameters(_events(configuration))
     if configuration.secrets_log_file is not None:
         configuration.secrets_log_file.close()
     return result, saved['ticket'], saved['token']
@@ -442,6 +452,8 @@ async def run_get(args) -> dict:
                                                           ticket=ticket, token=token)
     _save_pickle(args.session_ticket, new_ticket)
     _save_pickle(args.token, new_token or None)
+    if not args.parameters:
+        result.pop('server_parameters', None)
     result['command'] = 'get'
     return result
 
@@ -452,6 +464,8 @@ async def run_resume(args) -> dict:
     second = {'error': 'no session ticket received', 'requests': []}
     if ticket is not None:
         second, _, _ = await _one_connection(args, target, True, ticket=ticket, token=token)
+    for result in (first, second):
+        result.pop('server_parameters', None)
     return {'command': 'resume', 'first': first, 'second': second,
             'ticket_received': ticket is not None, 'token_received': bool(token)}
 
@@ -459,8 +473,9 @@ async def run_resume(args) -> dict:
 async def _migrate_once(args, target: _Target) -> dict:
     """One connection: a request, then *args.rebinds* times a new UDP socket (and a new
     connection ID unless --keep-cid) and the request again.  nginx needs a spare connection ID
-    of the client for each new path and aioquic gives it one only: more than one rebinding per
-    connection is not answered ("no available client ids for new path")."""
+    of the client for each new path, and aioquic gives as many as the server accepts: with the
+    default of nginx (``quic_active_connection_id_limit 2``) a second rebinding is not answered
+    ("no available client ids for new path"), with 3 or more each one is."""
     configuration = _configuration(args, target.host)
     result = {'steps': [], 'error': ''}
     path = target.paths[0]
@@ -500,9 +515,7 @@ async def _migrate_once(args, target: _Target) -> dict:
 
 async def run_migrate(args) -> dict:
     target = _Target(args)
-    connections = []
-    for _ in range(max(1, args.connections)):
-        connections.append(await _migrate_once(args, target))
+    connections = await asyncio.gather(*(_migrate_once(args, target) for _ in range(max(1, args.connections))))
     return {'command': 'migrate', 'server': f"{target.ip}:{target.connect_port}", 'sni': target.host,
             'rebinds': args.rebinds, 'connections': connections,
             'migrated': sum(1 for c in connections if c['migrated']),
@@ -599,11 +612,12 @@ def main(argv=None) -> int:
     p.add_argument('--zero-rtt', action='store_true')
     p.add_argument('--progress', action='store_true',
                    help="every second on stderr: bytes received, PATH_CHALLENGE frames of the server")
+    p.add_argument('--parameters', action='store_true', help=argparse.SUPPRESS)      # for the grader, with --json
     p = sub.add_parser('resume')
     common(p)
     p = sub.add_parser('migrate')
     common(p)
-    p.add_argument('--rebinds', type=int, default=1, help="rebindings per connection (nginx answers one)")
+    p.add_argument('--rebinds', type=int, default=1, help="changes of address per connection")
     p.add_argument('--connections', type=int, default=1, help="connections, each one migrated")
     p.add_argument('--interval', type=float, default=0.3)
     p.add_argument('--step-timeout', type=float, default=3.0)

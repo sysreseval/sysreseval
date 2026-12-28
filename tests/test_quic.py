@@ -1,11 +1,13 @@
-"""Tests for lib/quic.py (the helpers of the QUIC lab) and the pure parts of lib/quic_probe.py
-(quic-client).
+"""Tests for lib/quic.py (the helpers of the QUIC lab), lib/quic_app.py and the pure parts of
+lib/quic_probe.py (quic-client).
 
 The fixtures of tests/mock_data/quic/ are the outputs of the grader's own commands, taken from
-the archives of two real evaluations of the lab (tests/mock_data/quic/lab/initial.zst: a fresh
-project, solved.zst: the reference solution) on 2026-11-18 (images base13 / init13 1.33: nginx
+the archives of two real evaluations of the lab of that time (a fresh project, the reference
+solution) on 2026-11-18 (images base13 / init13 1.33: nginx
 1.30.6 from nginx.org with OpenSSL 3.5.7, curl 8.14.1, aioquic 1.2.0, tshark 4.4.19, BIND 9.20);
 facts.json holds the addresses and the random values of that instance."""
+import http.client
+import http.server
 import json
 import socket
 import struct
@@ -20,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
 sys.path.insert(0, str(Path(__file__).parent.parent / 'lib'))
 
 import quic  # noqa: E402
+import quic_app  # noqa: E402
 import quic_probe as qp  # noqa: E402
 from dns import parse_dig  # noqa: E402
 from http_proxy import parse_reply  # noqa: E402
@@ -77,6 +80,23 @@ class TestStateSide:
         assert "listen 443 ssl;" not in conf
         assert quic.nginx_directive_values(conf, 'quic_host_key') == [['/etc/nginx/k']]
 
+    def test_render_nginx_h3_server_with_a_fault(self):
+        def render(**options):
+            return quic.render_nginx_h3_server('www.x.tp', '/c.crt', '/c.key', '/var/www/x', **options)
+        one = render(address='192.0.2.7', alt_svc_ma=600)
+        assert "listen 192.0.2.7:443 quic reuseport;" in one and "listen 192.0.2.7:443 ssl;" in one and "; ma=600'" in one
+        assert 'quic' not in render(quic=False) and "listen 443 ssl;" in render(quic=False) and "http3 on;" in render(quic=False)
+        assert "http3 off;" in render(http3=False) and "listen 443 quic reuseport;" in render(http3=False)
+
+    def test_install_quic_app(self):
+        ns = MagicMock()
+        quic.install_quic_app(ns, 'shop', 'shop', 'The shop', 'shop', 9000, step=2)
+        (script, options), (unit, _) = ns.file.call_args_list
+        assert script[:2] == ('shop', quic.APP_PATH) and script[2].startswith('#!/usr/bin/python3') and options['permissions'] == 0o755
+        assert unit[1] == '/etc/systemd/system/shop.service' and f"ExecStart={quic.APP_PATH} shop 9000\n" in unit[2]
+        assert 'DynamicUser=yes' in unit[2] and 'WantedBy=multi-user.target' in unit[2]
+        assert 'enable -q shop' in ns.cmd.call_args[0][1] and 'restart shop' in ns.cmd.call_args[0][1]
+
     def test_render_caddyfile(self):
         text = quic.render_caddyfile('https://www.x.tp:8444', '/etc/caddy/c.crt', '/etc/caddy/c.key', '/var/www/x')
         assert "auto_https off" in text and "https://www.x.tp:8444 {" in text
@@ -87,6 +107,85 @@ class TestStateSide:
         assert closed == fixture('nftables_initial.conf') and opened == fixture('nftables_quic.conf')
         assert "udp dport 443" not in closed and 'iifname "eth1" oifname "eth0" udp dport 443 accept' in opened
         assert 'masquerade random' in closed and 'policy drop' in closed
+
+    def test_render_fw_ruleset_reject(self):
+        """The refusal comes after the rules that accept, or it would stop DNS and HTTP/3."""
+        rules = [line.strip() for line in quic.render_fw_ruleset(quic=True, reject=True).splitlines()]
+        refusal = rules.index('iifname "eth1" meta l4proto udp reject')
+        assert all(rules.index(rule) < refusal for rule in rules if 'accept' in rule and 'dport' in rule)
+        assert 'reject' not in quic.render_fw_ruleset(quic=True)
+
+
+# ---------------------------------------------------------------------------
+# sockets, refusals
+# ---------------------------------------------------------------------------
+
+
+class TestSockets:
+    def test_buffers(self):
+        out = ("UNCONN 0 0 0.0.0.0:443 0.0.0.0:*\n\t skmem:(r0,rb212992,t0,tb212992,f0,w0,o0,bl0,d0)\n"
+               "UNCONN 0 0 0.0.0.0:443 0.0.0.0:*\n\t skmem:(r768,rb6291456,t0,tb425984,f3328,w0,o0,bl0,d12)\n")
+        assert quic.parse_udp_buffers(out) == [(212992, 212992), (6291456, 425984)]
+        assert quic.parse_udp_buffers('') == quic.parse_udp_buffers(None) == []
+        assert '4' in quic.udp_buffers_cmd().split()[1] and "'sport = :8443'" in quic.udp_buffers_cmd(8443)
+
+    @pytest.mark.parametrize('code, exit_code, seconds, refused', [
+        (None, 7, 0.02, True),          # a port unreachable
+        (None, 28, 4.0, False),         # nothing came back
+        (None, 7, 3.1, False), (None, 7, None, False),
+        (200, 0, 0.02, False), (None, 0, 0.0, False),
+    ])
+    def test_refused_at_once(self, code, exit_code, seconds, refused):
+        reply = MagicMock(code=code, exit_code=exit_code, time_total=seconds)
+        assert quic.refused_at_once(reply) is refused
+
+
+# ---------------------------------------------------------------------------
+# the given services
+# ---------------------------------------------------------------------------
+
+
+class TestQuicApp:
+    @pytest.mark.parametrize('path, early, status', [
+        ('/', False, 200), ('/', True, 200), ('/order', False, 200), ('/order', True, 425), ('/order?id=1', True, 425), ('/orders', False, 404)])
+    def test_the_shop(self, path, early, status):
+        assert quic_app.shop_answer(path, early)[0] == status
+
+    def test_the_catalog_says_how_it_was_asked(self):
+        assert 'early data: yes' in quic_app.shop_answer('/', True)[1] and 'early data: no' in quic_app.shop_answer('/', False)[1]
+
+    def test_the_shop_over_http(self, capsys):
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), quic_app.Shop)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            connection = http.client.HTTPConnection('127.0.0.1', server.server_address[1], timeout=5)
+            found = []
+            # one connection for all of them: the body of a POST is read before the next request
+            for method, headers, body in (('GET', {'Early-Data': '1'}, None), ('POST', {}, b'item=3'), ('GET', {'Early-Data': '0'}, None)):
+                connection.request(method, '/order', body=body, headers=headers)
+                answer = connection.getresponse()
+                answer.read()
+                found.append(answer.status)
+            connection.close()
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(5)
+        assert found == [425, 200, 200]
+
+    def test_version_negotiation(self):
+        """What quic-client reads: the versions, and the two connection IDs swapped."""
+        probe = qp.build_vn_probe(b'\x01' * 8, b'\x02' * 5)
+        answer = quic_app.version_negotiation(probe, [1, 0x6B3343CF])
+        assert qp.parse_vn(answer) == {'dcid': '02' * 5, 'scid': '01' * 8, 'versions': ['0x00000001', '0x6b3343cf']}
+
+    def test_what_gets_no_version_negotiation(self):
+        probe = qp.build_vn_probe(b'\x01' * 8, b'\x02' * 8)
+        assert quic_app.version_negotiation(probe[:1199], [1]) is None                               # too short
+        assert quic_app.version_negotiation(b'\x40' + probe[1:], [1]) is None                        # a short header
+        assert quic_app.version_negotiation(probe[:1] + bytes(4) + probe[5:], [1]) is None           # one itself
+        assert quic_app.version_negotiation(probe, [1, qp.GREASE_VERSION]) is None                   # a version it knows
 
 
 # ---------------------------------------------------------------------------
@@ -240,7 +339,7 @@ class TestCaptures:
 
     def test_plain_capture(self):
         rows = quic.parse_tshark_rows(fixture('tshark_plain.txt'))
-        assert rows and all(len(r) == len(quic.TSHARK_FIELDS) for r in rows)
+        assert rows and all(set(r) == set(quic.TSHARK_FIELDS) - {'quic.scid'} for r in rows)     # recorded before that field
         summary = quic.capture_summary(rows, FACTS['client'], FACTS['ref'])
         assert summary.packets == len(rows)
         assert summary.long_types.get('initial', 0) >= 2 and summary.long_types.get('handshake', 0) >= 1
@@ -254,6 +353,18 @@ class TestCaptures:
         assert '200' in summary.statuses
         # the unidirectional streams nginx opens: control (0) and QPACK decoder (3), no encoder
         assert {int(t, 16) for t in summary.uni_stream_types} == {0, 3}
+
+    def test_the_ids_the_server_gave_itself(self):
+        def row(number, src, dst, ports, scid):
+            cells = {'frame.number': str(number), 'ip.src': src, 'ip.dst': dst, 'udp.srcport': ports[0], 'udp.dstport': ports[1],
+                     'quic.scid': scid}
+            return '\t'.join(cells.get(name, '') for name in quic.TSHARK_FIELDS)
+        client, server = '192.0.2.1', '192.0.2.9'
+        out = '\n'.join([row(1, client, server, ('5000', '443'), 'c0c0'), row(2, server, client, ('443', '5000'), 'aa01,aa01'),
+                         row(3, server, client, ('443', '5000'), ''), row(4, server, client, ('443', '5001'), 'bb02')])
+        rows = quic.parse_tshark_rows(out)
+        assert len(rows) == 4 and rows[1]['quic.scid'] == ['aa01', 'aa01']
+        assert quic.capture_summary(rows, client, server).server_ids == ['aa01', 'bb02']
 
     def test_other_hosts_ignored(self):
         rows = quic.parse_tshark_rows(fixture('tshark_keylog.txt'))
@@ -324,6 +435,21 @@ class TestQuicProbePure:
         assert qp.parse_header('X-Test:  a: b ') == ('x-test', 'a: b')
         with pytest.raises(ValueError):
             qp.parse_header('no colon')
+
+    def test_the_parameters_of_the_server(self):
+        def event(name, **data):
+            return {'name': name, 'data': data}
+        events = [event('transport:parameters_set', owner='local', max_idle_timeout=1), event('transport:packet_sent'),
+                  event('transport:parameters_set', owner='remote', max_idle_timeout=42000, initial_max_streams_bidi=72, versions='1')]
+        assert qp._server_parameters(events) == {'max_idle_timeout': 42000, 'initial_max_streams_bidi': 72}
+        assert qp._server_parameters(events[:2]) == {}
+
+    def test_the_option_of_the_grader_is_not_in_the_help(self, capsys):
+        """Students read their values in the capture."""
+        with pytest.raises(SystemExit):
+            qp.main(['get', '--help'])
+        assert '--parameters' not in capsys.readouterr().out
+        assert '--parameters' in quic.quic_client_cmd('get', 'https://a.tp/', parameters=True)
 
     def test_vn_probe(self):
         packet = qp.build_vn_probe(b'\x01' * 8, b'\x02' * 8)

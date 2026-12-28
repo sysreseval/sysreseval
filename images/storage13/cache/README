@@ -1,0 +1,6 @@
+Files dropped here are used by the build instead of being downloaded, as in ../../base13/cache: for a build host
+without access to nginx.org.  The directory is otherwise empty; the files are not committed (.gitignore).
+
+  nginx_<version>~trixie_amd64.deb     http://nginx.org/packages/debian/pool/nginx/n/nginx/
+
+Check the file against the SHA256 of the Packages index of nginx.org before dropping it here.

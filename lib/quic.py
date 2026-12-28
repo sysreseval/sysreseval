@@ -5,16 +5,18 @@ QUIC API: 0-RTT works), curl 8.14 with HTTP/3, ``python3-aioquic`` 1.2, tshark 4
 Caddy 2.6.
 
 State side: :func:`install_quic_client` copies ``lib/quic_probe.py`` (``quic-client``: GET,
-0-RTT resumption, migration, version negotiation, JSON output); renderers of the nginx server
-blocks (:func:`render_nginx_h3_server`), of a Caddyfile (:func:`render_caddyfile`) and of the
-firewall ruleset (:func:`render_fw_ruleset`).
+0-RTT resumption, migration, version negotiation, JSON output), :func:`install_quic_app`
+``lib/quic_app.py`` (the shop behind a proxy, a server that lists its versions) and starts it;
+renderers of the nginx server blocks (:func:`render_nginx_h3_server`), of a Caddyfile
+(:func:`render_caddyfile`) and of the firewall ruleset (:func:`render_fw_ruleset`).
 
 Grade side: :func:`quic_client_cmd` + :func:`parse_quic_client` (the probe's view: Retry seen,
 0-RTT accepted, migrations survived...), :func:`parse_alt_svc`, :func:`nginx_directive_values`
 (``nginx -T``), :func:`parse_access_log` (the log format :data:`ACCESS_LOG_FORMAT` written by
 the pre-configured server), :func:`tshark_quic_cmd` + :func:`parse_tshark_rows` +
 :func:`capture_summary` (a student's capture, decrypted or not with their key log),
-:func:`parse_https_rr` (the HTTPS record of ``dig``).
+:func:`parse_https_rr` (the HTTPS record of ``dig``), :func:`parse_udp_buffers` (the UDP sockets
+of a port and their buffers), :func:`refused_at_once` (a client that got an answer, not a timeout).
 
 Facts (nginx 1.30.6, curl 8.14.1 / OpenSSL 3.5.7, aioquic 1.2.0, tshark 4.4.19, checked on s16):
 ``http3_max_concurrent_streams`` is the server's ``initial_max_streams_bidi`` and
@@ -22,8 +24,9 @@ Facts (nginx 1.30.6, curl 8.14.1 / OpenSSL 3.5.7, aioquic 1.2.0, tshark 4.4.19, 
 EncryptedExtensions); with ``reuseport`` each worker has its own UDP socket, so a migrated
 connection reaches the wrong worker unless ``quic_bpf on`` (or one worker); nginx needs a spare
 connection ID of the client for each new path ("no available client ids for new path"): curl
-(OpenSSL QUIC) gives none, so curl's connections never migrate, aioquic gives one (one rebinding
-per connection); a client that only receives sends nothing once a NAT dropped its mapping, so the
+(OpenSSL QUIC) gives none, so curl's connections never migrate; aioquic gives as many as the
+server accepts (``quic_active_connection_id_limit``, 2 by default: one rebinding per connection;
+with 3 or more, 6 of 6, measured with nginx 1.30.9); a client that only receives sends nothing once a NAT dropped its mapping, so the
 migration needs a client packet (``quic-client --progress`` sends a PING each second).
 
 Every command is a single line that only depends on its arguments.  Tests:
@@ -40,15 +43,17 @@ from SRE.lib_sre import Grade0, NetScheme0
 
 #: where install_quic_client() puts lib/quic_probe.py
 CLIENT_PATH = '/usr/local/bin/quic-client'
+#: where install_quic_app() puts lib/quic_app.py
+APP_PATH = '/usr/local/sbin/quic-app'
 
 #: the access log format of the pre-configured servers (one line per request)
 ACCESS_LOG_FORMAT_NAME = 'sre_quic'
 ACCESS_LOG_FORMAT = "'$remote_addr $time_iso8601 $server_protocol $status \"$request_method $request_uri\"'"
 
-#: tshark fields read by tshark_quic_cmd(), in this order
+#: tshark fields read by tshark_quic_cmd(), in this order (the last one is missing from the outputs recorded before)
 TSHARK_FIELDS = ('frame.number', 'ip.src', 'ip.dst', 'udp.srcport', 'udp.dstport', 'quic.header_form',
                  'quic.long.packet_type', 'quic.frame_type', 'http3.headers.method', 'http3.headers.path',
-                 'http3.headers.status', 'http3.stream_uni_type')
+                 'http3.headers.status', 'http3.stream_uni_type', 'quic.scid')
 
 #: QUIC v1 long header packet types (RFC 9000 §17.2)
 LONG_PACKET_TYPES = {0: 'initial', 1: '0rtt', 2: 'handshake', 3: 'retry'}
@@ -65,29 +70,49 @@ def install_quic_client(net_scheme: NetScheme0, machine: str, step: int = 1) -> 
     net_scheme.file(machine, CLIENT_PATH, script, permissions=0o755, step=step)
 
 
+def render_app_unit(description: str, *args) -> str:
+    """The systemd unit that runs ``quic-app *args`` at each boot, as a user of its own."""
+    return (f"[Unit]\nDescription={description}\n\n[Service]\nExecStart={shlex.join([APP_PATH, *map(str, args)])}\n"
+            "DynamicUser=yes\nRestart=on-failure\n\n[Install]\nWantedBy=multi-user.target\n")
+
+
+def install_quic_app(net_scheme: NetScheme0, machine: str, unit: str, description: str, *args, step: int = 1) -> None:
+    """Copy lib/quic_app.py to APP_PATH on *machine* (an image with systemd) and run it as the service *unit*:
+    ``install_quic_app(self, 'shop', 'shop', 'The shop', 'shop', 9000)``."""
+    script = Path(__file__).with_name('quic_app.py').read_text()
+    net_scheme.file(machine, APP_PATH, script, permissions=0o755, step=step)
+    net_scheme.file(machine, f"/etc/systemd/system/{unit}.service", render_app_unit(description, *args), step=step)
+    name = shlex.quote(unit)
+    net_scheme.cmd(machine, f"systemctl daemon-reload && systemctl enable -q {name} && systemctl restart {name}", step=step)
+
+
 def render_nginx_h3_server(server_name: str, cert: str, key: str, root: str, *, port: int = 443,
                            quic_ports: Sequence[int] = (), tcp: bool = True, alt_svc_port: Optional[int] = 443,
                            max_streams: Optional[int] = None, keepalive_timeout: Optional[int] = None,
                            quic_retry: bool = False, quic_host_key: Optional[str] = None,
                            early_data: bool = False, early_data_header: bool = False,
                            access_log: Optional[str] = None, locations: Sequence[Tuple[str, Sequence[str]]] = (),
-                           log_format: bool = False) -> str:
+                           log_format: bool = False, address: Optional[str] = None, quic: bool = True,
+                           http3: bool = True, alt_svc_ma: int = 86400) -> str:
     """An nginx ``server`` block serving *server_name* over HTTP/3 (UDP *port*, ``reuseport``)
     and, with *tcp*, HTTP/1.1 + HTTP/2 over TLS on TCP *port*; *quic_ports* are more QUIC-only
     ports.  *locations* is ``[(match, [directive lines])]``.  *log_format* puts the
     :data:`ACCESS_LOG_FORMAT` definition before the block (it belongs to the ``http`` context,
-    where the files of conf.d are included)."""
+    where the files of conf.d are included).  *address*: the only one listened on; without *quic*, no
+    QUIC listener on *port*; *http3* off: the listener is there and serves no HTTP/3."""
     lines = []
+    where = f"{address}:{port}" if address else f"{port}"
     if log_format:
         lines.append(f"log_format {ACCESS_LOG_FORMAT_NAME} {ACCESS_LOG_FORMAT};")
         lines.append("")
     lines.append("server {")
-    lines.append(f"    listen {port} quic reuseport;")
+    if quic:
+        lines.append(f"    listen {where} quic reuseport;")
     if tcp:
-        lines.append(f"    listen {port} ssl;")
+        lines.append(f"    listen {where} ssl;")
     for extra in quic_ports:
         lines.append(f"    listen {extra} quic reuseport;")
-    lines += ["    http2 on;", "    http3 on;", f"    server_name {server_name};",
+    lines += ["    http2 on;", f"    http3 {'on' if http3 else 'off'};", f"    server_name {server_name};",
               f"    ssl_certificate {cert};", f"    ssl_certificate_key {key};"]
     if max_streams is not None:
         lines.append(f"    http3_max_concurrent_streams {int(max_streams)};")
@@ -102,7 +127,7 @@ def render_nginx_h3_server(server_name: str, cert: str, key: str, root: str, *, 
     if access_log:
         lines.append(f"    access_log {access_log} {ACCESS_LOG_FORMAT_NAME};")
     if alt_svc_port is not None:
-        lines.append(f"    add_header Alt-Svc 'h3=\":{int(alt_svc_port)}\"; ma=86400' always;")
+        lines.append(f"    add_header Alt-Svc 'h3=\":{int(alt_svc_port)}\"; ma={int(alt_svc_ma)}' always;")
     if early_data_header:
         lines.append("    add_header Early-Data $ssl_early_data always;")
     lines.append(f"    root {root};")
@@ -122,10 +147,11 @@ def render_caddyfile(site: str, cert: str, key: str, root: str) -> str:
             f"\tfile_server\n}}\n")
 
 
-def render_fw_ruleset(lan_if: str = 'eth1', wan_if: str = 'eth0', quic: bool = False) -> str:
+def render_fw_ruleset(lan_if: str = 'eth1', wan_if: str = 'eth0', quic: bool = False, reject: bool = False) -> str:
     """``/etc/nftables.conf`` of the corporate firewall: forwarding from the LAN limited to TCP
-    80/443, DNS and ping (plus UDP 443 with *quic*), NAT with random source ports
-    (``masquerade random``: a mapping lost and made again gets a new port)."""
+    80/443, DNS and ping (plus UDP 443 with *quic*; with *reject*, any other UDP gets an answer at once),
+    NAT with random source ports (``masquerade random``: a mapping lost and made again gets a new port)."""
+    reject_rule = f'\t\tiifname "{lan_if}" meta l4proto udp reject\n' if reject else ''
     quic_rule = f'\t\tiifname "{lan_if}" oifname "{wan_if}" udp dport 443 accept\n' if quic else ''
     return (
         "#!/usr/sbin/nft -f\n"
@@ -138,6 +164,7 @@ def render_fw_ruleset(lan_if: str = 'eth1', wan_if: str = 'eth0', quic: bool = F
         f"{quic_rule}"
         f'\t\tiifname "{lan_if}" oifname "{wan_if}" meta l4proto {{ tcp, udp }} th dport 53 accept\n'
         f'\t\tiifname "{lan_if}" icmp type echo-request accept\n'
+        f"{reject_rule}"
         "\t}\n"
         "}\n\n"
         "table ip nat {\n"
@@ -161,8 +188,9 @@ def quic_client_cmd(subcommand: str, urls: Iterable[str], connect_ip=None, conne
                     timeout: float = 6, **options) -> str:
     """One ``quic-client <subcommand> --json`` command line.  Options: ``connections``,
     ``rebinds``, ``step_timeout`` (migrate), ``session_ticket``, ``token``, ``zero_rtt``
-    (get); the server is reached at *connect_ip*[:*connect_port*] whatever the name of the
-    URLs (the name stays the SNI)."""
+    (get), ``parameters`` (get: the transport parameters of the server, key ``server_parameters``);
+    the server is reached at *connect_ip*[:*connect_port*] whatever the name of the URLs (the name
+    stays the SNI)."""
     args = [CLIENT_PATH, subcommand, '--json', '--timeout', f"{float(timeout):g}"]
     if connect_ip is not None:
         target = _address(connect_ip) + (f":{int(connect_port)}" if connect_port is not None else '')
@@ -348,9 +376,9 @@ def parse_tshark_rows(out: str) -> List[Dict[str, List[str]]]:
     rows = []
     for line in (out or '').splitlines():
         cells = line.split('\t')
-        if len(cells) < len(TSHARK_FIELDS) or not cells[0].strip().isdigit():
+        if len(cells) < len(TSHARK_FIELDS) - 1 or not cells[0].strip().isdigit():
             continue
-        rows.append({name: [v for v in cells[i].split(',') if v != ''] for i, name in enumerate(TSHARK_FIELDS)})
+        rows.append({name: [v for v in cell.split(',') if v != ''] for name, cell in zip(TSHARK_FIELDS, cells)})
     return rows
 
 
@@ -363,6 +391,7 @@ class CaptureSummary:
     requests: List[Tuple[str, str]] = field(default_factory=list)    # (method, path) decrypted
     statuses: List[str] = field(default_factory=list)                # response statuses decrypted
     uni_stream_types: List[str] = field(default_factory=list)        # HTTP/3 unidirectional streams
+    server_ids: List[str] = field(default_factory=list)   # the connection IDs the server gave itself (SCID, hexadecimal)
 
     @property
     def decrypted(self) -> bool:
@@ -408,7 +437,29 @@ def capture_summary(rows: List[Dict[str, List[str]]], client, server, port: int 
         if src == s:
             summary.statuses += row.get('http3.headers.status', [])
             summary.uni_stream_types += row.get('http3.stream_uni_type', [])
+            for cid in row.get('quic.scid', []):
+                if cid not in summary.server_ids:
+                    summary.server_ids.append(cid)
     return summary
+
+
+def udp_buffers_cmd(port: int = 443) -> str:
+    """The IPv4 UDP sockets listening on *port*, with the size of their buffers (:func:`parse_udp_buffers`): with
+    ``reuseport``, one per worker of nginx (a ``listen [::]:443`` beside it makes as many again)."""
+    return f"ss -H4ulnm 'sport = :{int(port)}'"
+
+
+def parse_udp_buffers(out: str) -> List[Tuple[int, int]]:
+    """``[(receive, send)]``, one pair per socket of :func:`udp_buffers_cmd`, in bytes as the kernel counts them: twice
+    what the program asked for."""
+    return [(int(m.group(1)), int(m.group(2))) for m in re.finditer(r'skmem:\(r\d+,rb(\d+),t\d+,tb(\d+),', out or '')]
+
+
+def refused_at_once(reply, limit: float = 1.5) -> bool:
+    """Whether the request of an :class:`http_proxy.HttpReply` failed because something answered no (a refused connection,
+    an ICMP error), and not because nothing came back until the timeout of curl (exit code 28)."""
+    return (reply.code is None and reply.exit_code not in (0, 28) and reply.time_total is not None
+            and reply.time_total < limit)
 
 
 def file_status_cmd(*paths: str) -> str:
