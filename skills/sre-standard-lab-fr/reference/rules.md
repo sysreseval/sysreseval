@@ -5,12 +5,12 @@ so that a case it does not name can still be decided.
 
 ## Before writing
 
-1. **Agree a plan with the user first** (ask them whenever there is a real choice): the parts with their points,
-   the machines, the image, a new lib module, the bonuses, what each instance draws (rule 16), how each question
-   is graded: on the machines, a typed answer, any dropdown kept with its reason (rule 17), and the hints (rule
-   18: three free levels per part unless the user wants otherwise). A lab runs to 1.5–5k
-   lines, these choices (the image, one router per part, reference servers) are the user's, and changing a topology
-   after the grading is written costs more than asking.
+1. **Agree a plan with the user first** (ask them whenever there is a real choice): the parts with their points
+   (their sum is free, not a target of 100: rule 9), the machines, the image, a new lib module, the bonuses, what
+   each instance draws (rule 16), how each question is graded: on the machines, a typed answer, any dropdown kept
+   with its reason (rule 17), and the hints (rule 18: three free levels per part unless the user wants otherwise). A
+   lab runs to 1.5–5k lines, these choices (the image, one router per part, reference servers) are the user's, and
+   changing a topology after the grading is written costs more than asking.
 2. **Read the sources, not the oldest labs.**
    - API: `docs/sphinx/lab-authoring.md` (classes, states, questions, cheat answers, bonus, hashes, instructor
      texts, numbered sections) and `docs/sphinx/translations.md` (`tr()`, `_TRANSLATIONS`).
@@ -60,10 +60,14 @@ so that a case it does not name can still be decided.
    instance, in every language of the lab. Call `instructor()` only from `NetScheme.__init__` or `grade()`, never
    at module level (the instructor flag is set per project, per thread). The hints come before it (rule 18): they
    lead to the solution, they are not it.
-9. **Points**: the total need not be 100; adding a part does not change the points of the others. Grade part and
-   element titles are `no_tr("…")` English keys (they are archive keys); their human text goes in
-   `description=tr(…)`, which every grade element has: without it the Evaluations tab and the reports show the
-   key.
+9. **Points: the total does not have to be 100.** It is whatever the parts add up to: 68, 87, 115, 168, any number.
+   Never aim at 100: no part re-weighted, no question added, dropped, split or merged to reach it. Give each element
+   the points its work is worth beside the other elements of the lab, then add them up. Why: the mark is scaled to
+   `maximum_mark` (20 by default) whatever the total, so a round total brings nothing, and forcing one distorts the
+   weight of the parts. Adding a part raises the total and does not change the points of the others. Bonuses come on
+   top of the total. Grade part and element titles are `no_tr("…")` English keys (they are archive keys); their
+   human text goes in `description=tr(…)`, which every grade element has: without it the Evaluations tab and the
+   reports show the key.
 10. **Question hashes**: write `hash="<16 hex>"` on every `question_text`, `question_form` and `question_dummy` of
     a **new** lab as you write it, a fresh random value each (`secrets.token_hex(8)`), unique in the lab. No need
     to ask: no answer is stored yet. Why: with a fixed hash, a change of wording or a new translation does not

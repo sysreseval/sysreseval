@@ -31,10 +31,11 @@ description: "Write a new sre (sysreseval) lab / project .py file French first: 
 Read these three files, in `skills/sre-standard-lab-fr/reference/`, before writing, and follow them:
 
 1. `rules.md`: the plan to agree first, the sources, English identifiers, the course, the session question,
-   independent parts, states and cheat answers, solutions, points, question hashes (random ones for a new lab
-   without asking; anything else asks), the values each instance draws (rule 16), the kind of questions
-   (configuration first, typed answers next, dropdown menus last: rule 17), the hints (free, three levels on every
-   question of a part: rule 18), lib and images, the shared checkout, no commit.
+   independent parts, states and cheat answers, solutions, points (**the total does not have to be 100**: 68, 115,
+   168, any number, whatever the parts add up to; never adjust a part to reach 100: rule 9), question hashes (random
+   ones for a new lab without asking; anything else asks), the values each instance draws (rule 16), the kind of
+   questions (configuration first, typed answers next, dropdown menus last: rule 17), the hints (free, three levels
+   on every question of a part: rule 18), lib and images, the shared checkout, no commit.
 2. `pitfalls.md`: traps already met (short-circuits in `grade()`, nested `tr()` in `.format()`, markdown,
    `hint()` beside `instructor()`, random values in tests, the cheat merge on the CLI).
 3. `deliverables.md`: the files a lab comes with, its tests, the offline and live checks, the report.
