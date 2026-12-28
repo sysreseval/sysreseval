@@ -75,6 +75,10 @@ def count(selector: str) -> str:
     return f"document.querySelectorAll({json.dumps(selector)}).length"
 
 
+#: the page shows its one evaluation: a row with an id, which the row "Loading…" it starts with has not
+ONE_EVALUATION = f"{count('#archives tbody tr[data-id]')} === 1"
+
+
 def text(selector: str) -> str:
     return f"(document.querySelector({json.dumps(selector)}) || {{textContent: null}}).textContent"
 
@@ -88,7 +92,7 @@ async def tab(page, name: str):
 
 async def open_file(page):
     """From the page: the dialog of the evaluation of the row, then the dialog of its file."""
-    await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+    await page.wait_for(ONE_EVALUATION, what="the row of the evaluation")
     await page.click('#archives tbody tr td:nth-child(2)')
     await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
     await page.click(f'{DETAIL} .archive-file-open')
@@ -150,7 +154,7 @@ class TestTheHintsOfAnEvaluation:
         async def go():
             async with browser_of(tmp_path, raw=archive(**over)) as (path, browser, url):
                 page = await browser.page(f'{url}/archives')
-                await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+                await page.wait_for(ONE_EVALUATION, what="the row of the evaluation")
                 await page.click('#archives tbody tr td:nth-child(2)')
                 await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
                 assert await page.evaluate(HINTS_BOX) == expected
@@ -199,7 +203,7 @@ class TestThePenaltiesOfTheHints:
     async def table(self, tmp_path, grades):
         async with browser_of(tmp_path, raw=archive(grade_list=grades, **self.TOTALS)) as (path, browser, url):
             page = await browser.page(f'{url}/archives')
-            await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+            await page.wait_for(ONE_EVALUATION, what="the row of the evaluation")
             await page.click('#archives tbody tr td:nth-child(2)')
             await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
             found = await page.evaluate(EVALUATION)
@@ -607,7 +611,7 @@ class TestArchiveFile:
             async with browser_of(tmp_path, files=False) as (_path, browser, url):
                 page = await browser.page(f'{url}/archives')
                 assert await page.evaluate("document.getElementById('archives').dataset.files") == 'false'
-                await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+                await page.wait_for(ONE_EVALUATION, what="the row of the evaluation")
                 await page.click('#archives tbody tr td:nth-child(2)')
                 await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
                 assert await page.evaluate(count(f'{DETAIL} .archive-file-open')) == 0
@@ -632,7 +636,7 @@ class TestTheReEvaluations:
         browser writes them: the one the portal applied a re-evaluation at, the one of the host."""
         async with browser_of(tmp_path, **kwargs) as (path, browser, url):
             page = await browser.page(f'{url}/archives')
-            await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+            await page.wait_for(ONE_EVALUATION, what="the row of the evaluation")
             await page.click('#archives tbody tr td:nth-child(2)')
             await page.wait_for(f"{count(DETAIL + '[open] table.evaluation tr')} > 1", what="the dialog of the evaluation")
             caption = await page.evaluate(self.CAPTION)
@@ -669,7 +673,7 @@ class TestTheReEvaluations:
         async def go():
             async with browser_of(tmp_path, refused={'b02': 1, 'a02': 3}) as (path, browser, url):
                 page = await browser.page(f'{url}/archives')
-                await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+                await page.wait_for(ONE_EVALUATION, what="the row of the evaluation")
                 assert await page.evaluate(self.NOTICE) == {
                     'hidden': False, 'error': True,
                     'text': 'Re-evaluations were refused in the last hour: a02 (3), b02 (1). A host replaces only the '
@@ -681,6 +685,6 @@ class TestTheReEvaluations:
         async def go():
             async with browser_of(tmp_path) as (path, browser, url):
                 page = await browser.page(f'{url}/archives')
-                await page.wait_for(f"{count('#archives tbody tr')} === 1", what="the row of the evaluation")
+                await page.wait_for(ONE_EVALUATION, what="the row of the evaluation")
                 assert await page.evaluate(self.NOTICE) == {'hidden': True, 'text': '', 'error': False}
         P.run(go())
