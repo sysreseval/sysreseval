@@ -1574,7 +1574,7 @@ def given_hints(*hints, taken=None) -> bytes:
          params.hint_from_keyword: ELSEWHERE} for question, level in hints]}).encode()
 
 
-def transfer(pub, running_lab_name, given: bytes, user=False, env=HINTS):
+def transfer(pub, running_lab_name, given: bytes, user=False, env=COSTLY):
     return run_mock(pub, 'transfer-hints', running_lab_name, user=user, extra_env=env, input=given)
 
 
@@ -1585,10 +1585,11 @@ def transferred(pub, running_lab_name) -> dict:
 
 class TestHintTransfer:
     """``transfer-hints`` of the fake: the real ``transfer()`` of ``sre`` on the stub lab, hence
-    the same lines in the log and the same counts in info.json."""
+    the same lines in the log and the same counts in info.json.  The stub lab is the one whose
+    hints cost points (``COSTLY``): where they are free a project takes none, as with ``sre``."""
 
     def test_the_hints_given_are_taken_shown_and_counted(self, pub):
-        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
         info_file = project_dir(pub, project) / params.info_json_name
         assert HINT_SECRET not in info_file.read_text()
         completed = transfer(pub, project, given_hints((TEXT_QUESTION, 2)))
@@ -1607,15 +1608,15 @@ class TestHintTransfer:
         assert len(log.read_text().splitlines()) == 2
 
     def test_a_level_the_student_took_here_is_not_one_given(self, pub):
-        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
-        assert hint(pub, project, TEXT_QUESTION, 1).returncode == 0
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
+        assert hint(pub, project, TEXT_QUESTION, 1, env=COSTLY).returncode == 0
         completed = transfer(pub, project, given_hints((TEXT_QUESTION, 2), (FORM_QUESTION, 1)))
         assert json.loads(completed.stdout) == {params.transfer_hints_added_keyword: 2}
         assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 2), FORM_QUESTION: (1, 1)}
         assert transferred(pub, project) == {TEXT_QUESTION: 1, FORM_QUESTION: 1}
 
     def test_refused_to_a_student(self, pub):
-        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
         completed = transfer(pub, project, given_hints((TEXT_QUESTION, 1)), user=True)
         assert completed.returncode == 1 and b"you're not allowed to run this command" in completed.stderr
         assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 0), FORM_QUESTION: (1, 0)}
@@ -1626,11 +1627,44 @@ class TestHintTransfer:
         ('infinity', 400 * 86400, 1), ('0', 0, 0),
     ])
     def test_the_period_of_the_lab(self, pub, period, age, added):
-        env = dict(HINTS) if period is None else {**HINTS, 'MOCK_HINT_TRANSFER_PERIOD': period}
+        env = dict(COSTLY) if period is None else {**COSTLY, 'MOCK_HINT_TRANSFER_PERIOD': period}
         project = start_project(pub, FIRST_LAB, extra_env=env)
         completed = transfer(pub, project, given_hints((FORM_QUESTION, 1), taken=time.time() - age), env=env)
         assert completed.returncode == 0, completed.stderr
         assert json.loads(completed.stdout) == {params.transfer_hints_added_keyword: added}
+
+    @pytest.mark.parametrize('period', [None, 'infinity'])
+    def test_a_lab_whose_hints_are_free_takes_none(self, pub, period):
+        """Without MOCK_HINT_PENALTIES no hint costs anything: the project is given the hints
+        and keeps none, whatever the period, and its student starts at the first level."""
+        env = dict(HINTS) if period is None else {**HINTS, 'MOCK_HINT_TRANSFER_PERIOD': period}
+        project = start_project(pub, FIRST_LAB, extra_env=env)
+        info_file = project_dir(pub, project) / params.info_json_name
+        before = info_file.stat().st_ino, info_file.read_bytes()
+        completed = transfer(pub, project, given_hints((TEXT_QUESTION, 2), (FORM_QUESTION, 1)), env=env)
+        assert completed.returncode == 0, completed.stderr
+        assert json.loads(completed.stdout) == {params.transfer_hints_added_keyword: 0}
+        assert not (project_dir(pub, project) / params.private_dir_name / params.hints_log_name).exists()
+        assert (info_file.stat().st_ino, info_file.read_bytes()) == before      # not written again
+        assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 0), FORM_QUESTION: (1, 0)}
+        assert transferred(pub, project) == {TEXT_QUESTION: None, FORM_QUESTION: None}
+        assert HINT_SECRET not in info_file.read_text()
+        # like a new project: the first level is the next one
+        taken = hint(pub, project, TEXT_QUESTION, 1, env=env)
+        assert taken.returncode == 0 and json.loads(taken.stdout)['revealed'] is True
+        assert hint_counts(pub, project)[TEXT_QUESTION] == (2, 1)
+        assert transferred(pub, project) == {TEXT_QUESTION: None, FORM_QUESTION: None}
+
+    def test_the_hints_of_a_project_cost_points_or_not_at_each_run(self, pub):
+        """The rule is asked at each run, like the period: the same project takes nothing while
+        its hints are free and takes them once they cost."""
+        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        given = given_hints((TEXT_QUESTION, 1))
+        assert json.loads(transfer(pub, project, given, env=HINTS).stdout) == {params.transfer_hints_added_keyword: 0}
+        assert json.loads(transfer(pub, project, given, env=COSTLY).stdout) == {params.transfer_hints_added_keyword: 1}
+        # what was taken stays, also once the hints are free again
+        assert json.loads(transfer(pub, project, given, env=HINTS).stdout) == {params.transfer_hints_added_keyword: 0}
+        assert transferred(pub, project) == {TEXT_QUESTION: 1, FORM_QUESTION: None}
 
     def test_a_lab_without_hints_takes_none(self, pub, project):
         completed = transfer(pub, project, given_hints((TEXT_QUESTION, 1)), env=None)
@@ -1640,7 +1674,7 @@ class TestHintTransfer:
 
     @pytest.mark.parametrize('given', [b'', b'not json', b'[]', b'{}', b'{"hints": 7}'])
     def test_an_input_that_is_none(self, pub, given):
-        project = start_project(pub, FIRST_LAB, extra_env=HINTS)
+        project = start_project(pub, FIRST_LAB, extra_env=COSTLY)
         completed = transfer(pub, project, given)
         assert completed.returncode == 1 and b'standard input' in completed.stderr
         assert hint_counts(pub, project) == {TEXT_QUESTION: (2, 0), FORM_QUESTION: (1, 0)}

@@ -143,7 +143,9 @@ Environment variables (all optional but the first):
                       (privileged only; the hints on stdin, `transfer()` of
                       SRE/command/transfer_hints.py itself) keeps of the hints the student took
                       in other projects of the lab.  info.json then counts them per question
-                      (`hints_transferred`)
+                      (`hints_transferred`).  As with the real command, the project takes them
+                      only where a hint costs points (MOCK_HINT_PENALTIES): a stub lab whose
+                      hints are free takes none and answers `{"added": 0}`
   MOCK_ADJUSTED_PARAMETERS  set: the stub lab names a script (`adjust_parameters`) that adjusts
                       the parameters of every project when it starts, with one answer for
                       everybody, STUB_ADJUSTED.  A new project (`start`, `restore`) then keeps
@@ -855,7 +857,8 @@ class Mock:
         """``sre transfer-hints`` (privileged only): the real ``read_given()`` and ``transfer()``
         on the questions of the stub lab, with the period MOCK_HINT_TRANSFER_PERIOD (the default
         of the parameters without it).  The same input, the same lines in the log, the same
-        JSON on stdout as the real command."""
+        JSON on stdout as the real command; and, as there, nothing taken by a project whose
+        hints are free (the stub lab without MOCK_HINT_PENALTIES)."""
         from SRE.command.transfer_hints import TransferError, read_given, transfer   # the real rules
         if self.user_mode:
             error_quit("you're not allowed to run this command")
@@ -865,8 +868,10 @@ class Mock:
             error_quit(str(e))
         running_lab_name = self.require_project(self.args.running_lab)
         questions = {q.question_hash: q for q in stub_questions(hints=self.has_hints())}
+        costly = self.hints_cost_points()
         grade = type('Grade', (), {'_questions': questions, '_hint_levels_of': staticmethod(
-            lambda q: max(hint_levels(q.description), default=0))})()
+            lambda q: max(hint_levels(q.description), default=0)),
+            '_hints_have_a_cost': staticmethod(lambda: costly)})()
         period = periods.parse_period(self.env.get(ENV_HINT_TRANSFER_PERIOD) or params.default_hint_transfer_period)
         try:
             added = transfer(grade, running_lab_name, given, period)

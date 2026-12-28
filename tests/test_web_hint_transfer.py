@@ -7,7 +7,9 @@ the rounds that ask the hosts and give each project what the others hold
 
 Three layers: the store alone; the rounds on scripted hosts (``FakeHost``) with the clocks of
 the test; the real portal in front of two real agents on the fake sre of tests/mock_sre.py
-(``MOCK_HINTS``), whose ``transfer-hints`` runs the real function of ``sre``."""
+(``MOCK_HINTS``), whose ``transfer-hints`` runs the real function of ``sre``.  Their hints cost
+points (``MOCK_HINT_PENALTIES``) unless a test says otherwise: a project takes the hints of
+another one only where they do (``TestCopiesWhoseHintsAreFree``)."""
 import argparse
 import asyncio
 import hashlib
@@ -1605,22 +1607,25 @@ class TestConfiguration:
 
 # -- the real portal in front of real agents -------------------------------------------------------
 
-HINTS = {'MOCK_HINTS': '1'}
+HINTS = {'MOCK_HINTS': '1'}                                 # a stub lab with hints, which are free
+COSTLY = {**HINTS, 'MOCK_HINT_PENALTIES': '1'}              # the same, its hints cost points
 ALICE = P.who('alice', 'Alice A', group='INFO1')
 BOB_ = P.who('bob', 'Bob B', group='INFO1')
 PROF = P.who('prof', 'Pr. Of', groups=P.TEACHERS)
 SECRET = mock_sre.HINT_SECRET
 
 
-def harness(tmp_path, second=True, web=None, **mock_env):
+def harness(tmp_path, second=True, web=None, free=(), **mock_env):
     """The portal in proxy mode in front of a01 and, with *second*, a02: two real agents, each
-    on a fake sre of its own whose stub lab has hints."""
+    on a fake sre of its own whose stub lab has hints that cost points.  *free*: the hosts
+    (``'a01'``, ``'a02'``) whose stub lab has free hints instead."""
     web_over = {**P.PROXY_OVER, 'limits': {'start_interval': 0, 'eval_interval': 0},
                 'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False},
                 'admin': {'state_file': str(tmp_path / 'pool.json'), 'token': ADMIN}, **(web or {})}
-    env = {**HINTS, **mock_env}
-    return P.Harness(tmp_path, auth_mode='proxy', web_over=web_over, host_over={'max_projects': 9}, mock_env=env,
-                     second=dict(env) if second else None)
+    def env(host) -> dict:
+        return {**(HINTS if host in free else COSTLY), **mock_env}
+    return P.Harness(tmp_path, auth_mode='proxy', web_over=web_over, host_over={'max_projects': 9},
+                     mock_env=env('a01'), second=env('a02') if second else None)
 
 
 async def start(h, user, lab='sre/dhcp.py') -> tuple:
@@ -1703,10 +1708,11 @@ def log_of(h, project: tuple) -> list:
     return hints_log.read_log(str(pub_of(h, project[0]) / 'projects' / project[1] / '.private' / params.hints_log_name))
 
 
-def by_hand(h, host, *args, login='alice') -> subprocess.CompletedProcess:
-    """The fake sre of *host* run outside its agent, as the Qt GUI of the host runs sre for *login*."""
+def by_hand(h, host, *args, login='alice', hints=COSTLY) -> subprocess.CompletedProcess:
+    """The fake sre of *host* run outside its agent, as the Qt GUI of the host runs sre for *login*
+    (*hints*: the stub lab of that call, as the agent of the host has it)."""
     env = {'PATH': '/usr/bin:/bin', 'SRE_PUB_DIR': str(pub_of(h, host)), 'LOGNAME': 'root', 'SUDO_USER': login,
-           'USER_USERNAME': login, **HINTS}
+           'USER_USERNAME': login, **hints}
     done = subprocess.run([sys.executable, '-W', 'ignore', str(MOCK), '--user', *args], capture_output=True, env=env,
                           timeout=60)
     assert done.returncode == 0, done.stderr.decode()
@@ -2018,6 +2024,116 @@ class TestThroughThePortal:
                 await has(h, second, ALICE, 1)
                 assert h.portal.hints.store.directory == ''
             assert not (tmp_path / 'hints').exists()
+        run(go())
+
+
+class TestCopiesWhoseHintsAreFree:
+    """A project takes the hints of the other copies only where a hint costs points: the portal
+    gives it the list all the same, and the ``sre`` of its host keeps none."""
+
+    def test_a_hint_taken_in_a_copy_is_not_shown_in_the_other(self, tmp_path):
+        async def go():
+            async with harness(tmp_path, free=('a01', 'a02')) as h:
+                first, second = await start(h, ALICE), await start(h, ALICE)
+                assert (first[0], second[0]) == ('a01', 'a02')
+                for level in (1, 2):
+                    status, answer = await take(h, first, ALICE, level=level)
+                    assert status == 200 and answer['revealed'] is True
+
+                async def asked():
+                    return second[1] in transfers(h, 'a02')
+                await until(asked)                      # the portal gave the copy what the student took
+                await h.portal.hints.settled()
+                after = await view(h, second, ALICE)
+                assert taken_in(after) == (0, 0) and log_of(h, second) == []
+                assert mock_sre.HINT_FIRST not in json.dumps(after) and SECRET not in json.dumps(after)
+                # like a new project: its student takes the first level there
+                status, answer = await take(h, second, ALICE, level=2)
+                assert status == 409
+                status, answer = await take(h, second, ALICE)
+                assert status == 200 and answer['revealed'] is True
+                assert taken_in(await view(h, second, ALICE)) == (1, 0)
+                await h.portal.hints.settled()
+                # ... and nothing of it goes to the first one either
+                assert [hints_log.FROM in entry for entry in log_of(h, first)] == [False, False]
+                assert taken_in(await view(h, first, ALICE)) == (2, 0)
+        run(go())
+
+    def test_two_copies_on_one_host(self, tmp_path):
+        async def go():
+            async with harness(tmp_path, second=False, free=('a01',)) as h:
+                first, second = await start(h, ALICE), await start(h, ALICE)
+                await take(h, second, ALICE)
+
+                async def asked():
+                    return first[1] in transfers(h, 'a01')
+                await until(asked)
+                await h.portal.hints.settled()
+                assert taken_in(await view(h, first, ALICE)) == (0, 0) and log_of(h, first) == []
+        run(go())
+
+    def test_a_copy_started_after_the_hints_were_taken_starts_like_a_new_project(self, tmp_path):
+        async def go():
+            async with harness(tmp_path, free=('a01', 'a02')) as h:
+                first = await start(h, ALICE)
+                await take(h, first, ALICE)
+
+                async def remembered():
+                    return h.portal.hints.store.counts() == (1, 1)
+                await until(remembered)                 # the portal remembers the hints of a free copy too
+                later = await start(h, ALICE)
+
+                async def asked():
+                    return later[1] in transfers(h, later[0])
+                await until(asked)
+                await h.portal.hints.settled()
+                shown = await view(h, later, ALICE)
+                assert taken_in(shown) == (0, 0) and mock_sre.HINT_FIRST not in json.dumps(shown)
+        run(go())
+
+    def test_a_hint_taken_where_it_is_free_follows_where_it_costs(self, tmp_path):
+        """The same lab file free on one host and costly on the other (two directory names of
+        the real site): reading a hint for nothing in one copy does not spare its cost in the
+        other, and what is taken where it costs is not shown where it is free."""
+        async def go():
+            async with harness(tmp_path, free=('a01',)) as h:
+                free, costly = await start(h, ALICE), await start(h, ALICE)
+                assert (free[0], costly[0]) == ('a01', 'a02')
+                await take(h, free, ALICE)
+                assert taken_in(await has(h, costly, ALICE, 1)) == (1, 1)
+                entry, = log_of(h, costly)
+                assert entry[hints_log.FROM] == free[1]
+                # the other way: nothing
+                await take(h, costly, ALICE, question=FORM_HASH)
+
+                async def asked():
+                    return free[1] in transfers(h, 'a01')
+                await until(asked)
+                await h.portal.hints.settled()
+                assert taken_in(await view(h, free, ALICE), FORM_HASH) == (0, 0)
+                assert [entry[hints_log.QUESTION] for entry in log_of(h, free)] == [TEXT_HASH]
+        run(go())
+
+    def test_a_free_copy_is_asked_once_per_change_of_the_list(self, tmp_path):
+        """An answer of 0 is an answer: the portal does not give the same list again at every
+        round, only when what the student took changes."""
+        async def go():
+            async with harness(tmp_path, free=('a01', 'a02')) as h:
+                first, second = await start(h, ALICE), await start(h, ALICE)
+                await take(h, first, ALICE)
+
+                async def asked():
+                    return transfers(h, 'a02') == [second[1]]
+                await until(asked)
+                await h.portal.hints.settled()
+                for _ in range(3):
+                    await h.portal.hints.tick()
+                assert transfers(h, 'a02') == [second[1]]
+                await take(h, first, ALICE, level=2)
+
+                async def asked_again():
+                    return transfers(h, 'a02') == [second[1]] * 2
+                await until(asked_again)
         run(go())
 
 

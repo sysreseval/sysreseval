@@ -23,7 +23,11 @@ the projects of every host, so it carries the hints over:
 - each project is then given what the other projects of its student and lab hold
   (``POST /v1/hints``), and the ``sre`` of its host writes in its log the levels it lacks among
   those its lab allows (``hint_transfer_period`` of the lab: the hints the student still had
-  before them that long before the project started).  The portal applies no period itself.
+  before them that long before the project started), and none at all in a project where no
+  hint costs points (it starts like a new one: its answer is then ``added`` 0, and it is asked
+  again when the list of its student changes).  The portal applies neither rule itself: a
+  project where the hints are free still tells its own, which the projects where they cost
+  take.
 
 What is remembered outlives the projects (a copy started after the first one was closed is
 given its hints): ``[hints] keep`` says for how long, ``sre-web-tool forget-hints`` forgets by

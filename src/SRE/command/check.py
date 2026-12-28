@@ -230,11 +230,14 @@ def hint_findings(questions, *, informations='', hints_text=None, default_langua
     return failures, notes, (with_hints, levels_in_all)
 
 
-def hint_transfer_findings(module, period: float, *, with_hints: int, no_hints: bool) -> tuple[str | None, list]:
+def hint_transfer_findings(module, period: float, *, with_hints: int, no_hints: bool,
+                           cost: bool = True) -> tuple[str | None, list]:
     """What ``sre check`` says of the hints a project of the lab takes from the other projects of
     the same lab of its student (``hint_transfer_period``, *period* in seconds as
     ``utils.lab_hint_transfer_period()`` gives it): ``(the line of the lab, notes)``.  The line
-    is ``None`` for a lab nobody takes a hint in (without hints, or one that ignores them)."""
+    is ``None`` for a lab nobody takes a hint in (without hints, or one that ignores them).
+    *cost*: a hint costs something in a project of the lab (``Grade0._hints_have_a_cost()``);
+    where the hints are free a project takes none, whatever the period."""
     name = params.hint_transfer_period_attribute
     set_by_the_lab = getattr(module, name, None) is not None
     if not with_hints or no_hints:
@@ -250,6 +253,9 @@ def hint_transfer_findings(module, period: float, *, with_hints: int, no_hints: 
                 f"({whose})"), []
     since = ("whenever they were taken" if period == float('inf')
              else f"since {periods.period_text(period)} before its own start")
+    if not cost:
+        return (f"{name}: the hints of this lab are free, so a project of it takes no hint from another project "
+                f"of its student (where they cost points, it takes them, {since}; {whose})"), []
     return (f"{name}: a project of this lab takes the hints its student took in another project of the lab, "
             f"{since} ({whose})"), []
 
@@ -743,11 +749,14 @@ def action_check():
             + (f" ({params.hint_penalties_by_order_attribute}: a grade element takes the questions "
                f"registered just before it)" if grade._hint_penalties_by_order else ""))
     # the hints a project takes from the other projects of the lab of its student
-    line, notes = hint_transfer_findings(module, transfer_period, with_hints=with_hints, no_hints=no_hints)
+    line, notes = hint_transfer_findings(module, transfer_period, with_hints=with_hints, no_hints=no_hints,
+                                         cost=grade._hints_have_a_cost())
     for note in notes:
         print(f"  --  {note}")
     if line is not None:
         _ok(line)
+    # also for a lab whose hints are free here: the same file may be given penalties by the
+    # titles.json of another directory, and its projects there take the hints of the others
     hints_taken_from_other_projects = line is not None and transfer_period > 0
 
     # ── Save files and the host ───────────────────────────────────────

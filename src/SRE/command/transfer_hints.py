@@ -21,6 +21,15 @@ project does not have, or one without hints (every
 question of a lab that says ``no_hints = True``), is left out, a level is never above the
 levels of its question, and the levels below a level taken come with it.
 
+**Only where a hint costs points.**  The hints follow the student so that nobody reads them in
+one project and answers in another to escape what they cost.  A project in which no hint costs
+anything (no ``hint_penalties`` that a grade element takes, in a self-evaluation or in the other
+evaluations, and a lab that does not count the hints itself with ``hints_used()``:
+``Grade0._hints_have_a_cost()``) therefore takes none, whatever the period: it starts like a
+new project, each hint waiting for its button.  As soon as one hint costs points in the
+project, it takes every hint given, those of its free questions too.  The hints taken in a
+project where they are free are still given to the projects where they cost.
+
 Each one is a line more of the private log of the project (``.private/hints.log``,
 ``SRE/hints.py``) with the time it was taken and the project it comes from (``"from"``): from
 then on it is a hint of this project like the others, shown in ``info.json``, counted by the
@@ -86,9 +95,10 @@ def time_text(taken: float) -> str:
 def transfer(grade, running_lab_name: str, given: list, period: float) -> int:
     """Add to the log of the project the lines it lacks for the hints *given*
     (``hints.clean_given``), its questions being those *grade* has registered and *period* (in
-    seconds; ``math.inf``, 0) what its lab allows; how many lines were added.
+    seconds; ``math.inf``, 0) what its lab allows; how many lines were added.  None in a
+    project where no hint costs anything (``grade._hints_have_a_cost()``).
     :class:`TransferError` when the log cannot be written."""
-    if not period > 0:
+    if not period > 0 or not grade._hints_have_a_cost():
         return 0
     since = started_at(running_lab_name) - period       # whenever (-inf) for a period without end
 

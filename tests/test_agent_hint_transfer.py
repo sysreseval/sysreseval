@@ -27,7 +27,7 @@ from sreweb.projectview import sanitise                             # noqa: E402
 from test_agent_api import (Harness, headers, ALICE, BOB, PROF, PROF_NOVIEW, TEXT_HASH, FORM_HASH,   # noqa: E402
                             TOKEN, receive_event, run, command_of, MOCK)
 from test_agent_exam import exam_body                               # noqa: E402
-from test_agent_hints import (HINTS, EVERY_HINT, FIRST, SECRET, answer_of, view_of, question, counts,  # noqa: E402
+from test_agent_hints import (HINTS, COSTLY, EVERY_HINT, FIRST, SECRET, answer_of, view_of, question, counts,  # noqa: E402
                               take, taken_outside_the_agent, log_of)
 
 #: The portal itself: the token, no user behind the call.
@@ -71,10 +71,11 @@ def transfer_calls(h) -> list:
             if command_of(e['argv']) == 'transfer-hints']
 
 
-def started_by_hand(h, login='alice', lab='sre/dhcp.py') -> str:
-    """A project of the lab with hints started outside the agent (the Qt GUI): not managed."""
+def started_by_hand(h, login='alice', lab='sre/dhcp.py', hints=HINTS) -> str:
+    """A project of the lab with hints started outside the agent (the Qt GUI): not managed.
+    *hints*: the stub lab of that start (``COSTLY``: its hints cost points)."""
     env = {'PATH': '/usr/bin:/bin', 'SRE_PUB_DIR': str(h.pub), 'LOGNAME': 'root', 'SUDO_USER': login,
-           'USER_USERNAME': login, **HINTS}
+           'USER_USERNAME': login, **hints}
     done = subprocess.run([sys.executable, '-W', 'ignore', str(MOCK), '--user', 'start', lab],
                           capture_output=True, env=env, timeout=60)
     assert done.returncode == 0, done.stderr.decode()
@@ -457,9 +458,12 @@ class TestWhatTheAgentTells:
 
 
 class TestHintsGivenToAProject:
+    """The stub lab is the one whose hints cost points (``COSTLY``): a project takes the hints
+    of another one only where they do (``TestAProjectWhoseHintsAreFree``)."""
+
     def test_the_hints_of_another_project(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 first = await h.started()
                 second = await h.started()
                 assert first != second
@@ -500,7 +504,7 @@ class TestHintsGivenToAProject:
         """The list of the hints of an evaluation, as the dialog of the Watch page gets it: a
         hint the project was given names the project it was taken in, the student's own none."""
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 assert (await give(h, rln, [hint_of(level=1)]))[1] == {ident.HINTS_ADDED: 1}
                 assert (await take(h, rln, level=2))[0] == 200
@@ -515,7 +519,7 @@ class TestHintsGivenToAProject:
 
     def test_given_twice_is_given_once(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 hints = [hint_of(), hint_of(FORM_HASH)]
                 assert await give(h, rln, hints) == (200, {ident.HINTS_ADDED: 2})
@@ -530,7 +534,7 @@ class TestHintsGivenToAProject:
 
     def test_a_level_the_student_took_here_is_not_given_again(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 assert (await take(h, rln))[0] == 200
                 assert await give(h, rln, [hint_of(level=2)]) == (200, {ident.HINTS_ADDED: 1})
@@ -542,7 +546,7 @@ class TestHintsGivenToAProject:
 
     def test_the_student_goes_on_from_there(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 assert await give(h, rln, [hint_of()]) == (200, {ident.HINTS_ADDED: 1})
                 # level 1 is taken: the next one of the student is level 2
@@ -555,7 +559,7 @@ class TestHintsGivenToAProject:
 
     def test_nothing_given_runs_nothing(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 assert await give(h, rln, []) == (200, {ident.HINTS_ADDED: 0})
                 # what is no hint is left out before sre is asked
@@ -565,7 +569,7 @@ class TestHintsGivenToAProject:
 
     def test_what_the_project_does_not_have(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 # an unknown question, a level beyond the last one (capped)
                 assert await give(h, rln, [hint_of('no-such-question'),
@@ -577,7 +581,7 @@ class TestHintsGivenToAProject:
         """Two projects of a student and lab started in the same second on two hosts have one
         name: the portal tells them apart, the host takes the hints of the other like any."""
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 assert await give(h, rln, [hint_of(origin=rln)]) == (200, {ident.HINTS_ADDED: 1})
                 entry, = log_of(h, rln)
@@ -594,8 +598,8 @@ class TestHintsGivenToAProject:
 
     def test_a_project_of_the_qt_gui(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
-                rln = started_by_hand(h)
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                rln = started_by_hand(h, hints=COSTLY)
 
                 async def found():
                     return rln in h.agent.registry.projects
@@ -606,7 +610,7 @@ class TestHintsGivenToAProject:
 
     def test_one_at_a_time_with_the_hints_of_the_student(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 lock = h.agent.registry.projects[rln].hints_lock
                 await lock.acquire()
@@ -620,6 +624,82 @@ class TestHintsGivenToAProject:
         run(go())
 
 
+class TestAProjectWhoseHintsAreFree:
+    """Where no hint costs points there is no penalty to escape: the agent gives the project
+    what the portal sends, ``sre`` keeps none, and the project is like a new one."""
+
+    def test_takes_none_of_another_project(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                first = await h.started()
+                second = await h.started()
+                for level in (1, 2):
+                    assert (await take(h, first, level=level))[0] == 200
+                before = await view_of(h, second)
+                serial = await serial_of_status(h)
+                status, answer = await give(h, second, [hint_of(level=2, origin=first), hint_of(FORM_HASH, origin=first)])
+                assert (status, answer) == (200, {ident.HINTS_ADDED: 0})
+                # sre was asked: the rule is its own, the agent decides nothing
+                assert transfer_calls(h) == [(['transfer-hints', '--', second], 'root', False)]
+                assert log_of(h, second) == []
+                view = await view_of(h, second)
+                assert view == before and counts(view) == {TEXT_HASH: (2, 0), FORM_HASH: (1, 0)}
+                assert params.info_hints_transferred_keyword not in question(view)
+                shown = await answer_of(h, second)
+                assert not any(hint in shown for hint in EVERY_HINT)
+                # nothing changed for the portal either: the levels of each project as they were
+                assert await serial_of_status(h) == serial
+                assert {rln: levels[TEXT_HASH] for rln, (_, levels) in (await rows_of(h)).items()} == {
+                    first: 2, second: 0}
+        run(go())
+
+    def test_the_student_starts_at_the_first_level(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                assert await give(h, rln, [hint_of(level=2)]) == (200, {ident.HINTS_ADDED: 0})
+                status, answer = await take(h, rln, level=2)
+                assert status == 409                                    # level 1 was not taken here
+                status, answer = await take(h, rln, level=1)
+                assert status == 200 and answer['revealed'] is True
+                assert [(e[hints_log.LEVEL], e.get(hints_log.FROM)) for e in log_of(h, rln)] == [(1, None)]
+                # and what it takes itself is told to the portal like any hint
+                assert (await rows_of(h))[rln][1] == {TEXT_HASH: 1, FORM_HASH: 0}
+        run(go())
+
+    def test_its_evaluation_lists_its_own_hints_alone(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = await h.started()
+                assert await give(h, rln, [hint_of(level=2)]) == (200, {ident.HINTS_ADDED: 0})
+                assert (await take(h, rln, question_hash=FORM_HASH))[0] == 200
+                assert (await h.client.post(f'/v1/projects/{rln}/eval', headers=headers())).status == 200
+                data = await (await h.client.get(f'/v1/projects/{rln}/evaluation', headers=headers(PROF))).json()
+                assert [(e['question'], e['level'], hints_log.FROM in e) for e in data['hints']] == [(FORM_HASH, 1, False)]
+        run(go())
+
+    @pytest.mark.parametrize('period', ['30m', 'infinity'])
+    def test_whatever_the_period(self, tmp_path, period):
+        async def go():
+            async with Harness(tmp_path, mock_env={**HINTS, 'MOCK_HINT_TRANSFER_PERIOD': period}) as h:
+                rln = await h.started()
+                assert await give(h, rln, [hint_of()]) == (200, {ident.HINTS_ADDED: 0})
+                assert log_of(h, rln) == []
+        run(go())
+
+    def test_a_project_of_the_qt_gui(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=HINTS) as h:
+                rln = started_by_hand(h)
+
+                async def found():
+                    return rln in h.agent.registry.projects
+                await until(found)
+                assert await give(h, rln, [hint_of()]) == (200, {ident.HINTS_ADDED: 0})
+                assert (await rows_of(h))[rln][1] == {TEXT_HASH: 0, FORM_HASH: 0}
+        run(go())
+
+
 class TestThePeriodOfTheLab:
     """``sre`` keeps what the period of the lab allows: the agent gives it everything."""
 
@@ -630,7 +710,7 @@ class TestThePeriodOfTheLab:
     ])
     def test_a_hint_taken_before_the_project_started(self, tmp_path, period, ago, added):
         async def go():
-            env = {**HINTS, **({'MOCK_HINT_TRANSFER_PERIOD': period} if period is not None else {})}
+            env = {**COSTLY, **({'MOCK_HINT_TRANSFER_PERIOD': period} if period is not None else {})}
             async with Harness(tmp_path, mock_env=env) as h:
                 rln = await h.started()
                 assert await give(h, rln, [hint_of(taken=time.time() - ago)]) == (200, {ident.HINTS_ADDED: added})
@@ -644,7 +724,7 @@ class TestThePeriodOfTheLab:
         """Taken a day ago in a project that still showed it a moment ago: the time it was last seen
         there reaches sre, which counts the hint by it."""
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 day_ago = time.time() - 24 * HOUR
                 assert await give(h, rln, [hint_of(taken=day_ago)]) == (200, {ident.HINTS_ADDED: 0})
@@ -658,7 +738,7 @@ class TestThePeriodOfTheLab:
 class TestProjectsThatAreGivenNothing:
     def test_a_project_that_is_not_here(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 await h.started()
                 assert await give(h, ELSEWHERE, [hint_of()]) == (200, {ident.HINTS_SKIPPED: hinttransfer.SKIPPED_GONE})
                 assert await give(h, '../../etc', [hint_of()]) == (200, {ident.HINTS_SKIPPED: hinttransfer.SKIPPED_GONE})
@@ -667,7 +747,7 @@ class TestProjectsThatAreGivenNothing:
 
     def test_a_project_being_closed(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 h.agent.registry.projects[rln].closing = True
                 assert await give(h, rln, [hint_of()]) == (200, {ident.HINTS_SKIPPED: hinttransfer.SKIPPED_CLOSING})
@@ -676,7 +756,7 @@ class TestProjectsThatAreGivenNothing:
 
     def test_during_an_exam_and_not_after_it(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started(ALICE, exam=exam_body(start=-10, end=3, eval_interval=0))
                 ws = await h.client.ws_connect(f'/v1/projects/{rln}/events', headers=headers())
                 assert await give(h, rln, [hint_of()]) == (200, {ident.HINTS_ADDED: 1})
@@ -704,7 +784,7 @@ class TestRefusals:
     ])
     def test_a_body_that_is_not_one(self, tmp_path, body, error):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 sent = {key: (rln if value == 'RLN' else value) for key, value in body.items()}
                 resp = await h.client.post('/v1/hints', json=sent, headers=PORTAL)
@@ -714,7 +794,7 @@ class TestRefusals:
 
     def test_too_many_hints(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 status, answer = await give(h, rln, [hint_of()] * (hinttransfer.MAX_GIVEN + 1))
                 assert status == 400 and answer['error'] == f"too many hints (at most {hinttransfer.MAX_GIVEN})"
@@ -724,7 +804,7 @@ class TestRefusals:
     @pytest.mark.parametrize('data', [b'', b'not json', b'[]', b'"text"', b'null'])
     def test_no_json_object(self, tmp_path, data):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 await h.started()
                 resp = await h.client.post('/v1/hints', data=data,
                                            headers={**PORTAL, 'Content-Type': 'application/json'})
@@ -734,7 +814,7 @@ class TestRefusals:
 
     def test_a_command_that_fails(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env={**HINTS, 'MOCK_FAIL': 'transfer-hints'}) as h:
+            async with Harness(tmp_path, mock_env={**COSTLY, 'MOCK_FAIL': 'transfer-hints'}) as h:
                 rln = await h.started()
                 status, answer = await give(h, rln, [hint_of()])
                 assert status == 502 and answer["error"] == f"sre: {mock_sre.MOCK_FAILURE_MESSAGE}"
@@ -745,7 +825,7 @@ class TestRefusals:
 
     def test_a_command_that_says_nothing_readable(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 for said in (b'', b'done', b'[]', b'{}', json.dumps({ident.HINTS_ADDED: '1'}).encode(),
                              json.dumps({ident.HINTS_ADDED: True}).encode(),
@@ -759,7 +839,7 @@ class TestRefusals:
 
     def test_the_command_is_given_the_hints_and_the_time_of_a_hint(self, tmp_path):
         async def go():
-            async with Harness(tmp_path, mock_env=HINTS) as h:
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
                 rln = await h.started()
                 seen = {}
                 real = h.agent.runner.run

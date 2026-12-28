@@ -21,7 +21,9 @@ project hints that count in this one too: ``sre transfer-hints`` (run by the web
 host, for the portal that knows the projects of every host) adds them to the log, each line with
 one more key, ``"from"``: the running lab name of the project the hint was taken in.  Such a line
 is a hint taken like any other (shown, counted, archived); the key only tells where it comes
-from.  :func:`to_transfer` says which lines a log lacks.
+from.  :func:`to_transfer` says which lines a log lacks.  The command adds none to the log of a
+project in which no hint costs anything (``Grade0._hints_have_a_cost()``): there is nothing to
+escape there, and such a project starts like a new one.
 
 This module imports nothing from SRE but ``params`` (the web agent reads the same entries).
 """

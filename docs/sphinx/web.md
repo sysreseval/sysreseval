@@ -266,11 +266,14 @@ never by a command run as the student; the owner, instructor or not, follows the
   appears at once on every open page of the project, and in the Qt GUI, without a reload; the
   answer being typed keeps the keyboard and its caret. The students of a shared project take
   its hints together. The text of a level is sent to the browser once it is taken, not before
-  (*Security* below). The hints follow the student from one project of a lab to the others
+  (*Security* below). Where a hint costs points, the hints follow the student from one project
+  of a lab to the others
   (*The hints of the other projects of a lab* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)): a hint taken in another project of the
   same lab, on the web site or in the Qt GUI of a pool host, appears in the question of this
   one without a reload, with the text this project has for that level, and the Evaluation tab
   then says *Taken in another project of this lab: 1* under the count or the text of the lab.
+  A project whose hints are free takes none of them: its button offers the first level, as
+  in a lab started for the first time.
   A lab whose file says `no_hints = True` offers no hint: no button,
   nothing in the Evaluation tab. When the hints of the lab **cost points** ([The cost of the
   hints](lab-authoring.md#the-cost-of-the-hints--hint_penalties)), the cost is written beside the button
@@ -767,7 +770,8 @@ What an instructor gets:
   student took in another project of the lab, passed on to this one (*The hints of the other projects of a lab* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)),
   has a `*` after its time, and a line under the table says *\*
   taken in another project of this lab*; the column of the Watch page counts it like the
-  others. The reports of the Archives page have the `hints` columns and the *Hints taken*
+  others. (Only a project in which a hint costs points is passed any: where the hints are
+  free, these lists and counts hold what was taken in the project itself.) The reports of the Archives page have the `hints` columns and the *Hints taken*
   table of `sre sheet` and `sre outline`. When the hints of a lab cost points, the evaluation an instructor
   runs on a student's project, the evaluation detail of the Watch page and the detail of an
   evaluation of the Archives page have the columns **Hints** and **Final grade** with the
@@ -1185,7 +1189,7 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   the portal's own, with its token and no user identity: no browser reaches them. The agent
   gives the hints to `sre transfer-hints`, a privileged command no student can run, which keeps
   the questions the project has, never a level above those of a question, and what the period
-  of the lab allows. The files of the portal (`hints/`, mode 0700, one file 0600 per student)
+  of the lab allows, and nothing at all in a project whose hints are free. The files of the portal (`hints/`, mode 0700, one file 0600 per student)
   hold logins, lab files, hashes, project names and times. Forgetting is asked with the
   administration token, and its line of the connection log holds numbers, no login nor lab.
   A pool host is believed about its own projects: a host that lied would give hints, and what

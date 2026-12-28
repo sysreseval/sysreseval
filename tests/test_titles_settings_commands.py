@@ -37,6 +37,7 @@ from test_functional import (_fake_run_tests_on_machine, _read_archive, function
 
 LAB = Path(__file__).parent / 'labs' / 'flavor_test_lab.py'
 HINTS_LAB = Path(__file__).parent / 'labs' / 'hints_test_lab.py'
+FREE_HINTS_LAB = Path(__file__).parent / 'labs' / 'free_hints_test_lab.py'
 
 FLAVORS = params.titles_flavors_key
 ATTRIBUTES = params.titles_attributes_key
@@ -739,22 +740,29 @@ class TestARunningProject:
         assert all(params.hint_penalty_keyword not in element for element in evaluate(rln)['grades'])
         assert 'hint_costs' not in keys_about_hints(rln)
 
-    def test_the_hints_taken_in_another_project_follow_the_file(self, tree, monkeypatch):
-        """`hint_transfer_period` of the directory a lab is named in: how far back a project of
-        it takes the hints of another project (`sre transfer-hints`), read at each run."""
+    @staticmethod
+    def giving(monkeypatch):
+        """``give(rln, question, taken, level=1)``: `sre transfer-hints` run on a project with
+        one hint on its input; how many lines it added."""
         import sys
         from SRE.command import transfer_hints as transfer_cmd
         for name in ('drop_privileges_permanently_if_not_needed', 'set_sudo_uid_for_username'):
             monkeypatch.setattr(transfer_cmd, name, lambda _: None)
 
-        def give(rln, question, taken) -> int:
-            said = json.dumps({'hints': [{'question': question, 'level': 1, 'taken': taken, 'from': 'another'}]})
+        def give(rln, question, taken, level=1) -> int:
+            said = json.dumps({'hints': [{'question': question, 'level': level, 'taken': taken, 'from': 'another'}]})
             SRE.args.running_lab, SRE.args.user = rln, False
             out = io.StringIO()
             with patch.object(sys, 'stdin', SimpleNamespace(buffer=io.BytesIO(said.encode()))), redirect_stdout(out):
                 transfer_cmd.action_transfer_hints()
             return json.loads(out.getvalue())['added']
+        return give
 
+    def test_the_hints_taken_in_another_project_follow_the_file(self, tree, monkeypatch):
+        """`hint_transfer_period` of the directory a lab is named in: how far back a project of
+        it takes the hints of another project (`sre transfer-hints`), read at each run."""
+        from SRE.command import transfer_hints as transfer_cmd
+        give = self.giving(monkeypatch)
         settings(tree.course, attributes={ALL: {'hint_transfer_period': 0}})
         rln, shipped = start('course/hints.py', user=True), start('shipped/hints.py', user=True)
         began = transfer_cmd.started_at(rln)
@@ -766,6 +774,41 @@ class TestARunningProject:
         settings(tree.course, attributes={ALL: {'hint_transfer_period': 'infinity'}})
         assert give(rln, 'mask', 0) == 1
         assert [q.get('hints_transferred') for q in info(rln)['questions']] == [1, 1, None, None]
+
+    def test_one_lab_file_with_free_hints_under_one_name_and_penalties_under_another(self, tree, monkeypatch):
+        """A lab whose hints are free where it is, and cost points in the directory that links
+        to it and gives it penalties.  A project takes the hints of the other projects of its
+        student only under the name where they cost: under the other one it starts like a new
+        project, whatever was taken elsewhere.  Read at each run, like every attribute."""
+        from SRE.command import transfer_hints as transfer_cmd
+        give = self.giving(monkeypatch)
+        (tree.shipped / 'free.py').write_text(FREE_HINTS_LAB.read_text())
+        (tree.course / 'free.py').symlink_to(tree.shipped / 'free.py')
+        for path in (tree.shipped / 'free.py', tree.shipped, tree.course):
+            older(path, LONG_AGO)
+        penalties = {'no_mark_on_self_grade': False, 'hint_penalties': ['20%', '30%', '40%'],
+                     'hint_penalties_by_order': True}
+        settings(tree.course, attributes={'free.py': penalties})
+        free, costly = start('shipped/free.py', user=True), start('course/free.py', user=True)
+        assert 'hint_costs' in keys_about_hints(costly) and 'hint_costs' not in keys_about_hints(free)
+        # the free one takes nothing, and its student starts at the first level
+        assert give(free, 'gateway', transfer_cmd.started_at(free), level=2) == 0
+        assert [q.get('hints_used') for q in info(free)['questions']] == [0, 0, None]
+        assert 'hints_transferred' not in keys_about_hints(free) and 'FREE-FIRST' not in json.dumps(info(free))
+        assert take(free, 'gateway', 1)['revealed'] is True
+        # what was taken there for nothing is taken where it costs
+        assert give(costly, 'gateway', transfer_cmd.started_at(costly)) == 1
+        assert [q.get('hints_transferred') for q in info(costly)['questions']] == [1, None, None]
+        elements = {element['title']: element for element in evaluate(costly)['grades']}
+        assert elements['gateway'][params.hint_penalty_keyword]['exo'] == {
+            'kind': hint_penalties.PERCENT, 'value': 20, 'points': 0.8}
+        # the directory stops giving penalties (numbers alone are not a cost): nothing more is taken
+        settings(tree.course, attributes={'free.py': {'no_mark_on_self_grade': False}})
+        assert give(costly, 'gateway', transfer_cmd.started_at(costly), level=2) == 0
+        # ... and gives them to every lab again
+        settings(tree.course, attributes={ALL: penalties})
+        assert give(costly, 'gateway', transfer_cmd.started_at(costly), level=2) == 1
+        assert give(free, 'mask', transfer_cmd.started_at(free)) == 0
 
     def test_the_file_removed(self, tree):
         """Its settings go with it: the directory changed, info.json is written again."""

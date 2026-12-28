@@ -1034,6 +1034,108 @@ class TestByOrder:
         assert grade.hint_penalty_links() == first
 
 
+class TestWhetherAHintCosts:
+    """``Grade0._hints_have_a_cost()``: what `sre transfer-hints` asks before a project takes the
+    hints its student took in another project of the lab.  It is asked of the lab as grade()
+    registered it, not of the hints taken."""
+
+    def test_free_without_penalties(self, graded):
+        assert graded(one_question(hints="gateway"), {'gateway': 2})._hints_have_a_cost() is False
+        assert graded(one_question())._hints_have_a_cost() is False
+
+    @pytest.mark.parametrize('taken', [None, {'gateway': 1}, {'gateway': 2}])
+    def test_the_penalties_of_the_lab_on_an_element_that_names_a_question(self, graded, taken):
+        assert graded(one_question(hints="gateway"), taken, penalties=["20%", "35%"])._hints_have_a_cost() is True
+
+    def test_the_penalties_of_one_element(self, graded):
+        assert graded(one_question(hints="gateway", hint_penalties=[1]))._hints_have_a_cost() is True
+
+    def test_penalties_that_no_element_takes(self, graded):
+        assert graded(one_question(), penalties=["20%", "35%"])._hints_have_a_cost() is False
+        assert graded(one_question(hints=()), penalties=["20%"], by_order=True)._hints_have_a_cost() is False
+
+    def test_by_order(self, graded):
+        assert graded(one_question(), penalties=["20%"], by_order=True)._hints_have_a_cost() is True
+        assert graded(one_question(), by_order=True)._hints_have_a_cost() is False
+
+    @pytest.mark.parametrize('penalties', [[0], [0, 0], ["0%"], {"self": [0], "exo": ["0%"]}])
+    def test_penalties_of_nothing(self, graded, penalties):
+        assert graded(one_question(hints="gateway"), penalties=penalties)._hints_have_a_cost() is False
+
+    def test_one_question_among_several_is_enough(self, graded):
+        def body(self):
+            self.question_text(title="One", description=two_levels(), hash="one")
+            self.add_grade_element(title='a', max_grade=1, grade=1)
+            self.question_text(title="Two", description=two_levels(), hash="two")
+            self.add_grade_element(title='b', max_grade=1, grade=1, hints="two", hint_penalties=["50%"])
+        grade = graded(body)
+        assert sorted(grade._hint_costs()) == ['two'] and grade._hints_have_a_cost() is True
+
+    @pytest.mark.parametrize('penalties', [{"exo": ["20%"]}, {"self": ["20%"]}])
+    def test_in_one_kind_of_evaluation_alone(self, graded, penalties):
+        """A penalty in the instructor's evaluation alone is a cost, and so is one in the
+        self-evaluations alone."""
+        assert graded(one_question(hints="gateway"), penalties=penalties)._hints_have_a_cost() is True
+
+    def test_a_penalty_for_an_evaluation_the_element_is_not_graded_in(self, graded):
+        element = one_question(hints="gateway", scope=params.SELF_EVAL_SCOPE)
+        assert graded(element, penalties={"exo": ["20%"]})._hints_have_a_cost() is False
+        assert graded(element, penalties={"self": ["20%"]})._hints_have_a_cost() is True
+
+    def test_only_a_level_the_lab_does_not_offer_costs(self, graded):
+        """A first level for nothing and a second one that costs: with ``max_hint_level = 1``
+        the student can take nothing that costs."""
+        grade = graded(one_question(hints="gateway"), penalties=["0%", "50%"])
+        assert grade._hints_have_a_cost() is True
+        grade._max_hint_level = 1
+        grade.reset_before_grade()
+        grade.grade()
+        assert grade._hints_have_a_cost() is False
+
+    def test_a_lab_that_ignores_its_hints(self, graded):
+        grade = graded(one_question(hints="gateway", hint_penalties=[1]), penalties=["50%"], no_hints=True)
+        assert grade._hints_have_a_cost() is False
+
+    def test_what_no_point_can_be_taken_from(self, graded):
+        assert graded(one_question(hints="gateway", grade=-1, max_grade=0), penalties=["50%"])._hints_have_a_cost() is False
+
+        def plain(self):
+            self.question_text(title="Plain", description="No hint.", hash="plain")
+            self.add_grade_element(title='a', max_grade=4, grade=3, hints="plain")
+        assert graded(plain, penalties=[1])._hints_have_a_cost() is False
+
+    def test_a_lab_that_counts_the_hints_itself(self, graded):
+        """``hints_used()`` in grade(), the way of before ``hint_penalties``: the grade follows
+        the hints taken, so they cost."""
+        def by_hand(self):
+            self.question_text(title="Gateway", description=two_levels(), hash="gateway")
+            self.add_grade_element(title='a', max_grade=4, grade=max(0, 4 - self.hints_used("gateway")))
+        grade = graded(by_hand)
+        assert grade._hint_costs() == {} and grade._hints_have_a_cost() is True
+        assert graded(by_hand, {'gateway': 2})._hints_have_a_cost() is True
+
+    def test_asked_again_at_each_pass(self, graded):
+        """What a pass of grade() told is not carried into the next one."""
+        calls = []
+
+        def body(self):
+            self.question_text(title="Gateway", description=two_levels(), hash="gateway")
+            self.add_grade_element(title='a', max_grade=4, grade=4 if calls else 4 - self.hints_used("gateway"))
+            calls.append(1)
+        grade = graded(body)
+        assert grade._hints_have_a_cost() is True
+        grade.reset_before_grade()
+        grade.grade()
+        assert grade._hints_have_a_cost() is False
+
+    def test_a_text_about_the_hints_is_not_a_cost(self, graded):
+        def body(self):
+            self.question_text(title="Gateway", description=two_levels(), hash="gateway")
+            self.add_grade_element(title='a', max_grade=4, grade=4)
+            self.set_hints_text("The hints are there to help you.")
+        assert graded(body)._hints_have_a_cost() is False
+
+
 # -- what the lab says, given to the grading object ------------------------------------------------
 
 class TestSettings:

@@ -3,7 +3,11 @@ the lines the log lacks (``SRE/hints.py``) and `sre transfer-hints` (``SRE/comma
 
 The real command on real projects of tests/labs/hints_test_lab.py, with the stubbed engine.  A
 student who runs a lab twice must find in the second project the hints taken in the first: shown,
-counted by the grading and written in the archives like the hints of the project itself."""
+counted by the grading and written in the archives like the hints of the project itself.
+
+That lab counts its hints itself (``hints_used()``), so they cost something.  A project in which
+no hint costs anything takes none (tests/labs/free_hints_test_lab.py): there is nothing to escape
+by reading a hint in one project and answering in another, and it starts like a new one."""
 import datetime
 import fcntl
 import io
@@ -30,8 +34,11 @@ from SRE.params import SRE
 from test_functional import functional_env, save_restore_env    # noqa: F401  (fixtures)
 from test_hint_command import (EVERY_SECRET, FIRST, LAB, SECOND, THIRD, archives, evaluate, grades, info,
                                keys_about_hints, log_of, questions, raw_info, start, take)
+from test_hint_command import refused as hint_refused
 
 PENALTIES_LAB = Path(__file__).parent / 'labs' / 'hint_penalties_test_lab.py'
+FREE_LAB = Path(__file__).parent / 'labs' / 'free_hints_test_lab.py'
+FREE_TEXTS = ('FREE-FIRST', 'FREE-SECOND', 'FREE-THIRD', 'FREE-FORM')
 HOUR = 3600
 OTHER = '20260101090000@@@some@lab.py@@@testuser'      # the project the hints were taken in
 
@@ -545,6 +552,151 @@ class TestALabThatIgnoresItsHints:
         assert give(rln, [given('gateway', 2, transfer_cmd.started_at(rln))]) == {'added': 0}
         assert state_of(rln) == before and not log_of(rln).exists()
         assert not any(secret in raw_info(rln) for secret in EVERY_SECRET)
+
+
+class TestALabWhoseHintsAreFree:
+    """A project takes the hints of the other projects of its student only where a hint costs
+    points.  Where they are free, what the student read elsewhere is not shown: each hint waits
+    for its button, as in a project of a lab started for the first time."""
+
+    @pytest.fixture
+    def free(self, lab_with):
+        """A copy of the lab whose hints are free, with more lines."""
+        def write(lines: str = '') -> Path:
+            return lab_with(lines, source=FREE_LAB, name='free_lab.py')
+        return write
+
+    def everything(self, rln, origin=OTHER) -> list:
+        at = transfer_cmd.started_at(rln) + 60
+        return [given('gateway', 3, at, origin), given('mask', 1, at, origin)]
+
+    def test_takes_none(self, env, free):
+        lab = free()
+        first, second = start(lab=lab), start(lab=lab)
+        for level in (1, 2, 3):
+            assert take(first, 'gateway', level)['revealed'] is True
+        take(first, 'mask', 1)
+        before = state_of(second)
+        assert give(second, self.everything(second, first)) == {'added': 0}
+        # nothing written: no log, and info.json is the very file of before
+        assert state_of(second) == before and not log_of(second).exists()
+        assert not any(text in raw_info(second) for text in FREE_TEXTS)
+        assert 'hints_transferred' not in keys_about_hints(second)
+        assert [(q['hints'], q['hints_used']) for q in (questions(second)[name] for name in ('gateway', 'mask'))] == [
+            (3, 0), (1, 0)]
+        # the project the hints were taken in keeps its own
+        assert questions(first)['gateway']['hints_used'] == 3
+
+    def test_the_student_starts_at_the_first_level(self, env, free, capsys):
+        rln = start(lab=free())
+        assert give(rln, self.everything(rln)) == {'added': 0}
+        assert 'level 1' in hint_refused(rln, 'gateway', 2, capsys)        # the next level is the first
+        assert take(rln, 'gateway', 1) == {'question': 'gateway', 'level': 1, 'levels': 3, 'revealed': True}
+        assert lines_of(rln) == [{'question': 'gateway', 'level': 1, 'at': lines_of(rln)[0]['at']}]
+        raw = raw_info(rln)
+        assert 'FREE-FIRST' in raw and not any(text in raw for text in FREE_TEXTS[1:])
+        assert 'hints_transferred' not in keys_about_hints(rln)
+
+    def test_whatever_the_period(self, env, free):
+        rln = start(lab=free('hint_transfer_period = "infinity"'))
+        before = state_of(rln)
+        assert give(rln, self.everything(rln)) == {'added': 0}
+        assert state_of(rln) == before
+
+    def test_its_archive_lists_its_own_hints_alone(self, env, free):
+        rln = start(lab=free())
+        assert list(evaluate(rln)['hints']) == []
+        give(rln, self.everything(rln))
+        take(rln, 'mask', 1)
+        archive = evaluate(rln)
+        assert [(line['question'], line['level'], 'from' in line) for line in archive['hints']] == [('mask', 1, False)]
+        assert grades(archive) == {'gateway': 4, 'mask': 2}
+        assert not any('hint_penalty' in element for element in archive['grade_list'])
+
+    @pytest.mark.parametrize('lines', [
+        'no_mark_on_self_grade = True',                            # letters in the self-evaluations, no penalty
+        'no_mark_on_self_grade = False',                           # numbers, no penalty
+        'hint_penalties = ["20%", "30%", "40%"]',                  # penalties that no grade element takes
+        'hint_penalties = ["20%"]\nLINKED = ()',                   # ... nor by order
+        'hint_penalties_by_order = True',                          # an order without penalties
+        'LINKED = "gateway"',                                      # a link without penalties
+        'LINKED = "gateway"\nhint_penalties = ["0%", "0%"]',       # penalties of nothing
+        'LINKED = "gateway"\nOWN_PENALTIES = [0]',
+        'LINKED = "remark"\nhint_penalties = ["20%"]',             # the question named has no hint
+        'LINKED = "gateway"\nhint_penalties = ["20%"]\nno_hints = True',
+        'LINKED = "gateway"\nhint_penalties = ["0%", "50%"]\nmax_hint_level = 1',     # the level that costs is not offered
+        'HINTS_TEXT = "The hints are there to help you."',         # a text is not a cost
+    ])
+    def test_free(self, env, free, lines):
+        rln = start(lab=free(lines))
+        before = state_of(rln)
+        assert give(rln, self.everything(rln)) == {'added': 0}
+        assert state_of(rln) == before and not log_of(rln).exists()
+
+    @pytest.mark.parametrize('lines, added', [
+        ('LINKED = "gateway"\nhint_penalties = ["20%", "30%", "40%"]', 4),
+        ('hint_penalties = ["20%"]\nhint_penalties_by_order = True', 4),
+        ('LINKED = "gateway"\nOWN_PENALTIES = [1, 2]', 4),                         # the penalties of one element
+        ('LINKED = "gateway"\nhint_penalties = {"exo": ["20%"]}', 4),              # the instructor's evaluation alone
+        ('LINKED = "gateway"\nhint_penalties = {"self": [0.5]}', 4),               # the self-evaluations alone
+        ('LINKED = "gateway"\nhint_penalties = ["20%"]\nno_mark_on_self_grade = True', 4),     # letters and a penalty
+        ('LINKED = "gateway"\nhint_penalties = ["20%"]\nmax_hint_level = 1', 2),   # the levels the lab offers
+        ('LINKED = "gateway"\nhint_penalties = ["0%", "50%"]', 4),                  # one level that costs is enough
+    ])
+    def test_a_hint_costs_points(self, env, free, lines, added):
+        """As soon as one hint costs points in the project, it takes every hint given: those
+        of the question whose hints are free too (the form)."""
+        rln = start(lab=free(lines))
+        assert give(rln, self.everything(rln)) == {'added': added}
+        assert [(line['question'], line['level'], line['from']) for line in lines_of(rln)] == (
+            [('gateway', level, OTHER) for level in range(1, added)] + [('mask', 1, OTHER)])
+        assert questions(rln)['mask']['hints_transferred'] == 1
+        assert 'FREE-FORM' in raw_info(rln)
+
+    def test_the_rule_is_read_at_each_run(self, env, free):
+        """Like the period: a project follows its lab file.  What it took while a hint cost
+        points stays when the hints are free again."""
+        lab = free()
+        rln = start(lab=lab)
+        at = transfer_cmd.started_at(rln) + 60
+        assert give(rln, [given('gateway', 1, at)]) == {'added': 0}
+        free('LINKED = "gateway"\nhint_penalties = ["20%"]')
+        assert give(rln, [given('gateway', 1, at)]) == {'added': 1}
+        free()
+        before = state_of(rln)
+        assert give(rln, [given('gateway', 2, at)]) == {'added': 0}
+        assert state_of(rln) == before
+        assert [(line['level'], line['from']) for line in lines_of(rln)] == [(1, OTHER)]
+        assert (questions(rln)['gateway']['hints_used'], questions(rln)['gateway']['hints_transferred']) == (1, 1)
+        # the student goes on from the level that is there
+        assert take(rln, 'gateway', 2)['revealed'] is True
+
+    def test_a_project_in_instructor_mode(self, env, free, mock_sre_args):
+        rln = start(lab=free(), instructor_mode=True)
+        assert give(rln, self.everything(rln)) == {'added': 0}
+        assert not log_of(rln).exists() and 'hints_transferred' not in keys_about_hints(rln)
+
+    def test_a_wrong_input_is_refused_all_the_same(self, env, free, capsys):
+        rln = start(lab=free())
+        assert 'is expected on the standard input' in refused(rln, capsys, raw=b'{}')
+        assert "you're not allowed to run this command" in refused(rln, capsys, hints=self.everything(rln), user=True)
+
+    def test_a_lab_that_counts_the_hints_itself_takes_them(self, env):
+        """``hints_used()`` in grade() (tests/labs/hints_test_lab.py, the lab of the other
+        classes of this file) is a cost: the grade follows the hints taken."""
+        rln = start()
+        assert give(rln, [given('gateway', 1, transfer_cmd.started_at(rln) + 60)]) == {'added': 1}
+
+    def test_the_function_asks_the_grade(self, env, free):
+        """``transfer()`` itself: nothing for a grade whose hints cost nothing, whatever the period."""
+        rln = start(lab=free())
+        questions_ = {'gateway': object()}
+        grade = SimpleNamespace(_questions=questions_, _hint_levels_of=lambda q: 3, _hints_have_a_cost=lambda: False)
+        hints = hints_log.clean_given([given('gateway', 2, transfer_cmd.started_at(rln) + 60)])
+        assert transfer_cmd.transfer(grade, rln, hints, math.inf) == 0 and not log_of(rln).exists()
+        grade._hints_have_a_cost = lambda: True
+        assert transfer_cmd.transfer(grade, rln, hints, 0) == 0 and not log_of(rln).exists()
+        assert transfer_cmd.transfer(grade, rln, hints, math.inf) == 2
 
 
 class TestRefusals:

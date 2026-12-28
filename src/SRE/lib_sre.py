@@ -2361,6 +2361,15 @@ class Grade0:
                 costs[question_hash] = found
         return costs
 
+    def _hints_have_a_cost(self) -> bool:
+        """Whether a hint costs something in this project, as :meth:`grade` just registered it:
+        a level of the hints of a question takes points off a grade element, in a
+        self-evaluation or in the other evaluations (:meth:`_hint_costs`), or the lab counts
+        the hints itself (:meth:`hints_used`).  Where they cost nothing, a project takes no
+        hint from the other projects of the lab of its student (``sre transfer-hints``):
+        there is no penalty to escape, and it starts like a new one."""
+        return self._hints_used_called or bool(self._hint_costs())
+
     def hint_penalty_links(self) -> list:
         """What links the grade elements to the hints of the questions, as registered (for
         ``sre check``, which says what is wrong with it): one dict per grade element, with its

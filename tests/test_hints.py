@@ -30,6 +30,7 @@ BEGIN, ARGS_END, END = params.instructor_begin_mark, params.instructor_args_end_
 HINT_SPAN = (f'<span class="lab-hint" style="color:{params.hint_text_color};'
              f'background-color:{params.hint_background_color}">')
 LAB = Path(__file__).parent / 'labs' / 'hints_test_lab.py'
+FREE_LAB = Path(__file__).parent / 'labs' / 'free_hints_test_lab.py'
 
 
 def fragment(text: str, level: int = 1, color: str = '', background: str = '') -> str:
@@ -837,6 +838,51 @@ class TestCheckCommand:
         monkeypatch.setattr(params, 'default_hint_transfer_period', '0')
         code, said = check()
         assert code == 0 and none + "(the '0' of the site)" in said.out
+
+    # a lab in which no hint costs anything (tests/labs/free_hints_test_lab.py; the lab of the other
+    # tests counts its hints itself, with hints_used(): they cost something)
+    FREE = ("ok  hint_transfer_period: the hints of this lab are free, so a project of it takes no hint from another "
+            "project of its student (where they cost points, it takes them, ")
+
+    @staticmethod
+    def free(lines: str = ''):
+        return lambda text: FREE_LAB.read_text() + f"\n{lines}\n"
+
+    def test_a_lab_whose_hints_are_free(self, check, monkeypatch):
+        code, said = check(self.free())
+        assert code == 0 and "All checks passed." in said.out
+        assert "ok  hints: 2 question(s) with hints, 4 level(s) in all" in said.out
+        assert self.FREE + "since 4 h before its own start; the '4h' of the site)" in said.out
+        assert self.TAKES not in said.out
+        code, said = check(self.free('hint_transfer_period = "infinity"'))
+        assert code == 0 and self.FREE + "whenever they were taken; set by the lab)" in said.out
+        # letters in the self-evaluations, a text about the hints, penalties that no element takes: free
+        for lines in ('no_mark_on_self_grade = True', 'HINTS_TEXT = "They help."', 'LINKED = "gateway"'):
+            code, said = check(self.free(lines))
+            assert code == 0 and self.FREE in said.out and self.TAKES not in said.out, lines
+
+    @pytest.mark.parametrize('lines', ['LINKED = "gateway"\nhint_penalties = ["20%", "30%"]',
+                                       'hint_penalties = ["20%"]\nhint_penalties_by_order = True',
+                                       'LINKED = "gateway"\nOWN_PENALTIES = [1, 2]',
+                                       'LINKED = "gateway"\nhint_penalties = {"exo": ["20%"]}',
+                                       'LINKED = "gateway"\nhint_penalties = ["20%"]\nno_mark_on_self_grade = True'])
+    def test_the_same_lab_once_a_hint_costs_points(self, check, lines):
+        code, said = check(self.free(lines))
+        assert code == 0 and self.TAKES + "since 4 h before its own start (the '4h' of the site)" in said.out
+        assert self.FREE not in said.out
+
+    def test_a_free_lab_whose_period_is_none(self, check):
+        """The period says more: no project of the lab takes a hint, free or not."""
+        code, said = check(self.free('hint_transfer_period = 0'))
+        assert code == 0 and self.FREE not in said.out
+        assert ("ok  hint_transfer_period: a project of this lab takes no hint from another project of its student "
+                "(set by the lab)") in said.out
+
+    def test_a_free_lab_is_drawn_again_all_the_same(self, check):
+        """The same file may cost points under another name (the attributes a directory gives its
+        labs): its hints must be found there, so a hash that changes with the draw is told."""
+        code, said = check(lambda text: self.drawn(FREE_LAB.read_text()) + self.COUNTED)
+        assert code == 0 and self.FREE in said.out and self.LOST in said.out
 
     @pytest.mark.parametrize('written, shown', [('"four hours"', "'four hours'"), ('True', 'True'), ('-5', '-5')])
     def test_a_period_that_cannot_be_read_fails(self, check, written, shown):

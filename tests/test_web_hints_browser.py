@@ -293,8 +293,11 @@ class TestTheHintsOfAQuestion:
 # -- the hints of the other copies of a lab -------------------------------------------------------
 
 # two starts of one student in a row, on a pool of two hosts with room (each on a fake sre of its own)
+# two hosts, the stub lab of both with hints that cost points (a project takes the hints of another
+# copy only where they do), and the same with free hints
 COPIES = {'web': {'limits': {'start_interval': 0, 'eval_interval': 0}}, 'host_over': {'max_projects': 9},
-          'second': {'MOCK_HINTS': '1'}}
+          'mock_env': {'MOCK_HINT_PENALTIES': '1'}, 'second': {'MOCK_HINTS': '1', 'MOCK_HINT_PENALTIES': '1'}}
+FREE_COPIES = {**COPIES, 'mock_env': {}, 'second': {'MOCK_HINTS': '1'}}
 # what the Evaluation tab says of the hints: the count, and under it the levels taken in another project
 EVALUATION_COUNTS = """(() => { const e = document.querySelector('.evaluation-hints');
   if (!e || e.hidden) { return null; }
@@ -333,10 +336,17 @@ async def another_second(rln):
         await asyncio.sleep(0.05)
 
 
+def given_hints(h, host: str) -> list:
+    """The projects the fake sre of *host* was asked to give hints of another copy to."""
+    log = (h.tmp if host == 'a01' else h.second_dir) / 'sre.log'
+    calls = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
+    return [entry['argv'][-1] for entry in calls if 'transfer-hints' in entry['argv']]
+
+
 class TestTheHintsOfTheOtherCopies:
-    """A student runs two copies of a lab: the hints taken in one are taken in the other (the
-    portal passes them on, ``test_web_hint_transfer.py``), and its open page follows without a
-    reload."""
+    """A student runs two copies of a lab whose hints cost points: the hints taken in one are
+    taken in the other (the portal passes them on, ``test_web_hint_transfer.py``), and its open
+    page follows without a reload.  Where the hints are free, each copy is like a new project."""
 
     def test_a_hint_taken_in_one_copy_is_shown_on_the_page_of_the_other(self, tmp_path):
         async def go():
@@ -408,6 +418,70 @@ class TestTheHintsOfTheOtherCopies:
                 assert taken['note'] == '* taken in another project of this lab'
                 place = await watch.evaluate(note_place('dialog.watch-detail[open] p.hints-elsewhere'))
                 assert place['size'] < place['around'], place       # a note: smaller than the text of the dialog
+                assert watch.errors == []
+        run(go())
+
+    def test_free_hints_taken_in_one_copy_wait_for_their_button_in_the_other(self, tmp_path):
+        """No hint costs anything in the lab: what the student took in one copy is not shown
+        in the other one, whose button still offers the first level."""
+        async def go():
+            async with browsing(tmp_path, ALICE, PROF, **FREE_COPIES) as (h, browser, proxies):
+                proxy = proxies['alice']
+                one = await start_copy(h, ALICE)
+                await another_second(one[1])
+                two = await start_copy(h, ALICE)
+                assert (one[0], two[0]) == ('a01', 'a02') and one[1] != two[1]
+                first = await questions_tab(browser, proxy, one[1], one[0])
+                second = await questions_tab(browser, proxy, two[1], two[0])
+                # both levels, taken in the first copy
+                for count in (1, 2):
+                    await first.wait_for(ASKABLE, what="the button of the first copy")
+                    await first.click(HINT_BUTTON)
+                    await first.wait_for(f"({HINTS_SHOWN}).texts.length === {count}", what=f"hint {count} of the first copy")
+                # the second copy was given them (the portal knows no cost) and took none
+                async with asyncio.timeout(10):
+                    while given_hints(h, 'a02').count(two[1]) < 2:
+                        await asyncio.sleep(0.05)
+                await h.portal.hints.settled()
+                await asyncio.sleep(0.5)                # the time an event would take to reach the page
+                assert await second.evaluate(BAR) == {'text': 'Show hint 1 of 2', 'disabled': False, 'title': '', 'error': ''}
+                assert (await second.evaluate(HINTS_SHOWN))['texts'] == []
+                assert FIRST not in await second.evaluate(QUESTION_TEXT)
+                await second.click(EVALUATION_TAB)
+                told = await second.wait_for(EVALUATION_COUNTS, what="the count of the second copy")
+                assert told == {'count': 'Hints taken: 0 of 3', 'elsewhere': '', 'below': None}
+                # after a reload too: the page is told nothing more by the server.  The tab bar of
+                # the page of before is shown until the new document comes: the mark is on the old
+                # one alone, so the wait is for the new one
+                await second.evaluate("(() => { window.__old_page = true; location.reload(); return true; })()")
+                await second.wait_for(f"!window.__old_page && {TABBAR_SHOWN}", what="the tab bar after the reload")
+                await second.click(QUESTIONS_TAB)
+                await second.wait_for(f"({BAR}) !== null", what="the bar of the hints after the reload")
+                assert (await second.evaluate(BAR))['text'] == 'Show hint 1 of 2'
+                assert (await second.evaluate(HINTS_SHOWN))['texts'] == []
+                # its student presses the button: the first level, taken there
+                await second.click(HINT_BUTTON)
+                shown = await second.wait_for(f"({HINTS_SHOWN}).texts.length === 1 && {HINTS_SHOWN}",
+                                              what="the hint its student asked for")
+                assert shown['texts'] == [FIRST]
+                await second.wait_for(ASKABLE, what="the button of the second copy")
+                assert (await second.evaluate(BAR))['text'] == 'Show hint 2 of 2'
+                await second.click(EVALUATION_TAB)
+                told = await second.wait_for(f"(({EVALUATION_COUNTS}) || {{}}).count === 'Hints taken: 1 of 3' "
+                                             f"&& {EVALUATION_COUNTS}", what="its own hint counted")
+                assert told == {'count': 'Hints taken: 1 of 3', 'elsewhere': '', 'below': None}
+                assert first.errors == [] and second.errors == []
+                # the Watch page counts in each copy the hints taken there
+                watch = await browser.page(f"{proxies['prof'].url}/watch")
+                await watch.wait_for(f"(({WATCH_HINTS}) || {{cells: []}}).cells.length === 2", what="both copies")
+                told = ("(() => { const heads = [...document.querySelectorAll('#watch thead th')];"
+                        " const at = heads.findIndex((th) => th.dataset.sort === 'hints');"
+                        " return Object.fromEntries([...document.querySelectorAll('#watch tbody tr[data-rln]')]"
+                        "   .map((tr) => [tr.dataset.rln, tr.children[at].textContent])); })()")
+                # the hint of the second copy is a second old: the page may list the rows of before it
+                counts = await watch.wait_for(f"(({told})[{json.dumps(two[1])}] === '1 / 3') && {told}",
+                                              timeout=20, what="the hint of the second copy counted")
+                assert counts == {one[1]: '2 / 3', two[1]: '1 / 3'}
                 assert watch.errors == []
         run(go())
 
