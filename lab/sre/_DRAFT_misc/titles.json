@@ -390,7 +390,8 @@
       "en"
     ],
     "quic.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "rabbitmq.py": [
       "en",
@@ -601,7 +602,8 @@
     "fr": "TCP : connexions, fenêtres, Nagle, congestion, MPTCP"
   },
   "quic.py": {
-    "en": "QUIC and HTTP/3: handshake, encryption, migration, 0-RTT"
+    "en": "QUIC and HTTP/3: handshake, encryption, migration, 0-RTT",
+    "fr": "QUIC et HTTP/3 : poignée de main, chiffrement, migration, 0-RTT"
   },
   "tc.py": {
     "en": "tc: traffic control (netem, tbf, htb, cake)",

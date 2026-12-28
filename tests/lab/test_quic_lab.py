@@ -362,8 +362,9 @@ class TestGrade:
         hashes = re.findall(r'hash="([0-9a-f]{16})"', text)
         assert len(calls) == len(hashes) == len(set(hashes)) == 12
 
+    @pytest.mark.parametrize('language', ['en', 'fr'])
     @pytest.mark.parametrize('faults', [('port', 'filter', 'off'), ('name', 'listen', 'filter')])
-    def test_what_a_student_reads(self, lab, data, tmp_pub_dir, faults):
+    def test_what_a_student_reads(self, lab, data, tmp_pub_dir, faults, language):
         """The solutions and the typed answers are for the instructor, a hint is shown once it is taken, and no placeholder is left
         in a text."""
         d = _with(lab, data, faults=list(faults))
@@ -371,7 +372,7 @@ class TestGrade:
             patch.setattr(params, 'instructor_mode_marker_filename', lambda name: __file__)     # a project in instructor mode
             grade = _simulate(lab, d, _nothing, answers=None)
         set_instructor_context(False)
-        texts = {q.question_hash: q.description.resolve('en') for q in grade.get_questions_ordered()}
+        texts = {q.question_hash: q.description.resolve(language) for q in grade.get_questions_ordered()}
         assert [h for h, text in texts.items() if 'Solution.' not in text] == [next(iter(texts))]      # the first one presents the session
         secrets = (d.sentence, d.version, str(d.ref_idle * 1000), f"= **{d.ref_streams}**")
         for secret in secrets:
@@ -384,13 +385,15 @@ class TestGrade:
                 if 'Solution.' in text:
                     assert hint_levels(shown) == list(range(1, taken + 1)), question
 
-    def test_the_tickets_tell_the_symptom_not_the_fault(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('language, telling', [('en', r'certificate|firewall|nft|http3 o|Alt-Svc|listen|port'),
+                                                   ('fr', r'certificat|pare-feu|nft|http3 o|Alt-Svc|listen|écoute|\bport')])
+    def test_the_tickets_tell_the_symptom_not_the_fault(self, lab, data, tmp_pub_dir, language, telling):
         for fault in lab.FAULTS:
             d = _with(lab, data, faults=[fault, *[f for f in lab.FAULTS if f != fault][:2]])
             question = _simulate(lab, d, _nothing, answers=None).get_questions_ordered()[8]
-            shown = keep_fragments(question.description.resolve('en'), instructor=False, hints=0)
+            shown = keep_fragments(question.description.resolve(language), instructor=False, hints=0)
             line, = [text for text in shown.splitlines() if text.startswith(f"- `{d.host(d.sites[0])}`")]
-            assert not re.search(r'certificate|firewall|nft|http3 o|Alt-Svc|listen|port', line), line
+            assert not re.search(telling, line), line
 
     def test_the_sections_that_the_questions_quote_exist(self):
         text = _LAB_PATH.read_text()
@@ -405,7 +408,23 @@ class TestGrade:
         assert not any(re.search(rf'\b{name}\b', course) for name in lab.DOMAINS)
 
     def test_english_first(self, lab):
-        assert lab._TRANSLATIONS == {} and lab.default_language == 'en'
+        assert set(lab._TRANSLATIONS) == {'fr'} and lab.default_language == 'en'
+        assert lab.title.resolve('fr') == "QUIC et HTTP/3 : poignée de main, chiffrement, migration, 0-RTT"
+
+    @pytest.mark.parametrize('language, again, heading', [('en', 'Start edge again', 'When HTTP/3 does not work'),
+                                                          ('fr', 'Recommencer avec edge', 'Quand HTTP/3 ne marche pas')])
+    def test_what_the_questions_quote_has_the_same_name_where_it_is(self, lab, data, tmp_pub_dir, language, again, heading):
+        questions = [' '.join(q.description.resolve(language).split()) for q in _simulate(lab, data, _nothing, answers=None).get_questions_ordered()]
+        assert f'*{again}*' in questions[0]
+        assert ' '.join(lab.NetScheme.restart_edge._sre_state_description.resolve(language).split()).startswith(again)
+        assert heading in lab.NetScheme(data=data, running_lab_name=_running_name()).informations.resolve(language)
+
+    @pytest.mark.parametrize('language, colon', [('en', ':'), ('fr', ' :')])
+    def test_the_lines_of_the_tickets_have_the_colon_of_the_language(self, lab, data, tmp_pub_dir, language, colon):
+        text = _simulate(lab, data, _nothing, answers=None).get_questions_ordered()[8].description.resolve(language)
+        for site in data.sites:
+            assert f"- `{data.host(site)}` ({data.site_ip(site)}){colon} " in text       # what the users say
+            assert len(re.findall(rf"^- `{re.escape(data.host(site))}`{colon} \S", text, flags=re.M)) >= 2      # the clues, the repairs
 
 
 # ---------------------------------------------------------------------------
