@@ -14,6 +14,7 @@ The archives of tests/mock_data/nagios/lab/ are real evaluations of one running 
 2026-11-11: untouched, after `final`, during each incident, repaired): TestRealEvaluations replays
 what the grader's commands really printed.
 """
+import copy
 import datetime
 import importlib.util
 import json
@@ -70,7 +71,8 @@ define command {
 """
 DEBIAN_NRPE = ("allowed_hosts=127.0.0.1,::1\n"
                "command[check_users]=/usr/lib/nagios/plugins/check_users -w 5 -c 10\n"
-               "command[check_load]=/usr/lib/nagios/plugins/check_load -r -w .15,.10,.05 -c .30,.25,.20\n")
+               "command[check_load]=/usr/lib/nagios/plugins/check_load -r -w .15,.10,.05 -c .30,.25,.20\n"
+               "command[check_hda1]=/usr/lib/nagios/plugins/check_disk -w 20% -c 10% -p /dev/hda1\n")
 
 
 @pytest.fixture(scope='module')
@@ -221,6 +223,9 @@ class Done:
     plugin: str = 'reference'   # 'reference', 'strict' (> instead of >=), 'no_unknown', or '' (no plugin)
     wrong_ifindex: bool = False
     stock_templates: bool = False   # Debian's five-minute templates instead of the lab's
+    disk_free: float = 47           # free space of `/`, in percent: the disk of the host that runs the lab
+    disk_options: str = ''          # the -w / -c of the student's check_disk ('': those asked for)
+    rootfs_command: str = 'check_disk'  # the NRPE command the ROOTFS services call
 
 
 class Scenario:
@@ -241,6 +246,7 @@ class Scenario:
             if done.stock_templates:
                 cfg = cfg.replace("check_interval", "check_interval_unused")
                 sources[1] = sources[1].replace("0.5", "5").replace("0.25", "1")
+            cfg = cfg.replace("check_nrpe!check_disk", f"check_nrpe!{done.rootfs_command}")
             sources.append(cfg)
         return resolve_objects(*sources)
 
@@ -262,6 +268,10 @@ class Scenario:
         text = self.ns._solution_nrpe_conf(machine)
         if self.done.parts < 6:
             text = "".join(line for line in text.splitlines(True) if 'check_queue' not in line)
+        if self.done.disk_options:
+            asked = f"-w {self.d.disk_warn}% -c {self.d.disk_crit}% -p /"
+            assert asked in text
+            text = text.replace(asked, f"{self.done.disk_options} -p /")
         if self.done.nrpe_whole_lan:
             text = text.replace(f"allowed_hosts=127.0.0.1,{self.ip['monitor']}",
                                 f"allowed_hosts=127.0.0.1,{self.ip['monitor']},{self.ip['probe']}")
@@ -288,7 +298,7 @@ class Scenario:
                             for n, w, c in zip((1, 5, 15), warn, crit))
             return f"LOAD OK - scaled load average: 0.04, 0.12, 0.10 - total load average: 0.50, 1.49, 1.24|{perf}", 0
         if 'check_disk' in line:
-            return "DISK OK - free space: / 38342MiB (47% inode=-);| /=44046483456B;73014444032;79027398246;0;85899345920", 0
+            return self._check_disk(opt)
         if 'check_procs' in line:
             return f"PROCS OK: 1 process with command name '{opt['-C']}' | procs=1;;1:;0;", 0
         if 'check_queue' in line:
@@ -296,6 +306,21 @@ class Scenario:
                 return "NRPE: Unable to read output", 3
             return queue_plugin(self.d.queue_value, opt.get('-w'), opt.get('-c'), self.done.plugin)
         return "USERS OK - 0 users currently logged in |users=0;5;10;0", 0
+
+    def _check_disk(self, opt):
+        """check_disk on a disk of 80 GiB (the outputs of the monitoring-plugins 2.4 of Debian 13)."""
+        if opt['-p'] != '/':
+            return f"DISK CRITICAL - {opt['-p']} is not accessible: No such file or directory", 2
+        total = 80 * 1024
+        free = total * self.done.disk_free / 100
+
+        def limit(value):       # a percentage, or mebibytes without the sign
+            return total * float(value[:-1]) / 100 if value.endswith('%') else float(value)
+        warn, crit = limit(opt['-w']), limit(opt['-c'])
+        rc = 2 if free < crit else 1 if free < warn else 0
+        used = [int((total - x) * 1024 ** 2) for x in (free, warn, crit)]
+        return (f"DISK {ng.SERVICE_STATES[rc]} - free space: / {int(free)}MiB ({self.done.disk_free:.1f}% inode=-)"
+                f"{']' if rc else ''};| /={used[0]}B;{used[1]};{used[2]};0;{total * 1024 ** 2}"), rc
 
     # -- states -------------------------------------------------------------------------
 
@@ -759,6 +784,32 @@ class TestGrading:
     def test_one_thing_wrong(self, lab, data, tmp_pub_dir, change, lost):
         grade, _ = _simulate(lab, data, tmp_pub_dir, done=Done(**change))
         assert set(_missing(grade)) == lost
+
+    @pytest.mark.parametrize('warn, crit', [(20, 10), (15, 8), (10, 5)])
+    @pytest.mark.parametrize('word', ['OK', 'WARNING', 'CRITICAL'])
+    def test_the_disk_of_the_host_costs_nothing(self, lab, data, tmp_pub_dir, warn, crit, word):
+        # `/` is the disk of the machine that runs the lab: the right check may answer WARNING or CRITICAL
+        data = copy.deepcopy(data)
+        data.disk_warn, data.disk_crit = warn, crit
+        free = {'OK': warn + 1, 'WARNING': (warn + crit) / 2, 'CRITICAL': crit - 1}[word]
+        done = Done(disk_free=free)
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        assert Scenario(lab, ns, done)._nrpe('monitor', 'web1', 'check_disk')[0].startswith(f"DISK {word} - ")
+        grade, _ = _simulate(lab, data, tmp_pub_dir, done=done)
+        assert _missing(grade) == [] and _totals(grade) == (100, 100)
+
+    @pytest.mark.parametrize('change, lost, services', [
+        # other thresholds than those asked for: a WARNING is then no proof of anything
+        ({'disk_free': 30, 'disk_options': '-w 50% -c 5%'}, {'nrpe_cmd_disk', 'svc_nrpe'}, 3),
+        ({'disk_free': 3, 'disk_options': '-w 50% -c 5%'}, {'nrpe_cmd_disk', 'svc_nrpe'}, 3),
+        # the example command of Debian, about a disk that is not there: "DISK CRITICAL - /dev/hda1 is not accessible"
+        ({'rootfs_command': 'check_hda1'}, {'svc_nrpe'}, 3),
+        ({'disk_free': 3, 'rootfs_command': 'check_hda1'}, {'svc_nrpe'}, 3),
+    ])
+    def test_a_wrong_disk_check_gains_nothing(self, lab, data, tmp_pub_dir, change, lost, services):
+        grade, _ = _simulate(lab, data, tmp_pub_dir, done=Done(**change))
+        assert set(_missing(grade)) == lost
+        assert _by_title(grade)['svc_nrpe'].grade == services
 
     def test_a_missing_plugin_is_not_a_warning(self, lab, data, tmp_pub_dir):
         # runuser exits 1 when the plugin does not exist: the state word of the output is read too

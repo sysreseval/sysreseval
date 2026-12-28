@@ -906,9 +906,9 @@ class Grade(Grade0):
         def command_of(host, description):
             return objects.effective_command(objects.service(host, description), macros(host))
 
-        def svc_ok(host, description, text=None):
+        def svc_ok(host, description, text=None, states=(0,)):
             block = status.service(host, description) if live else None
-            if objects.service(host, description) is None or checked_state(block, since=t0) != 0:
+            if objects.service(host, description) is None or checked_state(block, since=t0) not in states:
                 return False
             return text is None or text.lower() in block.get("plugin_output", "").lower()
 
@@ -952,17 +952,27 @@ class Grade(Grade0):
                    for i in (1, 5, 15)]
             wanted = list(zip(_numbers(d.load_warn), _numbers(d.load_crit)))
             load_ok += int(nrpe_load[m].ran and nrpe_load[m].line.startswith("LOAD") and got == wanted)
-        disk_ok = 0
+        disk_right = {}
         for m in SERVERS:
             line = nrpe_conf[m]["commands"].get("check_disk", "")
             warn, crit = _args_after(line, "-w"), _args_after(line, "-c")
-            disk_ok += int(nrpe_disk[m].ran and nrpe_disk[m].line.startswith("DISK") and "/" in nrpe_disk[m].perfdata
-                           and bool(warn) and bool(crit) and _numbers(warn[0]) == (float(d.disk_warn),)
-                           and _numbers(crit[0]) == (float(d.disk_crit),))
+            disk_right[m] = (nrpe_disk[m].ran and nrpe_disk[m].line.startswith("DISK") and "/" in nrpe_disk[m].perfdata
+                             and bool(warn) and bool(crit) and _numbers(warn[0]) == (float(d.disk_warn),)
+                             and _numbers(crit[0]) == (float(d.disk_crit),))
+        disk_ok = sum(int(right) for right in disk_right.values())
         procs_ok = sum(int(nrpe_procs[m].ok and f"command name '{WATCHED_PROCESS[m]}'" in nrpe_procs[m].line)
                        for m in SERVERS)
         texts = {"LOAD": "load average", "ROOTFS": "DISK", "PROCS": "PROCS"}
-        nrpe_services_ok = sum(int(svc_ok(h, s, texts[s]) and "check_nrpe" in command_of(h, s)) for h, s in NRPE_SERVICES)
+
+        def nrpe_service_ok(host, description):
+            command = command_of(host, description)
+            if "check_nrpe" not in command:
+                return False
+            # `/` is the disk of the machine that hosts the lab: when it is nearly full, the right check answers
+            # WARNING or CRITICAL.  Not a check of something else: check_hda1 of Debian is CRITICAL everywhere
+            right_disk = description == "ROOTFS" and disk_right[host] and "check_disk" in command
+            return svc_ok(host, description, texts[description], states=(0, 1, 2) if right_disk else (0,))
+        nrpe_services_ok = sum(int(nrpe_service_ok(h, s)) for h, s in NRPE_SERVICES)
         # part 5
         ifindex = ifindex_out.split("===RC")[0].strip() if "===RC 0" in ifindex_out else ""
         snmp_command = command_of("router", "IF-DMZ")
@@ -1450,6 +1460,9 @@ configuration de Debian.
 3. essayez chaque commande depuis `monitor` : `check_nrpe -H web1 -c check_load`… ;
 4. dans Nagios, ajoutez les services **`LOAD`**, **`ROOTFS`** et **`PROCS`** sur `web1` et `db1`, avec
    la commande `check_nrpe` fournie (`/etc/nagios-plugins/config/check_nrpe.cfg`).
+
+`ROOTFS` mesure le disque de la machine qui héberge le TP : si ce disque est presque plein, l'état
+`WARNING` ou `CRITICAL` est normal ; ce sont la commande et ses seuils qui comptent.
 """).format(monitor=ip["monitor"], load_warn=d.load_warn, load_crit=d.load_crit, disk_warn=d.disk_warn,
             disk_crit=d.disk_crit)
             + hint(tr("""
@@ -1512,7 +1525,8 @@ check_command   check_nrpe!check_procs
   répond `NRPE v…`), `nrpe_probe_refused` (2, la même commande depuis la machine cachée `probe`, sur le
   `lan`, est refusée : autoriser tout le réseau ne suffit pas), `nrpe_cmd_load` (2, un par serveur : les
   seuils lus dans les données de performance), `nrpe_cmd_disk` (2), `nrpe_cmd_procs` (2),
-  `svc_nrpe` (4, au prorata des six services OK).
+  `svc_nrpe` (4, au prorata des six services OK ; `ROOTFS` compte aussi en `WARNING` ou `CRITICAL`
+  quand `check_disk` a les seuils demandés : c'est le disque de la machine qui héberge le TP).
 """).format(nrpe_d=NRPE_D, nrpe="".join(self.net_scheme._solution_nrpe_conf("web1").splitlines(True)[:4]).rstrip(),
             hostgroup=HOSTGROUP)
             ),
@@ -3253,6 +3267,9 @@ configuration de Debian.
 3. essayez chaque commande depuis `monitor` : `check_nrpe -H web1 -c check_load`… ;
 4. dans Nagios, ajoutez les services **`LOAD`**, **`ROOTFS`** et **`PROCS`** sur `web1` et `db1`, avec
    la commande `check_nrpe` fournie (`/etc/nagios-plugins/config/check_nrpe.cfg`).
+
+`ROOTFS` mesure le disque de la machine qui héberge le TP : si ce disque est presque plein, l'état
+`WARNING` ou `CRITICAL` est normal ; ce sont la commande et ses seuils qui comptent.
 """: """
 Section @@ref:nrpe@@ of the Informations tab. The NRPE agent is already running on `web1` and
 `db1`, with the Debian configuration.
@@ -3269,6 +3286,9 @@ Section @@ref:nrpe@@ of the Informations tab. The NRPE agent is already running 
 3. try each command from `monitor`: `check_nrpe -H web1 -c check_load`…;
 4. in Nagios, add the services **`LOAD`**, **`ROOTFS`** and **`PROCS`** on `web1` and `db1`, with
    the provided `check_nrpe` command (`/etc/nagios-plugins/config/check_nrpe.cfg`).
+
+`ROOTFS` measures the disk of the machine that hosts the lab: when that disk is nearly full, a
+`WARNING` or `CRITICAL` state is normal; the command and its thresholds are what counts.
 """,
     """
 **Indice 1.** Un fichier de `nrpe.d` (`allowed_hosts`, `command[…]`) et l'emploi de `check_nrpe` dans
@@ -3356,7 +3376,8 @@ check_command   check_nrpe!check_procs
   répond `NRPE v…`), `nrpe_probe_refused` (2, la même commande depuis la machine cachée `probe`, sur le
   `lan`, est refusée : autoriser tout le réseau ne suffit pas), `nrpe_cmd_load` (2, un par serveur : les
   seuils lus dans les données de performance), `nrpe_cmd_disk` (2), `nrpe_cmd_procs` (2),
-  `svc_nrpe` (4, au prorata des six services OK).
+  `svc_nrpe` (4, au prorata des six services OK ; `ROOTFS` compte aussi en `WARNING` ou `CRITICAL`
+  quand `check_disk` a les seuils demandés : c'est le disque de la machine qui héberge le TP).
 """: """
 **Solution.** `{nrpe_d}/lab.cfg` on `web1` (on `db1`: `-C labdb`):
 
@@ -3377,7 +3398,9 @@ check_command   check_nrpe!check_procs
   answers `NRPE v…`), `nrpe_probe_refused` (2, the same command from the hidden machine `probe`, on
   the `lan`, is refused: allowing the whole network is not enough), `nrpe_cmd_load` (2, one per
   server: the thresholds read in the performance data), `nrpe_cmd_disk` (2), `nrpe_cmd_procs` (2),
-  `svc_nrpe` (4, in proportion to the six services OK).
+  `svc_nrpe` (4, in proportion to the six services OK; `ROOTFS` also counts in `WARNING` or
+  `CRITICAL` when `check_disk` has the requested thresholds: it is the disk of the machine that
+  hosts the lab).
 """,
     "l'agent NRPE répond à monitor": "the NRPE agent answers monitor",
     "il refuse une autre machine du lan": "it refuses another machine of the lan",
