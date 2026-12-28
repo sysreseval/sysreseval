@@ -1427,8 +1427,9 @@ def test_texts_and_instructor_fragments(lab, data, tmp_pub_dir):
     assert f"{data.ips.ext2.ip} . 80" in flat[13] and f"{data.ips.m3.ip} . 8888" in flat[13]
     assert 'tcp dport { 80, 8888 } drop' in flat[13]
     assert "**deux pare-feux**" in flat[0] and "Questions 1 à 9, sur `m1`".lower() in flat[0].lower()
-    # question 6 asks for the exit codes of curl and does not give them
-    assert 'curl -m 5 http://m1/; echo "code $?"' in flat[6] and not re.search(r'\b(7|28)\b', flat[6].replace('question 7', ''))
+    # question 6 asks for the exit codes of curl and does not give them (a 7 or a 28 of a drawn address is none)
+    no_address = re.sub(r'\b\d+(\.\d+){3}(/\d+)?\b', '', flat[6])
+    assert 'curl -m 5 http://m1/; echo "code $?"' in flat[6] and not re.search(r'\b(7|28)\b', no_address.replace('question 7', ''))
     # a question of m1 done alone says what to do first, and the evaluation closes the chain of the copy
     assert all('créez-la d\'abord comme à la question 2' in q for q in flat[3:10])
     assert not any('créez-la d\'abord comme à la question 2' in q for q in flat[:3] + flat[10:])
