@@ -1,3 +1,53 @@
+sysreseval (0.28.1-1) unstable; urgency=medium
+
+  * 1. Hints: a question can have hints of several levels, taken with a button
+    of the Questions tab (GUI and web), recorded in the archives and counted on
+    the Watch and Archives pages. They are free unless the lab gives them a cost
+    (hint_penalties); the evaluation and the reports then show the penalty and
+    the final grade. On the web site, the hints a student took follow them to
+    their other projects of the same lab (for 4 hours by default).
+  * 2. Settings per directory: titles.json can give a lab a flavor ("@flavors")
+    and change its attributes ("@attributes"). A lab can also name a script that
+    adjusts its parameters for each project (adjust_parameters). Names with
+    _HIDDEN_ are left out of the lab lists.
+  * 3. Archives: one subdirectory per project (@@@start) or per start day
+    (@@@daystart). The new tool sbin/sre-archives (not in the Debian packages)
+    packs the evaluations of a closed project into one file that every command
+    and the web site can read. Each evaluation also records which version of the
+    lab and library files graded it, and sre check-eval tells when they have
+    changed.
+  * 4. Security fixes in the web site, the exam commands, sre restore and sre
+    update: updating is recommended. From a terminal, students can no longer
+    start or end an exam early, nor start a hidden lab by its name.
+  * 5. Web exams: a student has one project per exam lab, and a project started
+    before the exam no longer counts as the exam project.
+  * 6. Web pages for instructors: a new Users page lists the users and shows the
+    activity of each one (projects, evaluations, connections, groups and exams).
+    In the Clients view of the Watch page, a page left on a closed project or on
+    a host that is off is shown in red.
+  * 7. Moodle: the students and marks sent are checked against the Archives
+    table, and nothing is sent if the reports differ. The new [archives]
+    report_hosts of web.toml chooses the hosts that build the reports (any host
+    by default).
+  * 8. sre start -d now works: root can start a project with the data of another
+    project or of an archive.
+  * 9. Labs: vlan is published in lab/sre. Hints in dhcp, vlan, the nftables
+    labs and all the drafts of _DRAFT_misc, many of which were also corrected.
+    17 new drafts in English and French: 5g-core, file-services, git1-2,
+    ha-cluster, icmp-tunnel, ipv6-transition, isp-access, linux-scripting1-2,
+    openbao, opentofu, postgresql, rabbitmq, samba-ad, sso and web-attacks2. The
+    Debian 13 images are now at version 1.55. The documentation has a new page,
+    Current labs.
+  * 10. When updating: update the portal and all the agents together. If sre
+    re-eval --update-web runs on one host for the archives of the others, name
+    that host in [archives] update_hosts of web.toml. Restoring a save made with
+    --full-images now needs sre restore --full-images, as root. Some answers
+    stored before the update are lost in dhcp (parts 2 to 7) and the nftables
+    labs; projects and archives of the old vlan draft do not work with the new
+    lab.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Mon, 28 Dec 2026 11:41:23 +0100
+
 sysreseval (0.28.0-1) unstable; urgency=medium
 
   * 1. Hints: a question can have hints of several levels, taken with a button
