@@ -15,8 +15,8 @@ starts where part 6 of ``linux-shell.py`` stops. The students write bash scripts
 
 The scripts go in ``/usr/local/bin`` of their machine and are run **by their name** (shebang and execute bit).
 ``bash-check`` (``/usr/local/bin``, written by ``initial``) runs them on the sample data of the machine
-(``/root/samples/<script>``) and compares what they print and their exit statuses with the expected text
-written in ``/root/expected``. A check is a series of runs of the script (``lib/program_check.py``,
+(``/home/admin/samples/<script>``) and compares what they print and their exit statuses with the expected text
+written in ``/home/admin/expected``. A check is a series of runs of the script (``lib/program_check.py``,
 ``steps_cmd``): each run is shown after a line ``== command`` and followed by a line ``exit status N``. The
 samples hold every case of the hidden runs.
 
@@ -50,6 +50,7 @@ from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from program_check import (CheckEntry, ProgramCase, Step, StepResult, cases_passed, check_cmd, check_script,
                            parse_runs, steps_cmd, steps_expected, write_file_cmd, write_odd_file_cmd)
+from sysadmin import LOGIN_SHELL, lock_root_password
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -65,8 +66,9 @@ eval_before_exit = True
 IMAGE = sre_docker_image("base13")
 MACHINES = ("tools", "monitor", "files", "build")
 BIN = "/usr/local/bin"
-SAMPLES = "/root/samples"
-EXPECTED_DIR = "/root/expected"
+SAMPLES = "/home/admin/samples"
+EXPECTED_DIR = "/home/admin/expected"
+OWNER = "admin:admin"
 CHECK = f"{BIN}/bash-check"
 HOSTS = "/etc/hosts"
 STEP_TIMEOUT = 5      # seconds for one run of a script
@@ -1166,10 +1168,10 @@ class Data(Data0):
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "tools": {"image": IMAGE, "color": "lightyellow"},
-        "monitor": {"image": IMAGE, "color": "lightblue"},
-        "files": {"image": IMAGE, "color": "lightgreen"},
-        "build": {"image": IMAGE, "color": "lightpink"},
+        "tools": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "monitor": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "files": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
+        "build": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightpink"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"tools": 0, "monitor": 0, "files": 0, "build": 0}}
@@ -1589,6 +1591,7 @@ printf '%-10s %5s\\n' "$user" "$uid"
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
             self.file(m, HOSTS, "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
@@ -1598,6 +1601,8 @@ printf '%-10s %5s\\n' "$user" "$uid"
                 self.file(m, path, text)
         for script in SCRIPTS:
             self.cmd(script.machine, sample_setup_cmd(d, script))
+        for m in MACHINES:
+            self.cmd(m, f"chown -R {OWNER} {SAMPLES} {EXPECTED_DIR}")
 
     def _solve_scripts(self, part: str):
         for script in SCRIPTS:
@@ -1680,7 +1685,7 @@ class Grade(Grade0):
         def program_hint(name):
             script = SCRIPT[name]
             return hint(tr("""
-**Hint 3.** On `{machine}`, in `{path}`:
+**Hint 3.** On `{machine}`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -1692,10 +1697,21 @@ then `chmod +x {path}` and `bash-check {name}`.
             title=tr("Organisation of the lab"),
             hash="b93eb86f71835102",
             description=tr("""
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **bash scripts** in `/usr/local/bin` of the machine of the part.
-Each script starts with the line `#!/bin/bash`, is executable (`chmod +x`) and is run **by its name**, as
-a command of the system.
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+Here, root is needed to write in `/usr/local/bin` only: create and change your scripts there with
+`sudo nano /usr/local/bin/label`, or with the editor of your choice in a root shell; run them, and
+`bash-check`, as `admin`. Nobody can log in as root here: its password is locked.
+
+In each part you write **bash scripts** in `/usr/local/bin` of the machine of the part. Each script starts
+with the line `#!/bin/bash`, is executable (`chmod +x`) and is run **by its name**, as a command of the system.
 
 | machine | address | scripts |
 |---------|---------|---------|
@@ -1708,11 +1724,11 @@ The parts are independent: do them in any order.
 
 **Checking a script.** Each question gives the command line of a script, what it prints and its exit
 status. On each machine, `bash-check` runs your scripts several times, with the arguments and the files
-of the directory `/root/samples/NAME`, and compares what they print and their exit statuses with the
-expected text (`/root/expected/NAME.out`); `bash-check label` checks one script. The text of a check
+of the directory `/home/admin/samples/NAME`, and compares what they print and their exit statuses with the
+expected text (`/home/admin/expected/NAME.out`); `bash-check label` checks one script. The text of a check
 shows each run after a line `== COMMAND`, followed by what the run printed and by a line
 `exit status N`. Where the error output is checked too (`label`, `run-quiet`), its lines follow
-`stderr: `. To try a run yourself, `cd /root/samples/NAME` and type the command. `bash-check` works in a
+`stderr: `. To try a run yourself, `cd /home/admin/samples/NAME` and type the command. `bash-check` works in a
 directory of its own, which holds the same files: what you change in the samples does not change its
 answer.
 
@@ -1757,7 +1773,7 @@ in `/usr/local/bin`, make them executable, then check them with `bash-check`.
             + hint(tr("""
 **Hint 1.** How a file becomes a command is in section @@ref:run@@, the quoting rules in section
 @@ref:variables@@, `$#`, `"$@"`, `shift` and the usage message in section @@ref:arguments@@, the exit
-status in section @@ref:status@@. The texts to obtain are in `/root/expected`.
+status in section @@ref:status@@. The texts to obtain are in `/home/admin/expected`.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -1774,7 +1790,7 @@ status in section @@ref:status@@. The texts to obtain are in `/root/expected`.
 of arguments):
 
 ```
-cd /root/samples/show-args
+cd /home/admin/samples/show-args
 set -- 'two words' '' '*'
 echo "$#"
 for a in "$@"; do echo "[$a]"; done
@@ -1987,7 +2003,7 @@ four scripts below in `/usr/local/bin`, make them executable, then check them wi
             + hint(tr("""
 **Hint 1.** The exit status and the convention of the monitoring checks are in section @@ref:status@@,
 the tests on files, texts and numbers in section @@ref:tests@@, the patterns of `case` in section
-@@ref:case@@. The texts to obtain are in `/root/expected`.
+@@ref:case@@. The texts to obtain are in `/home/admin/expected`.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -2003,7 +2019,7 @@ the tests on files, texts and numbers in section @@ref:tests@@, the patterns of 
 **Hint 3.** Try the tests in a terminal of `monitor`:
 
 ```
-cd /root/samples/filetype
+cd /home/admin/samples/filetype
 ls -l
 for p in *; do
     [ -e "$p" ] && echo "$p exists"
@@ -2226,7 +2242,7 @@ below in `/usr/local/bin`, make them executable, then check them with `bash-chec
             + hint(tr("""
 **Hint 1.** The loops over files and the patterns that match nothing are in section @@ref:loops@@; the
 loop that reads a file line by line, its fields, its last line and its traps in section @@ref:read@@.
-The texts to obtain are in `/root/expected`.
+The texts to obtain are in `/home/admin/expected`.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -2241,7 +2257,7 @@ The texts to obtain are in `/root/expected`.
 **Hint 3.** Compare three loops in a terminal of `files`:
 
 ```
-cd /root/samples/count-lines
+cd /home/admin/samples/count-lines
 ls -l logs
 for f in $(ls logs); do echo "[$f]"; done
 for f in logs/*; do echo "[$f]"; done
@@ -2464,7 +2480,7 @@ scripts below in `/usr/local/bin`, make them executable, then check them with `b
             + hint(tr("""
 **Hint 1.** The forms that give a default, cut or replace a value are in the two tables of section
 @@ref:expansion@@; the arrays, the command line built in an array and the associative arrays in section
-@@ref:arrays@@. The texts to obtain are in `/root/expected`.
+@@ref:arrays@@. The texts to obtain are in `/home/admin/expected`.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -2746,7 +2762,7 @@ Section @@ref:output@@ of the Informations tab. On `monitor`, write the two scri
 """)
             + hint(tr("""
 **Hint 1.** `printf` and its widths, the test of the terminal and the colour sequences are in section
-@@ref:output@@. The texts to obtain are in `/root/expected`.
+@@ref:output@@. The texts to obtain are in `/home/admin/expected`.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -3647,14 +3663,14 @@ printf '%-10s %5s\\n' "$user" "$uid"
     "Bonus: solution (the two scripts of the bonus on monitor).": "Bonus : solution (les deux scripts du bonus sur la machine monitor).",
     "Reference solution: every script of every part and of the bonus.": "Solution de référence : tous les scripts de toutes les parties et du bonus.",
     """
-**Hint 3.** On `{machine}`, in `{path}`:
+**Hint 3.** On `{machine}`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
 
 then `chmod +x {path}` and `bash-check {name}`.
 """: """
-**Indice 3.** Sur `{machine}`, dans `{path}` :
+**Indice 3.** Sur `{machine}`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -3663,10 +3679,21 @@ puis `chmod +x {path}` et `bash-check {name}`.
 """,
     "Organisation of the lab": "Organisation du TP",
     """
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **bash scripts** in `/usr/local/bin` of the machine of the part.
-Each script starts with the line `#!/bin/bash`, is executable (`chmod +x`) and is run **by its name**, as
-a command of the system.
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+Here, root is needed to write in `/usr/local/bin` only: create and change your scripts there with
+`sudo nano /usr/local/bin/label`, or with the editor of your choice in a root shell; run them, and
+`bash-check`, as `admin`. Nobody can log in as root here: its password is locked.
+
+In each part you write **bash scripts** in `/usr/local/bin` of the machine of the part. Each script starts
+with the line `#!/bin/bash`, is executable (`chmod +x`) and is run **by its name**, as a command of the system.
 
 | machine | address | scripts |
 |---------|---------|---------|
@@ -3679,11 +3706,11 @@ The parts are independent: do them in any order.
 
 **Checking a script.** Each question gives the command line of a script, what it prints and its exit
 status. On each machine, `bash-check` runs your scripts several times, with the arguments and the files
-of the directory `/root/samples/NAME`, and compares what they print and their exit statuses with the
-expected text (`/root/expected/NAME.out`); `bash-check label` checks one script. The text of a check
+of the directory `/home/admin/samples/NAME`, and compares what they print and their exit statuses with the
+expected text (`/home/admin/expected/NAME.out`); `bash-check label` checks one script. The text of a check
 shows each run after a line `== COMMAND`, followed by what the run printed and by a line
 `exit status N`. Where the error output is checked too (`label`, `run-quiet`), its lines follow
-`stderr: `. To try a run yourself, `cd /root/samples/NAME` and type the command. `bash-check` works in a
+`stderr: `. To try a run yourself, `cd /home/admin/samples/NAME` and type the command. `bash-check` works in a
 directory of its own, which holds the same files: what you change in the samples does not change its
 answer.
 
@@ -3700,9 +3727,23 @@ The values of your session: a usage error ends with the exit status **{usage}** 
 `check-level` warns from **{warn}** % and is critical from **{crit}** %; `count-lines` reads the files
 whose name ends with `{ext}`; the defaults of `settings` are the host `{host}` and the port `{port}`.
 """: """
-Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine ; vous
-travaillez en **root**. Dans chaque partie, vous écrivez des **scripts bash** dans `/usr/local/bin` sur la machine
-de la partie. Chaque script commence par la ligne `#!/bin/bash`, est exécutable (`chmod +x`) et est lancé **par son
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Ici, root n'est nécessaire que pour écrire dans `/usr/local/bin` : créez et modifiez-y vos scripts avec
+`sudo nano /usr/local/bin/label`, ou avec l'éditeur de votre choix dans un shell root ; lancez-les, ainsi
+que `bash-check`, sous le compte `admin`. Personne ne peut se connecter en root ici : son mot de passe est
+verrouillé.
+
+Dans chaque partie, vous écrivez des **scripts bash** dans `/usr/local/bin` sur la machine de la partie. Chaque
+script commence par la ligne `#!/bin/bash`, est exécutable (`chmod +x`) et est lancé **par son
 nom**, comme une commande du système.
 
 | machine | adresse | scripts |
@@ -3716,11 +3757,11 @@ Les parties sont indépendantes : faites-les dans l'ordre que vous voulez.
 
 **Vérifier un script.** Chaque question donne la ligne de commande d'un script, ce qu'il affiche et son code de
 retour. Sur chaque machine, `bash-check` lance vos scripts plusieurs fois, avec les arguments et les fichiers
-du répertoire `/root/samples/NOM`, et compare ce qu'ils affichent et leurs codes de retour avec le
-texte attendu (`/root/expected/NOM.out`) ; `bash-check label` vérifie un seul script. Le texte d'une vérification
+du répertoire `/home/admin/samples/NOM`, et compare ce qu'ils affichent et leurs codes de retour avec le
+texte attendu (`/home/admin/expected/NOM.out`) ; `bash-check label` vérifie un seul script. Le texte d'une vérification
 montre chaque exécution après une ligne `== COMMANDE`, suivie de ce que l'exécution a affiché et d'une ligne
 `exit status N`. Là où la sortie d'erreur est vérifiée aussi (`label`, `run-quiet`), ses lignes suivent
-`stderr: `. Pour essayer vous-même une exécution, `cd /root/samples/NOM` et tapez la commande. `bash-check`
+`stderr: `. Pour essayer vous-même une exécution, `cd /home/admin/samples/NOM` et tapez la commande. `bash-check`
 travaille dans un répertoire à lui, qui contient les mêmes fichiers : ce que vous changez dans les exemples ne
 change pas sa réponse.
 
@@ -3769,12 +3810,12 @@ dans `/usr/local/bin`, rendez-les exécutables, puis vérifiez-les avec `bash-ch
     """
 **Hint 1.** How a file becomes a command is in section @@ref:run@@, the quoting rules in section
 @@ref:variables@@, `$#`, `"$@"`, `shift` and the usage message in section @@ref:arguments@@, the exit
-status in section @@ref:status@@. The texts to obtain are in `/root/expected`.
+status in section @@ref:status@@. The texts to obtain are in `/home/admin/expected`.
 """: """
 **Indice 1.** La façon dont un fichier devient une commande est dans la section @@ref:run@@, les règles des
 guillemets dans la section @@ref:variables@@, `$#`, `"$@"`, `shift` et le message d'usage dans la section
 @@ref:arguments@@, le code de retour dans la section @@ref:status@@. Les textes à obtenir sont dans
-`/root/expected`.
+`/home/admin/expected`.
 """,
     """
 **Hint 2.**
@@ -3800,7 +3841,7 @@ guillemets dans la section @@ref:variables@@, `$#`, `"$@"`, `shift` et le messag
 of arguments):
 
 ```
-cd /root/samples/show-args
+cd /home/admin/samples/show-args
 set -- 'two words' '' '*'
 echo "$#"
 for a in "$@"; do echo "[$a]"; done
@@ -3815,7 +3856,7 @@ empty one and replaces the star by the names of the files of the directory. Then
 liste d'arguments) :
 
 ```
-cd /root/samples/show-args
+cd /home/admin/samples/show-args
 set -- 'two words' '' '*'
 echo "$#"
 for a in "$@"; do echo "[$a]"; done
@@ -4135,11 +4176,11 @@ quatre scripts ci-dessous dans `/usr/local/bin`, rendez-les exécutables, puis v
     """
 **Hint 1.** The exit status and the convention of the monitoring checks are in section @@ref:status@@,
 the tests on files, texts and numbers in section @@ref:tests@@, the patterns of `case` in section
-@@ref:case@@. The texts to obtain are in `/root/expected`.
+@@ref:case@@. The texts to obtain are in `/home/admin/expected`.
 """: """
 **Indice 1.** Le code de retour et la convention des sondes de supervision sont dans la section @@ref:status@@,
 les tests sur les fichiers, les textes et les nombres dans la section @@ref:tests@@, les motifs de `case` dans la
-section @@ref:case@@. Les textes à obtenir sont dans `/root/expected`.
+section @@ref:case@@. Les textes à obtenir sont dans `/home/admin/expected`.
 """,
     """
 **Hint 2.**
@@ -4164,7 +4205,7 @@ section @@ref:case@@. Les textes à obtenir sont dans `/root/expected`.
 **Hint 3.** Try the tests in a terminal of `monitor`:
 
 ```
-cd /root/samples/filetype
+cd /home/admin/samples/filetype
 ls -l
 for p in *; do
     [ -e "$p" ] && echo "$p exists"
@@ -4180,7 +4221,7 @@ One link of the directory does not exist for `-e`: its target is missing. Then, 
 **Indice 3.** Essayez les tests dans un terminal de `monitor` :
 
 ```
-cd /root/samples/filetype
+cd /home/admin/samples/filetype
 ls -l
 for p in *; do
     [ -e "$p" ] && echo "$p exists"
@@ -4517,11 +4558,11 @@ ci-dessous dans `/usr/local/bin`, rendez-les exécutables, puis vérifiez-les av
     """
 **Hint 1.** The loops over files and the patterns that match nothing are in section @@ref:loops@@; the
 loop that reads a file line by line, its fields, its last line and its traps in section @@ref:read@@.
-The texts to obtain are in `/root/expected`.
+The texts to obtain are in `/home/admin/expected`.
 """: """
 **Indice 1.** Les boucles sur des fichiers et les motifs qui ne correspondent à rien sont dans la section
 @@ref:loops@@ ; la boucle qui lit un fichier ligne par ligne, ses champs, sa dernière ligne et ses pièges dans la
-section @@ref:read@@. Les textes à obtenir sont dans `/root/expected`.
+section @@ref:read@@. Les textes à obtenir sont dans `/home/admin/expected`.
 """,
     """
 **Hint 2.**
@@ -4544,7 +4585,7 @@ section @@ref:read@@. Les textes à obtenir sont dans `/root/expected`.
 **Hint 3.** Compare three loops in a terminal of `files`:
 
 ```
-cd /root/samples/count-lines
+cd /home/admin/samples/count-lines
 ls -l logs
 for f in $(ls logs); do echo "[$f]"; done
 for f in logs/*; do echo "[$f]"; done
@@ -4557,7 +4598,7 @@ although the directory is empty: with the pattern itself. Then, after each scrip
 **Indice 3.** Comparez trois boucles dans un terminal de `files` :
 
 ```
-cd /root/samples/count-lines
+cd /home/admin/samples/count-lines
 ls -l logs
 for f in $(ls logs); do echo "[$f]"; done
 for f in logs/*; do echo "[$f]"; done
@@ -4898,11 +4939,11 @@ scripts ci-dessous dans `/usr/local/bin`, rendez-les exécutables, puis vérifie
     """
 **Hint 1.** The forms that give a default, cut or replace a value are in the two tables of section
 @@ref:expansion@@; the arrays, the command line built in an array and the associative arrays in section
-@@ref:arrays@@. The texts to obtain are in `/root/expected`.
+@@ref:arrays@@. The texts to obtain are in `/home/admin/expected`.
 """: """
 **Indice 1.** Les formes qui donnent une valeur par défaut, coupent ou remplacent une valeur sont dans les deux
 tableaux de la section @@ref:expansion@@ ; les tableaux de bash, la ligne de commande construite dans un tableau
-et les tableaux associatifs dans la section @@ref:arrays@@. Les textes à obtenir sont dans `/root/expected`.
+et les tableaux associatifs dans la section @@ref:arrays@@. Les textes à obtenir sont dans `/home/admin/expected`.
 """,
     """
 **Hint 2.**
@@ -5351,10 +5392,10 @@ Section @@ref:output@@ de l'onglet Informations. Sur `monitor`, écrivez les deu
 """,
     """
 **Hint 1.** `printf` and its widths, the test of the terminal and the colour sequences are in section
-@@ref:output@@. The texts to obtain are in `/root/expected`.
+@@ref:output@@. The texts to obtain are in `/home/admin/expected`.
 """: """
 **Indice 1.** `printf` et ses largeurs, le test du terminal et les séquences de couleur sont dans la section
-@@ref:output@@. Les textes à obtenir sont dans `/root/expected`.
+@@ref:output@@. Les textes à obtenir sont dans `/home/admin/expected`.
 """,
     """
 **Hint 2.**

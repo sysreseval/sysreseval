@@ -9,6 +9,7 @@ import json
 import random
 import re
 import shlex
+import subprocess
 
 import pytest
 
@@ -659,6 +660,17 @@ class TestSamples:
             assert f'{d.log_tag}: ' not in sample and f'exit {d.die_status};' not in sample
             assert sample != series(lab, d, 'disk-report', 1).files['lib/site.sh']
 
+    def test_a_run_in_a_root_shell_gives_its_files_back(self, lab, data):
+        # in the students' directory alone: the commands of the evaluation and of bash-check do not change
+        check = lab.CHECK_OF['export-orders']
+        driver = lab.sample_scenario(data, check).files['scenario']
+        assert driver.count(lab.NEW_RUN) == 1 and lab.GIVE_BACK not in driver
+        given = driver.replace(lab.NEW_RUN, lab.GIVE_BACK + lab.NEW_RUN)
+        assert pc.write_file_cmd('scenario', given) in lab.sample_setup_cmd(data, check)
+        for command in (lab.machine_check(data, 'batch'), lab.check_command(data, check)):
+            assert pc.write_file_cmd('scenario', given) not in command
+        assert subprocess.run(['bash', '-n'], input=given, text=True).returncode == 0
+
     def test_entries(self, lab, data):
         for m in lab.MACHINES:
             entries = lab.check_entries(data, m)
@@ -667,10 +679,10 @@ class TestSamples:
             assert sorted(expected) == sorted(e.expected for e in entries)
             for e in entries:
                 assert e.program == lab.CHECK_OF[e.name].program and not e.exact and e.status == 0 and not e.terminal
-                assert e.expected == f'/root/expected/{e.name}.out' and expected[e.expected].strip()
+                assert e.expected == f'/home/admin/expected/{e.name}.out' and expected[e.expected].strip()
                 assert e.command.startswith("sh -c 'd=$(mktemp -d) && cd \"$d\" && ")
                 assert e.command.endswith('; s=$?; cd / && rm -rf "$d"; exit $s\'')
-                assert '\n' not in e.command and '/root/samples' not in e.command
+                assert '\n' not in e.command and '/home/admin/samples' not in e.command
                 assert expected[e.expected] == lab.sample_expected(data, lab.CHECK_OF[e.name])
         programs = {e.name: e.program for m in lab.MACHINES for e in lab.check_entries(data, m)}
         assert {programs[n] for n in ('log-die', 'is_number', 'join_by')} == {'/usr/local/lib/site.sh'}
@@ -678,8 +690,8 @@ class TestSamples:
 
     def test_sample_directories(self, lab, data):
         command = lab.sample_setup_cmd(data, lab.CHECK_OF['export-orders'])
-        start = ('rm -rf /root/samples/export-orders && mkdir -p /root/samples/export-orders && '
-                 'cd /root/samples/export-orders && ')
+        start = ('rm -rf /home/admin/samples/export-orders && mkdir -p /home/admin/samples/export-orders && '
+                 'cd /home/admin/samples/export-orders && ')
         assert command.startswith(start) and command.endswith(' && chmod +x scenario bin/fetch-orders bin/check-orders')
         for check in lab.CHECKS:
             command = lab.sample_setup_cmd(data, check)
@@ -688,7 +700,7 @@ class TestSamples:
     def test_the_check_script(self, lab, data):
         for m in lab.MACHINES:
             text = pc.check_script(lab.check_entries(data, m), command_name='bash-check', expected_dir=lab.EXPECTED_DIR)
-            assert text.startswith('#!/bin/sh\n# bash-check [NAME...]: ') and '/root/expected' in text
+            assert text.startswith('#!/bin/sh\n# bash-check [NAME...]: ') and '/home/admin/expected' in text
             for name in CHECKS[m]:
                 assert text.count(f'\ncheck {name} {lab.CHECK_OF[name].program} ') == 1
 
@@ -1044,17 +1056,19 @@ class TestTexts:
         # each fenced text of a third hint and of a solution comes after a line that says where it goes
         grade = h.run(lab, FILE, data, {}, lambda m, c: None, instructor_mode=True)
         text = ''.join(h.text(q.description) for q in grade.get_questions_ordered())
-        applied = re.findall(r'(Hint 3|Solution)\.\*\* [^`]*?On `(library|batch|timers)`, (?:in|at the end of)\s`(/[^`\s]+)`'
-                             r'(?: \(create the file when it does not exist\))?:\n\n```\n', text)
+        # (written by root: the students are the ordinary user admin)
+        applied = re.findall(r'(Hint 3|Solution)\.\*\* [^`]*?On `(library|batch|timers)`, in a\sroot shell \(`sudo -i`\), '
+                             r'(?:in|at the end of) `(/[^`\s]+)`(?: \(create the file when it does not exist\))?:\n\n```\n',
+                             text)
         # every file of the solve states, on its machine, once in a third hint and once in a solution (the library
         # in three questions, export-orders in four)
         times = {'site.sh': 3, 'export-orders': 4}
         wanted = {(kind, machine, path): times.get(name, 1) for kind in ('Hint 3', 'Solution')
                   for name, (machine, path, _, _) in lab.SOLUTION_FILES.items()}
         assert {key: applied.count(key) for key in set(applied)} == wanted
-        runs = re.findall(r'On `timers`, run:\n\n```\n([^`]+)```', text)
+        runs = re.findall(r'On `timers`, in a root shell \(`sudo -i`\), run:\n\n```\n([^`]+)```', text)
         assert len(runs) == 4 and all('systemctl ' in commands for commands in runs)
-        tries = re.findall(r'\*\*Hint 3\.\*\* Try these lines in a terminal of `(library|batch|timers)`[^:\n]*:\n\n```\n', text)
+        tries = re.findall(r'\*\*Hint 3\.\*\* Try these lines in a terminal of `(library|batch|timers)`[^:]*:\n\n```\n', text)
         assert sorted(tries) == ['batch', 'library', 'timers']
         # the other fenced texts are examples of the wordings
         assert text.count('\n\n```\n') == len(applied) + len(runs) + len(tries) + 8

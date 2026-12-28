@@ -97,14 +97,14 @@ class TestPrograms:
     def test_commands(self, lab, data):
         _, cases = machine_cases(lab, data, 'config')
         by_key = {c.key: c.command for c in cases}
-        assert by_key['banner.1'] == 'sed -f /root/sed/banner.sed banner.1'
-        assert by_key['banner.2'] == ("sh -c 'sed -f /root/sed/banner.sed \"$1\" | sed -f /root/sed/banner.sed' "
+        assert by_key['banner.1'] == 'sed -f /home/admin/sed/banner.sed banner.1'
+        assert by_key['banner.2'] == ("sh -c 'sed -f /home/admin/sed/banner.sed \"$1\" | sed -f /home/admin/sed/banner.sed' "
                                       "sh banner.2")
-        assert by_key['tracebacks.1'] == 'sed -n -f /root/sed/tracebacks.sed worker.1'
+        assert by_key['tracebacks.1'] == 'sed -n -f /home/admin/sed/tracebacks.sed worker.1'
         checks = {e.name: e.command for e in lab.check_entries('config')}
-        assert checks['banner'] == ("sh -c 'sed -f /root/sed/banner.sed \"$1\" | sed -f /root/sed/banner.sed' "
+        assert checks['banner'] == ("sh -c 'sed -f /home/admin/sed/banner.sed \"$1\" | sed -f /home/admin/sed/banner.sed' "
                                     "sh /etc/app/app.conf")
-        assert checks['setting'] == 'sed -f /root/sed/setting.sed /etc/app/app.conf'
+        assert checks['setting'] == 'sed -f /home/admin/sed/setting.sed /etc/app/app.conf'
 
     def test_each_machine_check_is_small(self, lab):
         # one environment string carries every test of a machine: far below the 128 KiB of Linux
@@ -297,7 +297,7 @@ class TestStates:
             files = h.files(ops, 1, p.machine)
             assert files[lab.CHECK].count(f'check {p.name} ') == 1
             assert files[p.sample] == samples[p.sample]
-            assert files[f'/root/sed/expected/{p.name}.out'] == p.reference(samples[p.sample], data)
+            assert files[f'/home/admin/sed/expected/{p.name}.out'] == p.reference(samples[p.sample], data)
             assert p.reference(samples[p.sample], data).strip()
         for m in lab.MACHINES:
             assert '#!/bin/sh\n# sed-check [NAME...]' in h.files(ops, 1, m)[lab.CHECK]
@@ -320,7 +320,7 @@ class TestStates:
             for p in lab.PROGRAMS:
                 assert (f'check {p.name} {p.path} ' in script) == (p.machine == m)
             assert 'compared as they are' in script
-        assert f'sed -n -f /root/sed/subjects.sed {lab.MBOX}' in pc.check_script(lab.check_entries('mail'))
+        assert f'sed -n -f /home/admin/sed/subjects.sed {lab.MBOX}' in pc.check_script(lab.check_entries('mail'))
 
 
 class TestGrading:

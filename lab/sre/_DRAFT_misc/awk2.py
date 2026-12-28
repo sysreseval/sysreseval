@@ -16,9 +16,9 @@ one part where they would live on real servers:
   as ``ssh-report-rotated``), ``/var/log/vpn/sessions.log``: the executable awk script
   ``/usr/local/bin/ssh-report`` (a report and an exit status); bonus ``sessions.awk`` (mktime, sorted traversal).
 
-The programs go in ``/root/awk`` of their machine (``ssh-report`` in ``/usr/local/bin``). ``awk-check``
+The programs go in ``/home/admin/awk`` of their machine (``ssh-report`` in ``/usr/local/bin``). ``awk-check``
 (``/usr/local/bin``, written by ``initial``) runs them on the data of the machine and compares their output with
-the expected one (``/root/awk/expected``).
+the expected one (``/home/admin/awk/expected``).
 
 Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
 inputs** of the same formats (drawn from ``Data.seed``, with the edge cases each question names) into a temporary
@@ -39,7 +39,7 @@ import io
 import random
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from ipaddress import IPv4Network
 from typing import Callable, Dict, List, Tuple
@@ -49,6 +49,7 @@ from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from program_check import CheckEntry, ProgramCase, case_ok, cases_passed, check_cmd, check_script, parse_runs
+from sysadmin import LOGIN_SHELL, lock_root_password
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -62,8 +63,10 @@ eval_before_exit = True
 
 IMAGE = sre_docker_image("base13")
 MACHINES = ("app", "admin", "bastion")
-AWK_DIR = "/root/awk"
+AWK_DIR = "/home/admin/awk"
+OLD_AWK_DIR = "/root/awk"  # where the students of the projects started before 2026-12-28 write, as root
 EXPECTED_DIR = f"{AWK_DIR}/expected"
+OWNER = "admin:admin"
 CHECK = "/usr/local/bin/awk-check"
 REPORT = "/usr/local/bin/ssh-report"
 SHOP_ACCESS = "/var/log/shop/access.log"
@@ -595,18 +598,19 @@ class Program:
     sample_command: str     # what awk-check runs on the data of the machine
     sample_reference: Callable[..., str]
     ordered: bool = True
+    work_dir: str = AWK_DIR
 
     @property
     def path(self) -> str:
-        return REPORT if self.name == "ssh-report" else f"{AWK_DIR}/{self.name}.awk"
+        return REPORT if self.name == "ssh-report" else f"{self.work_dir}/{self.name}.awk"
 
     @property
     def key(self) -> str:
         return self.name.replace("-", "_")
 
 
-def _awk(name: str, *files: str) -> str:
-    return f"awk -f {AWK_DIR}/{name}.awk " + " ".join(files)
+def _awk(name: str, *files: str, work_dir: str = AWK_DIR) -> str:
+    return f"awk -f {work_dir}/{name}.awk " + " ".join(files)
 
 
 def _sample_df(d) -> List[Tuple[str, str]]:
@@ -653,6 +657,11 @@ def hidden_files(d, machine: str) -> Dict[str, str]:
     return files
 
 
+def in_project(d, program: Program) -> Program:
+    """*program* where the students of the project of *d* write it (Data.work_dir)."""
+    return replace(program, work_dir=d.work_dir)
+
+
 def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCase]:
     """The runs of a program at an evaluation (ssh-report: the two reports, run with awk -f whatever their exit
     status; its run by name is by_name_case())."""
@@ -660,28 +669,32 @@ def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCas
     for i in (1, 2):
         key = f"{name}.{i}"
         if name == "iso-dates":
-            cases.append(ProgramCase(key, _awk(name, f"access.{i}"), ref_iso_dates(files[f"access.{i}"])))
+            cases.append(ProgramCase(key, _awk(name, f"access.{i}", work_dir=d.work_dir),
+                                     ref_iso_dates(files[f"access.{i}"])))
         elif name == "ini":
-            cases.append(ProgramCase(key, _awk(name, f"ini.{i}"), ref_ini(files[f"ini.{i}"])))
+            cases.append(ProgramCase(key, _awk(name, f"ini.{i}", work_dir=d.work_dir), ref_ini(files[f"ini.{i}"])))
         elif name == "mask":
-            cases.append(ProgramCase(key, _awk(name, f"app.{i}"), ref_mask(files[f"app.{i}"], d)))
+            cases.append(ProgramCase(key, _awk(name, f"app.{i}", work_dir=d.work_dir), ref_mask(files[f"app.{i}"], d)))
         elif name == "drops-by-name":
-            cases.append(ProgramCase(key, _awk(name, f"hosts.{i}", f"drops.{i}"),
+            cases.append(ProgramCase(key, _awk(name, f"hosts.{i}", f"drops.{i}", work_dir=d.work_dir),
                                      ref_drops_by_name(files[f"hosts.{i}"], files[f"drops.{i}"]), ordered=False))
         elif name == "over":
             df_files = sorted((n, t) for n, t in files.items() if n.startswith("df/"))
             limit = hidden_df(d)[1][i - 1]
-            cases.append(ProgramCase(key, f"awk -v limit={limit} -f {AWK_DIR}/over.awk "
+            cases.append(ProgramCase(key, f"awk -v limit={limit} -f {d.work_dir}/over.awk "
                                           + " ".join(n for n, _ in df_files), ref_over(df_files, limit)))
         elif name == "ldif":
-            cases.append(ProgramCase(key, _awk(name, f"people.{i}"), ref_ldif(files[f"people.{i}"])))
+            cases.append(ProgramCase(key, _awk(name, f"people.{i}", work_dir=d.work_dir),
+                                     ref_ldif(files[f"people.{i}"])))
         elif name == "ssh-report":
             cases.append(ProgramCase(key, f"awk -f {REPORT} auth.{i}", ref_report(files[f"auth.{i}"], d),
                                      status=None, terminal=True))
         elif name == "assets":
-            cases.append(ProgramCase(key, _awk(name, f"assets.{i}"), ref_assets(files[f"assets.{i}"])))
+            cases.append(ProgramCase(key, _awk(name, f"assets.{i}", work_dir=d.work_dir),
+                                     ref_assets(files[f"assets.{i}"])))
         elif name == "sessions":
-            cases.append(ProgramCase(key, _awk(name, f"sessions.{i}"), ref_sessions(files[f"sessions.{i}"])))
+            cases.append(ProgramCase(key, _awk(name, f"sessions.{i}", work_dir=d.work_dir),
+                                     ref_sessions(files[f"sessions.{i}"])))
     return cases
 
 
@@ -907,10 +920,14 @@ class Data(Data0):
     seed: int = 0
     keys: List[str] = field(default_factory=list)   # part 1: the two keys whose values mask.awk hides
     fail_limit: int = 0                             # part 3: ssh-report exits 1 from this number of failures
+    # /home/admin/awk since the students log in as admin; the default is the directory of before, for the projects
+    # and the archives of that time
+    work_dir: str = OLD_AWK_DIR
 
     @classmethod
     def generate(cls):
         d = cls()
+        d.work_dir = AWK_DIR
         d.seed = random.randint(1, 10 ** 9)
         rnd = random.Random(d.seed)
         d.keys = rnd.sample(SECRET_KEYS, 2)
@@ -928,9 +945,9 @@ class Data(Data0):
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "app": {"image": IMAGE, "color": "lightyellow"},
-        "admin": {"image": IMAGE, "color": "lightblue"},
-        "bastion": {"image": IMAGE, "color": "lightgreen"},
+        "app": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "admin": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "bastion": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"app": 0, "admin": 0, "bastion": 0}}
@@ -1180,6 +1197,7 @@ gawk 5.3 reads CSV itself with `--csv`; Debian 13 has gawk 5.2.1, which refuses 
         data = samples(d)
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
             self.file(m, "/etc/hosts", "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
@@ -1190,12 +1208,15 @@ gawk 5.3 reads CSV itself with `--csv`; Debian 13 has gawk 5.2.1, which refuses 
             self.file(p.machine, f"{EXPECTED_DIR}/{p.name}.out", p.sample_reference(d, data))
         for name, program, sample in EXTRA_CHECKS:
             self.file(PROGRAM[program].machine, f"{EXPECTED_DIR}/{name}.out", report_of(data[sample], d)[0])
+        for m in MACHINES:
+            self.cmd(m, f"chown -R {OWNER} {AWK_DIR}")
 
     def _solve_programs(self, part: str):
         for p in PROGRAMS:
             if p.part == part:
-                self.file(p.machine, p.path, solution(p.name, self.data),
-                          permissions=0o755 if p.name == "ssh-report" else 0o644)
+                command = p.name == "ssh-report"  # in /usr/local/bin, root's
+                self.file(p.machine, in_project(self.data, p).path, solution(p.name, self.data),
+                          permissions=0o755 if command else 0o644, owner="root:root" if command else OWNER)
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (the three programs of app).",
                                                   fr="Partie 1 : solution (les trois programmes de la machine app)."))
@@ -1262,8 +1283,21 @@ class Grade(Grade0):
             hash="6e1f0a93c7b25d48",
             description=tr("""
 Read the **Informations** tab first: it is the course of this lab, which follows *awk 1*. Open a
-terminal on each machine; you work as **root**. In each part you write **awk programs**, in files of
-`/root/awk` on the machine of the part (the script of part 3 in `/usr/local/bin`):
+terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+Only part 3 needs root here, to write a script in `/usr/local/bin`. Nobody can log in as root here: its
+password is locked. (One of the machines is called `admin` too: the account `admin` exists on the three
+machines.)
+
+In each part you write **awk programs**, in files of `/home/admin/awk` on the machine of the part (the script of
+part 3 in `/usr/local/bin`):
 
 | machine | address | data | programs |
 |---------|---------|------|----------|
@@ -1273,7 +1307,7 @@ terminal on each machine; you work as **root**. In each part you write **awk pro
 
 Each question gives the command line of the program, the exact output it must print and the cases it
 must handle. On each machine, `awk-check` runs your programs on the data of the machine and compares
-what they print with the expected output (in `/root/awk/expected`); `awk-check ini` checks one
+what they print with the expected output (in `/home/admin/awk/expected`); `awk-check ini` checks one
 program.
 
 The evaluation does not use these data: it runs each program on **other files of the same format**,
@@ -1308,7 +1342,7 @@ command `script`): without `close()` the sorted lines come last there, not in a 
             description=tr("""
 Sections @@ref:strings@@ to @@ref:parsing@@ of the Informations tab. On `app`, a shop writes its access
 log, reads an INI configuration and logs what its users do. Write the three programs below in
-`/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
+`/home/admin/awk`; each is run as `awk -f /home/admin/awk/NAME.awk FILE`.
 """)
             + hint(tr("""
 **Hint 1.** The functions that cut and change a string are in the table of section @@ref:strings@@,
@@ -1377,7 +1411,7 @@ techniques of section @@ref:parsing@@; `split()` and `sprintf()` are in the tabl
 - The day and the time already have two digits: copy them as they are.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `app`, in `/root/awk/iso-dates.awk`:
+**Hint 3.** On `app`, in `/home/admin/awk/iso-dates.awk`:
 
 ```
 {program}```
@@ -1431,7 +1465,7 @@ expressions, `^` and `$` are in section @@ref:regex@@.
   `[` as first character that is not a blank: `subject_prefix` holds one too.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `app`, in `/root/awk/ini.awk`:
+**Hint 3.** On `app`, in `/home/admin/awk/ini.awk`:
 
 ```
 {program}```
@@ -1484,7 +1518,7 @@ match takes as much text as it can, are in section @@ref:regex@@.
   described as anything but a space. List the characters of the question between brackets, `-` last.
 """).format(key=d.keys[0]), level=2)
             + hint(tr("""
-**Hint 3.** On `app`, in `/root/awk/mask.awk`:
+**Hint 3.** On `app`, in `/home/admin/awk/mask.awk`:
 
 ```
 {program}```
@@ -1511,7 +1545,7 @@ then `awk-check mask`.
             description=tr("""
 Sections @@ref:files@@ to @@ref:records@@. On `admin`, the administrators keep an inventory of the
 addresses, the log of the firewall, the outputs of `df -P` collected on the servers and an export of
-the directory. Write the three programs below in `/root/awk`.
+the directory. Write the three programs below in `/home/admin/awk`.
 """)
             + hint(tr("""
 **Hint 1.** `FNR`, `FILENAME` and the table loaded from a first file are in section @@ref:files@@,
@@ -1550,7 +1584,7 @@ in `df/` run with two limits drawn for the project, two LDIF exports.
             title=tr("drops-by-name.awk: an inventory and a log"),
             hash="c19e7b05d3f2a648",
             description=tr("""
-Command: `awk -f /root/awk/drops-by-name.awk INVENTORY LOG`. `INVENTORY` is in the format of
+Command: `awk -f /home/admin/awk/drops-by-name.awk INVENTORY LOG`. `INVENTORY` is in the format of
 `/srv/inventory/hosts.txt`: lines `address name owner`, comment lines starting with `#`, empty lines.
 `LOG` is in the format of `/var/log/firewall/drops.log`, one dropped packet per line:
 
@@ -1586,7 +1620,7 @@ printed.
 - Count under the **name**, not under the address: a machine with two addresses would give two lines.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `admin`, in `/root/awk/drops-by-name.awk`:
+**Hint 3.** On `admin`, in `/home/admin/awk/drops-by-name.awk`:
 
 ```
 {program}```
@@ -1607,7 +1641,7 @@ fields:
             title=tr("over.awk: the full file systems of several servers"),
             hash="e83a6f2d0c5b1974",
             description=tr("""
-Command: `awk -v limit=N -f /root/awk/over.awk FILE...`. Each `FILE` is the output of `df -P` on one
+Command: `awk -v limit=N -f /home/admin/awk/over.awk FILE...`. Each `FILE` is the output of `df -P` on one
 server, named after it, such as `/srv/inventory/df/web1.txt` for `web1`: a header line, then one file
 system per line (the fifth field is the use, such as `93%`, the sixth the mount point).
 
@@ -1638,7 +1672,7 @@ The files have uses of exactly the limit, of 100 %, and of one digit (compare nu
   `.txt` at the end (the dot is written `\\.`).
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `admin`, in `/root/awk/over.awk`:
+**Hint 3.** On `admin`, in `/home/admin/awk/over.awk`:
 
 ```
 {program}```
@@ -1659,7 +1693,7 @@ alone is a string, and `"9%" >= 80` compares text):
             title=tr("ldif.awk: entries of a directory"),
             hash="5a2c9e7f1b04d836",
             description=tr("""
-Command: `awk -f /root/awk/ldif.awk FILE`, `FILE` an LDIF export such as
+Command: `awk -f /home/admin/awk/ldif.awk FILE`, `FILE` an LDIF export such as
 `/var/backups/ldap/people.ldif`: one entry per block of lines `attribute: value`, the blocks separated by
 one or more empty lines:
 
@@ -1697,7 +1731,7 @@ fields are in section @@ref:records@@; `^` is in section @@ref:regex@@, `substr(
   the end.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `admin`, in `/root/awk/ldif.awk`:
+**Hint 3.** On `admin`, in `/home/admin/awk/ldif.awk`:
 
 ```
 {program}```
@@ -1776,7 +1810,7 @@ log `/var/log/auth.log.1` (`ssh-report-rotated`: no accepted login, no address a
   `Syntax error`: line 1 is not the shebang, and the shell reads the program.
 """).format(log=AUTH_LOG), level=2)
             + hint(tr("""
-**Hint 3.** On `bastion`, in `{report}`:
+**Hint 3.** On `bastion`, in a root shell (`sudo -i`), in `{report}`:
 
 ```
 {program}```
@@ -1791,8 +1825,8 @@ awk-check ssh-report ssh-report-rotated
 """).format(program=sol("ssh-report"), report=REPORT, log=AUTH_LOG), level=3)
             + instructor(tr("""
 **Solution.** The address is the fourth field from the end in both forms of failure, the invalid name the
-sixth; the sorted lines go through `sort` and `close()` puts them before the last two lines. Then
-`chmod +x /usr/local/bin/ssh-report`:
+sixth; the sorted lines go through `sort` and `close()` puts them before the last two lines. In a
+root shell, then `chmod +x /usr/local/bin/ssh-report`:
 
 ```
 {program}```
@@ -1823,7 +1857,7 @@ sixth; the sorted lines go through `sort` and `close()` puts them before the las
             title=tr("Bonus: two programs for gawk"),
             hash="0e7b3d5f9c2a6184",
             description=tr("""
-Section @@ref:gawk@@. Two programs that need gawk, run as `awk -f /root/awk/NAME.awk FILE`.
+Section @@ref:gawk@@. Two programs that need gawk, run as `awk -f /home/admin/awk/NAME.awk FILE`.
 
 1. On `admin`, `assets.awk`: `FILE` is a CSV such as `/srv/inventory/assets.csv`, a header line
    `tag,vendor,model,location,purchased`, then one asset per line; a field that holds a comma is between
@@ -1854,12 +1888,12 @@ function of your own in section @@ref:scripts@@.
 - Hours, minutes and seconds come from the total by divisions and remainders; `%02d` for the last two.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `admin`, in `/root/awk/assets.awk`, then `awk-check assets`:
+**Hint 3.** On `admin`, in `/home/admin/awk/assets.awk`, then `awk-check assets`:
 
 ```
 {assets}```
 
-On `bastion`, in `/root/awk/sessions.awk`, then `awk-check sessions`:
+On `bastion`, in `/home/admin/awk/sessions.awk`, then `awk-check sessions`:
 
 ```
 {sessions}```
@@ -2344,8 +2378,21 @@ gawk 5.3 lit le CSV lui-même avec `--csv` ; Debian 13 a gawk 5.2.1, qui refuse 
     "Organisation of the lab": "Organisation du TP",
     """
 Read the **Informations** tab first: it is the course of this lab, which follows *awk 1*. Open a
-terminal on each machine; you work as **root**. In each part you write **awk programs**, in files of
-`/root/awk` on the machine of the part (the script of part 3 in `/usr/local/bin`):
+terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+Only part 3 needs root here, to write a script in `/usr/local/bin`. Nobody can log in as root here: its
+password is locked. (One of the machines is called `admin` too: the account `admin` exists on the three
+machines.)
+
+In each part you write **awk programs**, in files of `/home/admin/awk` on the machine of the part (the script of
+part 3 in `/usr/local/bin`):
 
 | machine | address | data | programs |
 |---------|---------|------|----------|
@@ -2355,7 +2402,7 @@ terminal on each machine; you work as **root**. In each part you write **awk pro
 
 Each question gives the command line of the program, the exact output it must print and the cases it
 must handle. On each machine, `awk-check` runs your programs on the data of the machine and compares
-what they print with the expected output (in `/root/awk/expected`); `awk-check ini` checks one
+what they print with the expected output (in `/home/admin/awk/expected`); `awk-check ini` checks one
 program.
 
 The evaluation does not use these data: it runs each program on **other files of the same format**,
@@ -2366,9 +2413,22 @@ The values of your session: `mask.awk` hides the values of `{key1}` and `{key2}`
 with the status 1 from **{limit}** failed logins of one address.
 """: """
 Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP, qui fait suite à *awk 1*. Ouvrez un
-terminal sur chaque machine ; vous travaillez en **root**. Dans chaque partie, vous écrivez des
-**programmes awk**, dans des fichiers de `/root/awk` sur la machine de la partie (le script de la partie 3
-dans `/usr/local/bin`) :
+terminal sur chaque machine.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Seule la partie 3 a besoin de root ici, pour écrire un script dans `/usr/local/bin`. Personne ne peut se
+connecter en root ici : son mot de passe est verrouillé. (Une des machines s'appelle aussi `admin` : le
+compte `admin` existe sur les trois machines.)
+
+Dans chaque partie, vous écrivez des **programmes awk**, dans des fichiers de `/home/admin/awk` sur la machine de
+la partie (le script de la partie 3 dans `/usr/local/bin`) :
 
 | machine | adresse | données | programmes |
 |---------|---------|------|----------|
@@ -2378,7 +2438,7 @@ dans `/usr/local/bin`) :
 
 Chaque question donne la ligne de commande du programme, la sortie exacte qu'il doit afficher et les cas
 qu'il doit traiter. Sur chaque machine, `awk-check` lance vos programmes sur les données de la machine et
-compare ce qu'ils affichent avec la sortie attendue (dans `/root/awk/expected`) ; `awk-check ini` vérifie
+compare ce qu'ils affichent avec la sortie attendue (dans `/home/admin/awk/expected`) ; `awk-check ini` vérifie
 un seul programme.
 
 L'évaluation n'utilise pas ces données : elle lance chaque programme sur **d'autres fichiers du même
@@ -2415,11 +2475,11 @@ en dernier, pas dans un fichier.
     """
 Sections @@ref:strings@@ to @@ref:parsing@@ of the Informations tab. On `app`, a shop writes its access
 log, reads an INI configuration and logs what its users do. Write the three programs below in
-`/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
+`/home/admin/awk`; each is run as `awk -f /home/admin/awk/NAME.awk FILE`.
 """: """
 Sections @@ref:strings@@ à @@ref:parsing@@ de l'onglet Informations. Sur `app`, une boutique écrit son
 journal d'accès, lit une configuration INI et journalise ce que font ses utilisateurs. Écrivez les trois
-programmes ci-dessous dans `/root/awk` ; chacun est lancé par `awk -f /root/awk/NOM.awk FICHIER`.
+programmes ci-dessous dans `/home/admin/awk` ; chacun est lancé par `awk -f /home/admin/awk/NOM.awk FICHIER`.
 """,
     """
 **Hint 1.** The functions that cut and change a string are in the table of section @@ref:strings@@,
@@ -2540,14 +2600,14 @@ de la section @@ref:strings@@.
 - Le jour et l'heure ont déjà deux chiffres : recopiez-les tels quels.
 """,
     """
-**Hint 3.** On `app`, in `/root/awk/iso-dates.awk`:
+**Hint 3.** On `app`, in `/home/admin/awk/iso-dates.awk`:
 
 ```
 {program}```
 
 then `awk-check iso-dates`.
 """: """
-**Indice 3.** Sur `app`, dans `/root/awk/iso-dates.awk` :
+**Indice 3.** Sur `app`, dans `/home/admin/awk/iso-dates.awk` :
 
 ```
 {program}```
@@ -2635,14 +2695,14 @@ expressions entre crochets, `^` et `$` sont dans la section @@ref:regex@@.
   ligne de section a son `[` comme premier caractère non blanc : `subject_prefix` en contient un aussi.
 """,
     """
-**Hint 3.** On `app`, in `/root/awk/ini.awk`:
+**Hint 3.** On `app`, in `/home/admin/awk/ini.awk`:
 
 ```
 {program}```
 
 then `awk-check ini`.
 """: """
-**Indice 3.** Sur `app`, dans `/root/awk/ini.awk` :
+**Indice 3.** Sur `app`, dans `/home/admin/awk/ini.awk` :
 
 ```
 {program}```
@@ -2730,14 +2790,14 @@ et la raison pour laquelle une correspondance prend autant de texte que possible
   dernier.
 """,
     """
-**Hint 3.** On `app`, in `/root/awk/mask.awk`:
+**Hint 3.** On `app`, in `/home/admin/awk/mask.awk`:
 
 ```
 {program}```
 
 then `awk-check mask`.
 """: """
-**Indice 3.** Sur `app`, dans `/root/awk/mask.awk` :
+**Indice 3.** Sur `app`, dans `/home/admin/awk/mask.awk` :
 
 ```
 {program}```
@@ -2761,11 +2821,11 @@ puis `awk-check mask`.
     """
 Sections @@ref:files@@ to @@ref:records@@. On `admin`, the administrators keep an inventory of the
 addresses, the log of the firewall, the outputs of `df -P` collected on the servers and an export of
-the directory. Write the three programs below in `/root/awk`.
+the directory. Write the three programs below in `/home/admin/awk`.
 """: """
 Sections @@ref:files@@ à @@ref:records@@. Sur `admin`, les administrateurs tiennent un inventaire des
 adresses, le journal du pare-feu, les sorties de `df -P` collectées sur les serveurs et un export de
-l'annuaire. Écrivez les trois programmes ci-dessous dans `/root/awk`.
+l'annuaire. Écrivez les trois programmes ci-dessous dans `/home/admin/awk`.
 """,
     """
 **Hint 1.** `FNR`, `FILENAME` and the table loaded from a first file are in section @@ref:files@@,
@@ -2827,7 +2887,7 @@ fichiers `df` dans `df/` traités avec deux seuils tirés pour le projet, deux e
 """,
     "drops-by-name.awk: an inventory and a log": "drops-by-name.awk : un inventaire et un journal",
     """
-Command: `awk -f /root/awk/drops-by-name.awk INVENTORY LOG`. `INVENTORY` is in the format of
+Command: `awk -f /home/admin/awk/drops-by-name.awk INVENTORY LOG`. `INVENTORY` is in the format of
 `/srv/inventory/hosts.txt`: lines `address name owner`, comment lines starting with `#`, empty lines.
 `LOG` is in the format of `/var/log/firewall/drops.log`, one dropped packet per line:
 
@@ -2848,7 +2908,7 @@ web1 12
 in the inventory: its drops are counted together. An address of the inventory that dropped nothing is not
 printed.
 """: """
-Commande : `awk -f /root/awk/drops-by-name.awk INVENTAIRE JOURNAL`. `INVENTAIRE` est au format de
+Commande : `awk -f /home/admin/awk/drops-by-name.awk INVENTAIRE JOURNAL`. `INVENTAIRE` est au format de
 `/srv/inventory/hosts.txt` : des lignes `adresse nom propriétaire`, des lignes de commentaire commençant par
 `#`, des lignes vides. `JOURNAL` est au format de `/var/log/firewall/drops.log`, un paquet jeté par ligne :
 
@@ -2897,14 +2957,14 @@ paquet n'a été jeté n'est pas affichée.
 - Comptez sous le **nom**, pas sous l'adresse : une machine qui a deux adresses donnerait deux lignes.
 """,
     """
-**Hint 3.** On `admin`, in `/root/awk/drops-by-name.awk`:
+**Hint 3.** On `admin`, in `/home/admin/awk/drops-by-name.awk`:
 
 ```
 {program}```
 
 then `awk-check drops-by-name`.
 """: """
-**Indice 3.** Sur `admin`, dans `/root/awk/drops-by-name.awk` :
+**Indice 3.** Sur `admin`, dans `/home/admin/awk/drops-by-name.awk` :
 
 ```
 {program}```
@@ -2927,7 +2987,7 @@ champs :
     "drops-by-name.awk: drops per machine, two files": "drops-by-name.awk : paquets jetés par machine, deux fichiers",
     "over.awk: the full file systems of several servers": "over.awk : les systèmes de fichiers pleins de plusieurs serveurs",
     """
-Command: `awk -v limit=N -f /root/awk/over.awk FILE...`. Each `FILE` is the output of `df -P` on one
+Command: `awk -v limit=N -f /home/admin/awk/over.awk FILE...`. Each `FILE` is the output of `df -P` on one
 server, named after it, such as `/srv/inventory/df/web1.txt` for `web1`: a header line, then one file
 system per line (the fifth field is the use, such as `93%`, the sixth the mount point).
 
@@ -2942,7 +3002,7 @@ The evaluation gives the files with a directory (`df/web1.txt`), and runs the pr
 The files have uses of exactly the limit, of 100 %, and of one digit (compare numbers, not strings).
 `awk-check` runs it with `-v limit=80` on `/srv/inventory/df/*.txt`.
 """: """
-Commande : `awk -v limit=N -f /root/awk/over.awk FICHIER...`. Chaque `FICHIER` est la sortie de `df -P`
+Commande : `awk -v limit=N -f /home/admin/awk/over.awk FICHIER...`. Chaque `FICHIER` est la sortie de `df -P`
 sur un serveur, et porte son nom, comme `/srv/inventory/df/web1.txt` pour `web1` : une ligne d'en-tête,
 puis un système de fichiers par ligne (le cinquième champ est le taux d'occupation, comme `93%`, le sixième
 le point de montage).
@@ -2989,14 +3049,14 @@ section @@ref:params@@.
   pour `.txt` à la fin (le point s'écrit `\\.`).
 """,
     """
-**Hint 3.** On `admin`, in `/root/awk/over.awk`:
+**Hint 3.** On `admin`, in `/home/admin/awk/over.awk`:
 
 ```
 {program}```
 
 then `awk-check over`.
 """: """
-**Indice 3.** Sur `admin`, dans `/root/awk/over.awk` :
+**Indice 3.** Sur `admin`, dans `/home/admin/awk/over.awk` :
 
 ```
 {program}```
@@ -3019,7 +3079,7 @@ nombre (`93%` seul est une chaîne, et `"9%" >= 80` compare du texte) :
     "over.awk: a parameter and several files": "over.awk : un paramètre et plusieurs fichiers",
     "ldif.awk: entries of a directory": "ldif.awk : les entrées d'un annuaire",
     """
-Command: `awk -f /root/awk/ldif.awk FILE`, `FILE` an LDIF export such as
+Command: `awk -f /home/admin/awk/ldif.awk FILE`, `FILE` an LDIF export such as
 `/var/backups/ldap/people.ldif`: one entry per block of lines `attribute: value`, the blocks separated by
 one or more empty lines:
 
@@ -3039,7 +3099,7 @@ The attributes come in any order, `uidNumber` may come before `uid`, some entrie
 are not accounts (groups with `memberUid` lines, contacts without `posixAccount`), and some blocks start
 with a comment line.
 """: """
-Commande : `awk -f /root/awk/ldif.awk FICHIER`, où `FICHIER` est un export LDIF comme
+Commande : `awk -f /home/admin/awk/ldif.awk FICHIER`, où `FICHIER` est un export LDIF comme
 `/var/backups/ldap/people.ldif` : une entrée par bloc de lignes `attribut: valeur`, les blocs étant séparés
 par une ou plusieurs lignes vides :
 
@@ -3092,14 +3152,14 @@ sont dans la section @@ref:records@@ ; `^` est dans la section @@ref:regex@@, `s
   testez-la à la fin.
 """,
     """
-**Hint 3.** On `admin`, in `/root/awk/ldif.awk`:
+**Hint 3.** On `admin`, in `/home/admin/awk/ldif.awk`:
 
 ```
 {program}```
 
 then `awk-check ldif`.
 """: """
-**Indice 3.** Sur `admin`, dans `/root/awk/ldif.awk` :
+**Indice 3.** Sur `admin`, dans `/home/admin/awk/ldif.awk` :
 
 ```
 {program}```
@@ -3229,7 +3289,7 @@ terminal aussi, sur `/var/log/auth.log` (`ssh-report`) et sur l'ancien journal `
   `Syntax error` : la ligne 1 n'est pas le shebang, et c'est le shell qui lit le programme.
 """,
     """
-**Hint 3.** On `bastion`, in `{report}`:
+**Hint 3.** On `bastion`, in a root shell (`sudo -i`), in `{report}`:
 
 ```
 {program}```
@@ -3242,7 +3302,7 @@ ssh-report {log}; echo $?
 awk-check ssh-report ssh-report-rotated
 ```
 """: """
-**Indice 3.** Sur `bastion`, dans `{report}` :
+**Indice 3.** Sur `bastion`, dans un shell root (`sudo -i`), dans `{report}` :
 
 ```
 {program}```
@@ -3257,15 +3317,15 @@ awk-check ssh-report ssh-report-rotated
 """,
     """
 **Solution.** The address is the fourth field from the end in both forms of failure, the invalid name the
-sixth; the sorted lines go through `sort` and `close()` puts them before the last two lines. Then
-`chmod +x /usr/local/bin/ssh-report`:
+sixth; the sorted lines go through `sort` and `close()` puts them before the last two lines. In a
+root shell, then `chmod +x /usr/local/bin/ssh-report`:
 
 ```
 {program}```
 """: """
 **Solution.** L'adresse est le quatrième champ en partant de la fin dans les deux formes d'échec, le nom
 invalide le sixième ; les lignes triées passent par `sort`, et `close()` les place avant les deux dernières
-lignes. Puis `chmod +x /usr/local/bin/ssh-report` :
+lignes. Dans un shell root, puis `chmod +x /usr/local/bin/ssh-report` :
 
 ```
 {program}```
@@ -3276,7 +3336,7 @@ lignes. Puis `chmod +x /usr/local/bin/ssh-report` :
     "Bonus - gawk extensions": "Bonus - Extensions de gawk",
     "Bonus: two programs for gawk": "Bonus : deux programmes pour gawk",
     """
-Section @@ref:gawk@@. Two programs that need gawk, run as `awk -f /root/awk/NAME.awk FILE`.
+Section @@ref:gawk@@. Two programs that need gawk, run as `awk -f /home/admin/awk/NAME.awk FILE`.
 
 1. On `admin`, `assets.awk`: `FILE` is a CSV such as `/srv/inventory/assets.csv`, a header line
    `tag,vendor,model,location,purchased`, then one asset per line; a field that holds a comma is between
@@ -3289,7 +3349,7 @@ Section @@ref:gawk@@. Two programs that need gawk, run as `awk -f /root/awk/NAME
    still open at the end of the file does not count, nor a `disconnect` without its `connect` in the file;
    a user without a closed session is not printed.
 """: """
-Section @@ref:gawk@@. Deux programmes qui ont besoin de gawk, lancés par `awk -f /root/awk/NOM.awk FICHIER`.
+Section @@ref:gawk@@. Deux programmes qui ont besoin de gawk, lancés par `awk -f /home/admin/awk/NOM.awk FICHIER`.
 
 1. Sur `admin`, `assets.awk` : `FICHIER` est un CSV comme `/srv/inventory/assets.csv`, avec une ligne
    d'en-tête `tag,vendor,model,location,purchased`, puis un équipement par ligne ; un champ qui contient une
@@ -3338,22 +3398,22 @@ function of your own in section @@ref:scripts@@.
   pour les deux dernières.
 """,
     """
-**Hint 3.** On `admin`, in `/root/awk/assets.awk`, then `awk-check assets`:
+**Hint 3.** On `admin`, in `/home/admin/awk/assets.awk`, then `awk-check assets`:
 
 ```
 {assets}```
 
-On `bastion`, in `/root/awk/sessions.awk`, then `awk-check sessions`:
+On `bastion`, in `/home/admin/awk/sessions.awk`, then `awk-check sessions`:
 
 ```
 {sessions}```
 """: """
-**Indice 3.** Sur `admin`, dans `/root/awk/assets.awk`, puis `awk-check assets` :
+**Indice 3.** Sur `admin`, dans `/home/admin/awk/assets.awk`, puis `awk-check assets` :
 
 ```
 {assets}```
 
-Sur `bastion`, dans `/root/awk/sessions.awk`, puis `awk-check sessions` :
+Sur `bastion`, dans `/home/admin/awk/sessions.awk`, puis `awk-check sessions` :
 
 ```
 {sessions}```

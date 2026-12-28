@@ -36,6 +36,8 @@ from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry
 from state_helpers import WAIT_FOR_SYSTEMD_CMD
 from sysadmin import (
+    LOGIN_SHELL,
+    lock_root_password,
     marked_cmd,
     norm,
     parse_marked,
@@ -272,10 +274,10 @@ class Data(Data0):
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "proc": {**SYSTEMD_MACHINE, "color": "lightyellow"},
-        "web": {**SYSTEMD_MACHINE, "color": "lightblue"},
-        "app": {**SYSTEMD_MACHINE, "color": "lightgreen"},
-        "legacy": {**SYSTEMD_MACHINE, "color": "pink"},
+        "proc": {**SYSTEMD_MACHINE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "web": {**SYSTEMD_MACHINE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "app": {**SYSTEMD_MACHINE, "shell": LOGIN_SHELL, "color": "lightgreen"},
+        "legacy": {**SYSTEMD_MACHINE, "shell": LOGIN_SHELL, "color": "pink"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"proc": 0, "web": 0, "app": 0, "legacy": 0}}
@@ -305,7 +307,7 @@ services descend from it, and it adopts the orphans.
 | `pgrep -a name`, `pidof -x name` | the PIDs of the processes of a name (`pidof` finds a script only with `-x`) |
 | `pstree -p` | the tree of processes with their PIDs |
 | `top`, `htop` | live view (in `top`: `P` sort by CPU, `M` memory, `k` kill, `r` renice, `q` quit) |
-| `ss -ltnp` | the listening TCP sockets and the process of each (`-u` for UDP) |
+| `ss -ltnp` | the listening TCP sockets (`-u` for UDP); as root, the process of each one too |
 | `lsof -p 1234`, `lsof -i :80` | the files and sockets of a process, the process using a port |
 
 Everything the kernel knows about a process is in **`/proc/PID/`**: `cmdline` (the arguments,
@@ -420,7 +422,7 @@ WantedBy=multi-user.target
 saved as `/etc/systemd/system/myapp.service`, then `systemctl daemon-reload`, `systemctl enable --now
 myapp`, `systemctl status myapp`. `systemd-analyze verify /etc/systemd/system/myapp.service` checks a
 file. The standard output and errors of the service go to the **journal**: `journalctl -u myapp` (`-f`
-to follow, `-e` the end, `-b` since the boot).
+to follow, `-e` the end, `-b` since the boot). Read it as root: an ordinary user sees only their own messages.
 
 `Restart=on-failure` restarts after an exit with an error code or a fatal signal (`kill -9`), not
 after a clean `systemctl stop`; `systemctl show -p NRestarts` counts the restarts.
@@ -512,6 +514,7 @@ shows those that do not exist; `strace -p PID` follows a running process.
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             # privileged: /proc/sys is writable as it is
             self.cmd(m, "sysctl -w net.ipv4.ip_forward=0 >/dev/null")
             self.file(m, "/etc/hosts", "127.0.0.1\tlocalhost\n"
@@ -703,8 +706,20 @@ class Grade(Grade0):
             hash="6469c7491a7d761b",
             description=tr("""
 Read the **Informations** tab first: it is the course of this lab (processes, signals, priorities,
-systemd, unit files, drop-ins, troubleshooting). Open a terminal on each machine; you work as **root**.
-Every machine runs a real systemd.
+systemd, unit files, drop-ins, troubleshooting). Open a terminal on each machine. Every machine runs a real
+systemd.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. `admin` may read the state of the services and the list of the processes; acting on the processes of
+others or on a service needs root. The hints say when a root shell is needed. Nobody can log in as root
+here: its password is locked.
 
 | machine | address | parts | theme |
 |---------|---------|-------|-------|
@@ -762,6 +777,8 @@ is in the table of section @@ref:processes@@; the environment of a process is in
             + hint(tr("""
 **Hint 2.**
 
+- `ss -ltnp` shows the port without its program, or `/proc/PID/environ` answers `Permission denied`: these
+  processes belong to other users, only root may look into them.
 - Go from one number to the next: `ss -ltnp` gives a port, a name and a PID, `ps` gives the user of
   that PID.
 - `ps aux` does not show the parent. In `ps -ef`, the third column is the PPID: look for the process
@@ -773,8 +790,8 @@ is in the table of section @@ref:processes@@; the environment of a process is in
   new lines.
 """).format(child=d.child), level=2)
             + hint(tr("""
-**Hint 3.** On `proc`, one line per question; the first one shows the name of the program and its
-PID:
+**Hint 3.** On `proc`, in a root shell (`sudo -i`), one line per question; the first one shows the name of the
+program and its PID:
 
 ```
 ss -ltnp | grep {port}
@@ -786,7 +803,7 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
 then `ps -o user,pid,comm -p PID`, with the PID that `ss` shows after `pid=`.
 """).format(port=d.listener_port, child=d.child, cmdline=d.cmdline_agent, env=d.env_agent), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 ss -ltnp | grep {port}
@@ -865,7 +882,7 @@ the table of section @@ref:signals@@; `renice` is in the example of section @@re
 - `cat {status}` must show the new level with the PID that `pgrep {confd}` gives.
 """).format(rogue=d.rogue, renice=RENICE, confd=CONFD, status=CONFD_STATUS), level=2)
             + hint(tr("""
-**Hint 3.** On `proc`:
+**Hint 3.** On `proc`, in a root shell (`sudo -i`):
 
 ```
 kill -9 $(pgrep -x {rogue})
@@ -878,7 +895,7 @@ A second later, `cat {status}` shows the new level.
 """).format(rogue=d.rogue, renice=RENICE, nice=d.nice_value, level=d.confd_level, conf=CONFD_CONF,
                   confd=CONFD, status=CONFD_STATUS), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 pgrep -a {rogue}; kill $(pgrep -x {rogue})      # ignored
@@ -942,7 +959,7 @@ below it explains the difference between "enabled" and "active", and what `mask`
 - In the answer of `curl -I`, the line `Server:` names the server that replies.
 """).format(telemetry=TELEMETRY), level=2)
             + hint(tr("""
-**Hint 3.** On `web`:
+**Hint 3.** On `web`, in a root shell (`sudo -i`):
 
 ```
 systemctl disable --now apache2
@@ -953,7 +970,7 @@ systemctl status ssh
 ```
 """).format(telemetry=TELEMETRY), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 systemctl disable --now apache2
@@ -1038,7 +1055,7 @@ commands to run after you have written yours. The usual causes of a failure are 
   later the service must be `active (running)` with another PID, not `failed (Result: signal)`.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `app`, in `{unit}`:
+**Hint 3.** On `app`, in a root shell (`sudo -i`), in `{unit}`:
 
 ```
 {content}```
@@ -1052,7 +1069,7 @@ systemctl restart inventory
 ```
 """).format(unit=INVENTORY_UNIT, content=inventory_unit(d)), level=3)
             + instructor(tr("""
-**Solution.** `{unit}`:
+**Solution.** In a root shell (`sudo -i`), `{unit}`:
 
 ```
 {content}```
@@ -1122,8 +1139,8 @@ section @@ref:unit@@.
   Repaired, it stays `active (running)`, and the number in `{heartbeat}` grows every 5 seconds.
 """).format(heartbeat=HEARTBEAT), level=2)
             + hint(tr("""
-**Hint 3.** On `legacy`, `systemctl edit report`: write in the empty lines where the cursor is,
-above the comment `### Edits below this comment will be discarded`:
+**Hint 3.** On `legacy`, in a root shell (`sudo -i`), `systemctl edit report`: write in the empty lines where
+the cursor is, above the comment `### Edits below this comment will be discarded`:
 
 ```
 {dropin}```
@@ -1133,7 +1150,7 @@ then `systemctl restart report`.
             + instructor(tr("""
 **Solution.** Two faults: `ExecStart` names `{wrong}` (status `203/EXEC`), and once that is fixed the
 program stops because `/var/lib/report` does not exist. The clean fix is a drop-in
-(`systemctl edit report`), which also gives the bonus:
+(`systemctl edit report`, in a root shell), which also gives the bonus:
 
 ```
 {dropin}```
@@ -1184,12 +1201,12 @@ the last paragraph of section @@ref:unit@@, with the one that gives it its own `
   that `curl` still gets an answer.
 """).format(vendor=REPORT_UNIT, wrong=REPORT_WRONG_BIN), level=2)
             + hint(tr("""
-**Hint 3.** On `legacy`, the whole repair is in the drop-in (`systemctl edit report`):
+**Hint 3.** On `legacy`, in a root shell (`sudo -i`), the whole repair is in the drop-in (`systemctl edit report`):
 
 ```
 {dropin}```
 
-then `systemctl restart report`. On `app`, in the section `[Service]` of `{unit}`:
+then `systemctl restart report`. On `app`, in a root shell too, in the section `[Service]` of `{unit}`:
 
 ```
 NoNewPrivileges=yes
@@ -1200,7 +1217,7 @@ PrivateTmp=yes
 then `systemctl daemon-reload` and `systemctl restart inventory`.
 """).format(dropin=REPORT_DROPIN, unit=INVENTORY_UNIT), level=3)
             + instructor(tr("""
-**Solution.** The drop-in shown in the solution of part 5; a student who edited the vendor unit
+**Solution.** In root shells: the drop-in shown in the solution of part 5; a student who edited the vendor unit
 puts its original lines back (with a real package: `apt install --reinstall`); `systemctl edit --full report` (a whole copy in
 `/etc/systemd/system`) is accepted too. For `app`, add to
 `[Service]`: `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`, then `daemon-reload` and
@@ -1244,7 +1261,7 @@ services descend from it, and it adopts the orphans.
 | `pgrep -a name`, `pidof -x name` | the PIDs of the processes of a name (`pidof` finds a script only with `-x`) |
 | `pstree -p` | the tree of processes with their PIDs |
 | `top`, `htop` | live view (in `top`: `P` sort by CPU, `M` memory, `k` kill, `r` renice, `q` quit) |
-| `ss -ltnp` | the listening TCP sockets and the process of each (`-u` for UDP) |
+| `ss -ltnp` | the listening TCP sockets (`-u` for UDP); as root, the process of each one too |
 | `lsof -p 1234`, `lsof -i :80` | the files and sockets of a process, the process using a port |
 
 Everything the kernel knows about a process is in **`/proc/PID/`**: `cmdline` (the arguments,
@@ -1269,7 +1286,7 @@ les orphelins.
 | `pgrep -a nom`, `pidof -x nom` | les PID des processus d'un nom (`pidof` ne trouve un script qu'avec `-x`) |
 | `pstree -p` | l'arbre des processus avec leurs PID |
 | `top`, `htop` | vue en direct (dans `top` : `P` tri par CPU, `M` par mémoire, `k` tuer, `r` renice, `q` quitter) |
-| `ss -ltnp` | les sockets TCP en écoute et le processus de chacune (`-u` pour UDP) |
+| `ss -ltnp` | les sockets TCP en écoute (`-u` pour UDP) ; en root, le processus de chacune aussi |
 | `lsof -p 1234`, `lsof -i :80` | les fichiers et les sockets d'un processus, le processus qui utilise un port |
 
 Tout ce que le noyau sait d'un processus est dans **`/proc/PID/`** : `cmdline` (les arguments, séparés par
@@ -1448,7 +1465,7 @@ WantedBy=multi-user.target
 saved as `/etc/systemd/system/myapp.service`, then `systemctl daemon-reload`, `systemctl enable --now
 myapp`, `systemctl status myapp`. `systemd-analyze verify /etc/systemd/system/myapp.service` checks a
 file. The standard output and errors of the service go to the **journal**: `journalctl -u myapp` (`-f`
-to follow, `-e` the end, `-b` since the boot).
+to follow, `-e` the end, `-b` since the boot). Read it as root: an ordinary user sees only their own messages.
 
 `Restart=on-failure` restarts after an exit with an error code or a fatal signal (`kill -9`), not
 after a clean `systemctl stop`; `systemctl show -p NRestarts` counts the restarts.
@@ -1493,7 +1510,8 @@ WantedBy=multi-user.target
 enregistrée dans `/etc/systemd/system/myapp.service`, puis `systemctl daemon-reload`, `systemctl enable
 --now myapp`, `systemctl status myapp`. `systemd-analyze verify /etc/systemd/system/myapp.service` vérifie
 un fichier. La sortie standard et les erreurs du service vont dans le **journal** : `journalctl -u myapp`
-(`-f` pour suivre, `-e` la fin, `-b` depuis le démarrage).
+(`-f` pour suivre, `-e` la fin, `-b` depuis le démarrage). Lisez-le en root : un utilisateur ordinaire n'y voit
+que ses propres messages.
 
 `Restart=on-failure` relance après une sortie avec un code d'erreur ou un signal fatal (`kill -9`), pas
 après un `systemctl stop` propre ; `systemctl show -p NRestarts` compte les redémarrages.
@@ -1645,8 +1663,20 @@ donne un score d'exposition, de 0 (le plus sûr) à 10.
     "Organisation of the lab": "Organisation du TP",
     """
 Read the **Informations** tab first: it is the course of this lab (processes, signals, priorities,
-systemd, unit files, drop-ins, troubleshooting). Open a terminal on each machine; you work as **root**.
-Every machine runs a real systemd.
+systemd, unit files, drop-ins, troubleshooting). Open a terminal on each machine. Every machine runs a real
+systemd.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. `admin` may read the state of the services and the list of the processes; acting on the processes of
+others or on a service needs root. The hints say when a root shell is needed. Nobody can log in as root
+here: its password is locked.
 
 | machine | address | parts | theme |
 |---------|---------|-------|-------|
@@ -1664,8 +1694,21 @@ again: do not be surprised to see a restart in `systemctl status inventory`. If 
 evaluation starts the service again after its check. Use the evaluation button to see your progress.
 """: """
 Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP (processus, signaux, priorités, systemd,
-fichiers d'unité, drop-ins, dépannage). Ouvrez un terminal sur chaque machine ; vous travaillez en
-**root**. Chaque machine exécute un vrai systemd.
+fichiers d'unité, drop-ins, dépannage). Ouvrez un terminal sur chaque machine. Chaque machine exécute
+un vrai systemd.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Dans `sudo commande > fichier`, c'est votre propre shell qui ouvre le fichier, sans les droits de root :
+utilisez un shell root pour cela. `admin` peut lire l'état des services et la liste des processus ; agir sur
+les processus des autres ou sur un service demande les droits de root. Les indices disent quand un shell
+root est nécessaire. Personne ne peut se connecter en root ici : son mot de passe est verrouillé.
 
 | machine | adresse | parties | thème |
 |---------|---------|-------|-------|
@@ -1737,6 +1780,8 @@ paragraphe sur `/proc/PID/`, juste après.
     """
 **Hint 2.**
 
+- `ss -ltnp` shows the port without its program, or `/proc/PID/environ` answers `Permission denied`: these
+  processes belong to other users, only root may look into them.
 - Go from one number to the next: `ss -ltnp` gives a port, a name and a PID, `ps` gives the user of
   that PID.
 - `ps aux` does not show the parent. In `ps -ef`, the third column is the PPID: look for the process
@@ -1749,6 +1794,8 @@ paragraphe sur `/proc/PID/`, juste après.
 """: """
 **Indice 2.**
 
+- `ss -ltnp` montre le port sans son programme, ou `/proc/PID/environ` répond `Permission denied` : ces processus
+  appartiennent à d'autres utilisateurs, seul root peut les examiner.
 - Passez d'un numéro au suivant : `ss -ltnp` donne un port, un nom et un PID, `ps` donne
   l'utilisateur de ce PID.
 - `ps aux` ne montre pas le parent. Dans `ps -ef`, la troisième colonne est le PPID : cherchez le
@@ -1759,8 +1806,8 @@ paragraphe sur `/proc/PID/`, juste après.
   des retours à la ligne.
 """,
     """
-**Hint 3.** On `proc`, one line per question; the first one shows the name of the program and its
-PID:
+**Hint 3.** On `proc`, in a root shell (`sudo -i`), one line per question; the first one shows the name of the
+program and its PID:
 
 ```
 ss -ltnp | grep {port}
@@ -1771,8 +1818,8 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
 
 then `ps -o user,pid,comm -p PID`, with the PID that `ss` shows after `pid=`.
 """: """
-**Indice 3.** Sur `proc`, une ligne par question ; la première montre le nom du programme et son
-PID :
+**Indice 3.** Sur `proc`, dans un shell root (`sudo -i`), une ligne par question ; la première montre le nom
+du programme et son PID :
 
 ```
 ss -ltnp | grep {port}
@@ -1784,7 +1831,7 @@ tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
 puis `ps -o user,pid,comm -p PID`, avec le PID que `ss` montre après `pid=`.
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 ss -ltnp | grep {port}
@@ -1794,7 +1841,7 @@ ps -ef | grep {cmdline}
 tr '\\0' '\\n' < /proc/$(pgrep -x {env})/environ
 ```
 """: """
-**Solution.** Sur `proc` :
+**Solution.** Sur `proc`, dans un shell root (`sudo -i`) :
 
 ```
 ss -ltnp | grep {port}
@@ -1901,7 +1948,7 @@ section @@ref:priority@@.
 - `cat {status}` doit montrer le nouveau niveau avec le PID que donne `pgrep {confd}`.
 """,
     """
-**Hint 3.** On `proc`:
+**Hint 3.** On `proc`, in a root shell (`sudo -i`):
 
 ```
 kill -9 $(pgrep -x {rogue})
@@ -1912,7 +1959,7 @@ kill -HUP $(pgrep -x {confd})
 
 A second later, `cat {status}` shows the new level.
 """: """
-**Indice 3.** Sur `proc` :
+**Indice 3.** Sur `proc`, dans un shell root (`sudo -i`) :
 
 ```
 kill -9 $(pgrep -x {rogue})
@@ -1924,7 +1971,7 @@ kill -HUP $(pgrep -x {confd})
 Une seconde plus tard, `cat {status}` montre le nouveau niveau.
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 pgrep -a {rogue}; kill $(pgrep -x {rogue})      # ignored
@@ -1935,7 +1982,7 @@ kill -HUP $(pgrep -x {confd})
 cat {status}                                     # a moment later: the new level, the same PID
 ```
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 pgrep -a {rogue}; kill $(pgrep -x {rogue})      # ignoré
@@ -2005,7 +2052,7 @@ paragraphe qui le suit explique la différence entre « activé au démarrage »
 - Dans la réponse de `curl -I`, la ligne `Server:` nomme le serveur qui répond.
 """,
     """
-**Hint 3.** On `web`:
+**Hint 3.** On `web`, in a root shell (`sudo -i`):
 
 ```
 systemctl disable --now apache2
@@ -2015,7 +2062,7 @@ systemctl --failed
 systemctl status ssh
 ```
 """: """
-**Indice 3.** Sur `web` :
+**Indice 3.** Sur `web`, dans un shell root (`sudo -i`) :
 
 ```
 systemctl disable --now apache2
@@ -2026,7 +2073,7 @@ systemctl status ssh
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 systemctl disable --now apache2
@@ -2036,7 +2083,7 @@ systemctl --failed
 systemctl status ssh          # the line Loaded: (or systemctl cat ssh)
 ```
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 systemctl disable --now apache2
@@ -2146,7 +2193,7 @@ dans la section @@ref:debug@@.
   `failed (Result: signal)`.
 """,
     """
-**Hint 3.** On `app`, in `{unit}`:
+**Hint 3.** On `app`, in a root shell (`sudo -i`), in `{unit}`:
 
 ```
 {content}```
@@ -2159,7 +2206,7 @@ systemctl enable inventory
 systemctl restart inventory
 ```
 """: """
-**Indice 3.** Sur `app`, dans `{unit}` :
+**Indice 3.** Sur `app`, dans un shell root (`sudo -i`), dans `{unit}` :
 
 ```
 {content}```
@@ -2173,14 +2220,14 @@ systemctl restart inventory
 ```
 """,
     """
-**Solution.** `{unit}`:
+**Solution.** In a root shell (`sudo -i`), `{unit}`:
 
 ```
 {content}```
 
 then `systemctl daemon-reload`, `systemctl enable --now inventory`, `journalctl -u inventory`.
 """: """
-**Solution.** `{unit}` :
+**Solution.** Dans un shell root (`sudo -i`), `{unit}` :
 
 ```
 {content}```
@@ -2259,16 +2306,16 @@ section @@ref:unit@@.
   Réparé, il reste `active (running)`, et le nombre de `{heartbeat}` augmente toutes les 5 secondes.
 """,
     """
-**Hint 3.** On `legacy`, `systemctl edit report`: write in the empty lines where the cursor is,
-above the comment `### Edits below this comment will be discarded`:
+**Hint 3.** On `legacy`, in a root shell (`sudo -i`), `systemctl edit report`: write in the empty lines where
+the cursor is, above the comment `### Edits below this comment will be discarded`:
 
 ```
 {dropin}```
 
 then `systemctl restart report`.
 """: """
-**Indice 3.** Sur `legacy`, `systemctl edit report` : écrivez dans les lignes vides où se trouve le
-curseur, au-dessus du commentaire `### Edits below this comment will be discarded` :
+**Indice 3.** Sur `legacy`, dans un shell root (`sudo -i`), `systemctl edit report` : écrivez dans les lignes
+vides où se trouve le curseur, au-dessus du commentaire `### Edits below this comment will be discarded` :
 
 ```
 {dropin}```
@@ -2278,7 +2325,7 @@ puis `systemctl restart report`.
     """
 **Solution.** Two faults: `ExecStart` names `{wrong}` (status `203/EXEC`), and once that is fixed the
 program stops because `/var/lib/report` does not exist. The clean fix is a drop-in
-(`systemctl edit report`), which also gives the bonus:
+(`systemctl edit report`, in a root shell), which also gives the bonus:
 
 ```
 {dropin}```
@@ -2288,7 +2335,7 @@ vendor unit and running `mkdir /var/lib/report` repairs it too (part 5 only).
 """: """
 **Solution.** Deux pannes : `ExecStart` nomme `{wrong}` (statut `203/EXEC`), et une fois cela corrigé le
 programme s'arrête parce que `/var/lib/report` n'existe pas. La correction propre est un drop-in
-(`systemctl edit report`), qui donne aussi le bonus :
+(`systemctl edit report`, dans un shell root), qui donne aussi le bonus :
 
 ```
 {dropin}```
@@ -2345,12 +2392,12 @@ sont dans le dernier paragraphe de la section @@ref:unit@@, avec celle qui lui d
   obtient toujours une réponse.
 """,
     """
-**Hint 3.** On `legacy`, the whole repair is in the drop-in (`systemctl edit report`):
+**Hint 3.** On `legacy`, in a root shell (`sudo -i`), the whole repair is in the drop-in (`systemctl edit report`):
 
 ```
 {dropin}```
 
-then `systemctl restart report`. On `app`, in the section `[Service]` of `{unit}`:
+then `systemctl restart report`. On `app`, in a root shell too, in the section `[Service]` of `{unit}`:
 
 ```
 NoNewPrivileges=yes
@@ -2360,12 +2407,13 @@ PrivateTmp=yes
 
 then `systemctl daemon-reload` and `systemctl restart inventory`.
 """: """
-**Indice 3.** Sur `legacy`, toute la réparation est dans le drop-in (`systemctl edit report`) :
+**Indice 3.** Sur `legacy`, dans un shell root (`sudo -i`), toute la réparation est dans le drop-in
+(`systemctl edit report`) :
 
 ```
 {dropin}```
 
-puis `systemctl restart report`. Sur `app`, dans la section `[Service]` de `{unit}` :
+puis `systemctl restart report`. Sur `app`, dans un shell root aussi, dans la section `[Service]` de `{unit}` :
 
 ```
 NoNewPrivileges=yes
@@ -2376,14 +2424,14 @@ PrivateTmp=yes
 puis `systemctl daemon-reload` et `systemctl restart inventory`.
 """,
     """
-**Solution.** The drop-in shown in the solution of part 5; a student who edited the vendor unit
+**Solution.** In root shells: the drop-in shown in the solution of part 5; a student who edited the vendor unit
 puts its original lines back (with a real package: `apt install --reinstall`); `systemctl edit --full report` (a whole copy in
 `/etc/systemd/system`) is accepted too. For `app`, add to
 `[Service]`: `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`, then `daemon-reload` and
 `restart`.
 """: """
-**Solution.** Le drop-in montré dans la solution de la partie 5 ; un étudiant qui a modifié l'unité de
-l'éditeur remet ses lignes d'origine (avec un vrai paquet : `apt install --reinstall`) ;
+**Solution.** Dans des shells root : le drop-in montré dans la solution de la partie 5 ; un étudiant qui a
+modifié l'unité de l'éditeur remet ses lignes d'origine (avec un vrai paquet : `apt install --reinstall`) ;
 `systemctl edit --full report` (une copie entière dans `/etc/systemd/system`) est accepté aussi. Pour
 `app`, ajoutez à `[Service]` : `NoNewPrivileges=yes`, `ProtectSystem=strict`, `PrivateTmp=yes`, puis
 `daemon-reload` et `restart`.

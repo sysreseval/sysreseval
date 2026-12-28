@@ -54,7 +54,7 @@ from debpkg import (
 )
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
-from sysadmin import install_tree, marked_cmd, norm, parse_marked, same
+from sysadmin import LOGIN_SHELL, install_tree, lock_root_password, marked_cmd, norm, parse_marked, same
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -263,12 +263,12 @@ def configure_repo_cmd() -> str:
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "query": {"image": IMAGE, "color": "lightyellow"},
-        "localdeb": {"image": IMAGE, "color": "lightyellow"},
-        "mirror": {"image": IMAGE, "color": "lightgrey"},
-        "client": {"image": IMAGE, "color": "lightblue"},
-        "upgrade": {"image": IMAGE, "color": "lightblue"},
-        "cleanup": {"image": IMAGE, "color": "lightgreen"},
+        "query": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "localdeb": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "mirror": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgrey"},
+        "client": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "upgrade": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "cleanup": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {m: 0 for m in MACHINES}}
@@ -509,6 +509,7 @@ installation and removal. Real packages are built from a source package (`dpkg-b
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
             self.file(m, "/etc/hosts", "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
@@ -676,7 +677,19 @@ class Grade(Grade0):
             hash="354bace8c0cff1e3",
             description=tr("""
 Read the **Informations** tab first: it is the course of this lab (dpkg, APT, repositories and keys,
-versions, removal, building a package). Open a terminal on the machines; you work as **root**.
+versions, removal, building a package). Open a terminal on the machines.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. `admin` may ask questions about the packages; installing or removing one, or changing `/etc/apt`,
+needs root. The hints say when a root shell is needed. Nobody can log in as root here: its password is
+locked.
 
 There is **no Internet** in this lab: the Debian repositories of the machines are disabled (their
 files are kept in `{disabled}`). The company repository replaces them: `mirror` serves it at
@@ -815,7 +828,7 @@ installed is in the table of section @@ref:dpkg@@.
 - `dpkg --audit` prints nothing when no package is half installed.
 """).format(greet=greet.name), level=2)
             + hint(tr("""
-**Hint 3.** On `localdeb`:
+**Hint 3.** On `localdeb`, in a root shell (`sudo -i`):
 
 ```
 cd {local}
@@ -826,7 +839,7 @@ dpkg --audit
 ```
 """).format(local=LOCAL_DEBS, greet_file=greet.filename), level=3)
             + instructor(tr("""
-**Solution.** `dpkg -I {local}/{greet_file}` (the line `Depends:`), then
+**Solution.** In a root shell (`sudo -i`): `dpkg -I {local}/{greet_file}` (the line `Depends:`), then
 `apt install {local}/{lib_file} {local}/{greet_file}` (or `dpkg -i` of both; after a failed
 `dpkg -i {greet_file}` alone: `dpkg -i {lib_file}` then `dpkg --configure -a`), `corp-greet`,
 `dpkg --audit`.
@@ -891,7 +904,7 @@ in the table of section @@ref:apt@@; `man sources.list` describes both formats.
   `does not have a Release file` to the address or to the suite.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `client`:
+**Hint 3.** On `client`, in a root shell (`sudo -i`):
 
 ```
 mkdir -p /etc/apt/keyrings
@@ -911,7 +924,7 @@ apt install {tools}
 ```
 """).format(key=KEY_URL, sources=corp_sources(), tools=TOOLS), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 mkdir -p /etc/apt/keyrings
@@ -985,7 +998,7 @@ section @@ref:versions@@; section @@ref:further@@ explains how to read `apt-cach
   the version in place.
 """).format(held=d.held_pkg, downgraded=d.downgraded_pkg), level=2)
             + hint(tr("""
-**Hint 3.** On `upgrade`, in this order:
+**Hint 3.** On `upgrade`, in a root shell (`sudo -i`), in this order:
 
 ```
 apt-mark hold {held}
@@ -995,7 +1008,7 @@ apt install {downgraded}={target}
 ```
 """).format(held=d.held_pkg, downgraded=d.downgraded_pkg, target=d.downgrade_target), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 apt update
@@ -1052,7 +1065,7 @@ the packages that came as dependencies is under the table of section @@ref:apt@@
   `{old}` is still there with `rc`, its configuration is kept: `apt purge` works on it too.
 """).format(legacy=d.removed_pkg, old=d.purged_pkg, viewer=VIEWER), level=2)
             + hint(tr("""
-**Hint 3.** On `cleanup`:
+**Hint 3.** On `cleanup`, in a root shell (`sudo -i`):
 
 ```
 apt remove {legacy}
@@ -1063,8 +1076,8 @@ dpkg -l 'corp-*'
 ```
 """).format(legacy=d.removed_pkg, old=d.purged_pkg, viewer=VIEWER), level=3)
             + instructor(tr("""
-**Solution.** `apt remove {legacy}`; `apt purge {old}`; `apt remove {viewer}` then `apt autoremove`
-(it removes `{libview}`, marked automatic). Check with `dpkg -l 'corp-*'`.
+**Solution.** In a root shell (`sudo -i`): `apt remove {legacy}`; `apt purge {old}`; `apt remove {viewer}`
+then `apt autoremove` (it removes `{libview}`, marked automatic). Check with `dpkg -l 'corp-*'`.
 """).format(legacy=d.removed_pkg, old=d.purged_pkg, viewer=VIEWER, libview=LIBVIEW)),
         )
         cl = parse_dpkg_query(cleanup.get("dpkg", ("", 1))[0])
@@ -1113,7 +1126,7 @@ describes its fields.
   before `{origin}`.
 """).format(bin=HELLO_BIN, tools=TOOLS, origin=REPO_ORIGIN), level=2)
             + hint(tr("""
-**Hint 3.** On `localdeb`:
+**Hint 3.** On `localdeb`, in a root shell (`sudo -i`):
 
 ```
 cd /root
@@ -1141,7 +1154,7 @@ dpkg -i {hello}_{version}_all.deb
 {hello}
 ```
 
-On `client`, the file `/etc/apt/preferences.d/corp`:
+On `client`, in a root shell too, the file `/etc/apt/preferences.d/corp`:
 
 ```
 Package: *
@@ -1151,7 +1164,7 @@ Pin-Priority: {priority}
 """).format(hello=HELLO, version=d.hello_version, bin=HELLO_BIN,
                   bindir=posixpath.dirname(HELLO_BIN), priority=d.priority), level=3)
             + instructor(tr("""
-**Solution.** On `localdeb`:
+**Solution.** On `localdeb`, in a root shell (`sudo -i`):
 
 ```
 mkdir -p {hello}/DEBIAN {hello}{bindir}
@@ -1168,7 +1181,7 @@ dpkg -i {hello}_{version}_all.deb
 {hello}
 ```
 
-On `client`, part 3 done, the file `/etc/apt/preferences.d/corp`:
+On `client`, part 3 done, in a root shell too, the file `/etc/apt/preferences.d/corp`:
 
 ```
 Package: *
@@ -1630,7 +1643,19 @@ l'installation et à la suppression. Les vrais paquets sont construits à partir
     "Organisation of the lab": "Organisation du TP",
     """
 Read the **Informations** tab first: it is the course of this lab (dpkg, APT, repositories and keys,
-versions, removal, building a package). Open a terminal on the machines; you work as **root**.
+versions, removal, building a package). Open a terminal on the machines.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. `admin` may ask questions about the packages; installing or removing one, or changing `/etc/apt`,
+needs root. The hints say when a root shell is needed. Nobody can log in as root here: its password is
+locked.
 
 There is **no Internet** in this lab: the Debian repositories of the machines are disabled (their
 files are kept in `{disabled}`). The company repository replaces them: `mirror` serves it at
@@ -1648,7 +1673,20 @@ files are kept in `{disabled}`). The company repository replaces them: `mirror` 
 The parts can be done in any order. Use the evaluation button to see your progress.
 """: """
 Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP (dpkg, APT, dépôts et clés, versions,
-suppression, construction d'un paquet). Ouvrez un terminal sur les machines ; vous travaillez en **root**.
+suppression, construction d'un paquet). Ouvrez un terminal sur les machines.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Dans `sudo commande > fichier`, c'est votre propre shell qui ouvre le fichier, sans les droits de root :
+utilisez un shell root pour cela. `admin` peut interroger les paquets ; en installer ou en supprimer un, ou
+modifier `/etc/apt`, demande les droits de root. Les indices disent quand un shell root est nécessaire.
+Personne ne peut se connecter en root ici : son mot de passe est verrouillé.
 
 Il n'y a **pas d'Internet** dans ce TP : les dépôts Debian des machines sont désactivés (leurs fichiers sont
 gardés dans `{disabled}`). Le dépôt de l'entreprise les remplace : `mirror` le sert à `{repo}`, et sa clé
@@ -1835,7 +1873,7 @@ fichier `.deb` non installé est dans le tableau de la section @@ref:dpkg@@.
 - `dpkg --audit` n'affiche rien quand aucun paquet n'est installé à moitié.
 """,
     """
-**Hint 3.** On `localdeb`:
+**Hint 3.** On `localdeb`, in a root shell (`sudo -i`):
 
 ```
 cd {local}
@@ -1845,7 +1883,7 @@ corp-greet
 dpkg --audit
 ```
 """: """
-**Indice 3.** Sur `localdeb` :
+**Indice 3.** Sur `localdeb`, dans un shell root (`sudo -i`) :
 
 ```
 cd {local}
@@ -1856,12 +1894,12 @@ dpkg --audit
 ```
 """,
     """
-**Solution.** `dpkg -I {local}/{greet_file}` (the line `Depends:`), then
+**Solution.** In a root shell (`sudo -i`): `dpkg -I {local}/{greet_file}` (the line `Depends:`), then
 `apt install {local}/{lib_file} {local}/{greet_file}` (or `dpkg -i` of both; after a failed
 `dpkg -i {greet_file}` alone: `dpkg -i {lib_file}` then `dpkg --configure -a`), `corp-greet`,
 `dpkg --audit`.
 """: """
-**Solution.** `dpkg -I {local}/{greet_file}` (la ligne `Depends:`), puis
+**Solution.** Dans un shell root (`sudo -i`) : `dpkg -I {local}/{greet_file}` (la ligne `Depends:`), puis
 `apt install {local}/{lib_file} {local}/{greet_file}` (ou `dpkg -i` des deux ; après un échec de
 `dpkg -i {greet_file}` seul : `dpkg -i {lib_file}` puis `dpkg --configure -a`), `corp-greet`,
 `dpkg --audit`.
@@ -1941,7 +1979,7 @@ formats.
   `does not have a Release file` à l'adresse ou à la suite.
 """,
     """
-**Hint 3.** On `client`:
+**Hint 3.** On `client`, in a root shell (`sudo -i`):
 
 ```
 mkdir -p /etc/apt/keyrings
@@ -1960,7 +1998,7 @@ apt update
 apt install {tools}
 ```
 """: """
-**Indice 3.** Sur `client` :
+**Indice 3.** Sur `client`, dans un shell root (`sudo -i`) :
 
 ```
 mkdir -p /etc/apt/keyrings
@@ -1980,7 +2018,7 @@ apt install {tools}
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 mkdir -p /etc/apt/keyrings
@@ -1994,7 +2032,7 @@ apt install {tools}
 (one line: `deb [signed-by=/etc/apt/keyrings/corp.asc] {repo} ./` in `corp.list` works too).
 `{common}` is automatic: `apt-mark showauto`.
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 mkdir -p /etc/apt/keyrings
@@ -2065,7 +2103,7 @@ la section @@ref:versions@@ ; la section @@ref:further@@ explique comment lire `
   version en place.
 """,
     """
-**Hint 3.** On `upgrade`, in this order:
+**Hint 3.** On `upgrade`, in a root shell (`sudo -i`), in this order:
 
 ```
 apt-mark hold {held}
@@ -2074,7 +2112,7 @@ apt upgrade
 apt install {downgraded}={target}
 ```
 """: """
-**Indice 3.** Sur `upgrade`, dans cet ordre :
+**Indice 3.** Sur `upgrade`, dans un shell root (`sudo -i`), dans cet ordre :
 
 ```
 apt-mark hold {held}
@@ -2084,7 +2122,7 @@ apt install {downgraded}={target}
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 apt update
@@ -2096,7 +2134,7 @@ apt-mark showhold
 
 (`apt-mark hold {downgraded}` as well keeps {target} through a later `apt upgrade`.)
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 apt update
@@ -2155,7 +2193,7 @@ la façon dont APT se souvient des paquets venus comme dépendances est sous le 
   `{old}` est encore là avec `rc`, sa configuration est gardée : `apt purge` marche aussi sur lui.
 """,
     """
-**Hint 3.** On `cleanup`:
+**Hint 3.** On `cleanup`, in a root shell (`sudo -i`):
 
 ```
 apt remove {legacy}
@@ -2165,7 +2203,7 @@ apt autoremove
 dpkg -l 'corp-*'
 ```
 """: """
-**Indice 3.** Sur `cleanup` :
+**Indice 3.** Sur `cleanup`, dans un shell root (`sudo -i`) :
 
 ```
 apt remove {legacy}
@@ -2176,11 +2214,12 @@ dpkg -l 'corp-*'
 ```
 """,
     """
-**Solution.** `apt remove {legacy}`; `apt purge {old}`; `apt remove {viewer}` then `apt autoremove`
-(it removes `{libview}`, marked automatic). Check with `dpkg -l 'corp-*'`.
+**Solution.** In a root shell (`sudo -i`): `apt remove {legacy}`; `apt purge {old}`; `apt remove {viewer}`
+then `apt autoremove` (it removes `{libview}`, marked automatic). Check with `dpkg -l 'corp-*'`.
 """: """
-**Solution.** `apt remove {legacy}` ; `apt purge {old}` ; `apt remove {viewer}` puis `apt autoremove` (il
-supprime `{libview}`, marqué automatique). Vérifiez avec `dpkg -l 'corp-*'`.
+**Solution.** Dans un shell root (`sudo -i`) : `apt remove {legacy}` ; `apt purge {old}` ;
+`apt remove {viewer}` puis `apt autoremove` (il supprime `{libview}`, marqué automatique). Vérifiez avec
+`dpkg -l 'corp-*'`.
 """,
     "{p} removed, its configuration kept": "{p} supprimé, sa configuration gardée",
     "{p} purged": "{p} purgé",
@@ -2235,7 +2274,7 @@ Le fichier qui donne une priorité à un dépôt est dans la section @@ref:versi
   nombre devant `{origin}`.
 """,
     """
-**Hint 3.** On `localdeb`:
+**Hint 3.** On `localdeb`, in a root shell (`sudo -i`):
 
 ```
 cd /root
@@ -2263,7 +2302,7 @@ dpkg -i {hello}_{version}_all.deb
 {hello}
 ```
 
-On `client`, the file `/etc/apt/preferences.d/corp`:
+On `client`, in a root shell too, the file `/etc/apt/preferences.d/corp`:
 
 ```
 Package: *
@@ -2271,7 +2310,7 @@ Pin: origin mirror
 Pin-Priority: {priority}
 ```
 """: """
-**Indice 3.** Sur `localdeb` :
+**Indice 3.** Sur `localdeb`, dans un shell root (`sudo -i`) :
 
 ```
 cd /root
@@ -2299,7 +2338,7 @@ dpkg -i {hello}_{version}_all.deb
 {hello}
 ```
 
-Sur `client`, le fichier `/etc/apt/preferences.d/corp` :
+Sur `client`, dans un shell root aussi, le fichier `/etc/apt/preferences.d/corp` :
 
 ```
 Package: *
@@ -2308,7 +2347,7 @@ Pin-Priority: {priority}
 ```
 """,
     """
-**Solution.** On `localdeb`:
+**Solution.** On `localdeb`, in a root shell (`sudo -i`):
 
 ```
 mkdir -p {hello}/DEBIAN {hello}{bindir}
@@ -2325,7 +2364,7 @@ dpkg -i {hello}_{version}_all.deb
 {hello}
 ```
 
-On `client`, part 3 done, the file `/etc/apt/preferences.d/corp`:
+On `client`, part 3 done, in a root shell too, the file `/etc/apt/preferences.d/corp`:
 
 ```
 Package: *
@@ -2335,7 +2374,7 @@ Pin-Priority: {priority}
 
 then `apt-cache policy {tools}`: the versions of `mirror` at {priority}.
 """: """
-**Solution.** Sur `localdeb` :
+**Solution.** Sur `localdeb`, dans un shell root (`sudo -i`) :
 
 ```
 mkdir -p {hello}/DEBIAN {hello}{bindir}
@@ -2352,7 +2391,7 @@ dpkg -i {hello}_{version}_all.deb
 {hello}
 ```
 
-Sur `client`, la partie 3 faite, le fichier `/etc/apt/preferences.d/corp` :
+Sur `client`, la partie 3 faite, dans un shell root aussi, le fichier `/etc/apt/preferences.d/corp` :
 
 ```
 Package: *

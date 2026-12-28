@@ -54,7 +54,7 @@ EXACT_END = "[end of output]"  # printed after the output of an exact case (no n
 class ProgramCase:
     """One run of a program: *command* runs in the work directory, where the input files are."""
     key: str                       # marker key, unique in a check: letters, digits, ``_ . : -``
-    command: str                   # e.g. "awk -f /root/awk/humans.awk passwd.1"
+    command: str                   # e.g. "awk -f /home/admin/awk/humans.awk passwd.1"
     expected: str                  # the expected standard output
     ordered: bool = True           # False: the lines may come in any order
     status: Optional[int] = 0      # the expected exit status (None: any)
@@ -296,7 +296,7 @@ class CheckEntry:
     compared with the file *expected*."""
     name: str                      # what the student types: awk-check humans
     program: str                   # the file the student writes (its absence is told as such)
-    command: str                   # e.g. "awk -f /root/awk/humans.awk /etc/passwd"
+    command: str                   # e.g. "awk -f /home/admin/awk/humans.awk /etc/passwd"
     expected: str                  # the file of the expected output
     ordered: bool = True
     status: int = 0
@@ -375,7 +375,7 @@ def _terminal_words(command: str) -> str:
 
 
 def check_script(entries: Sequence[CheckEntry], command_name: str = "awk-check",
-                 expected_dir: str = "/root/awk/expected") -> str:
+                 expected_dir: str = "/home/admin/awk/expected") -> str:
     """The text of the self-check command of a machine (POSIX sh).  With no argument it checks every entry,
     else the names given; it exits 1 when one is missing or different.  An exact entry is compared as it is
     printed (a missing newline at the very end counts there, as ``cmp`` sees it).  A terminal entry is run on a

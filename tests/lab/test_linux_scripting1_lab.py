@@ -576,7 +576,7 @@ class TestSamples:
             assert sorted(expected) == sorted(e.expected for e in entries)
             for e in entries:
                 assert e.program == f'/usr/local/bin/{e.name.replace("-terminal", "")}' and not e.exact and e.status == 0
-                assert e.expected == f'/root/expected/{e.name}.out' and expected[e.expected].strip()
+                assert e.expected == f'/home/admin/expected/{e.name}.out' and expected[e.expected].strip()
                 if e.terminal:
                     # the three colours on one terminal, as the second hidden series
                     assert e.name == lab.TERMINAL_CHECK and re.fullmatch(
@@ -587,12 +587,12 @@ class TestSamples:
                 else:
                     assert e.command.startswith("sh -c 'd=$(mktemp -d) && cd \"$d\" && ")
                     assert e.command.endswith('; s=$?; cd / && rm -rf "$d"; exit $s\'')
-                    assert '\n' not in e.command and '/root/samples' not in e.command
+                    assert '\n' not in e.command and '/home/admin/samples' not in e.command
                     assert expected[e.expected] == lab.sample_expected(data, lab.SCRIPT[e.name])
 
     def test_sample_directories(self, lab, data):
         command = lab.sample_setup_cmd(data, lab.SCRIPT['retry'])
-        start = 'rm -rf /root/samples/retry && mkdir -p /root/samples/retry && cd /root/samples/retry && '
+        start = 'rm -rf /home/admin/samples/retry && mkdir -p /home/admin/samples/retry && cd /home/admin/samples/retry && '
         assert command.startswith(start + 'mkdir -p bin && printf %s ') and command.endswith(' && chmod +x bin/*')
         command = lab.sample_setup_cmd(data, lab.SCRIPT['filetype'])
         assert command.count(' && ln -s ') == 3 and ' && mkfifo ' in command
@@ -603,7 +603,7 @@ class TestSamples:
     def test_the_check_script(self, lab, data):
         for m in lab.MACHINES:
             text = pc.check_script(lab.check_entries(data, m), command_name='bash-check', expected_dir=lab.EXPECTED_DIR)
-            assert text.startswith('#!/bin/sh\n# bash-check [NAME...]: ') and '/root/expected' in text
+            assert text.startswith('#!/bin/sh\n# bash-check [NAME...]: ') and '/home/admin/expected' in text
             for s in (s for s in lab.SCRIPTS if s.machine == m):
                 assert text.count(f'\ncheck {s.name} /usr/local/bin/{s.name} ') == 1
             assert ("on_terminal 'bash -c '" in text) == (m == 'monitor') == ('script -qec' in text)
@@ -1057,7 +1057,7 @@ class TestWithBash:
         # bash-check works in a directory of its own, made from the script itself
         scripts = {s.name: lab.solution(s.name, data) for s in lab.SCRIPTS if s.machine == 'files'}
         out, code = run_bash_check(lab, data, 'files', tmp_path, scripts)
-        assert code == 0 and '/root/samples' not in ''.join(e.command for e in lab.check_entries(data, 'files'))
+        assert code == 0 and '/home/admin/samples' not in ''.join(e.command for e in lab.check_entries(data, 'files'))
 
     @pytest.mark.parametrize('name, change, failing', MISTAKES)
     def test_mistakes(self, lab, tmp_path, name, change, failing):

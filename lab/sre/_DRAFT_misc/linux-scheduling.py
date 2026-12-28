@@ -37,7 +37,9 @@ from rsyslog import block_for, logrotate_debug_cmd, logrotate_sandbox_cmd, parse
     parse_logrotate_debug
 from state_helpers import WAIT_FOR_SYSTEMD_CMD
 from sysadmin import (
+    LOGIN_SHELL,
     at_jobs_cmd,
+    lock_root_password,
     marked_cmd,
     parse_at_jobs,
     parse_crontab,
@@ -252,9 +254,9 @@ class Data(Data0):
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "cron": {**SYSTEMD_MACHINE, "color": "lightyellow"},
-        "timers": {**SYSTEMD_MACHINE, "color": "lightblue"},
-        "logs": {**SYSTEMD_MACHINE, "color": "lightgreen"},
+        "cron": {**SYSTEMD_MACHINE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "timers": {**SYSTEMD_MACHINE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "logs": {**SYSTEMD_MACHINE, "shell": LOGIN_SHELL, "color": "lightgreen"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"cron": 0, "timers": 0, "logs": 0}}
@@ -327,8 +329,9 @@ at -c 3                                                      # the full script o
 atrm 3                                                       # removes job 3
 ```
 
-The job keeps the current directory and environment of the moment it was created; `atd` must run
-for it to be executed. Times like `07:20 2027-03-14`, `teatime`, `midnight + 1 day` are understood.
+The job runs as the user who planned it, and an ordinary user sees only their own jobs in `atq`: for a job of
+root, plan it in a root shell. It keeps the current directory and environment of the moment it was created;
+`atd` must run for it to be executed. Times like `07:20 2027-03-14`, `teatime`, `midnight + 1 day` are understood.
 """)
             + info_subtitle(tr("systemd timers"), tag="timers")
             + tr("""
@@ -385,7 +388,8 @@ time must be exact.
 `systemd-journald` collects the messages of the kernel, of the services (their standard output and
 errors), and of `syslog()` / `logger`. Each entry has fields: the unit, the program name
 (`SYSLOG_IDENTIFIER`), the PID, the **priority** (0 `emerg` ... 3 `err`, 4 `warning`, 5 `notice`, 6
-`info`, 7 `debug`).
+`info`, 7 `debug`). An ordinary user sees only their own messages, sometimes none at all: read the journal of the
+system as root.
 
 | command | shows |
 |---------|-------|
@@ -489,6 +493,7 @@ a rotation; the dates of the last rotations are in `/var/lib/logrotate/status`.
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             self.cmd(m, "sysctl -w net.ipv4.ip_forward=0 >/dev/null")
             self.file(m, "/etc/hosts", "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
@@ -735,8 +740,17 @@ class Grade(Grade0):
             hash="6cc23d32c4cac66b",
             description=tr("""
 Read the **Informations** tab first: it is the course of this lab (cron, at, systemd timers, the
-journal, logrotate). Open a terminal on each machine; you work as **root**. Every machine runs a real
-systemd.
+journal, logrotate). Open a terminal on each machine. Every machine runs a real systemd.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. The hints say when a root shell is needed. Nobody can log in as root here: its password is locked.
 
 | machine | address | parts | theme |
 |---------|---------|-------|-------|
@@ -796,7 +810,7 @@ which files `run-parts` skips. The fields are also described in `man 5 crontab`.
   the file must belong to `{monitor}`, not to root.
 """).format(heartbeat=HEARTBEAT, monitor=MONITOR), level=2)
             + hint(tr("""
-**Hint 3.** On `cron`, the line to add with `crontab -e -u {dbadmin}`:
+**Hint 3.** On `cron`, in a root shell (`sudo -i`), the line to add with `crontab -e -u {dbadmin}`:
 
 ```
 {minute} {hour} * * * {dump}
@@ -824,7 +838,7 @@ systemctl enable --now cron
                   every=d.cleanup_every, cleanup=CLEANUP_TMP, crond=CRON_D, weekly=WEEKLY_SCRIPT,
                   monitor=MONITOR, heartbeat=HEARTBEAT), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 systemctl enable --now cron
@@ -887,13 +901,14 @@ read a job, remove it. `man at` describes the ways to write a time and a date.
 
 - `at` accepts a job even when `atd` is stopped, with only a warning (`No atd running?`): the job would
   never run.
+- `atq` typed as `admin` shows the jobs of `admin` only: look at the queue in a root shell.
 - `atq` shows the number, the date and the user of each job, not what it does: `at -c N` prints its
   whole script, the environment first and the commands on the last lines.
 - A job is not modified: planned at the wrong time, remove it and plan it again. At the end, `atq` must
   show one job only, yours.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `cron`, `systemctl enable --now atd`, then:
+**Hint 3.** On `cron`, in a root shell (`sudo -i`), `systemctl enable --now atd`, then:
 
 ```
 echo '{notify}' | at {when}
@@ -904,7 +919,7 @@ For each number N of the first column of `atq`, `at -c N | tail -n 3` shows the 
 `atrm N` the job that runs `{unwanted}`.
 """).format(notify=NOTIFY, when=d.at_text(), unwanted=UNWANTED), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 systemctl enable --now atd
@@ -965,7 +980,7 @@ and the paragraph on the monotonic timers gives the directives of `cleanup.timer
 - After each change of a file: `systemctl daemon-reload`, then `systemctl restart` of the timer.
 """).format(out=REPORT_OUT), level=2)
             + hint(tr("""
-**Hint 3.** On `timers`, `/etc/systemd/system/report.service`:
+**Hint 3.** On `timers`, in a root shell (`sudo -i`), `/etc/systemd/system/report.service`:
 
 ```
 {service}```
@@ -990,7 +1005,7 @@ systemctl enable --now report.timer cleanup.timer
 The first cleaning comes within about a minute: wait for it before you evaluate.
 """).format(service=report_service(), timer=report_timer(d), cleanup=cleanup_timer(d)), level=3)
             + instructor(tr("""
-**Solution.** `/etc/systemd/system/report.service`:
+**Solution.** In a root shell (`sudo -i`), `/etc/systemd/system/report.service`:
 
 ```
 {service}```
@@ -1062,6 +1077,8 @@ describes them.
             + hint(tr("""
 **Hint 2.**
 
+- `No journal files were found` or a line `Hint: You are currently not seeing messages from other users and the
+  system`: you are not root.
 - The filters add up: a unit **and** a priority on the same command leave only the lines that satisfy
   both.
 - Two programs write about an almost full disk, but only one of them **warns**: filter by priority too.
@@ -1071,7 +1088,7 @@ describes them.
   `System Journal` line of journald gives the limit in use after `max`.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `logs`, the messages to read:
+**Hint 3.** On `logs`, in a root shell (`sudo -i`), the messages to read:
 
 ```
 journalctl -u payment -p err
@@ -1090,7 +1107,7 @@ MaxRetentionSec={retention}
 and `systemctl restart systemd-journald`.
 """).format(max_use=d.max_use, retention=d.retention, dropin=JOURNALD_DROPIN), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 journalctl -u payment -p err
@@ -1162,7 +1179,7 @@ task; `man logrotate` describes them all.
   renamed to `shop.log.1`, then created again.
 """).format(dir=SHOP_DIR, conf=LOGROTATE_SHOP), level=2)
             + hint(tr("""
-**Hint 3.** On `logs`, the file `{conf}`:
+**Hint 3.** On `logs`, in a root shell (`sudo -i`), the file `{conf}`:
 
 ```
 {content}```
@@ -1170,7 +1187,7 @@ task; `man logrotate` describes them all.
 There is nothing to restart: `logrotate -d -f {conf}` checks it.
 """).format(conf=LOGROTATE_SHOP, content=logrotate_conf(d)), level=3)
             + instructor(tr("""
-**Solution.** `{conf}`:
+**Solution.** In a root shell (`sudo -i`), `{conf}`:
 
 ```
 {content}```
@@ -1227,7 +1244,8 @@ then `logrotate -d -f {conf}` (the rotation it would do).
   script it would run.
 """).format(conf=LOGROTATE_SHOP), level=2)
             + hint(tr("""
-**Hint 3.** On `timers`, in the `[Timer]` section of `/etc/systemd/system/report.timer`, add:
+**Hint 3.** On `timers`, in a root shell (`sudo -i`), in the `[Timer]` section of
+`/etc/systemd/system/report.timer`, add:
 
 ```
 RandomizedDelaySec={delay}
@@ -1240,7 +1258,7 @@ systemctl daemon-reload
 systemctl restart report.timer
 ```
 
-On `logs`, in the block of `{conf}`, before the closing brace, add:
+On `logs`, in a root shell too, in the block of `{conf}`, before the closing brace, add:
 
 ```
     sharedscripts
@@ -1250,7 +1268,7 @@ On `logs`, in the block of `{conf}`, before the closing brace, add:
 ```
 """).format(delay=d.random_delay, conf=LOGROTATE_SHOP), level=3)
             + instructor(tr("""
-**Solution.** `RandomizedDelaySec={delay}` in the `[Timer]` section, `daemon-reload`, `restart
+**Solution.** In root shells: `RandomizedDelaySec={delay}` in the `[Timer]` section, `daemon-reload`, `restart
 report.timer`; in the block of `{conf}`: `sharedscripts`, then `postrotate` / `systemctl reload shopd` /
 `endscript`.
 """).format(delay=d.random_delay, conf=LOGROTATE_SHOP)),
@@ -1376,8 +1394,9 @@ at -c 3                                                      # the full script o
 atrm 3                                                       # removes job 3
 ```
 
-The job keeps the current directory and environment of the moment it was created; `atd` must run
-for it to be executed. Times like `07:20 2027-03-14`, `teatime`, `midnight + 1 day` are understood.
+The job runs as the user who planned it, and an ordinary user sees only their own jobs in `atq`: for a job of
+root, plan it in a root shell. It keeps the current directory and environment of the moment it was created;
+`atd` must run for it to be executed. Times like `07:20 2027-03-14`, `teatime`, `midnight + 1 day` are understood.
 """: """
 
 ```
@@ -1388,9 +1407,10 @@ at -c 3                                                      # le script complet
 atrm 3                                                       # supprime la tâche 3
 ```
 
-La tâche garde le répertoire courant et l'environnement du moment où elle a été créée ; `atd` doit tourner
-pour qu'elle soit exécutée. Des heures comme `07:20 2027-03-14`, `teatime`, `midnight + 1 day` sont
-comprises.
+La tâche s'exécute sous le compte de qui l'a planifiée, et un utilisateur ordinaire ne voit que ses propres tâches
+dans `atq` : pour une tâche de root, planifiez-la dans un shell root. Elle garde le répertoire courant et
+l'environnement du moment où elle a été créée ; `atd` doit tourner pour qu'elle soit exécutée. Des heures
+comme `07:20 2027-03-14`, `teatime`, `midnight + 1 day` sont comprises.
 """,
     "systemd timers": "Les timers systemd",
     """
@@ -1496,7 +1516,8 @@ doit être exacte.
 `systemd-journald` collects the messages of the kernel, of the services (their standard output and
 errors), and of `syslog()` / `logger`. Each entry has fields: the unit, the program name
 (`SYSLOG_IDENTIFIER`), the PID, the **priority** (0 `emerg` ... 3 `err`, 4 `warning`, 5 `notice`, 6
-`info`, 7 `debug`).
+`info`, 7 `debug`). An ordinary user sees only their own messages, sometimes none at all: read the journal of the
+system as root.
 
 | command | shows |
 |---------|-------|
@@ -1536,6 +1557,7 @@ configuration with its drop-ins. At start, journald logs the limits it uses:
 `systemd-journald` recueille les messages du noyau, des services (leur sortie standard et leurs erreurs), et
 de `syslog()` / `logger`. Chaque entrée a des champs : l'unité, le nom du programme (`SYSLOG_IDENTIFIER`),
 le PID, la **priorité** (0 `emerg` ... 3 `err`, 4 `warning`, 5 `notice`, 6 `info`, 7 `debug`).
+Un utilisateur ordinaire ne voit que ses propres messages, parfois aucun : lisez le journal du système en root.
 
 | commande | montre |
 |---------|-------|
@@ -1696,8 +1718,17 @@ rotation ; les dates des dernières rotations sont dans `/var/lib/logrotate/stat
     "Organisation of the lab": "Organisation du TP",
     """
 Read the **Informations** tab first: it is the course of this lab (cron, at, systemd timers, the
-journal, logrotate). Open a terminal on each machine; you work as **root**. Every machine runs a real
-systemd.
+journal, logrotate). Open a terminal on each machine. Every machine runs a real systemd.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. The hints say when a root shell is needed. Nobody can log in as root here: its password is locked.
 
 | machine | address | parts | theme |
 |---------|---------|-------|-------|
@@ -1711,8 +1742,19 @@ in `{sandbox}` (your logs are not rotated). A job that runs every minute needs a
 can be seen: evaluate again a little later. Use the evaluation button to see your progress.
 """: """
 Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP (cron, at, timers systemd, le journal,
-logrotate). Ouvrez un terminal sur chaque machine ; vous travaillez en **root**. Chaque machine exécute un
-vrai systemd.
+logrotate). Ouvrez un terminal sur chaque machine. Chaque machine exécute un vrai systemd.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Dans `sudo commande > fichier`, c'est votre propre shell qui ouvre le fichier, sans les droits de root :
+utilisez un shell root pour cela. Les indices disent quand un shell root est nécessaire. Personne ne peut se
+connecter en root ici : son mot de passe est verrouillé.
 
 | machine | adresse | parties | thème |
 |---------|---------|-------|-------|
@@ -1796,7 +1838,7 @@ ce tableau dit quels fichiers `run-parts` ignore. Les champs sont aussi décrits
   `ls -l {heartbeat}` : le fichier doit appartenir à `{monitor}`, pas à root.
 """,
     """
-**Hint 3.** On `cron`, the line to add with `crontab -e -u {dbadmin}`:
+**Hint 3.** On `cron`, in a root shell (`sudo -i`), the line to add with `crontab -e -u {dbadmin}`:
 
 ```
 {minute} {hour} * * * {dump}
@@ -1821,7 +1863,7 @@ ln -s {weekly} /etc/cron.weekly/rotate-reports
 systemctl enable --now cron
 ```
 """: """
-**Indice 3.** Sur `cron`, la ligne à ajouter avec `crontab -e -u {dbadmin}` :
+**Indice 3.** Sur `cron`, dans un shell root (`sudo -i`), la ligne à ajouter avec `crontab -e -u {dbadmin}` :
 
 ```
 {minute} {hour} * * * {dump}
@@ -1847,7 +1889,7 @@ systemctl enable --now cron
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 systemctl enable --now cron
@@ -1858,7 +1900,7 @@ run-parts --test /etc/cron.weekly
 crontab -e -u {monitor}        # * * * * * date >> {heartbeat}
 ```
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 systemctl enable --now cron
@@ -1902,6 +1944,7 @@ lister la file, lire une tâche, la retirer. `man at` décrit les façons d'écr
 
 - `at` accepts a job even when `atd` is stopped, with only a warning (`No atd running?`): the job would
   never run.
+- `atq` typed as `admin` shows the jobs of `admin` only: look at the queue in a root shell.
 - `atq` shows the number, the date and the user of each job, not what it does: `at -c N` prints its
   whole script, the environment first and the commands on the last lines.
 - A job is not modified: planned at the wrong time, remove it and plan it again. At the end, `atq` must
@@ -1911,13 +1954,14 @@ lister la file, lire une tâche, la retirer. `man at` décrit les façons d'écr
 
 - `at` accepte une tâche même quand `atd` est arrêté, avec un simple avertissement (`No atd running?`) :
   la tâche ne s'exécuterait jamais.
+- `atq` tapé sous le compte `admin` ne montre que les tâches d'`admin` : regardez la file dans un shell root.
 - `atq` montre le numéro, la date et l'utilisateur de chaque tâche, pas ce qu'elle fait : `at -c N`
   affiche tout son script, l'environnement d'abord et les commandes sur les dernières lignes.
 - Une tâche ne se modifie pas : planifiée à la mauvaise heure, retirez-la et planifiez-la à nouveau. À
   la fin, `atq` ne doit montrer qu'une seule tâche, la vôtre.
 """,
     """
-**Hint 3.** On `cron`, `systemctl enable --now atd`, then:
+**Hint 3.** On `cron`, in a root shell (`sudo -i`), `systemctl enable --now atd`, then:
 
 ```
 echo '{notify}' | at {when}
@@ -1927,7 +1971,7 @@ atq
 For each number N of the first column of `atq`, `at -c N | tail -n 3` shows the command: remove with
 `atrm N` the job that runs `{unwanted}`.
 """: """
-**Indice 3.** Sur `cron`, `systemctl enable --now atd`, puis :
+**Indice 3.** Sur `cron`, dans un shell root (`sudo -i`), `systemctl enable --now atd`, puis :
 
 ```
 echo '{notify}' | at {when}
@@ -1938,7 +1982,7 @@ Pour chaque numéro N de la première colonne d'`atq`, `at -c N | tail -n 3` mon
 avec `atrm N` la tâche qui exécute `{unwanted}`.
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 systemctl enable --now atd
@@ -1947,7 +1991,7 @@ atq; at -c N | tail     # the job holding: {unwanted}
 atrm N
 ```
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 systemctl enable --now atd
@@ -2018,7 +2062,7 @@ vont dans `/etc/systemd/system/` ; `man systemd.timer` décrit toutes les direct
 - Après chaque changement d'un fichier : `systemctl daemon-reload`, puis `systemctl restart` du timer.
 """,
     """
-**Hint 3.** On `timers`, `/etc/systemd/system/report.service`:
+**Hint 3.** On `timers`, in a root shell (`sudo -i`), `/etc/systemd/system/report.service`:
 
 ```
 {service}```
@@ -2042,7 +2086,7 @@ systemctl enable --now report.timer cleanup.timer
 
 The first cleaning comes within about a minute: wait for it before you evaluate.
 """: """
-**Indice 3.** Sur `timers`, `/etc/systemd/system/report.service` :
+**Indice 3.** Sur `timers`, dans un shell root (`sudo -i`), `/etc/systemd/system/report.service` :
 
 ```
 {service}```
@@ -2067,7 +2111,7 @@ systemctl enable --now report.timer cleanup.timer
 Le premier nettoyage vient en une minute environ : attendez-le avant d'évaluer.
 """,
     """
-**Solution.** `/etc/systemd/system/report.service`:
+**Solution.** In a root shell (`sudo -i`), `/etc/systemd/system/report.service`:
 
 ```
 {service}```
@@ -2084,7 +2128,7 @@ Le premier nettoyage vient en une minute environ : attendez-le avant d'évaluer.
 
 then `systemctl daemon-reload` and `systemctl enable --now report.timer cleanup.timer`.
 """: """
-**Solution.** `/etc/systemd/system/report.service` :
+**Solution.** Dans un shell root (`sudo -i`), `/etc/systemd/system/report.service` :
 
 ```
 {service}```
@@ -2143,6 +2187,8 @@ décrit.
     """
 **Hint 2.**
 
+- `No journal files were found` or a line `Hint: You are currently not seeing messages from other users and the
+  system`: you are not root.
 - The filters add up: a unit **and** a priority on the same command leave only the lines that satisfy
   both.
 - Two programs write about an almost full disk, but only one of them **warns**: filter by priority too.
@@ -2153,6 +2199,8 @@ décrit.
 """: """
 **Indice 2.**
 
+- `No journal files were found` ou une ligne `Hint: You are currently not seeing messages from other users and
+  the system` : vous n'êtes pas root.
 - Les filtres s'ajoutent : une unité **et** une priorité dans la même commande ne laissent que les
   lignes qui satisfont les deux.
 - Deux programmes parlent d'un disque presque plein, mais un seul **avertit** : filtrez aussi par
@@ -2163,7 +2211,7 @@ décrit.
   la dernière ligne `System Journal` de journald donne la limite en service après `max`.
 """,
     """
-**Hint 3.** On `logs`, the messages to read:
+**Hint 3.** On `logs`, in a root shell (`sudo -i`), the messages to read:
 
 ```
 journalctl -u payment -p err
@@ -2181,7 +2229,7 @@ MaxRetentionSec={retention}
 
 and `systemctl restart systemd-journald`.
 """: """
-**Indice 3.** Sur `logs`, les messages à lire :
+**Indice 3.** Sur `logs`, dans un shell root (`sudo -i`), les messages à lire :
 
 ```
 journalctl -u payment -p err
@@ -2200,7 +2248,7 @@ MaxRetentionSec={retention}
 et `systemctl restart systemd-journald`.
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 journalctl -u payment -p err
@@ -2212,7 +2260,7 @@ systemctl restart systemd-journald
 journalctl -t systemd-journald -b | grep 'System Journal'
 ```
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 journalctl -u payment -p err
@@ -2301,14 +2349,14 @@ l'énoncé ; `man logrotate` les décrit toutes.
   doit être renommé en `shop.log.1`, puis créé à nouveau.
 """,
     """
-**Hint 3.** On `logs`, the file `{conf}`:
+**Hint 3.** On `logs`, in a root shell (`sudo -i`), the file `{conf}`:
 
 ```
 {content}```
 
 There is nothing to restart: `logrotate -d -f {conf}` checks it.
 """: """
-**Indice 3.** Sur `logs`, le fichier `{conf}` :
+**Indice 3.** Sur `logs`, dans un shell root (`sudo -i`), le fichier `{conf}` :
 
 ```
 {content}```
@@ -2316,14 +2364,14 @@ There is nothing to restart: `logrotate -d -f {conf}` checks it.
 Il n'y a rien à redémarrer : `logrotate -d -f {conf}` le vérifie.
 """,
     """
-**Solution.** `{conf}`:
+**Solution.** In a root shell (`sudo -i`), `{conf}`:
 
 ```
 {content}```
 
 then `logrotate -d -f {conf}` (the rotation it would do).
 """: """
-**Solution.** Sur `logs`, `{conf}` :
+**Solution.** Dans un shell root (`sudo -i`), `{conf}` :
 
 ```
 {content}```
@@ -2379,7 +2427,8 @@ puis `logrotate -d -f {conf}` (la rotation qu'il ferait).
   montre le script qu'il exécuterait.
 """,
     """
-**Hint 3.** On `timers`, in the `[Timer]` section of `/etc/systemd/system/report.timer`, add:
+**Hint 3.** On `timers`, in a root shell (`sudo -i`), in the `[Timer]` section of
+`/etc/systemd/system/report.timer`, add:
 
 ```
 RandomizedDelaySec={delay}
@@ -2392,7 +2441,7 @@ systemctl daemon-reload
 systemctl restart report.timer
 ```
 
-On `logs`, in the block of `{conf}`, before the closing brace, add:
+On `logs`, in a root shell too, in the block of `{conf}`, before the closing brace, add:
 
 ```
     sharedscripts
@@ -2401,7 +2450,8 @@ On `logs`, in the block of `{conf}`, before the closing brace, add:
     endscript
 ```
 """: """
-**Indice 3.** Sur `timers`, dans la section `[Timer]` de `/etc/systemd/system/report.timer`, ajoutez :
+**Indice 3.** Sur `timers`, dans un shell root (`sudo -i`), dans la section `[Timer]` de
+`/etc/systemd/system/report.timer`, ajoutez :
 
 ```
 RandomizedDelaySec={delay}
@@ -2414,7 +2464,7 @@ systemctl daemon-reload
 systemctl restart report.timer
 ```
 
-Sur `logs`, dans le bloc de `{conf}`, avant l'accolade fermante, ajoutez :
+Sur `logs`, dans un shell root aussi, dans le bloc de `{conf}`, avant l'accolade fermante, ajoutez :
 
 ```
     sharedscripts
@@ -2424,11 +2474,11 @@ Sur `logs`, dans le bloc de `{conf}`, avant l'accolade fermante, ajoutez :
 ```
 """,
     """
-**Solution.** `RandomizedDelaySec={delay}` in the `[Timer]` section, `daemon-reload`, `restart
+**Solution.** In root shells: `RandomizedDelaySec={delay}` in the `[Timer]` section, `daemon-reload`, `restart
 report.timer`; in the block of `{conf}`: `sharedscripts`, then `postrotate` / `systemctl reload shopd` /
 `endscript`.
 """: """
-**Solution.** `RandomizedDelaySec={delay}` dans la section `[Timer]`, `daemon-reload`, `restart
+**Solution.** Dans des shells root : `RandomizedDelaySec={delay}` dans la section `[Timer]`, `daemon-reload`, `restart
 report.timer` ; dans le bloc de `{conf}` : `sharedscripts`, puis `postrotate` / `systemctl reload shopd` /
 `endscript`.
 """,

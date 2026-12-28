@@ -14,9 +14,9 @@ multi-line and scripts). The students write sed scripts on three machines on the
   ``/etc/app/app.conf``, ``/etc/app/allowed-macs``, ``/var/log/app/worker.log`` and ``/etc/app/clients.tsv``:
   ``banner.sed``, ``setting.sed``, ``macs.sed``; bonus ``tracebacks.sed``, ``invisible.sed``.
 
-The scripts go in ``/root/sed`` of their machine. ``sed-check`` (``/usr/local/bin``, written by ``initial``)
+The scripts go in ``/home/admin/sed`` of their machine. ``sed-check`` (``/usr/local/bin``, written by ``initial``)
 runs them on the data of the machine (``banner.sed`` twice in a row, as the grader does) and compares their
-output with the expected one, written in ``/root/sed/expected``; the data hold the cases of the questions, so
+output with the expected one, written in ``/home/admin/sed/expected``; the data hold the cases of the questions, so
 that it shows the classic mistakes.
 
 Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
@@ -33,7 +33,7 @@ Points: part 1 = 10, part 2 = 10, part 3 = 8, bonus 4 (28 + 4). The states ``sol
 """
 
 import random
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from ipaddress import IPv4Network
 from typing import Callable, Dict, List
@@ -43,6 +43,7 @@ from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from program_check import CheckEntry, ProgramCase, cases_passed, check_cmd, check_script, parse_runs
+from sysadmin import LOGIN_SHELL, lock_root_password
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -56,8 +57,10 @@ eval_before_exit = True
 
 IMAGE = sre_docker_image("base13")
 MACHINES = ("server", "mail", "config")
-SED_DIR = "/root/sed"
+SED_DIR = "/home/admin/sed"
+OLD_SED_DIR = "/root/sed"  # where the students of the projects started before 2026-12-28 write, as root
 EXPECTED_DIR = f"{SED_DIR}/expected"
+OWNER = "admin:admin"
 CHECK = "/usr/local/bin/sed-check"
 HOSTS = "/etc/hosts"
 AGENT_CONF = "/etc/backup/agent.conf"
@@ -609,10 +612,11 @@ class Program:
     options: str                    # the options of sed before -f
     sample: str                     # the data of the machine it is checked on by sed-check
     reference: Callable[..., str]
+    work_dir: str = SED_DIR
 
     @property
     def path(self) -> str:
-        return f"{SED_DIR}/{self.name}.sed"
+        return f"{self.work_dir}/{self.name}.sed"
 
     @property
     def key(self) -> str:
@@ -729,9 +733,14 @@ def twice_cmd(program: Program, file: str) -> str:
     return f"sh -c '{program.command(chr(34) + '$1' + chr(34))} | sed -f {program.path}' sh {file}"
 
 
+def in_project(d, program: Program) -> Program:
+    """*program* where the students of the project of *d* write it (Data.work_dir)."""
+    return replace(program, work_dir=d.work_dir)
+
+
 def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCase]:
     """The two runs of a script (banner: the second one twice in a row, its output the same as once)."""
-    cases = []
+    program, cases = in_project(d, program), []
     for i in (1, 2):
         name = f"{program.kind}.{i}"
         command = twice_cmd(program, name) if program.name == "banner" and i == 2 else program.command(name)
@@ -792,10 +801,14 @@ class Data(Data0):
     key: str = ""         # part 3: the setting of setting.sed ...
     value: str = ""       # ... and its new value
     tb_lines: int = 0     # bonus: the lines printed after each traceback
+    # /home/admin/sed since the students log in as admin; the default is the directory of before, for the projects
+    # and the archives of that time
+    work_dir: str = OLD_SED_DIR
 
     @classmethod
     def generate(cls):
         d = cls()
+        d.work_dir = SED_DIR
         d.seed = random.randint(1, 10 ** 9)
         rnd = random.Random(d.seed)
         d.section = rnd.choice(SECTIONS)
@@ -818,9 +831,9 @@ class Data(Data0):
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "server": {"image": IMAGE, "color": "lightyellow"},
-        "mail": {"image": IMAGE, "color": "lightblue"},
-        "config": {"image": IMAGE, "color": "lightgreen"},
+        "server": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "mail": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "config": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"server": 0, "mail": 0, "config": 0}}
@@ -1087,6 +1100,7 @@ that it needs GNU sed.
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
             self.file(m, HOSTS, "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
@@ -1097,11 +1111,13 @@ that it needs GNU sed.
             self.file(machine_of(path), path, text)
         for p in PROGRAMS:
             self.file(p.machine, f"{EXPECTED_DIR}/{p.name}.out", sample_expected(p, data, d))
+        for m in MACHINES:
+            self.cmd(m, f"chown -R {OWNER} {SED_DIR}")
 
     def _solve_programs(self, part: str):
         for p in PROGRAMS:
             if p.part == part:
-                self.file(p.machine, p.path, solution(p.name, self.data))
+                self.file(p.machine, in_project(self.data, p).path, solution(p.name, self.data), owner=OWNER)
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (the four scripts of server).",
                                                   fr="Partie 1 : solution (les quatre scripts de la machine server)."))
@@ -1172,9 +1188,19 @@ class Grade(Grade0):
             title=tr("Organisation of the lab"),
             hash="6b1e09d4c27a835f",
             description=tr("""
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
-part:
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+This lab never needs root: your scripts go in your own home directory. Nobody can log in as root here: its
+password is locked.
+
+In each part you write **sed scripts**, in files of `/home/admin/sed` on the machine of the part:
 
 | machine | address | data | scripts |
 |---------|---------|------|---------|
@@ -1184,7 +1210,7 @@ part:
 
 Each question gives the command line that runs the script (`sed -f` or `sed -n -f`), what it must print
 and the cases it must handle. On each machine, `sed-check` runs your scripts on the data of the machine
-and compares what they print with the expected output (in `/root/sed/expected`), `banner.sed` twice in
+and compares what they print with the expected output (in `/home/admin/sed/expected`), `banner.sed` twice in
 a row as the evaluation does; `sed-check section` checks one script.
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
@@ -1201,7 +1227,7 @@ The values of your session: the section of `section.sed` is `[{section}]`; the d
             + instructor(tr("""
 **For the instructor.** Each question ends with its reference script, written for the values of this
 project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the scripts of one part into
-`/root/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
+`/home/admin/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
 hidden inputs per script into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases
 each question names), runs every script on both with `timeout 5` and the command line of its question
 (`banner.sed` twice in a row on its second input), compares the output exactly with the Python reference
@@ -1219,14 +1245,14 @@ of the lab and removes the directory.
             hash="f2a85c3d07e194b6",
             description=tr("""
 Sections @@ref:sed@@ to @@ref:commands@@ of the Informations tab. On `server`, write the four scripts
-below in `/root/sed`, then check them with `sed-check`. The backup service of `server` keeps its
+below in `/home/admin/sed`, then check them with `sed-check`. The backup service of `server` keeps its
 configuration in `/etc/backup/agent.conf` and `/etc/backup/backup.ini`, and its log in
 `/var/log/backup.log`.
 """)
             + hint(tr("""
 **Hint 1.** The cycle and what `-n` changes are in section @@ref:sed@@, the addresses and the ranges
 in section @@ref:addresses@@, `p`, `d`, `=` and `q` in section @@ref:commands@@, the way to check a
-script in section @@ref:method@@. The outputs to obtain are in `/root/sed/expected`, one file per
+script in section @@ref:method@@. The outputs to obtain are in `/home/admin/sed/expected`, one file per
 script.
 """))
             + hint(tr("""
@@ -1244,14 +1270,14 @@ script.
 
 ```
 sed-check active
-sed -f /root/sed/active.sed /etc/backup/agent.conf > /tmp/mine.out
-diff /root/sed/expected/active.out /tmp/mine.out
+sed -f /home/admin/sed/active.sed /etc/backup/agent.conf > /tmp/mine.out
+diff /home/admin/sed/expected/active.out /tmp/mine.out
 ```
 
 `diff` prints nothing when the two are the same. To see each command run and the lines it changes:
 
 ```
-sed --debug -f /root/sed/active.sed /etc/backup/agent.conf
+sed --debug -f /home/admin/sed/active.sed /etc/backup/agent.conf
 ```
 """), level=3)
             + instructor(tr("""
@@ -1266,7 +1292,7 @@ INFO message holds the word ERROR before the first ERROR line).
             title=tr("active.sed: the active lines of a configuration"),
             hash="3d9e71a05b2fc864",
             description=tr("""
-Command: `sed -f /root/sed/active.sed FILE`, where `FILE` is a configuration file such as
+Command: `sed -f /home/admin/sed/active.sed FILE`, where `FILE` is a configuration file such as
 `/etc/backup/agent.conf`.
 
 Print the file without its **comment lines** (lines whose first character that is not a blank is `#`)
@@ -1294,7 +1320,7 @@ of the script to write.
 - Do not touch the blanks of the other lines: the output is compared exactly.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `server`, in `/root/sed/active.sed`:
+**Hint 3.** On `server`, in `/home/admin/sed/active.sed`:
 
 ```
 {program}```
@@ -1315,7 +1341,7 @@ keeps the settings with a `#` inside (`/#/d` would delete them):
             title=tr("section.sed: one section of an INI file"),
             hash="a90c4e26d3f15b78",
             description=tr("""
-Command: `sed -n -f /root/sed/section.sed FILE`, `FILE` an INI file such as `/etc/backup/backup.ini`:
+Command: `sed -n -f /home/admin/sed/section.sed FILE`, `FILE` an INI file such as `/etc/backup/backup.ini`:
 settings, then sections that start with a header line `[name]`.
 
 Print the section **`[{section}]`**: its header line, then every line after it up to the next line that
@@ -1344,7 +1370,7 @@ section @@ref:addresses@@; the way to write a literal `[` is in section @@ref:re
   range goes to the end of the file by itself.
 """).format(section=d.section), level=2)
             + hint(tr("""
-**Hint 3.** On `server`, in `/root/sed/section.sed`:
+**Hint 3.** On `server`, in `/home/admin/sed/section.sed`:
 
 ```
 {program}```
@@ -1366,7 +1392,7 @@ at both):
             title=tr("since.sed: a log from a given day"),
             hash="5c27e8b14f0d96a3",
             description=tr("""
-Command: `sed -n -f /root/sed/since.sed FILE`, `FILE` in the format of `/var/log/backup.log`: lines
+Command: `sed -n -f /home/admin/sed/since.sed FILE`, `FILE` in the format of `/var/log/backup.log`: lines
 `YYYY-MM-DD HH:MM:SS LEVEL message`.
 
 Print the log from the **first line of {day}** to the **end of the file**.
@@ -1389,7 +1415,7 @@ and the row "from a match to the end" of section @@ref:ref@@. The anchors are in
   (`tail -n 1 /var/log/backup.log`).
 """).format(day=d.day), level=2)
             + hint(tr("""
-**Hint 3.** On `server`, in `/root/sed/since.sed`:
+**Hint 3.** On `server`, in `/home/admin/sed/since.sed`:
 
 ```
 {program}```
@@ -1410,7 +1436,7 @@ must not start it):
             title=tr("first-error.sed: the first error"),
             hash="0e6b3f9a5d84c127",
             description=tr("""
-Command: `sed -n -f /root/sed/first-error.sed FILE`, `FILE` in the format of `/var/log/backup.log`.
+Command: `sed -n -f /home/admin/sed/first-error.sed FILE`, `FILE` in the format of `/var/log/backup.log`.
 
 Print the **number** of the first line whose level (the third field) is `ERROR`, on a line of its own,
 then that line, and **stop reading** the file:
@@ -1438,7 +1464,7 @@ address in section @@ref:addresses@@, the set `[^...]` in section @@ref:regex@@.
   block, and stops sed on line 1.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `server`, in `/root/sed/first-error.sed`:
+**Hint 3.** On `server`, in `/home/admin/sed/first-error.sed`:
 
 ```
 {program}```
@@ -1464,7 +1490,7 @@ number, `p` the line, `q` stops at once (without `q` every ERROR line would be p
             title=tr("Ranges and blocks (on mail)"),
             hash="7a3b0f61e5d2c948",
             description=tr("""
-Sections @@ref:addresses@@ and @@ref:regex@@. On `mail`, write the three scripts below in `/root/sed`.
+Sections @@ref:addresses@@ and @@ref:regex@@. On `mail`, write the three scripts below in `/home/admin/sed`.
 """)
             + hint(tr("""
 **Hint 1.** The ranges that restart, the blocks, `FIRST~STEP` and `/regex/I` are in section
@@ -1506,7 +1532,7 @@ the block at the end).
             title=tr("subjects.sed: the subjects of a mailbox"),
             hash="c5f8027b3e1da694",
             description=tr("""
-Command: `sed -n -f /root/sed/subjects.sed FILE`, `FILE` an **mbox** such as `/var/mail/root`: each
+Command: `sed -n -f /home/admin/sed/subjects.sed FILE`, `FILE` an **mbox** such as `/var/mail/root`: each
 message starts with a line `From ADDRESS DATE`, then its **header block** (one header per line, such as
 `Subject: weekly statistics`), an empty line, and its body.
 
@@ -1529,7 +1555,7 @@ case are in section @@ref:addresses@@.
 - The `I` is glued to the address, after its last `/` and before the command.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `mail`, in `/root/sed/subjects.sed`:
+**Hint 3.** On `mail`, in `/home/admin/sed/subjects.sed`:
 
 ```
 {program}```
@@ -1550,7 +1576,7 @@ headers); inside it, the Subject lines, case ignored:
             title=tr("sample.sed: a sample of a table"),
             hash="1f4d6a8c09b3e275",
             description=tr("""
-Command: `sed -n -f /root/sed/sample.sed FILE`, `FILE` a CSV export such as `/srv/export/orders.csv`: a
+Command: `sed -n -f /home/admin/sed/sample.sed FILE`, `FILE` a CSV export such as `/srv/export/orders.csv`: a
 header line, then one record per line.
 
 Print the header line, then records number {step}, {step2}, {step3}... (the line after the header is
@@ -1566,10 +1592,10 @@ record 1): every {step}th record, to keep a sample of the table.
   numbers of the first three lines to print, then the first one and the distance between them.
 - `0~{step}` prints the wrong lines: the header is missing, and each record is the one just before the
   right one.
-- `cat -n /srv/export/orders.csv` numbers the lines: compare with `/root/sed/expected/sample.out`.
+- `cat -n /srv/export/orders.csv` numbers the lines: compare with `/home/admin/sed/expected/sample.out`.
 """).format(step=d.step), level=2)
             + hint(tr("""
-**Hint 3.** On `mail`, in `/root/sed/sample.sed`:
+**Hint 3.** On `mail`, in `/home/admin/sed/sample.sed`:
 
 ```
 {program}```
@@ -1590,7 +1616,7 @@ GNU sed:
             title=tr("block-delete.sed: remove a managed block"),
             hash="e4092d7c5ab1f368",
             description=tr("""
-Command: `sed -f /root/sed/block-delete.sed FILE`, `FILE` a configuration such as
+Command: `sed -f /home/admin/sed/block-delete.sed FILE`, `FILE` a configuration such as
 `/etc/postfix/main.cf`, where a configuration tool wrote **managed blocks** between two marks:
 
 ```
@@ -1619,7 +1645,7 @@ and `$` in section @@ref:regex@@, `d` in section @@ref:commands@@. This script r
   `{block}2`.
 """).format(block=d.block), level=2)
             + hint(tr("""
-**Hint 3.** On `mail`, in `/root/sed/block-delete.sed`:
+**Hint 3.** On `mail`, in `/home/admin/sed/block-delete.sed`:
 
 ```
 {program}```
@@ -1645,8 +1671,8 @@ then `sed-check block-delete`.
             title=tr("Adding and changing lines (on config)"),
             hash="9d16b4e0a7c35f82",
             description=tr("""
-Section @@ref:text@@. On `config`, write the three scripts below in `/root/sed`; each is run as
-`sed -f /root/sed/NAME.sed FILE`.
+Section @@ref:text@@. On `config`, write the three scripts below in `/home/admin/sed`; each is run as
+`sed -f /home/admin/sed/NAME.sed FILE`.
 """)
             + hint(tr("""
 **Hint 1.** `i`, `a`, `c` and `y` are in section @@ref:text@@, the addresses `1`, `$` and `A!` in
@@ -1672,7 +1698,7 @@ cat -A /etc/app/allowed-macs
 A script that changes a few lines is best checked by the lines it changes, `<` before and `>` after:
 
 ```
-sed -f /root/sed/setting.sed /etc/app/app.conf | diff /etc/app/app.conf -
+sed -f /home/admin/sed/setting.sed /etc/app/app.conf | diff /etc/app/app.conf -
 ```
 
 Then, after each script, `sed-check NAME`.
@@ -1715,7 +1741,7 @@ section @@ref:text@@; the addresses `1` and `$`, the blocks and `!` in section @
   one run.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `config`, in `/root/sed/banner.sed`:
+**Hint 3.** On `config`, in `/home/admin/sed/banner.sed`:
 
 ```
 {program}```
@@ -1755,7 +1781,7 @@ commented-out line `#{key} = ...`, a comment that names `{key}`, and the setting
 - The new line replaces the old one entirely: it is not indented.
 """).format(key=d.key), level=2)
             + hint(tr("""
-**Hint 3.** On `config`, in `/root/sed/setting.sed`:
+**Hint 3.** On `config`, in `/home/admin/sed/setting.sed`:
 
 ```
 {program}```
@@ -1799,7 +1825,7 @@ or of a group, `\\{N\\}` and `\\(...\\)`, in section @@ref:regex@@.
   letters and the dash, and in the second list the character that replaces each one, in the same order.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `config`, in `/root/sed/macs.sed`:
+**Hint 3.** On `config`, in `/home/admin/sed/macs.sed`:
 
 ```
 {program}```
@@ -1826,7 +1852,7 @@ since `y` changes the whole pattern space:
             hash="d07f5e3b81a6c924",
             description=tr("""
 Sections @@ref:addresses@@ and @@ref:commands@@. Two more scripts on `config`, run with
-`sed -n -f /root/sed/NAME.sed FILE`.
+`sed -n -f /home/admin/sed/NAME.sed FILE`.
 
 1. `tracebacks.sed`, on a log such as `/var/log/app/worker.log`: print each line that **starts** with
    `Traceback`, and the **{tb}** lines after it (a traceback is never closer than that to the next one;
@@ -1851,12 +1877,12 @@ the one of section @@ref:commands@@, the tab `\\t` and the alternative `\\|` in 
 - `l` prints by itself, even with `-n`: a `p` beside it would print the line a second time.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `config`, in `/root/sed/tracebacks.sed`:
+**Hint 3.** On `config`, in `/home/admin/sed/tracebacks.sed`:
 
 ```
 {tracebacks}```
 
-and in `/root/sed/invisible.sed`:
+and in `/home/admin/sed/invisible.sed`:
 
 ```
 {invisible}```
@@ -2371,9 +2397,19 @@ systèmes s'en tient à POSIX ou indique qu'il a besoin de GNU sed.
     "Reference solution: every script of every part and of the bonus.": "Solution de référence : tous les scripts de toutes les parties et du bonus.",
     "Organisation of the lab": "Organisation du TP",
     """
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
-part:
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+This lab never needs root: your scripts go in your own home directory. Nobody can log in as root here: its
+password is locked.
+
+In each part you write **sed scripts**, in files of `/home/admin/sed` on the machine of the part:
 
 | machine | address | data | scripts |
 |---------|---------|------|---------|
@@ -2383,7 +2419,7 @@ part:
 
 Each question gives the command line that runs the script (`sed -f` or `sed -n -f`), what it must print
 and the cases it must handle. On each machine, `sed-check` runs your scripts on the data of the machine
-and compares what they print with the expected output (in `/root/sed/expected`), `banner.sed` twice in
+and compares what they print with the expected output (in `/home/admin/sed/expected`), `banner.sed` twice in
 a row as the evaluation does; `sed-check section` checks one script.
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
@@ -2396,9 +2432,21 @@ The values of your session: the section of `section.sed` is `[{section}]`; the d
 {day}; `sample.sed` keeps every **{step}th** record; the managed block of `block-delete.sed` is `{block}`;
 `setting.sed` sets `{key}` to `{value}`; `tracebacks.sed` prints **{tb}** lines after each traceback.
 """: """
-Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine ; vous
-travaillez en **root**. Dans chaque partie, vous écrivez des **scripts sed**, dans des fichiers de `/root/sed` sur
-la machine de la partie :
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Ce TP n'a jamais besoin de root : vos scripts vont dans votre répertoire personnel. Personne ne peut se
+connecter en root ici : son mot de passe est verrouillé.
+
+Dans chaque partie, vous écrivez des **scripts sed**, dans des fichiers de `/home/admin/sed` sur la machine de la
+partie :
 
 | machine | adresse | données | scripts |
 |---------|---------|------|---------|
@@ -2408,7 +2456,7 @@ la machine de la partie :
 
 Chaque question donne la ligne de commande qui lance le script (`sed -f` ou `sed -n -f`), ce qu'il doit afficher
 et les cas qu'il doit traiter. Sur chaque machine, `sed-check` lance vos scripts sur les données de la machine et
-compare ce qu'ils affichent avec la sortie attendue (dans `/root/sed/expected`), `banner.sed` deux fois de suite
+compare ce qu'ils affichent avec la sortie attendue (dans `/home/admin/sed/expected`), `banner.sed` deux fois de suite
 comme le fait l'évaluation ; `sed-check section` vérifie un seul script.
 
 L'évaluation n'utilise pas ces données : elle lance chaque script sur **deux autres fichiers du même format**,
@@ -2425,7 +2473,7 @@ traceback.
     """
 **For the instructor.** Each question ends with its reference script, written for the values of this
 project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the scripts of one part into
-`/root/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
+`/home/admin/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
 hidden inputs per script into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases
 each question names), runs every script on both with `timeout 5` and the command line of its question
 (`banner.sed` twice in a row on its second input), compares the output exactly with the Python reference
@@ -2433,7 +2481,7 @@ of the lab and removes the directory.
 """: """
 **Pour l'enseignant.** Chaque question se termine par son script de référence, écrit pour les valeurs de ce
 projet. Les états `solve_part1` à `solve_part3` et `solve_bonus` écrivent les scripts d'une partie dans
-`/root/sed` de sa machine, `final` les écrit tous. Chaque évaluation lance un test par machine : il écrit deux
+`/home/admin/sed` de sa machine, `final` les écrit tous. Chaque évaluation lance un test par machine : il écrit deux
 fichiers cachés par script dans `/tmp/sre-check.XXXXXX` (tirés des données du projet, avec les cas que nomme
 chaque question), lance chaque script sur les deux avec `timeout 5` et la ligne de commande de sa question
 (`banner.sed` deux fois de suite sur son second fichier), compare exactement la sortie avec la référence Python du
@@ -2443,25 +2491,25 @@ TP et supprime le répertoire.
     "Selecting lines (on server)": "Sélectionner des lignes (sur server)",
     """
 Sections @@ref:sed@@ to @@ref:commands@@ of the Informations tab. On `server`, write the four scripts
-below in `/root/sed`, then check them with `sed-check`. The backup service of `server` keeps its
+below in `/home/admin/sed`, then check them with `sed-check`. The backup service of `server` keeps its
 configuration in `/etc/backup/agent.conf` and `/etc/backup/backup.ini`, and its log in
 `/var/log/backup.log`.
 """: """
 Sections @@ref:sed@@ à @@ref:commands@@ de l'onglet Informations. Sur `server`, écrivez les quatre scripts
-ci-dessous dans `/root/sed`, puis vérifiez-les avec `sed-check`. Le service de sauvegarde de `server` garde sa
+ci-dessous dans `/home/admin/sed`, puis vérifiez-les avec `sed-check`. Le service de sauvegarde de `server` garde sa
 configuration dans `/etc/backup/agent.conf` et `/etc/backup/backup.ini`, et son journal dans
 `/var/log/backup.log`.
 """,
     """
 **Hint 1.** The cycle and what `-n` changes are in section @@ref:sed@@, the addresses and the ranges
 in section @@ref:addresses@@, `p`, `d`, `=` and `q` in section @@ref:commands@@, the way to check a
-script in section @@ref:method@@. The outputs to obtain are in `/root/sed/expected`, one file per
+script in section @@ref:method@@. The outputs to obtain are in `/home/admin/sed/expected`, one file per
 script.
 """: """
 **Indice 1.** Le cycle et ce que change `-n` sont dans la section @@ref:sed@@, les adresses et les
 plages dans la section @@ref:addresses@@, `p`, `d`, `=` et `q` dans la section @@ref:commands@@, la
 manière de vérifier un script dans la section @@ref:method@@. Les sorties à obtenir sont dans
-`/root/sed/expected`, un fichier par script.
+`/home/admin/sed/expected`, un fichier par script.
 """,
     """
 **Hint 2.**
@@ -2488,29 +2536,29 @@ manière de vérifier un script dans la section @@ref:method@@. Les sorties à o
 
 ```
 sed-check active
-sed -f /root/sed/active.sed /etc/backup/agent.conf > /tmp/mine.out
-diff /root/sed/expected/active.out /tmp/mine.out
+sed -f /home/admin/sed/active.sed /etc/backup/agent.conf > /tmp/mine.out
+diff /home/admin/sed/expected/active.out /tmp/mine.out
 ```
 
 `diff` prints nothing when the two are the same. To see each command run and the lines it changes:
 
 ```
-sed --debug -f /root/sed/active.sed /etc/backup/agent.conf
+sed --debug -f /home/admin/sed/active.sed /etc/backup/agent.conf
 ```
 """: """
 **Indice 3.** Écrivez un script, vérifiez-le, puis passez au suivant. Sur `server`, pour le premier :
 
 ```
 sed-check active
-sed -f /root/sed/active.sed /etc/backup/agent.conf > /tmp/mine.out
-diff /root/sed/expected/active.out /tmp/mine.out
+sed -f /home/admin/sed/active.sed /etc/backup/agent.conf > /tmp/mine.out
+diff /home/admin/sed/expected/active.out /tmp/mine.out
 ```
 
 `diff` n'affiche rien quand les deux sont identiques. Pour voir chaque commande exécutée et les lignes
 qu'elle change :
 
 ```
-sed --debug -f /root/sed/active.sed /etc/backup/agent.conf
+sed --debug -f /home/admin/sed/active.sed /etc/backup/agent.conf
 ```
 """,
     """
@@ -2527,7 +2575,7 @@ avant la première ligne ERROR).
 """,
     "active.sed: the active lines of a configuration": "active.sed : les lignes actives d'une configuration",
     """
-Command: `sed -f /root/sed/active.sed FILE`, where `FILE` is a configuration file such as
+Command: `sed -f /home/admin/sed/active.sed FILE`, where `FILE` is a configuration file such as
 `/etc/backup/agent.conf`.
 
 Print the file without its **comment lines** (lines whose first character that is not a blank is `#`)
@@ -2538,7 +2586,7 @@ The files of the evaluation have comment lines indented by spaces or by a tab, a
 lines of blanks, indented settings, and settings with a `#` inside their value
 (`status_url = https://host/#/status`), which stay.
 """: """
-Commande : `sed -f /root/sed/active.sed FICHIER`, où `FICHIER` est un fichier de configuration comme
+Commande : `sed -f /home/admin/sed/active.sed FICHIER`, où `FICHIER` est un fichier de configuration comme
 `/etc/backup/agent.conf`.
 
 Affichez le fichier sans ses **lignes de commentaire** (les lignes dont le premier caractère qui n'est pas un
@@ -2581,14 +2629,14 @@ forme du script à écrire.
 - Ne touchez pas aux blancs des autres lignes : la sortie est comparée exactement.
 """,
     """
-**Hint 3.** On `server`, in `/root/sed/active.sed`:
+**Hint 3.** On `server`, in `/home/admin/sed/active.sed`:
 
 ```
 {program}```
 
 then `sed-check active`.
 """: """
-**Indice 3.** Sur `server`, dans `/root/sed/active.sed` :
+**Indice 3.** Sur `server`, dans `/home/admin/sed/active.sed` :
 
 ```
 {program}```
@@ -2611,7 +2659,7 @@ les paramètres qui ont un `#` à l'intérieur (`/#/d` les supprimerait) :
     "active.sed: comments and blank lines removed": "active.sed : commentaires et lignes vides ou de blancs supprimés",
     "section.sed: one section of an INI file": "section.sed : une section d'un fichier INI",
     """
-Command: `sed -n -f /root/sed/section.sed FILE`, `FILE` an INI file such as `/etc/backup/backup.ini`:
+Command: `sed -n -f /home/admin/sed/section.sed FILE`, `FILE` an INI file such as `/etc/backup/backup.ini`:
 settings, then sections that start with a header line `[name]`.
 
 Print the section **`[{section}]`**: its header line, then every line after it up to the next line that
@@ -2622,7 +2670,7 @@ The files of the evaluation have a section `[{section}-backup]` before `[{sectio
 quotes `[{section}]` in another section; in one of them `[{section}]` has an empty line between two of
 its settings, in the other one it is the last section of the file.
 """: """
-Commande : `sed -n -f /root/sed/section.sed FICHIER`, `FICHIER` étant un fichier INI comme
+Commande : `sed -n -f /home/admin/sed/section.sed FICHIER`, `FICHIER` étant un fichier INI comme
 `/etc/backup/backup.ini` : des paramètres, puis des sections qui commencent par une ligne d'en-tête `[nom]`.
 
 Affichez la section **`[{section}]`** : sa ligne d'en-tête, puis chaque ligne qui la suit jusqu'à la prochaine
@@ -2667,14 +2715,14 @@ dans la section @@ref:addresses@@ ; la manière d'écrire un `[` littéral est d
   dernière, la plage va d'elle-même jusqu'à la fin du fichier.
 """,
     """
-**Hint 3.** On `server`, in `/root/sed/section.sed`:
+**Hint 3.** On `server`, in `/home/admin/sed/section.sed`:
 
 ```
 {program}```
 
 then `sed-check section`.
 """: """
-**Indice 3.** Sur `server`, dans `/root/sed/section.sed` :
+**Indice 3.** Sur `server`, dans `/home/admin/sed/section.sed` :
 
 ```
 {program}```
@@ -2698,7 +2746,7 @@ chaque ligne qui n'est pas un en-tête. Les ancres tiennent à l'écart `[{secti
 """,
     "since.sed: a log from a given day": "since.sed : un journal à partir d'un jour donné",
     """
-Command: `sed -n -f /root/sed/since.sed FILE`, `FILE` in the format of `/var/log/backup.log`: lines
+Command: `sed -n -f /home/admin/sed/since.sed FILE`, `FILE` in the format of `/var/log/backup.log`: lines
 `YYYY-MM-DD HH:MM:SS LEVEL message`.
 
 Print the log from the **first line of {day}** to the **end of the file**.
@@ -2706,7 +2754,7 @@ Print the log from the **first line of {day}** to the **end of the file**.
 The files of the evaluation cover several days; in one of them {day} is the last day. A message of the
 day before quotes the date {day}.
 """: """
-Commande : `sed -n -f /root/sed/since.sed FICHIER`, `FICHIER` au format de `/var/log/backup.log` : des lignes
+Commande : `sed -n -f /home/admin/sed/since.sed FICHIER`, `FICHIER` au format de `/var/log/backup.log` : des lignes
 `YYYY-MM-DD HH:MM:SS LEVEL message`.
 
 Affichez le journal depuis la **première ligne du {day}** jusqu'à la **fin du fichier**.
@@ -2742,14 +2790,14 @@ section @@ref:regex@@.
   journal (`tail -n 1 /var/log/backup.log`).
 """,
     """
-**Hint 3.** On `server`, in `/root/sed/since.sed`:
+**Hint 3.** On `server`, in `/home/admin/sed/since.sed`:
 
 ```
 {program}```
 
 then `sed-check since`.
 """: """
-**Indice 3.** Sur `server`, dans `/root/sed/since.sed` :
+**Indice 3.** Sur `server`, dans `/home/admin/sed/since.sed` :
 
 ```
 {program}```
@@ -2772,7 +2820,7 @@ ne doit pas la faire commencer) :
     "since.sed: a log from a given day to its end": "since.sed : un journal d'un jour donné jusqu'à sa fin",
     "first-error.sed: the first error": "first-error.sed : la première erreur",
     """
-Command: `sed -n -f /root/sed/first-error.sed FILE`, `FILE` in the format of `/var/log/backup.log`.
+Command: `sed -n -f /home/admin/sed/first-error.sed FILE`, `FILE` in the format of `/var/log/backup.log`.
 
 Print the **number** of the first line whose level (the third field) is `ERROR`, on a line of its own,
 then that line, and **stop reading** the file:
@@ -2785,7 +2833,7 @@ then that line, and **stop reading** the file:
 The files of the evaluation have several ERROR lines; in one the first line of the file is an ERROR
 line, in the other a message of an INFO line holds the word `ERROR` before the first ERROR line.
 """: """
-Commande : `sed -n -f /root/sed/first-error.sed FICHIER`, `FICHIER` au format de `/var/log/backup.log`.
+Commande : `sed -n -f /home/admin/sed/first-error.sed FICHIER`, `FICHIER` au format de `/var/log/backup.log`.
 
 Affichez le **numéro** de la première ligne dont le niveau (le troisième champ) est `ERROR`, sur une ligne à part,
 puis cette ligne, et **arrêtez de lire** le fichier :
@@ -2826,14 +2874,14 @@ même adresse dans la section @@ref:addresses@@, l'ensemble `[^...]` dans la sec
   du bloc, et arrête sed à la ligne 1.
 """,
     """
-**Hint 3.** On `server`, in `/root/sed/first-error.sed`:
+**Hint 3.** On `server`, in `/home/admin/sed/first-error.sed`:
 
 ```
 {program}```
 
 then `sed-check first-error`.
 """: """
-**Indice 3.** Sur `server`, dans `/root/sed/first-error.sed` :
+**Indice 3.** Sur `server`, dans `/home/admin/sed/first-error.sed` :
 
 ```
 {program}```
@@ -2857,9 +2905,9 @@ numéro, `p` la ligne, `q` s'arrête aussitôt (sans `q`, chaque ligne ERROR ser
     "Part 2 - Ranges and blocks": "Partie 2 - Plages et blocs",
     "Ranges and blocks (on mail)": "Plages et blocs (sur mail)",
     """
-Sections @@ref:addresses@@ and @@ref:regex@@. On `mail`, write the three scripts below in `/root/sed`.
+Sections @@ref:addresses@@ and @@ref:regex@@. On `mail`, write the three scripts below in `/home/admin/sed`.
 """: """
-Sections @@ref:addresses@@ et @@ref:regex@@. Sur `mail`, écrivez les trois scripts ci-dessous dans `/root/sed`.
+Sections @@ref:addresses@@ et @@ref:regex@@. Sur `mail`, écrivez les trois scripts ci-dessous dans `/home/admin/sed`.
 """,
     """
 **Hint 1.** The ranges that restart, the blocks, `FIRST~STEP` and `/regex/I` are in section
@@ -2926,7 +2974,7 @@ fichiers main.cf (`block-delete` : des blocs `{block}-relay` et `{block}2` autou
 """,
     "subjects.sed: the subjects of a mailbox": "subjects.sed : les sujets d'une boîte aux lettres",
     """
-Command: `sed -n -f /root/sed/subjects.sed FILE`, `FILE` an **mbox** such as `/var/mail/root`: each
+Command: `sed -n -f /home/admin/sed/subjects.sed FILE`, `FILE` an **mbox** such as `/var/mail/root`: each
 message starts with a line `From ADDRESS DATE`, then its **header block** (one header per line, such as
 `Subject: weekly statistics`), an empty line, and its body.
 
@@ -2935,7 +2983,7 @@ the **header blocks** count: a body may quote a forwarded message whose lines st
 A header name may be written in any case (`subject:`, `SUBJECT:`), and other headers end with
 `Subject:` (`X-Original-Subject:`), which are not printed. A message may have no Subject.
 """: """
-Commande : `sed -n -f /root/sed/subjects.sed FICHIER`, `FICHIER` étant une **mbox** comme `/var/mail/root` :
+Commande : `sed -n -f /home/admin/sed/subjects.sed FICHIER`, `FICHIER` étant une **mbox** comme `/var/mail/root` :
 chaque message commence par une ligne `From ADRESSE DATE`, puis son **bloc d'en-têtes** (un en-tête par ligne,
 comme `Subject: weekly statistics`), une ligne vide et son corps.
 
@@ -2970,14 +3018,14 @@ la casse sont dans la section @@ref:addresses@@.
 - Le `I` est collé à l'adresse, après son dernier `/` et avant la commande.
 """,
     """
-**Hint 3.** On `mail`, in `/root/sed/subjects.sed`:
+**Hint 3.** On `mail`, in `/home/admin/sed/subjects.sed`:
 
 ```
 {program}```
 
 then `sed-check subjects`.
 """: """
-**Indice 3.** Sur `mail`, dans `/root/sed/subjects.sed` :
+**Indice 3.** Sur `mail`, dans `/home/admin/sed/subjects.sed` :
 
 ```
 {program}```
@@ -3000,13 +3048,13 @@ l'intérieur, les lignes Subject, sans tenir compte de la casse :
     "subjects.sed: the Subject headers of a mailbox": "subjects.sed : les en-têtes Subject d'une boîte aux lettres",
     "sample.sed: a sample of a table": "sample.sed : un échantillon d'une table",
     """
-Command: `sed -n -f /root/sed/sample.sed FILE`, `FILE` a CSV export such as `/srv/export/orders.csv`: a
+Command: `sed -n -f /home/admin/sed/sample.sed FILE`, `FILE` a CSV export such as `/srv/export/orders.csv`: a
 header line, then one record per line.
 
 Print the header line, then records number {step}, {step2}, {step3}... (the line after the header is
 record 1): every {step}th record, to keep a sample of the table.
 """: """
-Commande : `sed -n -f /root/sed/sample.sed FICHIER`, `FICHIER` étant un export CSV comme
+Commande : `sed -n -f /home/admin/sed/sample.sed FICHIER`, `FICHIER` étant un export CSV comme
 `/srv/export/orders.csv` : une ligne d'en-tête, puis un enregistrement par ligne.
 
 Affichez la ligne d'en-tête, puis les enregistrements numéro {step}, {step2}, {step3}... (la ligne qui suit
@@ -3024,7 +3072,7 @@ l'en-tête est l'enregistrement 1) : un enregistrement sur {step}, pour garder u
   numbers of the first three lines to print, then the first one and the distance between them.
 - `0~{step}` prints the wrong lines: the header is missing, and each record is the one just before the
   right one.
-- `cat -n /srv/export/orders.csv` numbers the lines: compare with `/root/sed/expected/sample.out`.
+- `cat -n /srv/export/orders.csv` numbers the lines: compare with `/home/admin/sed/expected/sample.out`.
 """: """
 **Indice 2.**
 
@@ -3033,17 +3081,17 @@ l'en-tête est l'enregistrement 1) : un enregistrement sur {step}, pour garder u
   eux.
 - `0~{step}` affiche les mauvaises lignes : l'en-tête manque, et chaque enregistrement est celui qui
   précède le bon.
-- `cat -n /srv/export/orders.csv` numérote les lignes : comparez avec `/root/sed/expected/sample.out`.
+- `cat -n /srv/export/orders.csv` numérote les lignes : comparez avec `/home/admin/sed/expected/sample.out`.
 """,
     """
-**Hint 3.** On `mail`, in `/root/sed/sample.sed`:
+**Hint 3.** On `mail`, in `/home/admin/sed/sample.sed`:
 
 ```
 {program}```
 
 then `sed-check sample`.
 """: """
-**Indice 3.** Sur `mail`, dans `/root/sed/sample.sed` :
+**Indice 3.** Sur `mail`, dans `/home/admin/sed/sample.sed` :
 
 ```
 {program}```
@@ -3066,7 +3114,7 @@ adresse à pas de GNU sed :
     "sample.sed: the header and every N-th record": "sample.sed : l'en-tête et un enregistrement sur N",
     "block-delete.sed: remove a managed block": "block-delete.sed : supprimer un bloc géré",
     """
-Command: `sed -f /root/sed/block-delete.sed FILE`, `FILE` a configuration such as
+Command: `sed -f /home/admin/sed/block-delete.sed FILE`, `FILE` a configuration such as
 `/etc/postfix/main.cf`, where a configuration tool wrote **managed blocks** between two marks:
 
 ```
@@ -3079,7 +3127,7 @@ Print the file without the block **`{block}`**, its two marks included; everythi
 other blocks too. Other blocks have names that start with `{block}` (`{block}-relay`, `{block}2`), and
 in one file of the evaluation the block `{block}` ends the file.
 """: """
-Commande : `sed -f /root/sed/block-delete.sed FICHIER`, `FICHIER` étant une configuration comme
+Commande : `sed -f /home/admin/sed/block-delete.sed FICHIER`, `FICHIER` étant une configuration comme
 `/etc/postfix/main.cf`, où un outil de configuration a écrit des **blocs gérés** entre deux marques :
 
 ```
@@ -3123,14 +3171,14 @@ lancé sans `-n`.
   `{block}2`.
 """,
     """
-**Hint 3.** On `mail`, in `/root/sed/block-delete.sed`:
+**Hint 3.** On `mail`, in `/home/admin/sed/block-delete.sed`:
 
 ```
 {program}```
 
 then `sed-check block-delete`.
 """: """
-**Indice 3.** Sur `mail`, dans `/root/sed/block-delete.sed` :
+**Indice 3.** Sur `mail`, dans `/home/admin/sed/block-delete.sed` :
 
 ```
 {program}```
@@ -3154,11 +3202,11 @@ puis `sed-check block-delete`.
     "Part 3 - Adding and changing lines": "Partie 3 - Ajouter et modifier des lignes",
     "Adding and changing lines (on config)": "Ajouter et modifier des lignes (sur config)",
     """
-Section @@ref:text@@. On `config`, write the three scripts below in `/root/sed`; each is run as
-`sed -f /root/sed/NAME.sed FILE`.
+Section @@ref:text@@. On `config`, write the three scripts below in `/home/admin/sed`; each is run as
+`sed -f /home/admin/sed/NAME.sed FILE`.
 """: """
-Section @@ref:text@@. Sur `config`, écrivez les trois scripts ci-dessous dans `/root/sed` ; chacun est lancé par
-`sed -f /root/sed/NOM.sed FICHIER`.
+Section @@ref:text@@. Sur `config`, écrivez les trois scripts ci-dessous dans `/home/admin/sed` ; chacun est lancé par
+`sed -f /home/admin/sed/NOM.sed FICHIER`.
 """,
     """
 **Hint 1.** `i`, `a`, `c` and `y` are in section @@ref:text@@, the addresses `1`, `$` and `A!` in
@@ -3195,7 +3243,7 @@ cat -A /etc/app/allowed-macs
 A script that changes a few lines is best checked by the lines it changes, `<` before and `>` after:
 
 ```
-sed -f /root/sed/setting.sed /etc/app/app.conf | diff /etc/app/app.conf -
+sed -f /home/admin/sed/setting.sed /etc/app/app.conf | diff /etc/app/app.conf -
 ```
 
 Then, after each script, `sed-check NAME`.
@@ -3211,7 +3259,7 @@ Un script qui change quelques lignes se vérifie le mieux par les lignes qu'il c
 après :
 
 ```
-sed -f /root/sed/setting.sed /etc/app/app.conf | diff /etc/app/app.conf -
+sed -f /home/admin/sed/setting.sed /etc/app/app.conf | diff /etc/app/app.conf -
 ```
 
 Ensuite, après chaque script, `sed-check NOM`.
@@ -3280,14 +3328,14 @@ fois, sont dans la section @@ref:text@@ ; les adresses `1` et `$`, les blocs et 
   même chose qu'une seule.
 """,
     """
-**Hint 3.** On `config`, in `/root/sed/banner.sed`:
+**Hint 3.** On `config`, in `/home/admin/sed/banner.sed`:
 
 ```
 {program}```
 
 then `sed-check banner`.
 """: """
-**Indice 3.** Sur `config`, dans `/root/sed/banner.sed` :
+**Indice 3.** Sur `config`, dans `/home/admin/sed/banner.sed` :
 
 ```
 {program}```
@@ -3345,14 +3393,14 @@ la ligne commentée `#{key} = ...`, un commentaire qui nomme `{key}`, et le para
 - La nouvelle ligne remplace entièrement l'ancienne : elle n'est pas indentée.
 """,
     """
-**Hint 3.** On `config`, in `/root/sed/setting.sed`:
+**Hint 3.** On `config`, in `/home/admin/sed/setting.sed`:
 
 ```
 {program}```
 
 then `sed-check setting`.
 """: """
-**Indice 3.** Sur `config`, dans `/root/sed/setting.sed` :
+**Indice 3.** Sur `config`, dans `/home/admin/sed/setting.sed` :
 
 ```
 {program}```
@@ -3420,14 +3468,14 @@ or of a group, `\\{N\\}` and `\\(...\\)`, in section @@ref:regex@@.
   dans le même ordre.
 """,
     """
-**Hint 3.** On `config`, in `/root/sed/macs.sed`:
+**Hint 3.** On `config`, in `/home/admin/sed/macs.sed`:
 
 ```
 {program}```
 
 then `sed-check macs`.
 """: """
-**Indice 3.** Sur `config`, dans `/root/sed/macs.sed` :
+**Indice 3.** Sur `config`, dans `/home/admin/sed/macs.sed` :
 
 ```
 {program}```
@@ -3452,7 +3500,7 @@ puisque `y` change tout l'espace de travail :
     "Bonus: ranges of N lines and invisible characters (on config)": "Bonus : plages de N lignes et caractères invisibles (sur config)",
     """
 Sections @@ref:addresses@@ and @@ref:commands@@. Two more scripts on `config`, run with
-`sed -n -f /root/sed/NAME.sed FILE`.
+`sed -n -f /home/admin/sed/NAME.sed FILE`.
 
 1. `tracebacks.sed`, on a log such as `/var/log/app/worker.log`: print each line that **starts** with
    `Traceback`, and the **{tb}** lines after it (a traceback is never closer than that to the next one;
@@ -3463,7 +3511,7 @@ Sections @@ref:addresses@@ and @@ref:commands@@. Two more scripts on `config`, r
    evaluation have a backslash in a path and a long line.
 """: """
 Sections @@ref:addresses@@ et @@ref:commands@@. Deux scripts de plus sur `config`, lancés par
-`sed -n -f /root/sed/NOM.sed FICHIER`.
+`sed -n -f /home/admin/sed/NOM.sed FICHIER`.
 
 1. `tracebacks.sed`, sur un journal comme `/var/log/app/worker.log` : affichez chaque ligne qui **commence** par
    `Traceback`, et les **{tb}** lignes qui la suivent (un traceback n'est jamais plus proche que cela du suivant ;
@@ -3503,24 +3551,24 @@ dans celui de la section @@ref:commands@@, la tabulation `\\t` et l'alternative 
 - `l` affiche de lui-même, même avec `-n` : un `p` à côté afficherait la ligne une seconde fois.
 """,
     """
-**Hint 3.** On `config`, in `/root/sed/tracebacks.sed`:
+**Hint 3.** On `config`, in `/home/admin/sed/tracebacks.sed`:
 
 ```
 {tracebacks}```
 
-and in `/root/sed/invisible.sed`:
+and in `/home/admin/sed/invisible.sed`:
 
 ```
 {invisible}```
 
 then `sed-check tracebacks invisible`.
 """: """
-**Indice 3.** Sur `config`, dans `/root/sed/tracebacks.sed` :
+**Indice 3.** Sur `config`, dans `/home/admin/sed/tracebacks.sed` :
 
 ```
 {tracebacks}```
 
-et dans `/root/sed/invisible.sed` :
+et dans `/home/admin/sed/invisible.sed` :
 
 ```
 {invisible}```

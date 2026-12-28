@@ -37,6 +37,7 @@ from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from openldap import install_login_probe, login_probe_cmd, parse_login_probe
 from sysadmin import (
+    LOGIN_SHELL,
     access_cmd,
     getent_cmd,
     groups_cmd,
@@ -261,9 +262,9 @@ def ledger_dirs() -> List[str]:
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "accounts": {"image": IMAGE, "color": "lightyellow"},
-        "gateway": {"image": IMAGE, "color": "lightblue"},
-        "fileserver": {"image": IMAGE, "color": "lightgreen"},
+        "accounts": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "gateway": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "fileserver": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"accounts": 0, "gateway": 0, "fileserver": 0}}
@@ -495,7 +496,7 @@ Always test the result from the point of view of the users concerned:
 
 ```
 su - omar -c 'cat /srv/reports/q3.txt'          # a login of omar (root: no password)
-runuser -u omar -- touch /srv/shared/web/test   # one command as omar
+runuser -u omar -- touch /srv/shared/web/test   # one command as omar (root only)
 sudo -u omar ls /srv/ledger                     # the same through sudo
 id omar                                         # his groups (a new group needs a new session)
 namei -l /srv/ledger/2025/ledger.csv            # the rights of every directory of a path
@@ -732,7 +733,22 @@ class Grade(Grade0):
             hash="6013926f2f1c09ef",
             description=tr("""
 Read the **Informations** tab first: it is the course of this lab (accounts and groups, passwords,
-sudo, permissions, special bits, umask, ACLs). Open a terminal on each machine; you work as **root**.
+sudo, permissions, special bits, umask, ACLs). Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. Nearly everything here (accounts, `/etc`, the files of other users) needs root: the hints say when a
+root shell is needed.
+
+Part 3 writes rules of `sudo`, and a file with a mistake in `/etc/sudoers.d/` may stop `sudo` for everybody.
+Keep a root shell open while you work on it. If `sudo` no longer works, log in as `root`, password `root`,
+in a new terminal: these machines leave that way in for the repair only.
 
 | machine | address | parts | what is already there |
 |---------|---------|-------|-----------------------|
@@ -801,7 +817,7 @@ included; what a primary group, a supplementary group and a system account are i
 - `id {u1}` must show the UID, then a primary group named `{u1}`, then the group asked for.
 """).format(u1=u1), level=2)
             + hint(tr("""
-**Hint 3.** On `accounts`:
+**Hint 3.** On `accounts`, in a root shell (`sudo -i`):
 
 ```
 groupadd -g {gid1} {g1}
@@ -814,7 +830,7 @@ useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
                   fullname=d.fullname, u2=u2, uid2=d.p1_uids[1], shell2=d.u2_shell, svc=d.service,
                   svc_home=svc_home), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 groupadd -g {gid1} {g1}
@@ -873,8 +889,7 @@ Section @@ref:passwords@@. On `accounts`, with the existing accounts:
 6. the password of `{contractor}` must be stored with **SHA-512** (`$6$`), not with the default method:
    give it a new password of your choice, hashed that way.
 
-Check the logins with `su - user` **from an ordinary user** (for example `su - student`, then
-`su - {pw_user}`): root is never asked a password.
+Check the logins as `admin`, with `su - {pw_user}`, and not in a root shell: root is never asked a password.
 """).format(pw_user=d.pw_user, password=d.pw_password, max_days=d.max_days, newhire=NEWHIRE,
             contractor=CONTRACTOR, expire=d.expire_date, leaver=LEAVER, olduser=OLDUSER)
             + hint(tr("""
@@ -895,7 +910,7 @@ deleting an account with its home is in the table of section @@ref:manage@@.
   is gone but its home stays: remove that directory yourself.
 """).format(newhire=NEWHIRE, contractor=CONTRACTOR, leaver=LEAVER, pw_user=d.pw_user), level=2)
             + hint(tr("""
-**Hint 3.** On `accounts` (the password of `{contractor}` is an example):
+**Hint 3.** On `accounts`, in a root shell (`sudo -i`); the password of `{contractor}` is an example:
 
 ```
 echo '{pw_user}:{password}' | chpasswd
@@ -911,7 +926,7 @@ find {orphan_dir} -nouser
                   contractor=CONTRACTOR, expire=d.expire_date, leaver=LEAVER, olduser=OLDUSER,
                   orphan_dir=ORPHAN_DIR, contractor_password=contractor_password(d)), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 echo '{pw_user}:{password}' | chpasswd      # or: passwd {pw_user}
@@ -1012,7 +1027,7 @@ administrators of Debian.
 - `{opslead}` needs no rule file: only a group, **added** to theirs.
 """).format(webops=WEBOPS, m1=d.webops_members[0], opslead=OPSLEAD), level=2)
             + hint(tr("""
-**Hint 3.** On `gateway`, `visudo -f /etc/sudoers.d/{webops}`:
+**Hint 3.** On `gateway`, in a root shell (`sudo -i`), `visudo -f /etc/sudoers.d/{webops}`:
 
 ```
 %{webops} ALL=(root) {cmd}
@@ -1037,7 +1052,7 @@ sudo -l -U {opslead}
 """).format(webops=WEBOPS, cmd=webops_command(d), archiver=ARCHIVER, program=d.archiver_program,
                   opslead=OPSLEAD, m1=d.webops_members[0]), level=3)
             + instructor(tr("""
-**Solution.** `visudo -f /etc/sudoers.d/{webops}`:
+**Solution.** In a root shell (`sudo -i`), `visudo -f /etc/sudoers.d/{webops}`:
 
 ```
 %{webops} ALL=(root) {cmd}
@@ -1106,7 +1121,8 @@ is not in it):
 5. `{handouts}` holds files handed out by name: whoever knows the name of a file may open it
    (`{handout}`), but the others must no longer be able to list the directory (`ls {handouts}`).
 
-Check from the point of view of the users: `su - {member} -c 'cat {report}'`.
+Check from the point of view of the users, from a root shell (which is not asked for their password):
+`su - {member} -c 'cat {report}'`.
 """).format(finance=FINANCE, owner=d.owner, member=d.member, outsider=d.outsider, reports=REPORTS, deploy=DEPLOY,
             key=KEY, public=PUBLIC, report=report, handouts=HANDOUTS, handout=HANDOUT)
             + hint(tr("""
@@ -1121,13 +1137,13 @@ how to test as another user is in section @@ref:check@@.
   a file with `x` becomes a program. So no single `chmod -R`: treat the directories, then the files.
 - In the symbolic form, `=` sets exactly the rights you write and removes the others: `o=` leaves
   nothing to the others.
-- Do not test as root, who reads everything: use `su - user -c '...'`. A refusal shows as
+- Do not test as root, who reads everything: from the root shell, `su - user -c '...'`. A refusal shows as
   `Permission denied`.
 - For `{handouts}`, only one right of the others changes. Afterwards, as `{outsider}`,
   `ls {handouts}` must be refused and `cat {handout}` must still work.
 """).format(handouts=HANDOUTS, handout=HANDOUT, outsider=d.outsider), level=2)
             + hint(tr("""
-**Hint 3.** On `fileserver`:
+**Hint 3.** On `fileserver`, in a root shell (`sudo -i`):
 
 ```
 chown -R {owner}:{finance} {reports}
@@ -1143,7 +1159,7 @@ chmod o=x {handouts}
 """).format(owner=d.owner, finance=FINANCE, reports=REPORTS, deploy=DEPLOY, key=KEY, public=PUBLIC,
                   handouts=HANDOUTS), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 chown -R {owner}:{finance} {reports}
@@ -1247,7 +1263,7 @@ are in section @@ref:special@@; the umask and the file where to put it for one u
   comes from; for the one of the intruder it answers `no path found matching pattern`.
 """).format(shared=SHARED, dropbox=DROPBOX, webdev=WEBDEV, member=d.member, outsider=d.outsider), level=2)
             + hint(tr("""
-**Hint 3.** On `fileserver`:
+**Hint 3.** On `fileserver`, in a root shell (`sudo -i`):
 
 ```
 chgrp {webdev} {shared}
@@ -1265,7 +1281,7 @@ find / -xdev -perm -4000 -type f -exec dpkg -S {{}} \\; 2>&1
 and run `chmod u-s` on the path that no package holds.
 """).format(webdev=WEBDEV, shared=SHARED, dropbox=DROPBOX, outsider=d.outsider, umask=d.umask), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 chgrp {webdev} {shared}
@@ -1342,7 +1358,7 @@ or the permissions of the others. `{outsider}` must still be kept out.
 - `setfacl -R -b {ledger}` removes every ACL if you want to start again.
 """).format(ledger=LEDGER, auditor=AUDITOR), level=2)
             + hint(tr("""
-**Hint 3.** On `fileserver`:
+**Hint 3.** On `fileserver`, in a root shell (`sudo -i`):
 
 ```
 setfacl -R -m u:{auditor}:rX {ledger}
@@ -1351,8 +1367,8 @@ su - {auditor} -c 'cat {ledger}/2025/ledger.csv'
 ```
 """).format(auditor=AUDITOR, ledger=LEDGER), level=3)
             + instructor(tr("""
-**Solution.** `setfacl -R -m u:{auditor}:rX {ledger}`, then `getfacl {ledger}/2025/ledger.csv` and
-`su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
+**Solution.** In a root shell (`sudo -i`): `setfacl -R -m u:{auditor}:rX {ledger}`, then
+`getfacl {ledger}/2025/ledger.csv` and `su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
 """).format(auditor=AUDITOR, ledger=LEDGER)),
         )
         acl = parse_getfacl(functional.get("acl", ("", 1))[0])
@@ -1405,13 +1421,13 @@ its rule are in section @@ref:sudo@@.
 - `sudo -l -U {docwriter}` must list `sudoedit {motd}` and nothing else.
 """).format(ledger=LEDGER, auditor=AUDITOR, owner=d.owner, docwriter=DOCWRITER, motd=MOTD), level=2)
             + hint(tr("""
-**Hint 3.** On `fileserver`, once part 6 is done:
+**Hint 3.** On `fileserver`, in a root shell (`sudo -i`), once part 6 is done:
 
 ```
 find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +
 ```
 
-On `gateway`, `visudo -f /etc/sudoers.d/{docwriter}`:
+On `gateway`, in a root shell too, `visudo -f /etc/sudoers.d/{docwriter}`:
 
 ```
 {docwriter} ALL=(root) sudoedit {motd}
@@ -1420,9 +1436,9 @@ On `gateway`, `visudo -f /etc/sudoers.d/{docwriter}`:
 then `chmod 440 /etc/sudoers.d/{docwriter}`.
 """).format(ledger=LEDGER, auditor=AUDITOR, docwriter=DOCWRITER, motd=MOTD), level=3)
             + instructor(tr("""
-**Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on
-every directory), and `visudo -f /etc/sudoers.d/{docwriter}`: `{docwriter} ALL=(root) sudoedit {motd}`,
-then `chmod 440 /etc/sudoers.d/{docwriter}`.
+**Solution.** In a root shell (`sudo -i`): `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +`
+(a default ACL on every directory), and `visudo -f /etc/sudoers.d/{docwriter}`:
+`{docwriter} ALL=(root) sudoedit {motd}`, then `chmod 440 /etc/sudoers.d/{docwriter}`.
 """).format(ledger=LEDGER, auditor=AUDITOR, docwriter=DOCWRITER, motd=MOTD)),
         )
         self._element("default_acl", 2, bonus, "readable=yes" in functional.get("default_acl", ("", 1))[0],
@@ -1861,7 +1877,7 @@ Always test the result from the point of view of the users concerned:
 
 ```
 su - omar -c 'cat /srv/reports/q3.txt'          # a login of omar (root: no password)
-runuser -u omar -- touch /srv/shared/web/test   # one command as omar
+runuser -u omar -- touch /srv/shared/web/test   # one command as omar (root only)
 sudo -u omar ls /srv/ledger                     # the same through sudo
 id omar                                         # his groups (a new group needs a new session)
 namei -l /srv/ledger/2025/ledger.csv            # the rights of every directory of a path
@@ -1872,7 +1888,7 @@ Testez toujours le résultat du point de vue des utilisateurs concernés :
 
 ```
 su - omar -c 'cat /srv/reports/q3.txt'          # une connexion d'omar (root : sans mot de passe)
-runuser -u omar -- touch /srv/shared/web/test   # une commande en tant qu'omar
+runuser -u omar -- touch /srv/shared/web/test   # une commande en tant qu'omar (root seulement)
 sudo -u omar ls /srv/ledger                     # la même chose par sudo
 id omar                                         # ses groupes (un nouveau groupe demande une nouvelle session)
 namei -l /srv/ledger/2025/ledger.csv            # les droits de chaque répertoire d'un chemin
@@ -1921,7 +1937,22 @@ namei -l /srv/ledger/2025/ledger.csv            # les droits de chaque répertoi
     "Organisation of the lab": "Organisation du TP",
     """
 Read the **Informations** tab first: it is the course of this lab (accounts and groups, passwords,
-sudo, permissions, special bits, umask, ACLs). Open a terminal on each machine; you work as **root**.
+sudo, permissions, special bits, umask, ACLs). Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. Nearly everything here (accounts, `/etc`, the files of other users) needs root: the hints say when a
+root shell is needed.
+
+Part 3 writes rules of `sudo`, and a file with a mistake in `/etc/sudoers.d/` may stop `sudo` for everybody.
+Keep a root shell open while you work on it. If `sudo` no longer works, log in as `root`, password `root`,
+in a new terminal: these machines leave that way in for the repair only.
 
 | machine | address | parts | what is already there |
 |---------|---------|-------|-----------------------|
@@ -1936,8 +1967,24 @@ The evaluation tests your work from the point of view of the users: it logs in w
 whose names start with `.sre-probe-`). Use the evaluation button to see your progress.
 """: """
 Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP (comptes et groupes, mots de passe, sudo,
-permissions, bits spéciaux, umask, ACL). Ouvrez un terminal sur chaque machine ; vous travaillez en
-**root**.
+permissions, bits spéciaux, umask, ACL). Ouvrez un terminal sur chaque machine.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Dans `sudo commande > fichier`, c'est votre propre shell qui ouvre le fichier, sans les droits de root :
+utilisez un shell root pour cela. Presque tout ici (les comptes, `/etc`, les fichiers des autres
+utilisateurs) a besoin de root : les indices disent quand un shell root est nécessaire.
+
+La partie 3 écrit des règles de `sudo`, et un fichier avec une erreur dans `/etc/sudoers.d/` peut empêcher
+`sudo` de fonctionner pour tout le monde. Gardez un shell root ouvert pendant que vous y travaillez. Si
+`sudo` ne marche plus, connectez-vous en `root`, mot de passe `root`, dans un nouveau terminal : ces
+machines laissent cet accès pour la réparation seulement.
 
 | machine | adresse | parties | ce qui existe déjà |
 |---------|---------|-------|-----------------------|
@@ -2032,7 +2079,7 @@ dans la section @@ref:accounts@@.
 - `id {u1}` doit montrer l'UID, puis un groupe primaire nommé `{u1}`, puis le groupe demandé.
 """,
     """
-**Hint 3.** On `accounts`:
+**Hint 3.** On `accounts`, in a root shell (`sudo -i`):
 
 ```
 groupadd -g {gid1} {g1}
@@ -2042,7 +2089,7 @@ useradd -m -u {uid2} -s {shell2} -G {g1},{g2} {u2}
 useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
 ```
 """: """
-**Indice 3.** Sur `accounts` :
+**Indice 3.** Sur `accounts`, dans un shell root (`sudo -i`) :
 
 ```
 groupadd -g {gid1} {g1}
@@ -2053,7 +2100,7 @@ useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 groupadd -g {gid1} {g1}
@@ -2065,7 +2112,7 @@ useradd --system -s /usr/sbin/nologin -d {svc_home} -m {svc}
 
 `adduser` works too (`adduser --system --home {svc_home} {svc}` for the daemon).
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 groupadd -g {gid1} {g1}
@@ -2098,8 +2145,7 @@ Section @@ref:passwords@@. On `accounts`, with the existing accounts:
 6. the password of `{contractor}` must be stored with **SHA-512** (`$6$`), not with the default method:
    give it a new password of your choice, hashed that way.
 
-Check the logins with `su - user` **from an ordinary user** (for example `su - student`, then
-`su - {pw_user}`): root is never asked a password.
+Check the logins as `admin`, with `su - {pw_user}`, and not in a root shell: root is never asked a password.
 """: """
 Section @@ref:passwords@@. Sur `accounts`, avec les comptes existants :
 
@@ -2113,8 +2159,8 @@ Section @@ref:passwords@@. Sur `accounts`, avec les comptes existants :
 6. le mot de passe de `{contractor}` doit être stocké avec une empreinte **SHA-512** (`$6$`), pas avec la
    méthode par défaut : donnez-lui un nouveau mot de passe de votre choix, avec cette empreinte.
 
-Vérifiez les connexions avec `su - user` **depuis un utilisateur ordinaire** (par exemple `su - student`,
-puis `su - {pw_user}`) : on ne demande jamais de mot de passe à root.
+Vérifiez les connexions sous le compte `admin`, avec `su - {pw_user}`, et pas dans un shell root : on ne demande
+jamais de mot de passe à root.
 """,
     """
 **Hint 1.** The table of section @@ref:passwords@@ has one line for each of these actions;
@@ -2151,7 +2197,7 @@ la suppression d'un compte avec son répertoire personnel est dans le tableau de
   répertoire vous-même.
 """,
     """
-**Hint 3.** On `accounts` (the password of `{contractor}` is an example):
+**Hint 3.** On `accounts`, in a root shell (`sudo -i`); the password of `{contractor}` is an example:
 
 ```
 echo '{pw_user}:{password}' | chpasswd
@@ -2164,7 +2210,7 @@ userdel -r {olduser}
 find {orphan_dir} -nouser
 ```
 """: """
-**Indice 3.** Sur `accounts` (le mot de passe de `{contractor}` est un exemple) :
+**Indice 3.** Sur `accounts`, dans un shell root (`sudo -i`) ; le mot de passe de `{contractor}` est un exemple :
 
 ```
 echo '{pw_user}:{password}' | chpasswd
@@ -2178,7 +2224,7 @@ find {orphan_dir} -nouser
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 echo '{pw_user}:{password}' | chpasswd      # or: passwd {pw_user}
@@ -2193,7 +2239,7 @@ find {orphan_dir} -nouser
 
 `getent shadow {contractor}` then starts with `{contractor}:$6$`.
 """: """
-**Solution.** Sur `accounts` :
+**Solution.** Sur `accounts`, dans un shell root (`sudo -i`) :
 
 ```
 echo '{pw_user}:{password}' | chpasswd      # ou : passwd {pw_user}
@@ -2298,7 +2344,7 @@ le groupe des administrateurs de Debian.
 - `{opslead}` n'a pas besoin de fichier de règles : seulement d'un groupe, **ajouté** aux siens.
 """,
     """
-**Hint 3.** On `gateway`, `visudo -f /etc/sudoers.d/{webops}`:
+**Hint 3.** On `gateway`, in a root shell (`sudo -i`), `visudo -f /etc/sudoers.d/{webops}`:
 
 ```
 %{webops} ALL=(root) {cmd}
@@ -2321,7 +2367,7 @@ sudo -l -U {archiver}
 sudo -l -U {opslead}
 ```
 """: """
-**Indice 3.** Sur `gateway`, `visudo -f /etc/sudoers.d/{webops}` :
+**Indice 3.** Sur `gateway`, dans un shell root (`sudo -i`), `visudo -f /etc/sudoers.d/{webops}` :
 
 ```
 %{webops} ALL=(root) {cmd}
@@ -2345,7 +2391,7 @@ sudo -l -U {opslead}
 ```
 """,
     """
-**Solution.** `visudo -f /etc/sudoers.d/{webops}`:
+**Solution.** In a root shell (`sudo -i`), `visudo -f /etc/sudoers.d/{webops}`:
 
 ```
 %{webops} ALL=(root) {cmd}
@@ -2360,7 +2406,7 @@ sudo -l -U {opslead}
 then `chmod 440 /etc/sudoers.d/{webops} /etc/sudoers.d/{archiver}` (a new file made by `visudo -f` is
 0640), `usermod -aG sudo {opslead}`, `visudo -c`, `sudo -l -U {m1}`.
 """: """
-**Solution.** `visudo -f /etc/sudoers.d/{webops}` :
+**Solution.** Dans un shell root (`sudo -i`), `visudo -f /etc/sudoers.d/{webops}` :
 
 ```
 %{webops} ALL=(root) {cmd}
@@ -2394,7 +2440,8 @@ is not in it):
 5. `{handouts}` holds files handed out by name: whoever knows the name of a file may open it
    (`{handout}`), but the others must no longer be able to list the directory (`ls {handouts}`).
 
-Check from the point of view of the users: `su - {member} -c 'cat {report}'`.
+Check from the point of view of the users, from a root shell (which is not asked for their password):
+`su - {member} -c 'cat {report}'`.
 """: """
 Section @@ref:perms@@. Sur `fileserver` (le groupe `{finance}` contient `{owner}` et `{member}` ;
 `{outsider}` n'en fait pas partie) :
@@ -2411,7 +2458,8 @@ Section @@ref:perms@@. Sur `fileserver` (le groupe `{finance}` contient `{owner}
 5. `{handouts}` contient des fichiers donnés par leur nom : quiconque connaît le nom d'un fichier peut
    l'ouvrir (`{handout}`), mais les autres ne doivent plus pouvoir lister le répertoire (`ls {handouts}`).
 
-Vérifiez du point de vue des utilisateurs : `su - {member} -c 'cat {report}'`.
+Vérifiez du point de vue des utilisateurs, depuis un shell root (à qui on ne demande pas leur mot de passe) :
+`su - {member} -c 'cat {report}'`.
 """,
     """
 **Hint 1.** The meaning of `r`, `w` and `x` on a file and on a directory is in the first table of
@@ -2429,7 +2477,7 @@ le second ; la façon de tester en tant qu'un autre utilisateur est dans la sect
   a file with `x` becomes a program. So no single `chmod -R`: treat the directories, then the files.
 - In the symbolic form, `=` sets exactly the rights you write and removes the others: `o=` leaves
   nothing to the others.
-- Do not test as root, who reads everything: use `su - user -c '...'`. A refusal shows as
+- Do not test as root, who reads everything: from the root shell, `su - user -c '...'`. A refusal shows as
   `Permission denied`.
 - For `{handouts}`, only one right of the others changes. Afterwards, as `{outsider}`,
   `ls {handouts}` must be refused and `cat {handout}` must still work.
@@ -2441,13 +2489,13 @@ le second ; la façon de tester en tant qu'un autre utilisateur est dans la sect
   traitez les répertoires, puis les fichiers.
 - Dans la forme symbolique, `=` donne exactement les droits écrits et retire les autres : `o=` ne
   laisse rien aux autres.
-- Ne testez pas en root, qui lit tout : utilisez `su - utilisateur -c '...'`. Un refus s'affiche
+- Ne testez pas en root, qui lit tout : depuis le shell root, `su - utilisateur -c '...'`. Un refus s'affiche
   `Permission denied`.
 - Pour `{handouts}`, un seul droit des autres change. Ensuite, en tant que `{outsider}`,
   `ls {handouts}` doit être refusé et `cat {handout}` doit encore marcher.
 """,
     """
-**Hint 3.** On `fileserver`:
+**Hint 3.** On `fileserver`, in a root shell (`sudo -i`):
 
 ```
 chown -R {owner}:{finance} {reports}
@@ -2461,7 +2509,7 @@ find {public} -type f -exec chmod 644 {{}} +
 chmod o=x {handouts}
 ```
 """: """
-**Indice 3.** Sur `fileserver` :
+**Indice 3.** Sur `fileserver`, dans un shell root (`sudo -i`) :
 
 ```
 chown -R {owner}:{finance} {reports}
@@ -2476,7 +2524,7 @@ chmod o=x {handouts}
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 chown -R {owner}:{finance} {reports}
@@ -2493,7 +2541,7 @@ chmod o=x {handouts}
 The others keep `x` on `{handouts}` and lose `r`: they open `{handout}` by its name, and `ls {handouts}`
 answers `Permission denied`.
 """: """
-**Solution.** Sur `fileserver` :
+**Solution.** Sur `fileserver`, dans un shell root (`sudo -i`) :
 
 ```
 chown -R {owner}:{finance} {reports}
@@ -2605,7 +2653,7 @@ dans la section @@ref:umask@@.
   vient un programme ; pour celui de l'intrus, il répond `no path found matching pattern`.
 """,
     """
-**Hint 3.** On `fileserver`:
+**Hint 3.** On `fileserver`, in a root shell (`sudo -i`):
 
 ```
 chgrp {webdev} {shared}
@@ -2622,7 +2670,7 @@ find / -xdev -perm -4000 -type f -exec dpkg -S {{}} \\; 2>&1
 
 and run `chmod u-s` on the path that no package holds.
 """: """
-**Indice 3.** Sur `fileserver` :
+**Indice 3.** Sur `fileserver`, dans un shell root (`sudo -i`) :
 
 ```
 chgrp {webdev} {shared}
@@ -2640,7 +2688,7 @@ find / -xdev -perm -4000 -type f -exec dpkg -S {{}} \\; 2>&1
 et lancez `chmod u-s` sur le chemin qu'aucun paquet ne contient.
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 chgrp {webdev} {shared}
@@ -2651,7 +2699,7 @@ find / -xdev -perm -4000 -type f 2>/dev/null     # {suid} is not from a package
 chmod u-s {suid}
 ```
 """: """
-**Solution.** Sur `fileserver` :
+**Solution.** Sur `fileserver`, dans un shell root (`sudo -i`) :
 
 ```
 chgrp {webdev} {shared}
@@ -2733,7 +2781,7 @@ section @@ref:check@@.
 - `setfacl -R -b {ledger}` retire toutes les ACL si vous voulez recommencer.
 """,
     """
-**Hint 3.** On `fileserver`:
+**Hint 3.** On `fileserver`, in a root shell (`sudo -i`):
 
 ```
 setfacl -R -m u:{auditor}:rX {ledger}
@@ -2741,7 +2789,7 @@ getfacl {ledger} {ledger}/2025/ledger.csv
 su - {auditor} -c 'cat {ledger}/2025/ledger.csv'
 ```
 """: """
-**Indice 3.** Sur `fileserver` :
+**Indice 3.** Sur `fileserver`, dans un shell root (`sudo -i`) :
 
 ```
 setfacl -R -m u:{auditor}:rX {ledger}
@@ -2750,11 +2798,11 @@ su - {auditor} -c 'cat {ledger}/2025/ledger.csv'
 ```
 """,
     """
-**Solution.** `setfacl -R -m u:{auditor}:rX {ledger}`, then `getfacl {ledger}/2025/ledger.csv` and
-`su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
+**Solution.** In a root shell (`sudo -i`): `setfacl -R -m u:{auditor}:rX {ledger}`, then
+`getfacl {ledger}/2025/ledger.csv` and `su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
 """: """
-**Solution.** `setfacl -R -m u:{auditor}:rX {ledger}`, puis `getfacl {ledger}/2025/ledger.csv` et
-`su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
+**Solution.** Dans un shell root (`sudo -i`) : `setfacl -R -m u:{auditor}:rX {ledger}`, puis
+`getfacl {ledger}/2025/ledger.csv` et `su - {auditor} -c 'cat {ledger}/2025/ledger.csv'`.
 """,
     "an ACL entry for the auditor on every directory and file": "une entrée d'ACL pour l'auditeur sur chaque répertoire et chaque fichier",
     "the auditor reads the ledgers": "l'auditeur lit les registres",
@@ -2806,13 +2854,13 @@ forme de sa règle sont dans la section @@ref:sudo@@.
 - `sudo -l -U {docwriter}` doit afficher `sudoedit {motd}` et rien d'autre.
 """,
     """
-**Hint 3.** On `fileserver`, once part 6 is done:
+**Hint 3.** On `fileserver`, in a root shell (`sudo -i`), once part 6 is done:
 
 ```
 find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +
 ```
 
-On `gateway`, `visudo -f /etc/sudoers.d/{docwriter}`:
+On `gateway`, in a root shell too, `visudo -f /etc/sudoers.d/{docwriter}`:
 
 ```
 {docwriter} ALL=(root) sudoedit {motd}
@@ -2820,13 +2868,13 @@ On `gateway`, `visudo -f /etc/sudoers.d/{docwriter}`:
 
 then `chmod 440 /etc/sudoers.d/{docwriter}`.
 """: """
-**Indice 3.** Sur `fileserver`, une fois la partie 6 faite :
+**Indice 3.** Sur `fileserver`, dans un shell root (`sudo -i`), une fois la partie 6 faite :
 
 ```
 find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +
 ```
 
-Sur `gateway`, `visudo -f /etc/sudoers.d/{docwriter}` :
+Sur `gateway`, dans un shell root aussi, `visudo -f /etc/sudoers.d/{docwriter}` :
 
 ```
 {docwriter} ALL=(root) sudoedit {motd}
@@ -2835,13 +2883,14 @@ Sur `gateway`, `visudo -f /etc/sudoers.d/{docwriter}` :
 puis `chmod 440 /etc/sudoers.d/{docwriter}`.
 """,
     """
-**Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (a default ACL on
-every directory), and `visudo -f /etc/sudoers.d/{docwriter}`: `{docwriter} ALL=(root) sudoedit {motd}`,
-then `chmod 440 /etc/sudoers.d/{docwriter}`.
+**Solution.** In a root shell (`sudo -i`): `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +`
+(a default ACL on every directory), and `visudo -f /etc/sudoers.d/{docwriter}`:
+`{docwriter} ALL=(root) sudoedit {motd}`, then `chmod 440 /etc/sudoers.d/{docwriter}`.
 """: """
-**Solution.** `find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (une ACL par défaut sur
-chaque répertoire), et `visudo -f /etc/sudoers.d/{docwriter}` : `{docwriter} ALL=(root) sudoedit {motd}`,
-puis `chmod 440 /etc/sudoers.d/{docwriter}`.
+**Solution.** Dans un shell root (`sudo -i`) :
+`find {ledger} -type d -exec setfacl -d -m u:{auditor}:rX {{}} +` (une ACL par défaut sur chaque répertoire),
+et `visudo -f /etc/sudoers.d/{docwriter}` : `{docwriter} ALL=(root) sudoedit {motd}`, puis
+`chmod 440 /etc/sudoers.d/{docwriter}`.
 """,
     "a new file of the ledgers is readable by the auditor": "un nouveau fichier des registres peut être lu par l'auditeur",
     "sudoedit of one file, and only that": "sudoedit d'un fichier, et seulement cela",

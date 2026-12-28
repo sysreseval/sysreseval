@@ -14,9 +14,9 @@ the data of one part where it would live on a real server:
   ``per-client.awk``, ``bytes-per-status.awk``, ``top-page.awk``, ``daily-visitors.awk``; bonus
   ``top-clients.awk``, ``hourly.awk``.
 
-The programs go in ``/root/awk`` of their machine. ``awk-check`` (``/usr/local/bin``, written by ``initial``)
+The programs go in ``/home/admin/awk`` of their machine. ``awk-check`` (``/usr/local/bin``, written by ``initial``)
 runs them on the data of the machine and compares their output with the expected one, written in
-``/root/awk/expected`` (for ``server``, computed from its real ``/etc/passwd``, read back by the multi-pass
+``/home/admin/awk/expected`` (for ``server``, computed from its real ``/etc/passwd``, read back by the multi-pass
 ``initial``). The samples hold the cases the questions name, so that awk-check shows the classic mistakes (a
 reading of exactly HOT, a DRY humidity, a humidity of one digit, every temperature above zero in
 ``readings.csv`` and below zero in ``freezer.csv``, counts of three and two digits among the most active clients,
@@ -35,7 +35,7 @@ Points: part 1 = 8, part 2 = 8, part 3 = 10, bonus 4 (26 + 4). The states ``solv
 
 import random
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from ipaddress import IPv4Network
 from typing import Callable, Dict, List
@@ -45,6 +45,7 @@ from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from program_check import CheckEntry, ProgramCase, cases_passed, check_cmd, check_script, parse_runs
+from sysadmin import LOGIN_SHELL, lock_root_password
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -58,8 +59,10 @@ eval_before_exit = True
 
 IMAGE = sre_docker_image("base13")
 MACHINES = ("server", "sensors", "web")
-AWK_DIR = "/root/awk"
+AWK_DIR = "/home/admin/awk"
+OLD_AWK_DIR = "/root/awk"  # where the students of the projects started before 2026-12-28 write, as root
 EXPECTED_DIR = f"{AWK_DIR}/expected"
+OWNER = "admin:admin"
 CHECK = "/usr/local/bin/awk-check"
 PASSWD = "/etc/passwd"
 HOSTS = "/etc/hosts"
@@ -532,10 +535,11 @@ class Program:
     sample: str                     # the data of the machine it is checked on by awk-check
     reference: Callable[..., str]
     ordered: bool = True
+    work_dir: str = AWK_DIR
 
     @property
     def path(self) -> str:
-        return f"{AWK_DIR}/{self.name}.awk"
+        return f"{self.work_dir}/{self.name}.awk"
 
     @property
     def key(self) -> str:
@@ -683,7 +687,13 @@ def hidden_files(d, machine: str) -> Dict[str, str]:
     return {f"{kind}.{i}": HIDDEN[kind](d, i) for kind in kinds for i in (1, 2)}
 
 
+def in_project(d, program: Program) -> Program:
+    """*program* where the students of the project of *d* write it (Data.work_dir)."""
+    return replace(program, work_dir=d.work_dir)
+
+
 def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCase]:
+    program = in_project(d, program)
     return [ProgramCase(key=f"{program.name}.{i}", command=f"awk -f {program.path} {program.kind}.{i}",
                         expected=program.reference(files[f"{program.kind}.{i}"], d), ordered=program.ordered)
             for i in (1, 2)]
@@ -739,10 +749,14 @@ class Data(Data0):
     hot: int = 0                                      # part 2: alert above this temperature
     dry: int = 0                                      # part 2: alert below this humidity
     top_n: int = 0                                    # bonus: the number of clients of top-clients.awk
+    # /home/admin/awk since the students log in as admin; the default is the directory of before, for the projects
+    # and the archives of that time
+    work_dir: str = OLD_AWK_DIR
 
     @classmethod
     def generate(cls):
         d = cls()
+        d.work_dir = AWK_DIR
         d.seed = random.randint(1, 10 ** 9)
         rnd = random.Random(d.seed)
         d.users = rnd.sample(NAMES, 5)
@@ -766,9 +780,9 @@ class Data(Data0):
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "server": {"image": IMAGE, "color": "lightyellow"},
-        "sensors": {"image": IMAGE, "color": "lightblue"},
-        "web": {"image": IMAGE, "color": "lightgreen"},
+        "server": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "sensors": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "web": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"server": 0, "sensors": 0, "web": 0}}
@@ -1104,6 +1118,7 @@ END {
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
             if m != "server":
                 self.file(m, HOSTS, "127.0.0.1\tlocalhost\n"
@@ -1128,11 +1143,13 @@ END {
         for p in PROGRAMS:
             if p.sample == PASSWD:
                 self.file("server", f"{EXPECTED_DIR}/{p.name}.out", p.reference(passwd, d), step=3)
+        for m in MACHINES:  # server: after the files of its step 3
+            self.cmd(m, f"chown -R {OWNER} {AWK_DIR}", step=3 if m == "server" else 1)
 
     def _solve_programs(self, part: str):
         for p in PROGRAMS:
             if p.part == part:
-                self.file(p.machine, p.path, solution(p.name, self.data))
+                self.file(p.machine, in_project(self.data, p).path, solution(p.name, self.data), owner=OWNER)
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (the four programs of server).",
                                                   fr="Partie 1 : solution (les quatre programmes de la machine server)."))
@@ -1203,9 +1220,19 @@ class Grade(Grade0):
             title=tr("Organisation of the lab"),
             hash="3a7c1e5d9b20f846",
             description=tr("""
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **awk programs**, in files of `/root/awk` on the machine of the
-part:
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+This lab never needs root: your programs go in your own home directory. Nobody can log in as root here: its
+password is locked.
+
+In each part you write **awk programs**, in files of `/home/admin/awk` on the machine of the part:
 
 | machine | address | data | programs |
 |---------|---------|------|----------|
@@ -1215,7 +1242,7 @@ part:
 
 Each question gives the command line of the program, the exact output it must print and the cases it
 must handle. On each machine, `awk-check` runs your programs on the data of the machine and compares
-what they print with the expected output (in `/root/awk/expected`); `awk-check humans` checks one
+what they print with the expected output (in `/home/admin/awk/expected`); `awk-check humans` checks one
 program.
 
 The evaluation does not use these data: it runs each program on **two other files of the same format**,
@@ -1230,7 +1257,7 @@ The values of your session: the job of `job.awk` is `{job}`; the thresholds of `
             + instructor(tr("""
 **For the instructor.** Each question ends with its reference program, written for the values of this
 project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the programs of one part into
-`/root/awk` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
+`/home/admin/awk` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
 hidden inputs per kind of data into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the
 cases each question names), runs every program on both with `timeout 5 awk -f`, compares the output with
 the Python reference of the lab (in any order for `per-client`, `bytes-per-status` and
@@ -1249,7 +1276,7 @@ expected outputs that `awk-check` uses for `humans` and `logins`.
             hash="b51e07c2d84a9f13",
             description=tr("""
 Sections @@ref:fields@@ and @@ref:patterns@@ of the Informations tab. On `server`, write the four
-programs below in `/root/awk`, then check them with `awk-check`. The data of `server` are its own
+programs below in `/home/admin/awk`, then check them with `awk-check`. The data of `server` are its own
 `/etc/passwd`, `/etc/hosts` and `/var/log/jobs.log`.
 """)
             + hint(tr("""
@@ -1279,8 +1306,8 @@ END { print NR, "lines read" }
 On `server`, look at a program on the data of the machine, then check it:
 
 ```
-awk -f /root/awk/humans.awk /etc/passwd
-awk -f /root/awk/hosts.awk /etc/hosts
+awk -f /home/admin/awk/humans.awk /etc/passwd
+awk -f /home/admin/awk/hosts.awk /etc/hosts
 awk-check
 ```
 """), level=3)
@@ -1294,7 +1321,7 @@ files (`hosts`), two job logs (`job`: one night, then two nights).
             title=tr("humans.awk: the accounts of people"),
             hash="0c9d4e2a71b5f368",
             description=tr("""
-Command: `awk -f /root/awk/humans.awk FILE`, where `FILE` has the format of `/etc/passwd`: seven fields
+Command: `awk -f /home/admin/awk/humans.awk FILE`, where `FILE` has the format of `/etc/passwd`: seven fields
 separated by `:`, the third one the UID, the sixth one the home directory.
 
 Print the login and the home directory, separated by a space, of every account whose UID is between
@@ -1324,7 +1351,7 @@ table of section @@ref:patterns@@, and the way awk compares a field with a numbe
   in your output, the second one not.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `server`, in `/root/awk/humans.awk`:
+**Hint 3.** On `server`, in `/home/admin/awk/humans.awk`:
 
 ```
 {program}```
@@ -1345,7 +1372,7 @@ numeric string, compared as a number:
             title=tr("logins.awk: who can open a session"),
             hash="d2f86b03a9c4e157",
             description=tr("""
-Command: `awk -f /root/awk/logins.awk FILE`, `FILE` in the format of `/etc/passwd` (the seventh field is
+Command: `awk -f /home/admin/awk/logins.awk FILE`, `FILE` in the format of `/etc/passwd` (the seventh field is
 the shell).
 
 Print the login and the shell, separated by a space, of every account that can open a session: its
@@ -1376,7 +1403,7 @@ empty field between two separators in section @@ref:fields@@, and the test of an
   into a variable, then change the variable when it is empty.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `server`, in `/root/awk/logins.awk`:
+**Hint 3.** On `server`, in `/home/admin/awk/logins.awk`:
 
 ```
 {program}```
@@ -1397,7 +1424,7 @@ then `awk-check logins`.
             title=tr("hosts.awk: the entries of a hosts file"),
             hash="7e40a1c9f2d385b6",
             description=tr("""
-Command: `awk -f /root/awk/hosts.awk FILE`, `FILE` in the format of `/etc/hosts`: an address, the
+Command: `awk -f /home/admin/awk/hosts.awk FILE`, `FILE` in the format of `/etc/hosts`: an address, the
 canonical name of the machine, then any number of aliases, separated by spaces or tabs. Comment lines
 start with `#`, maybe after blanks, and some lines are empty or made of blanks only.
 
@@ -1427,7 +1454,7 @@ the test of a field with a regular expression, `^` and `next` in section @@ref:p
   needed.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `server`, in `/root/awk/hosts.awk`:
+**Hint 3.** On `server`, in `/home/admin/awk/hosts.awk`:
 
 ```
 {program}```
@@ -1448,7 +1475,7 @@ indented comment has `#` at the start of `$1`, and a line of blanks has no field
             title=tr("job.awk: the runs of a job"),
             hash="5f2b8c07e1a49d36",
             description=tr("""
-Command: `awk -f /root/awk/job.awk FILE`, `FILE` in the format of `/var/log/jobs.log`: lines
+Command: `awk -f /home/admin/awk/job.awk FILE`, `FILE` in the format of `/var/log/jobs.log`: lines
 `DATE TIME job NAME started`, `DATE TIME job NAME: message` and `DATE TIME job NAME finished status=N`.
 
 Print, as they are, every line from the line where the job `{job}` starts to the line where it finishes,
@@ -1474,7 +1501,7 @@ what makes it start too soon or end too early in the last paragraph of the same 
 - A range starts again by itself at the next `started`: no `exit`, and no counter of runs.
 """).format(job=d.job), level=2)
             + hint(tr("""
-**Hint 3.** On `server`, in `/root/awk/job.awk`, a single rule, without an action:
+**Hint 3.** On `server`, in `/home/admin/awk/job.awk`, a single rule, without an action:
 
 ```
 {program}```
@@ -1504,7 +1531,7 @@ Sections @@ref:values@@ to @@ref:computing@@. On `sensors`, the collector of the
 writes `/var/lib/sensors/readings.csv`: a header line `time,sensor,celsius,humidity`, then one reading per
 line, such as `2025-03-14T06:15:00,rack-a1,24.5,41` (a temperature in degrees Celsius with one decimal,
 a relative humidity in %). A cold store writes `/var/lib/sensors/freezer.csv` in the same format. Write the
-three programs below in `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
+three programs below in `/home/admin/awk`; each is run as `awk -f /home/admin/awk/NAME.awk FILE`.
 """)
             + hint(tr("""
 **Hint 1.** Numbers and comparisons are in section @@ref:values@@, the formats of `printf` in the
@@ -1532,7 +1559,7 @@ awk 'BEGIN { FS = "," } NR > 1 { print $1, $2, $3, $4 }' /var/lib/sensors/readin
 Once a program is in its file:
 
 ```
-awk -f /root/awk/stats.awk /var/lib/sensors/readings.csv
+awk -f /home/admin/awk/stats.awk /var/lib/sensors/readings.csv
 awk-check
 ```
 """), level=3)
@@ -1577,7 +1604,7 @@ in section @@ref:printing@@.
 - `printf` adds no newline: end each of the four lines with `\\n`.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `sensors`, in `/root/awk/stats.awk`:
+**Hint 3.** On `sensors`, in `/home/admin/awk/stats.awk`:
 
 ```
 {program}```
@@ -1626,7 +1653,7 @@ section @@ref:patterns@@.
   for each of the three others (`-` before the width aligns on the left).
 """).format(hot=d.hot), level=2)
             + hint(tr("""
-**Hint 3.** On `sensors`, in `/root/awk/alerts.awk`:
+**Hint 3.** On `sensors`, in `/home/admin/awk/alerts.awk`:
 
 ```
 {program}```
@@ -1671,7 +1698,7 @@ of section @@ref:printing@@.
 - Values with two decimals, or without any: the result went into `$5` without `sprintf`.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `sensors`, in `/root/awk/fahrenheit.awk`:
+**Hint 3.** On `sensors`, in `/home/admin/awk/fahrenheit.awk`:
 
 ```
 {program}```
@@ -1705,7 +1732,7 @@ Section @@ref:arrays@@ (and `substr()`, section @@ref:values@@). On `web`, nginx
 
 With the default separator, `$1` is the address of the client, `$4` the date (`[14/Mar/2025:06:15:02`),
 `$7` the path requested, `$9` the status code and `$10` the number of bytes sent (`-` when nothing was
-sent). Write the four programs below in `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`. The
+sent). Write the four programs below in `/home/admin/awk`; each is run as `awk -f /home/admin/awk/NAME.awk FILE`. The
 lines of their output may come **in any order**, except for `top-page.awk`, which prints one line.
 """)
             + hint(tr("""
@@ -1764,7 +1791,7 @@ of the requests of each client has the same shape.
   `wc -l /var/log/nginx/access.log`.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `web`, in `/root/awk/per-client.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/per-client.awk`:
 
 ```
 {program}```
@@ -1805,7 +1832,7 @@ worth in an addition is in section @@ref:values@@.
 - To see the lines concerned: `awk '$10 == "-"' /var/log/nginx/access.log | head -n 3`.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `web`, in `/root/awk/bytes-per-status.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/bytes-per-status.awk`:
 
 ```
 {program}```
@@ -1848,7 +1875,7 @@ section @@ref:patterns@@.
 - To compare: `awk '{ print $7 }' /var/log/nginx/access.log | sort | uniq -c | sort -nr | head -n 3`.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `web`, in `/root/awk/top-page.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/top-page.awk`:
 
 ```
 {program}```
@@ -1893,7 +1920,7 @@ values, with an index made of a pair, is the last example of section @@ref:array
   client that comes back another day is not counted again.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `web`, in `/root/awk/daily-visitors.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/daily-visitors.awk`:
 
 ```
 {program}```
@@ -1920,7 +1947,7 @@ is met:
             hash="b70f2d4c8e6a1359",
             description=tr("""
 Section @@ref:sorting@@. Two more programs on the access log of `web`, run as
-`awk -f /root/awk/NAME.awk FILE`; here the order of the lines counts.
+`awk -f /home/admin/awk/NAME.awk FILE`; here the order of the lines counts.
 
 1. `top-clients.awk`: the **{n}** most active clients, most active first: the number of requests, then
    the address, separated by a space (there is no tie among them; their numbers of requests have one or
@@ -1946,12 +1973,12 @@ digits by `sprintf` (section @@ref:printing@@).
   of it.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `web`, in `/root/awk/top-clients.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/top-clients.awk`:
 
 ```
 {top}```
 
-and in `/root/awk/hourly.awk`:
+and in `/home/admin/awk/hourly.awk`:
 
 ```
 {hourly}```
@@ -2594,9 +2621,19 @@ END {
     "Reference solution: every program of every part and of the bonus.": "Solution de référence : tous les programmes de toutes les parties et du bonus.",
     "Organisation of the lab": "Organisation du TP",
     """
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **awk programs**, in files of `/root/awk` on the machine of the
-part:
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+This lab never needs root: your programs go in your own home directory. Nobody can log in as root here: its
+password is locked.
+
+In each part you write **awk programs**, in files of `/home/admin/awk` on the machine of the part:
 
 | machine | address | data | programs |
 |---------|---------|------|----------|
@@ -2606,7 +2643,7 @@ part:
 
 Each question gives the command line of the program, the exact output it must print and the cases it
 must handle. On each machine, `awk-check` runs your programs on the data of the machine and compares
-what they print with the expected output (in `/root/awk/expected`); `awk-check humans` checks one
+what they print with the expected output (in `/home/admin/awk/expected`); `awk-check humans` checks one
 program.
 
 The evaluation does not use these data: it runs each program on **two other files of the same format**,
@@ -2617,9 +2654,21 @@ describes, not a program that only fits the data of the machine.
 The values of your session: the job of `job.awk` is `{job}`; the thresholds of `alerts.awk` are
 {hot} °C and {dry} %; `top-clients.awk` keeps the {n} most active clients.
 """: """
-Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine ; vous
-travaillez en **root**. Dans chaque partie, vous écrivez des **programmes awk**, dans des fichiers de `/root/awk`
-sur la machine de la partie :
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Ce TP n'a jamais besoin de root : vos programmes vont dans votre répertoire personnel. Personne ne peut se
+connecter en root ici : son mot de passe est verrouillé.
+
+Dans chaque partie, vous écrivez des **programmes awk**, dans des fichiers de `/home/admin/awk` sur la machine de
+la partie :
 
 | machine | adresse | données | programmes |
 |---------|---------|------|----------|
@@ -2629,7 +2678,7 @@ sur la machine de la partie :
 
 Chaque question donne la ligne de commande du programme, la sortie exacte qu'il doit afficher et les cas qu'il
 doit traiter. Sur chaque machine, `awk-check` lance vos programmes sur les données de la machine et compare ce
-qu'ils affichent avec la sortie attendue (dans `/root/awk/expected`) ; `awk-check humans` vérifie un seul
+qu'ils affichent avec la sortie attendue (dans `/home/admin/awk/expected`) ; `awk-check humans` vérifie un seul
 programme.
 
 L'évaluation n'utilise pas ces données : elle lance chaque programme sur **deux autres fichiers du même format**,
@@ -2643,7 +2692,7 @@ Les valeurs de votre instance : la tâche suivie par `job.awk` est `{job}` ; les
     """
 **For the instructor.** Each question ends with its reference program, written for the values of this
 project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the programs of one part into
-`/root/awk` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
+`/home/admin/awk` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
 hidden inputs per kind of data into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the
 cases each question names), runs every program on both with `timeout 5 awk -f`, compares the output with
 the Python reference of the lab (in any order for `per-client`, `bytes-per-status` and
@@ -2652,7 +2701,7 @@ expected outputs that `awk-check` uses for `humans` and `logins`.
 """: """
 **Pour l'enseignant.** Chaque question se termine par son programme de référence, écrit pour les valeurs de ce
 projet. Les états `solve_part1` à `solve_part3` et `solve_bonus` écrivent les programmes d'une partie dans
-`/root/awk` de sa machine, `final` les écrit tous. Chaque évaluation lance un test par machine : il écrit deux
+`/home/admin/awk` de sa machine, `final` les écrit tous. Chaque évaluation lance un test par machine : il écrit deux
 entrées cachées par type de données dans `/tmp/sre-check.XXXXXX` (tirées des données du projet, avec les cas que
 nomme chaque question), lance chaque programme sur les deux avec `timeout 5 awk -f`, compare la sortie avec la
 référence Python du TP (dans n'importe quel ordre pour `per-client`, `bytes-per-status` et `daily-visitors`) et
@@ -2663,11 +2712,11 @@ qu'`awk-check` utilise pour `humans` et `logins`.
     "Records, fields and patterns (on server)": "Enregistrements, champs et motifs (sur server)",
     """
 Sections @@ref:fields@@ and @@ref:patterns@@ of the Informations tab. On `server`, write the four
-programs below in `/root/awk`, then check them with `awk-check`. The data of `server` are its own
+programs below in `/home/admin/awk`, then check them with `awk-check`. The data of `server` are its own
 `/etc/passwd`, `/etc/hosts` and `/var/log/jobs.log`.
 """: """
 Sections @@ref:fields@@ et @@ref:patterns@@ de l'onglet Informations. Sur `server`, écrivez les quatre
-programmes ci-dessous dans `/root/awk`, puis vérifiez-les avec `awk-check`. Les données de `server` sont ses
+programmes ci-dessous dans `/home/admin/awk`, puis vérifiez-les avec `awk-check`. Les données de `server` sont ses
 propres `/etc/passwd`, `/etc/hosts` et `/var/log/jobs.log`.
 """,
     """
@@ -2712,8 +2761,8 @@ END { print NR, "lines read" }
 On `server`, look at a program on the data of the machine, then check it:
 
 ```
-awk -f /root/awk/humans.awk /etc/passwd
-awk -f /root/awk/hosts.awk /etc/hosts
+awk -f /home/admin/awk/humans.awk /etc/passwd
+awk -f /home/admin/awk/hosts.awk /etc/hosts
 awk-check
 ```
 """: """
@@ -2728,8 +2777,8 @@ END { print NR, "lines read" }
 Sur `server`, regardez un programme sur les données de la machine, puis vérifiez-le :
 
 ```
-awk -f /root/awk/humans.awk /etc/passwd
-awk -f /root/awk/hosts.awk /etc/hosts
+awk -f /home/admin/awk/humans.awk /etc/passwd
+awk -f /home/admin/awk/hosts.awk /etc/hosts
 awk-check
 ```
 """,
@@ -2742,7 +2791,7 @@ hosts (`hosts`), deux journaux de tâches (`job` : une nuit, puis deux nuits).
 """,
     "humans.awk: the accounts of people": "humans.awk : les comptes des personnes",
     """
-Command: `awk -f /root/awk/humans.awk FILE`, where `FILE` has the format of `/etc/passwd`: seven fields
+Command: `awk -f /home/admin/awk/humans.awk FILE`, where `FILE` has the format of `/etc/passwd`: seven fields
 separated by `:`, the third one the UID, the sixth one the home directory.
 
 Print the login and the home directory, separated by a space, of every account whose UID is between
@@ -2756,7 +2805,7 @@ zoe /home/zoe
 The files of the evaluation have accounts of UID 999, 1000, 60000 or 59999, 60001 and 65534
 (`nobody`), and comments (fifth field) with spaces.
 """: """
-Commande : `awk -f /root/awk/humans.awk FICHIER`, où `FICHIER` a le format de `/etc/passwd` : sept champs
+Commande : `awk -f /home/admin/awk/humans.awk FICHIER`, où `FICHIER` a le format de `/etc/passwd` : sept champs
 séparés par `:`, le troisième étant l'UID, le sixième le répertoire personnel.
 
 Affichez l'identifiant et le répertoire personnel, séparés par une espace, de chaque compte dont l'UID est compris
@@ -2799,14 +2848,14 @@ nombre dans la section @@ref:values@@.
   votre sortie, pas le second.
 """,
     """
-**Hint 3.** On `server`, in `/root/awk/humans.awk`:
+**Hint 3.** On `server`, in `/home/admin/awk/humans.awk`:
 
 ```
 {program}```
 
 then `awk-check humans`.
 """: """
-**Indice 3.** Sur `server`, dans `/root/awk/humans.awk` :
+**Indice 3.** Sur `server`, dans `/home/admin/awk/humans.awk` :
 
 ```
 {program}```
@@ -2828,7 +2877,7 @@ est une chaîne numérique, comparée comme un nombre :
 """,
     "logins.awk: who can open a session": "logins.awk : qui peut ouvrir une session",
     """
-Command: `awk -f /root/awk/logins.awk FILE`, `FILE` in the format of `/etc/passwd` (the seventh field is
+Command: `awk -f /home/admin/awk/logins.awk FILE`, `FILE` in the format of `/etc/passwd` (the seventh field is
 the shell).
 
 Print the login and the shell, separated by a space, of every account that can open a session: its
@@ -2842,7 +2891,7 @@ root /bin/bash
 The files of the evaluation have the three refused shells, other shells such as `/bin/sync`, and empty
 shell fields.
 """: """
-Commande : `awk -f /root/awk/logins.awk FICHIER`, `FICHIER` au format de `/etc/passwd` (le septième champ est le
+Commande : `awk -f /home/admin/awk/logins.awk FICHIER`, `FICHIER` au format de `/etc/passwd` (le septième champ est le
 shell).
 
 Affichez l'identifiant et le shell, séparés par une espace, de chaque compte qui peut ouvrir une session : son
@@ -2887,14 +2936,14 @@ valeur vide dans la section @@ref:values@@.
   copiez `$7` dans une variable, puis changez la variable quand elle est vide.
 """,
     """
-**Hint 3.** On `server`, in `/root/awk/logins.awk`:
+**Hint 3.** On `server`, in `/home/admin/awk/logins.awk`:
 
 ```
 {program}```
 
 then `awk-check logins`.
 """: """
-**Indice 3.** Sur `server`, dans `/root/awk/logins.awk` :
+**Indice 3.** Sur `server`, dans `/home/admin/awk/logins.awk` :
 
 ```
 {program}```
@@ -2917,7 +2966,7 @@ puis `awk-check logins`.
     "logins.awk: the accounts that can open a session": "logins.awk : les comptes qui peuvent ouvrir une session",
     "hosts.awk: the entries of a hosts file": "hosts.awk : les entrées d'un fichier hosts",
     """
-Command: `awk -f /root/awk/hosts.awk FILE`, `FILE` in the format of `/etc/hosts`: an address, the
+Command: `awk -f /home/admin/awk/hosts.awk FILE`, `FILE` in the format of `/etc/hosts`: an address, the
 canonical name of the machine, then any number of aliases, separated by spaces or tabs. Comment lines
 start with `#`, maybe after blanks, and some lines are empty or made of blanks only.
 
@@ -2931,7 +2980,7 @@ mail.example.com 192.0.2.25 2
 The files of the evaluation have tabs and runs of spaces between the fields, an entry indented by
 blanks, indented comments, lines of blanks, IPv6 entries and entries without alias.
 """: """
-Commande : `awk -f /root/awk/hosts.awk FICHIER`, `FICHIER` au format de `/etc/hosts` : une adresse, le nom
+Commande : `awk -f /home/admin/awk/hosts.awk FICHIER`, `FICHIER` au format de `/etc/hosts` : une adresse, le nom
 canonique de la machine, puis un nombre quelconque d'alias, séparés par des espaces ou des tabulations. Les lignes
 de commentaire commencent par `#`, éventuellement après des blancs, et certaines lignes sont vides ou faites
 uniquement de blancs.
@@ -2977,14 +3026,14 @@ the test of a field with a regular expression, `^` and `next` in section @@ref:p
   nécessaire.
 """,
     """
-**Hint 3.** On `server`, in `/root/awk/hosts.awk`:
+**Hint 3.** On `server`, in `/home/admin/awk/hosts.awk`:
 
 ```
 {program}```
 
 then `awk-check hosts`.
 """: """
-**Indice 3.** Sur `server`, dans `/root/awk/hosts.awk` :
+**Indice 3.** Sur `server`, dans `/home/admin/awk/hosts.awk` :
 
 ```
 {program}```
@@ -3006,7 +3055,7 @@ qu'un commentaire indenté a `#` au début de `$1` et qu'une ligne de blancs n'a
 """,
     "job.awk: the runs of a job": "job.awk : les exécutions d'une tâche",
     """
-Command: `awk -f /root/awk/job.awk FILE`, `FILE` in the format of `/var/log/jobs.log`: lines
+Command: `awk -f /home/admin/awk/job.awk FILE`, `FILE` in the format of `/var/log/jobs.log`: lines
 `DATE TIME job NAME started`, `DATE TIME job NAME: message` and `DATE TIME job NAME finished status=N`.
 
 Print, as they are, every line from the line where the job `{job}` starts to the line where it finishes,
@@ -3016,7 +3065,7 @@ both included, for every run of the job in the file. Other jobs write to the sam
 The files of the evaluation have one run of `{job}`, then two; another job finishes while `{job}` runs,
 and `{job}-check` runs before it.
 """: """
-Commande : `awk -f /root/awk/job.awk FICHIER`, `FICHIER` au format de `/var/log/jobs.log` : des lignes
+Commande : `awk -f /home/admin/awk/job.awk FICHIER`, `FICHIER` au format de `/var/log/jobs.log` : des lignes
 `DATE HEURE job NOM started`, `DATE HEURE job NOM: message` et `DATE HEURE job NOM finished status=N`.
 
 Affichez, telles quelles, toutes les lignes depuis celle où la tâche `{job}` démarre jusqu'à celle où elle se
@@ -3056,14 +3105,14 @@ la même section.
 - Un intervalle recommence de lui-même au `started` suivant : ni `exit`, ni compteur d'exécutions.
 """,
     """
-**Hint 3.** On `server`, in `/root/awk/job.awk`, a single rule, without an action:
+**Hint 3.** On `server`, in `/home/admin/awk/job.awk`, a single rule, without an action:
 
 ```
 {program}```
 
 then `awk-check job`.
 """: """
-**Indice 3.** Sur `server`, dans `/root/awk/job.awk`, une seule règle, sans action :
+**Indice 3.** Sur `server`, dans `/home/admin/awk/job.awk`, une seule règle, sans action :
 
 ```
 {program}```
@@ -3090,13 +3139,13 @@ Sections @@ref:values@@ to @@ref:computing@@. On `sensors`, the collector of the
 writes `/var/lib/sensors/readings.csv`: a header line `time,sensor,celsius,humidity`, then one reading per
 line, such as `2025-03-14T06:15:00,rack-a1,24.5,41` (a temperature in degrees Celsius with one decimal,
 a relative humidity in %). A cold store writes `/var/lib/sensors/freezer.csv` in the same format. Write the
-three programs below in `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`.
+three programs below in `/home/admin/awk`; each is run as `awk -f /home/admin/awk/NAME.awk FILE`.
 """: """
 Sections @@ref:values@@ à @@ref:computing@@. Sur `sensors`, le collecteur des capteurs d'un centre de données
 écrit `/var/lib/sensors/readings.csv` : une ligne d'en-tête `time,sensor,celsius,humidity`, puis un relevé par
 ligne, comme `2025-03-14T06:15:00,rack-a1,24.5,41` (une température en degrés Celsius avec une décimale, une
 humidité relative en %). Une chambre froide écrit `/var/lib/sensors/freezer.csv` au même format. Écrivez les
-trois programmes ci-dessous dans `/root/awk` ; chacun est lancé par `awk -f /root/awk/NOM.awk FICHIER`.
+trois programmes ci-dessous dans `/home/admin/awk` ; chacun est lancé par `awk -f /home/admin/awk/NOM.awk FICHIER`.
 """,
     """
 **Hint 1.** Numbers and comparisons are in section @@ref:values@@, the formats of `printf` in the
@@ -3137,7 +3186,7 @@ awk 'BEGIN { FS = "," } NR > 1 { print $1, $2, $3, $4 }' /var/lib/sensors/readin
 Once a program is in its file:
 
 ```
-awk -f /root/awk/stats.awk /var/lib/sensors/readings.csv
+awk -f /home/admin/awk/stats.awk /var/lib/sensors/readings.csv
 awk-check
 ```
 """: """
@@ -3151,7 +3200,7 @@ awk 'BEGIN { FS = "," } NR > 1 { print $1, $2, $3, $4 }' /var/lib/sensors/readin
 Une fois un programme dans son fichier :
 
 ```
-awk -f /root/awk/stats.awk /var/lib/sensors/readings.csv
+awk -f /home/admin/awk/stats.awk /var/lib/sensors/readings.csv
 awk-check
 ```
 """,
@@ -3223,14 +3272,14 @@ une décimale est dans la section @@ref:printing@@.
 - `printf` n'ajoute pas de saut de ligne : terminez chacune des quatre lignes par `\\n`.
 """,
     """
-**Hint 3.** On `sensors`, in `/root/awk/stats.awk`:
+**Hint 3.** On `sensors`, in `/home/admin/awk/stats.awk`:
 
 ```
 {program}```
 
 then `awk-check stats stats-freezer`.
 """: """
-**Indice 3.** Sur `sensors`, dans `/root/awk/stats.awk` :
+**Indice 3.** Sur `sensors`, dans `/home/admin/awk/stats.awk` :
 
 ```
 {program}```
@@ -3307,14 +3356,14 @@ dans la section @@ref:patterns@@.
   l'horodatage, puis une largeur pour chacune des trois autres (`-` devant la largeur aligne à gauche).
 """,
     """
-**Hint 3.** On `sensors`, in `/root/awk/alerts.awk`:
+**Hint 3.** On `sensors`, in `/home/admin/awk/alerts.awk`:
 
 ```
 {program}```
 
 then `awk-check alerts`.
 """: """
-**Indice 3.** Sur `sensors`, dans `/root/awk/alerts.awk` :
+**Indice 3.** Sur `sensors`, dans `/home/admin/awk/alerts.awk` :
 
 ```
 {program}```
@@ -3382,14 +3431,14 @@ section @@ref:printing@@.
 - Des valeurs à deux décimales, ou sans décimale : le résultat est allé dans `$5` sans `sprintf`.
 """,
     """
-**Hint 3.** On `sensors`, in `/root/awk/fahrenheit.awk`:
+**Hint 3.** On `sensors`, in `/home/admin/awk/fahrenheit.awk`:
 
 ```
 {program}```
 
 then `awk-check fahrenheit`.
 """: """
-**Indice 3.** Sur `sensors`, dans `/root/awk/fahrenheit.awk` :
+**Indice 3.** Sur `sensors`, dans `/home/admin/awk/fahrenheit.awk` :
 
 ```
 {program}```
@@ -3420,7 +3469,7 @@ Section @@ref:arrays@@ (and `substr()`, section @@ref:values@@). On `web`, nginx
 
 With the default separator, `$1` is the address of the client, `$4` the date (`[14/Mar/2025:06:15:02`),
 `$7` the path requested, `$9` the status code and `$10` the number of bytes sent (`-` when nothing was
-sent). Write the four programs below in `/root/awk`; each is run as `awk -f /root/awk/NAME.awk FILE`. The
+sent). Write the four programs below in `/home/admin/awk`; each is run as `awk -f /home/admin/awk/NAME.awk FILE`. The
 lines of their output may come **in any order**, except for `top-page.awk`, which prints one line.
 """: """
 Section @@ref:arrays@@ (et `substr()`, section @@ref:values@@). Sur `web`, nginx écrit
@@ -3432,9 +3481,9 @@ Section @@ref:arrays@@ (et `substr()`, section @@ref:values@@). Sur `web`, nginx
 
 Avec le séparateur par défaut, `$1` est l'adresse du client, `$4` la date (`[14/Mar/2025:06:15:02`), `$7` le
 chemin demandé, `$9` le code d'état et `$10` le nombre d'octets envoyés (`-` quand rien n'a été envoyé). Écrivez
-les quatre programmes ci-dessous dans `/root/awk` ; chacun est lancé par `awk -f /root/awk/NOM.awk FICHIER`. Les
-lignes de leur sortie peuvent venir **dans n'importe quel ordre**, sauf pour `top-page.awk`, qui affiche une seule
-ligne.
+les quatre programmes ci-dessous dans `/home/admin/awk` ; chacun est lancé par
+`awk -f /home/admin/awk/NOM.awk FICHIER`. Les lignes de leur sortie peuvent venir **dans n'importe quel
+ordre**, sauf pour `top-page.awk`, qui affiche une seule ligne.
 """,
     """
 **Hint 1.** Counting and summing per value, the loop on the indexes and `!seen[k]++` are in section
@@ -3533,14 +3582,14 @@ utilisateur : le compte des requêtes de chaque client a la même forme.
   `wc -l /var/log/nginx/access.log`.
 """,
     """
-**Hint 3.** On `web`, in `/root/awk/per-client.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/per-client.awk`:
 
 ```
 {program}```
 
 then `awk-check per-client`.
 """: """
-**Indice 3.** Sur `web`, dans `/root/awk/per-client.awk` :
+**Indice 3.** Sur `web`, dans `/home/admin/awk/per-client.awk` :
 
 ```
 {program}```
@@ -3600,14 +3649,14 @@ ce que vaut `-` dans une addition est dans la section @@ref:values@@.
 - Pour voir les lignes concernées : `awk '$10 == "-"' /var/log/nginx/access.log | head -n 3`.
 """,
     """
-**Hint 3.** On `web`, in `/root/awk/bytes-per-status.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/bytes-per-status.awk`:
 
 ```
 {program}```
 
 then `awk-check bytes-per-status`.
 """: """
-**Indice 3.** Sur `web`, dans `/root/awk/bytes-per-status.awk` :
+**Indice 3.** Sur `web`, dans `/home/admin/awk/bytes-per-status.awk` :
 
 ```
 {program}```
@@ -3673,14 +3722,14 @@ accolades sont dans la section @@ref:patterns@@.
   3`.
 """,
     """
-**Hint 3.** On `web`, in `/root/awk/top-page.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/top-page.awk`:
 
 ```
 {program}```
 
 then `awk-check top-page`.
 """: """
-**Indice 3.** Sur `web`, dans `/root/awk/top-page.awk` :
+**Indice 3.** Sur `web`, dans `/home/admin/awk/top-page.awk` :
 
 ```
 {program}```
@@ -3748,14 +3797,14 @@ différentes, avec un indice formé d'une paire, est le dernier exemple de la se
   l'adresse, et un client qui revient un autre jour n'est pas compté à nouveau.
 """,
     """
-**Hint 3.** On `web`, in `/root/awk/daily-visitors.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/daily-visitors.awk`:
 
 ```
 {program}```
 
 then `awk-check daily-visitors`.
 """: """
-**Indice 3.** Sur `web`, dans `/root/awk/daily-visitors.awk` :
+**Indice 3.** Sur `web`, dans `/home/admin/awk/daily-visitors.awk` :
 
 ```
 {program}```
@@ -3780,7 +3829,7 @@ qu'elle est rencontrée :
     "Bonus: sorted reports (on web)": "Bonus : rapports triés (sur web)",
     """
 Section @@ref:sorting@@. Two more programs on the access log of `web`, run as
-`awk -f /root/awk/NAME.awk FILE`; here the order of the lines counts.
+`awk -f /home/admin/awk/NAME.awk FILE`; here the order of the lines counts.
 
 1. `top-clients.awk`: the **{n}** most active clients, most active first: the number of requests, then
    the address, separated by a space (there is no tie among them; their numbers of requests have one or
@@ -3790,7 +3839,7 @@ Section @@ref:sorting@@. Two more programs on the access log of `web`, run as
    with 0: `07 12`.
 """: """
 Section @@ref:sorting@@. Deux programmes de plus sur le journal d'accès de `web`, lancés par
-`awk -f /root/awk/NOM.awk FICHIER` ; ici, l'ordre des lignes compte.
+`awk -f /home/admin/awk/NOM.awk FICHIER` ; ici, l'ordre des lignes compte.
 
 1. `top-clients.awk` : les **{n}** clients les plus actifs, le plus actif en premier : le nombre de requêtes, puis
    l'adresse, séparés par une espace (il n'y a pas d'ex aequo entre eux ; leurs nombres de requêtes ont un ou
@@ -3831,24 +3880,24 @@ s'écrit sur deux chiffres avec `sprintf` (section @@ref:printing@@).
   nombre.
 """,
     """
-**Hint 3.** On `web`, in `/root/awk/top-clients.awk`:
+**Hint 3.** On `web`, in `/home/admin/awk/top-clients.awk`:
 
 ```
 {top}```
 
-and in `/root/awk/hourly.awk`:
+and in `/home/admin/awk/hourly.awk`:
 
 ```
 {hourly}```
 
 then `awk-check top-clients hourly`.
 """: """
-**Indice 3.** Sur `web`, dans `/root/awk/top-clients.awk` :
+**Indice 3.** Sur `web`, dans `/home/admin/awk/top-clients.awk` :
 
 ```
 {top}```
 
-et dans `/root/awk/hourly.awk` :
+et dans `/home/admin/awk/hourly.awk` :
 
 ```
 {hourly}```

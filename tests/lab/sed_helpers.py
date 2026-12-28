@@ -101,7 +101,7 @@ def gnu_env(tmp_path):
     return dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", LC_ALL='C.UTF-8')
 
 
-_ABSOLUTE = re.compile(r"(?<![\w.])/(?=(?:root|srv|etc|var|usr/local)/)")
+_ABSOLUTE = re.compile(r"(?<![\w.])/(?=(?:home|root|srv|etc|var|usr/local)/)")
 
 
 def rooted(text, root):

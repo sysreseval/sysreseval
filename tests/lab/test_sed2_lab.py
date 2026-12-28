@@ -95,22 +95,22 @@ class TestPrograms:
     def test_commands(self, lab, data):
         _, cases = machine_cases(lab, data, 'gateway')
         by_key = {c.key: c.command for c in cases}
-        assert by_key['sshd.1'] == "sh -c 'sed -i -f /root/sed/sshd.sed \"$1\" && cat \"$1\"' sh sshd.1"
-        assert by_key['hosts.2'] == ("sh -c 'sed -i -f /root/sed/hosts.sed \"$1\" && sed -i -f /root/sed/hosts.sed "
+        assert by_key['sshd.1'] == "sh -c 'sed -i -f /home/admin/sed/sshd.sed \"$1\" && cat \"$1\"' sh sshd.1"
+        assert by_key['hosts.2'] == ("sh -c 'sed -i -f /home/admin/sed/hosts.sed \"$1\" && sed -i -f /home/admin/sed/hosts.sed "
                                      "\"$1\" && cat \"$1\"' sh hosts.2")
-        assert by_key['sites.1'] == ("sh -c 'sed -E -i.bak -f /root/sed/sites.sed \"$1\"/*.conf && for f in "
+        assert by_key['sites.1'] == ("sh -c 'sed -E -i.bak -f /home/admin/sed/sites.sed \"$1\"/*.conf && for f in "
                                      "\"$1\"/*; do echo \"== ${f##*/}\"; cat \"$f\"; done' sh sites.1")
-        assert by_key['slug.2'] == 'sed -E -f /root/sed/slug.sed titles.2'
+        assert by_key['slug.2'] == 'sed -E -f /home/admin/sed/slug.sed titles.2'
         assert all(c.exact for m in lab.MACHINES for c in machine_cases(lab, data, m)[1])
         assert all(e.exact for m in lab.MACHINES for e in lab.check_entries(m))
 
     def test_sed_check_works_on_copies(self, lab):
         entries = {e.name: e.command for e in lab.check_entries('gateway')}
         for name in ('sshd', 'hosts', 'sites'):
-            assert 'mktemp' in entries[name] and f'-f /root/sed/{name}.sed {lab.PROGRAM[name].sample}' not in entries[name]
+            assert 'mktemp' in entries[name] and f'-f /home/admin/sed/{name}.sed {lab.PROGRAM[name].sample}' not in entries[name]
             # sshd.sed and hosts.sed twice in a row, as the evaluation runs them on their second input
-            assert entries[name].count(f'-f /root/sed/{name}.sed') == (1 if name == 'sites' else 2)
-        assert entries['slug'] == f'sed -E -f /root/sed/slug.sed {lab.TITLES}'
+            assert entries[name].count(f'-f /home/admin/sed/{name}.sed') == (1 if name == 'sites' else 2)
+        assert entries['slug'] == f'sed -E -f /home/admin/sed/slug.sed {lab.TITLES}'
 
     def test_each_machine_check_is_small(self, lab):
         for seed in range(30):
@@ -328,7 +328,7 @@ class TestStates:
         for p in lab.PROGRAMS:
             files = h.files(ops, 1, p.machine)
             assert files[lab.CHECK].count(f'check {p.name} ') == 1
-            expected = files[f'/root/sed/expected/{p.name}.out']
+            expected = files[f'/home/admin/sed/expected/{p.name}.out']
             assert expected == lab.sample_expected(p, samples, data) and expected.strip()
 
     def test_solve_states(self, lab, data, tmp_pub_dir):

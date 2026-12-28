@@ -21,6 +21,10 @@ path is an expected answer):
 - :func:`marked_cmd` / :func:`parse_marked`: several commands in one test, each output behind a marker
   line with its exit status;
 - :func:`norm` / :func:`same`: compare a typed form answer with the expected one.
+
+Login of the students (every lab of the group): :data:`LOGIN_SHELL`, the ``"shell"`` of a machine whose terminal
+asks for a login (``admin`` / ``admin``, an account of the images that may use ``sudo``), and
+:func:`lock_root_password`, so that ``sudo`` is the only way to root.
 """
 
 import json
@@ -32,6 +36,11 @@ from pathlib import PurePosixPath
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 from SRE.lib_sre import Grade0, NetScheme0
+
+# A login prompt instead of a root shell.  env -u HOME: login -p (util-linux 2.41) keeps the HOME=/root of
+# `sre connect` otherwise
+LOGIN_SHELL = r"/usr/bin/env -u HOME /sbin/agetty -o '-p -- \u' --noclear - linux"
+ADMIN = "admin"
 
 TREE_BUILDER_PATH = "/usr/local/sbin/sre_tree_builder.py"
 TREE_SPEC_DIR = "/var/lib/sre_tree_specs"
@@ -131,6 +140,12 @@ def main(spec_path):
 if __name__ == "__main__":
     main(sys.argv[1])
 '''
+
+
+def lock_root_password(net_scheme: NetScheme0, machine: str, step: int = 1) -> None:
+    """Close the login of root by password (its password in the images is ``root``).  The password only, never the
+    account (``chage -E``, ``usermod -e``): an expired account would stop the cron jobs of root too."""
+    net_scheme.cmd(machine, "passwd -l root", step=step)
 
 
 def tree_entry(path: str, kind: str = "file", *, content: Optional[str] = None, size: Optional[int] = None,

@@ -40,7 +40,9 @@ from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from rsyslog import http_scan_lines, merge_by_time, requests_by_ip
 from sysadmin import (
+    LOGIN_SHELL,
     install_tree,
+    lock_root_password,
     marked_cmd,
     norm,
     parse_marked,
@@ -554,8 +556,8 @@ class Data(Data0):
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "explore": {"image": IMAGE, "color": "lightyellow"},
-        "workbench": {"image": IMAGE, "color": "lightgreen"},
+        "explore": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "workbench": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
     }
     _network_specs = {"lan": {"mode": "cable", "color": "lightyellow"}}
     _topology = {"lan": {"explore": 0, "workbench": 0}}
@@ -570,8 +572,8 @@ class NetScheme(NetScheme0):
             + info_subtitle(tr("The shell"), tag="shell")
             + tr("""
 
-A terminal runs a **shell**, here `bash`: it prints a prompt (`root@explore:~#`, `#` for root, `$` for
-the other users), reads a command line, runs it and waits for the next one. A command line is a
+A terminal runs a **shell**, here `bash`: it prints a prompt (`admin@explore:~$`, `$` for an
+ordinary user, `#` for root), reads a command line, runs it and waits for the next one. A command line is a
 **command**, its **options** (`-l`, `--all`) and its **arguments** (often file names):
 
 ```
@@ -812,6 +814,7 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin is in the PATH
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
             self.file(m, "/etc/hosts", "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
@@ -819,6 +822,7 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin is in the PATH
             self.cmd("explore", f"useradd -m -u {uid} -s {shell} {user}")
         install_tree(self, "explore", explore_entries(d), name="explore", step=2)
         install_tree(self, "workbench", workbench_entries(d), name="workbench")
+        self.cmd("workbench", f"chown -R admin:admin {WORK}", step=2)  # the students work as admin
 
     # the reference solution, one state per part (final applies all of them)
 
@@ -957,7 +961,19 @@ class Grade(Grade0):
             description=tr("""
 Read the **Informations** tab first: it is the course of this lab (the shell, the file tree, reading,
 handling and finding files, searching inside them, pipelines and redirections, disk usage, a first
-script). Open a terminal on each machine; you work as **root**.
+script). Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. Here, root is needed to read the home directories of the other users and the logs of `explore`, and to
+write in `/usr/local/bin`; `/srv/work` belongs to `admin`. The hints say when a root shell is needed. Nobody
+can log in as root here: its password is locked.
 
 | machine | address | role |
 |---------|---------|------|
@@ -1010,6 +1026,7 @@ symbolic link are in section @@ref:tree@@; printing one line of a file is at the
             + hint(tr("""
 **Hint 2.**
 
+- `Permission denied`: a home directory is closed to the other users, only its owner and root may open it.
 - `ls` alone does not show the names that start with a dot. Every home directory also holds
   `.bashrc`, `.profile` and `.bash_logout`, which are normal: look for a hidden file that only one
   of them has.
@@ -1020,7 +1037,7 @@ symbolic link are in section @@ref:tree@@; printing one line of a file is at the
 - `cat -n` prints the line numbers in front of the lines: the number is not a part of the line.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `explore`:
+**Hint 3.** On `explore`, in a root shell (`sudo -i`):
 
 ```
 ls -la /home/*
@@ -1034,7 +1051,7 @@ then `cat` on the hidden file that the first command shows in one home directory
 path, for example `cat /home/zoe/.name`).
 """).format(n=d.manual_line_no, manual=MANUAL, reports=REPORTS, blob=BLOB, budget=BUDGET), level=3)
             + instructor(tr("""
-**Solution.** `ls -la /home/*` shows `/home/{user}/{hidden}`, read with `cat`; `sed -n {n}p {manual}`;
+**Solution.** In a root shell, `ls -la /home/*` shows `/home/{user}/{hidden}`, read with `cat`; `sed -n {n}p {manual}`;
 `ls -l /srv/current` (or `readlink /srv/current`); `ls -lt {reports} | head -n 2`; `ls -l {blob}` or
 `stat -c %s {blob}`; `ls -l {budget}`.
 """).format(user=d.hidden_user, hidden=HIDDEN_FILE, n=d.manual_line_no, manual=MANUAL, reports=REPORTS,
@@ -1181,6 +1198,7 @@ the most frequent values is at the end of section @@ref:pipes@@.
             + hint(tr("""
 **Hint 2.**
 
+- `Permission denied`: these logs are not for everybody. Only root may read the three of them.
 - `uniq -c` only counts **consecutive** identical lines. Without a `sort` before it, the same
   address comes back on several lines, each with a small count.
 - `grep -c 404` counts too many lines: 404 may also be a part of the size that follows (`14041`).
@@ -1192,7 +1210,7 @@ the most frequent values is at the end of section @@ref:pipes@@.
   every line. Write a backslash before each bracket.
 """).format(app=APP_LOG), level=2)
             + hint(tr("""
-**Hint 3.** On `explore`, one command per answer, in the order of the form:
+**Hint 3.** On `explore`, in a root shell (`sudo -i`), one command per answer, in the order of the form:
 
 ```
 awk '{{print $1}}' {access} | sort | uniq -c | sort -rn | head -n 3
@@ -1206,7 +1224,7 @@ In the third one, `sed` removes the two words `invalid user`: the account is the
 field.
 """).format(access=ACCESS_LOG, auth=AUTH_LOG, app=APP_LOG, archive=ARCHIVE, word=d.token_word), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** On `explore`, in a root shell (`sudo -i`), one pipeline per answer:
 
 ```
 awk '{{print $1}}' {access} | sort | uniq -c | sort -rn | head -n 3
@@ -1454,7 +1472,7 @@ sort -u {lists}/words.txt > {lists}/words-sorted.txt
 find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
 ```
 
-In the file `{script}` (`nano {script}`):
+In a root shell (`sudo -i`), in the file `{script}` (`nano {script}`):
 
 ```
 {solution}```
@@ -1469,7 +1487,7 @@ sort -u {lists}/words.txt > {lists}/words-sorted.txt
 find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
 ```
 
-`{script}` (then `chmod +x {script}`):
+In a root shell (`sudo -i`), `{script}` (then `chmod +x {script}`):
 
 ```
 {solution}```
@@ -1535,7 +1553,7 @@ the exit status are in section @@ref:script@@; the test on the date and the acti
   `gunzip x.log.gz` gives it back.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `workbench`, the whole file `{script}`:
+**Hint 3.** On `workbench`, in a root shell (`sudo -i`), the whole file `{script}`:
 
 ```
 {solution}```
@@ -1548,8 +1566,8 @@ find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;
 ```
 """).format(script=SCRIPT, solution=SCRIPT_SOLUTION, oldlogs=OLDLOGS, days=d.old_log_days), level=3)
             + instructor(tr("""
-**Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, still
-executable):
+**Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, written
+in a root shell, still executable):
 
 ```
 {solution}```
@@ -1589,8 +1607,8 @@ _TRANSLATIONS = {'fr': {
     "The shell": "Le shell",
     """
 
-A terminal runs a **shell**, here `bash`: it prints a prompt (`root@explore:~#`, `#` for root, `$` for
-the other users), reads a command line, runs it and waits for the next one. A command line is a
+A terminal runs a **shell**, here `bash`: it prints a prompt (`admin@explore:~$`, `$` for an
+ordinary user, `#` for root), reads a command line, runs it and waits for the next one. A command line is a
 **command**, its **options** (`-l`, `--all`) and its **arguments** (often file names):
 
 ```
@@ -1611,8 +1629,8 @@ words (`mkdir -p www/{fonts,media}` creates two directories). Quotes stop the ex
 the word `*.txt` itself. `echo` shows what a pattern becomes: `echo /etc/*.conf`.
 """: """
 
-Un terminal exécute un **shell**, ici `bash` : il affiche une invite (`root@explore:~#`, `#` pour root, `$`
-pour les autres utilisateurs), lit une ligne de commande, l'exécute et attend la suivante. Une ligne de
+Un terminal exécute un **shell**, ici `bash` : il affiche une invite (`admin@explore:~$`, `$` pour un
+utilisateur ordinaire, `#` pour root), lit une ligne de commande, l'exécute et attend la suivante. Une ligne de
 commande est faite d'une **commande**, de ses **options** (`-l`, `--all`) et de ses **arguments** (souvent des
 noms de fichiers) :
 
@@ -2057,7 +2075,19 @@ count-lines /etc/passwd /etc/group          # /usr/local/bin est dans le PATH
     """
 Read the **Informations** tab first: it is the course of this lab (the shell, the file tree, reading,
 handling and finding files, searching inside them, pipelines and redirections, disk usage, a first
-script). Open a terminal on each machine; you work as **root**.
+script). Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. Here, root is needed to read the home directories of the other users and the logs of `explore`, and to
+write in `/usr/local/bin`; `/srv/work` belongs to `admin`. The hints say when a root shell is needed. Nobody
+can log in as root here: its password is locked.
 
 | machine | address | role |
 |---------|---------|------|
@@ -2073,7 +2103,21 @@ directories it creates in `{cf_root}` (and removes them afterwards).
 """: """
 Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP (le shell, l'arborescence des fichiers,
 lire, manipuler et trouver des fichiers, chercher dedans, tubes et redirections, occupation du disque, un
-premier script). Ouvrez un terminal sur chaque machine ; vous travaillez en **root**.
+premier script). Ouvrez un terminal sur chaque machine.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Dans `sudo commande > fichier`, c'est votre propre shell qui ouvre le fichier, sans les droits de root :
+utilisez un shell root pour cela. Ici, root est nécessaire pour lire les répertoires personnels des autres
+utilisateurs et les journaux d'`explore`, et pour écrire dans `/usr/local/bin` ; `/srv/work` appartient à
+`admin`. Les indices disent quand un shell root est nécessaire. Personne ne peut se connecter en root ici :
+son mot de passe est verrouillé.
 
 | machine | adresse | rôle |
 |---------|---------|------|
@@ -2137,6 +2181,7 @@ la fin de la section @@ref:read@@.
     """
 **Hint 2.**
 
+- `Permission denied`: a home directory is closed to the other users, only its owner and root may open it.
 - `ls` alone does not show the names that start with a dot. Every home directory also holds
   `.bashrc`, `.profile` and `.bash_logout`, which are normal: look for a hidden file that only one
   of them has.
@@ -2148,6 +2193,8 @@ la fin de la section @@ref:read@@.
 """: """
 **Indice 2.**
 
+- `Permission denied` : un répertoire personnel est fermé aux autres utilisateurs, seuls son propriétaire et root
+  peuvent l'ouvrir.
 - `ls` seul ne montre pas les noms qui commencent par un point. Chaque répertoire personnel contient
   aussi `.bashrc`, `.profile` et `.bash_logout`, qui sont normaux : cherchez un fichier caché que
   l'un d'eux est le seul à avoir.
@@ -2158,7 +2205,7 @@ la fin de la section @@ref:read@@.
 - `cat -n` affiche les numéros devant les lignes : le numéro ne fait pas partie de la ligne.
 """,
     """
-**Hint 3.** On `explore`:
+**Hint 3.** On `explore`, in a root shell (`sudo -i`):
 
 ```
 ls -la /home/*
@@ -2171,7 +2218,7 @@ ls -l {blob} {budget}
 then `cat` on the hidden file that the first command shows in one home directory only (its full
 path, for example `cat /home/zoe/.name`).
 """: """
-**Indice 3.** Sur `explore` :
+**Indice 3.** Sur `explore`, dans un shell root (`sudo -i`) :
 
 ```
 ls -la /home/*
@@ -2185,13 +2232,13 @@ puis `cat` sur le fichier caché que la première commande ne montre que dans un
 personnel (son chemin complet, par exemple `cat /home/zoe/.nom`).
 """,
     """
-**Solution.** `ls -la /home/*` shows `/home/{user}/{hidden}`, read with `cat`; `sed -n {n}p {manual}`;
+**Solution.** In a root shell, `ls -la /home/*` shows `/home/{user}/{hidden}`, read with `cat`; `sed -n {n}p {manual}`;
 `ls -l /srv/current` (or `readlink /srv/current`); `ls -lt {reports} | head -n 2`; `ls -l {blob}` or
 `stat -c %s {blob}`; `ls -l {budget}`.
 """: """
-**Solution.** `ls -la /home/*` montre `/home/{user}/{hidden}`, lu avec `cat` ; `sed -n {n}p {manual}` ;
-`ls -l /srv/current` (ou `readlink /srv/current`) ; `ls -lt {reports} | head -n 2` ; `ls -l {blob}` ou
-`stat -c %s {blob}` ; `ls -l {budget}`.
+**Solution.** Dans un shell root, `ls -la /home/*` montre `/home/{user}/{hidden}`, lu avec `cat` ;
+`sed -n {n}p {manual}` ; `ls -l /srv/current` (ou `readlink /srv/current`) ; `ls -lt {reports} | head -n 2` ;
+`ls -l {blob}` ou `stat -c %s {blob}` ; `ls -l {budget}`.
 """,
     """
 - the code word of the hidden file: @@{{token:.+}}@@
@@ -2403,6 +2450,7 @@ qui donne les valeurs les plus fréquentes est à la fin de la section @@ref:pip
     """
 **Hint 2.**
 
+- `Permission denied`: these logs are not for everybody. Only root may read the three of them.
 - `uniq -c` only counts **consecutive** identical lines. Without a `sort` before it, the same
   address comes back on several lines, each with a small count.
 - `grep -c 404` counts too many lines: 404 may also be a part of the size that follows (`14041`).
@@ -2415,6 +2463,7 @@ qui donne les valeurs les plus fréquentes est à la fin de la section @@ref:pip
 """: """
 **Indice 2.**
 
+- `Permission denied` : ces journaux ne sont pas pour tout le monde. Seul root peut lire les trois.
 - `uniq -c` ne compte que les lignes identiques **consécutives**. Sans un `sort` avant lui, la même
   adresse revient sur plusieurs lignes, chacune avec un petit nombre.
 - `grep -c 404` compte trop de lignes : 404 peut aussi être un morceau de la taille qui suit
@@ -2427,7 +2476,7 @@ qui donne les valeurs les plus fréquentes est à la fin de la section @@ref:pip
   presque toutes les lignes. Mettez une barre oblique inverse devant chaque crochet.
 """,
     """
-**Hint 3.** On `explore`, one command per answer, in the order of the form:
+**Hint 3.** On `explore`, in a root shell (`sudo -i`), one command per answer, in the order of the form:
 
 ```
 awk '{{print $1}}' {access} | sort | uniq -c | sort -rn | head -n 3
@@ -2440,7 +2489,7 @@ grep -c '\\[ERROR\\]' {app}
 In the third one, `sed` removes the two words `invalid user`: the account is then always the 9th
 field.
 """: """
-**Indice 3.** Sur `explore`, une commande par réponse, dans l'ordre du formulaire :
+**Indice 3.** Sur `explore`, dans un shell root (`sudo -i`), une commande par réponse, dans l'ordre du formulaire :
 
 ```
 awk '{{print $1}}' {access} | sort | uniq -c | sort -rn | head -n 3
@@ -2454,7 +2503,7 @@ Dans la troisième, `sed` retire les deux mots `invalid user` : le compte est al
 champ.
 """,
     """
-**Solution.**
+**Solution.** On `explore`, in a root shell (`sudo -i`), one pipeline per answer:
 
 ```
 awk '{{print $1}}' {access} | sort | uniq -c | sort -rn | head -n 3
@@ -2464,7 +2513,7 @@ grep -rl {word} {archive}
 grep -c '\\[ERROR\\]' {app}
 ```
 """: """
-**Solution.** Sur `explore`, un tube par réponse :
+**Solution.** Sur `explore`, dans un shell root (`sudo -i`), un tube par réponse :
 
 ```
 awk '{{print $1}}' {access} | sort | uniq -c | sort -rn | head -n 3
@@ -2804,7 +2853,7 @@ sort -u {lists}/words.txt > {lists}/words-sorted.txt
 find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
 ```
 
-In the file `{script}` (`nano {script}`):
+In a root shell (`sudo -i`), in the file `{script}` (`nano {script}`):
 
 ```
 {solution}```
@@ -2818,7 +2867,7 @@ sort -u {lists}/words.txt > {lists}/words-sorted.txt
 find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
 ```
 
-Dans le fichier `{script}` (`nano {script}`) :
+Dans un shell root (`sudo -i`), dans le fichier `{script}` (`nano {script}`) :
 
 ```
 {solution}```
@@ -2833,7 +2882,7 @@ sort -u {lists}/words.txt > {lists}/words-sorted.txt
 find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
 ```
 
-`{script}` (then `chmod +x {script}`):
+In a root shell (`sudo -i`), `{script}` (then `chmod +x {script}`):
 
 ```
 {solution}```
@@ -2845,7 +2894,7 @@ sort -u {lists}/words.txt > {lists}/words-sorted.txt
 find {data} {nowhere} -name '*.csv' > {lists}/found.txt 2> {lists}/errors.txt
 ```
 
-`{script}` (puis `chmod +x {script}`) :
+Dans un shell root (`sudo -i`), `{script}` (puis `chmod +x {script}`) :
 
 ```
 {solution}```
@@ -2910,7 +2959,7 @@ résultat (`-exec`) dans la section @@ref:find@@.
   `gunzip x.log.gz` le rétablit.
 """,
     """
-**Hint 3.** On `workbench`, the whole file `{script}`:
+**Hint 3.** On `workbench`, in a root shell (`sudo -i`), the whole file `{script}`:
 
 ```
 {solution}```
@@ -2922,7 +2971,7 @@ chmod +x {script}
 find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;
 ```
 """: """
-**Indice 3.** Sur `workbench`, le fichier `{script}` entier :
+**Indice 3.** Sur `workbench`, dans un shell root (`sudo -i`), le fichier `{script}` entier :
 
 ```
 {solution}```
@@ -2935,8 +2984,8 @@ find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;
 ```
 """,
     """
-**Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, still
-executable):
+**Solution.** The script of part 6 gets a test of its argument before `find` (`{script}`, written
+in a root shell, still executable):
 
 ```
 {solution}```
@@ -2944,8 +2993,8 @@ executable):
 Then `find {oldlogs} -type f -name '*.log' -mtime +{days} -exec gzip {{}} \\;` (check first with
 `find {oldlogs} -type f -name '*.log' -mtime +{days}`).
 """: """
-**Solution.** Le script de la partie 6 reçoit un test de son argument avant `find` (`{script}`, toujours
-exécutable) :
+**Solution.** Le script de la partie 6 reçoit un test de son argument avant `find` (`{script}`, écrit
+dans un shell root, toujours exécutable) :
 
 ```
 {solution}```

@@ -14,9 +14,9 @@ machine holding the data of one part where it would live on a real server:
   deploys, in ``/srv/config`` (``sshd_config``, ``hosts``, ``sites/*.conf``), and ``/srv/www/titles.txt``:
   ``sshd.sed``, ``hosts.sed``, ``sites.sed``; bonus ``slug.sed``, ``title-case.sed``.
 
-The scripts go in ``/root/sed`` of their machine. ``sed-check`` (``/usr/local/bin``, written by ``initial``)
+The scripts go in ``/home/admin/sed`` of their machine. ``sed-check`` (``/usr/local/bin``, written by ``initial``)
 runs them on the data of the machine (the scripts of part 3 on copies, ``sshd.sed`` and ``hosts.sed`` twice in a
-row as the grader does) and compares their output with the expected one, written in ``/root/sed/expected``;
+row as the grader does) and compares their output with the expected one, written in ``/home/admin/sed/expected``;
 the data hold the cases of the questions, so that it shows the classic mistakes.
 
 Grading: the data of the machines are never graded. At each evaluation one test per machine writes **hidden
@@ -36,7 +36,7 @@ Points: part 1 = 10, part 2 = 10, part 3 = 10, bonus 4 (30 + 4). The states ``so
 
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from ipaddress import IPv4Network
 from typing import Callable, Dict, List
@@ -46,6 +46,7 @@ from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from program_check import CheckEntry, ProgramCase, cases_passed, check_cmd, check_script, parse_runs
+from sysadmin import LOGIN_SHELL, lock_root_password
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -59,8 +60,10 @@ eval_before_exit = True
 
 IMAGE = sre_docker_image("base13")
 MACHINES = ("app", "web", "gateway")
-SED_DIR = "/root/sed"
+SED_DIR = "/home/admin/sed"
+OLD_SED_DIR = "/root/sed"  # where the students of the projects started before 2026-12-28 write, as root
 EXPECTED_DIR = f"{SED_DIR}/expected"
+OWNER = "admin:admin"
 CHECK = "/usr/local/bin/sed-check"
 HOSTS = "/etc/hosts"
 BILLING_LOG = "/var/log/app/billing.log"
@@ -555,10 +558,11 @@ class Program:
     sample: str                     # the data of the machine it is checked on by sed-check
     reference: Callable[..., str]
     in_place: bool = False
+    work_dir: str = SED_DIR
 
     @property
     def path(self) -> str:
-        return f"{SED_DIR}/{self.name}.sed"
+        return f"{self.work_dir}/{self.name}.sed"
 
     @property
     def key(self) -> str:
@@ -677,10 +681,15 @@ def _sites_cmd(program: Program, directory: str) -> str:
             f"for f in \"$1\"/*; do echo \"== ${{f##*/}}\"; cat \"$f\"; done' sh {directory}")
 
 
+def in_project(d, program: Program) -> Program:
+    """*program* where the students of the project of *d* write it (Data.work_dir)."""
+    return replace(program, work_dir=d.work_dir)
+
+
 def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCase]:
     """The two runs of a script. Part 3: sed -i, then the file printed; the second input of sshd and hosts
     edited twice in a row; sites: every file of the directory printed, the backups too."""
-    cases = []
+    program, cases = in_project(d, program), []
     for i in (1, 2):
         name = f"{program.kind}.{i}"
         if program.name == "sites":
@@ -750,10 +759,14 @@ class Data(Data0):
     host: str = ""            # part 3: the host of hosts.sed ...
     host_address: str = ""    # ... and its new address
     listen_port: int = 0      # part 3: the port of sites.sed
+    # /home/admin/sed since the students log in as admin; the default is the directory of before, for the projects
+    # and the archives of that time
+    work_dir: str = OLD_SED_DIR
 
     @classmethod
     def generate(cls):
         d = cls()
+        d.work_dir = SED_DIR
         d.seed = random.randint(1, 10 ** 9)
         rnd = random.Random(d.seed)
         d.field = rnd.randint(2, 5)
@@ -776,9 +789,9 @@ class Data(Data0):
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "app": {"image": IMAGE, "color": "lightyellow"},
-        "web": {"image": IMAGE, "color": "lightblue"},
-        "gateway": {"image": IMAGE, "color": "lightgreen"},
+        "app": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "web": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "gateway": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"app": 0, "web": 0, "gateway": 0}}
@@ -1037,6 +1050,7 @@ connection must stop before it.
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
             self.file(m, HOSTS, "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
@@ -1047,11 +1061,13 @@ connection must stop before it.
             self.file(machine_of(path), path, text)
         for p in PROGRAMS:
             self.file(p.machine, f"{EXPECTED_DIR}/{p.name}.out", sample_expected(p, files, d))
+        for m in MACHINES:
+            self.cmd(m, f"chown -R {OWNER} {SED_DIR}")
 
     def _solve_programs(self, part: str):
         for p in PROGRAMS:
             if p.part == part:
-                self.file(p.machine, p.path, solution(p.name, self.data))
+                self.file(p.machine, in_project(self.data, p).path, solution(p.name, self.data), owner=OWNER)
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (the three scripts of app).",
                                                   fr="Partie 1 : solution (les trois scripts sur app)."))
@@ -1130,9 +1146,19 @@ class Grade(Grade0):
             title=tr("Organisation of the lab"),
             hash="8c3f1a07e5d29b64",
             description=tr("""
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
-part:
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+This lab never needs root: your scripts go in your own home directory. Nobody can log in as root here: its
+password is locked.
+
+In each part you write **sed scripts**, in files of `/home/admin/sed` on the machine of the part:
 
 | machine | address | data | scripts |
 |---------|---------|------|---------|
@@ -1144,7 +1170,7 @@ Each question gives the command line that runs the script (`sed -f`, `sed -E -f`
 must print or do and the cases it must handle. On each machine, `sed-check` runs your scripts on the data
 of the machine (the scripts of part 3 on a copy: the files of `/srv/config` do not change; `sshd.sed` and
 `hosts.sed` twice in a row, as the evaluation does) and compares what they print with the expected output
-(in `/root/sed/expected`); `sed-check mask` checks one script.
+(in `/home/admin/sed/expected`); `sed-check mask` checks one script.
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
 written for the evaluation and removed afterwards, which contain the cases the question names. The
@@ -1159,7 +1185,7 @@ The values of your session: `nth.sed` redacts field **{field}**; `domain.sed` re
             + instructor(tr("""
 **For the instructor.** Each question ends with its reference script, written for the values of this
 project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the scripts of one part into
-`/root/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
+`/home/admin/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
 hidden inputs per script into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases
 each question names), runs every script on both with `timeout 5` and the command line of its question,
 compares the output exactly with the Python reference of the lab and removes the directory. The scripts of
@@ -1179,12 +1205,12 @@ backups too).
             hash="0d7b4e2a91c6f358",
             description=tr("""
 Sections @@ref:subst@@ and @@ref:regex@@ of the Informations tab. On `app`, write the three scripts below in
-`/root/sed`, then check them with `sed-check`.
+`/home/admin/sed`, then check them with `sed-check`.
 """)
             + hint(tr("""
 **Hint 1.** The replacement and the flags of `s` are in section @@ref:subst@@, the groups, the forms
 of `-E`, `\\b` and the count of the fields in section @@ref:regex@@. The outputs to obtain are in
-`/root/sed/expected`, one file per script.
+`/home/admin/sed/expected`, one file per script.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -1218,7 +1244,7 @@ fields before it empty in another).
             title=tr("iso-dates.sed: dates in the ISO 8601 form"),
             hash="b5e19c3a0f7d4826",
             description=tr("""
-Command: `sed -E -f /root/sed/iso-dates.sed FILE`, `FILE` a log such as `/var/log/app/billing.log`.
+Command: `sed -E -f /home/admin/sed/iso-dates.sed FILE`, `FILE` a log such as `/var/log/app/billing.log`.
 
 Write every date `DD/MM/YYYY` (two digits, `/`, two digits, `/`, four digits) in the ISO form
 `YYYY-MM-DD`: `invoice 1042 due 05/03/2026` becomes `invoice 1042 due 2026-03-05`. A date counts only
@@ -1245,7 +1271,7 @@ are in section @@ref:subst@@; `{2}` and the word boundary `\\b` in section @@ref
   comma. A boundary `\\b` takes no character.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `app`, in `/root/sed/iso-dates.sed`:
+**Hint 3.** On `app`, in `/home/admin/sed/iso-dates.sed`:
 
 ```
 {program}```
@@ -1267,7 +1293,7 @@ slashes need no backslash. The word boundaries `\\b` do not take a character: a 
             title=tr("mask.sed: hide the secrets of a log"),
             hash="4a8d06f2c3e91b75",
             description=tr("""
-Command: `sed -E -f /root/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app/auth.log`.
+Command: `sed -E -f /home/admin/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app/auth.log`.
 
 1. Replace the value of each `password=` (the characters after `=` up to the next blank or the end of
    the line, maybe none) by eight stars: `password=********`. Only the key `password` itself: not a key
@@ -1296,7 +1322,7 @@ section @@ref:regex@@; the groups in the replacement in section @@ref:subst@@.
 - The last four digits are the second group; the replacement puts the separator back three times.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `app`, in `/root/sed/mask.sed`:
+**Hint 3.** On `app`, in `/home/admin/sed/mask.sed`:
 
 ```
 {program}```
@@ -1318,7 +1344,7 @@ that both other separators must be the same:
             title=tr("nth.sed: redact one column of a CSV export"),
             hash="e1c74f0b2a95d368",
             description=tr("""
-Command: `sed -f /root/sed/nth.sed FILE`, `FILE` a CSV export without quotes such as
+Command: `sed -f /home/admin/sed/nth.sed FILE`, `FILE` a CSV export without quotes such as
 `/srv/export/customers.csv`: a header line, then one record per line, fields separated by commas.
 
 Replace the **field {field}** of every record by `REDACTED`; the header line stays. Some fields are empty,
@@ -1339,7 +1365,7 @@ another one: an empty field is a field all the same.
 - The header must keep its field {field}: give the `s` an address.
 """).format(field=d.field), level=2)
             + hint(tr("""
-**Hint 3.** On `app`, in `/root/sed/nth.sed`:
+**Hint 3.** On `app`, in `/home/admin/sed/nth.sed`:
 
 ```
 {program}```
@@ -1365,7 +1391,7 @@ fields (an empty match between two commas). `1!` keeps the header:
             title=tr("Regular expressions (on web)"),
             hash="7f2a5c9e04b1d386",
             description=tr("""
-Sections @@ref:regex@@ to @@ref:several@@. On `web`, write the three scripts below in `/root/sed`.
+Sections @@ref:regex@@ to @@ref:several@@. On `web`, write the three scripts below in `/home/admin/sed`.
 """)
             + hint(tr("""
 **Hint 1.** The greed of `.*`, the negated classes and the whole words are in section @@ref:regex@@,
@@ -1411,7 +1437,7 @@ addresses and URLs, and the look-alikes the question names), two configurations 
             title=tr("domain.sed: rename a domain"),
             hash="93d0b6e4f1a2c758",
             description=tr("""
-Command: `sed -f /root/sed/domain.sed FILE` (basic regular expressions), `FILE` a page such as
+Command: `sed -f /home/admin/sed/domain.sed FILE` (basic regular expressions), `FILE` a page such as
 `/srv/www/intranet/index.html`.
 
 The company renames its domain `{old}` to `{new}`. Replace every occurrence of `{old}` by `{new}`, as a
@@ -1436,7 +1462,7 @@ flags in section @@ref:subst@@.
 - One line of the page holds the domain twice. The name in capitals stays: no flag about the case.
 """).format(old=d.old_domain), level=2)
             + hint(tr("""
-**Hint 3.** On `web`, in `/root/sed/domain.sed`:
+**Hint 3.** On `web`, in `/home/admin/sed/domain.sed`:
 
 ```
 {program}```
@@ -1456,7 +1482,7 @@ then `sed-check domain`.
             title=tr("env.sed: settings as shell variables"),
             hash="2c6e8a1d5f0b3947",
             description=tr("""
-Command: `sed -E -f /root/sed/env.sed FILE`, `FILE` a configuration such as `/etc/app/settings.conf`:
+Command: `sed -E -f /home/admin/sed/env.sed FILE`, `FILE` a configuration such as `/etc/app/settings.conf`:
 lines `name = value` (the name: lower case letters, digits and `_`, starting with a letter; blanks around
 `=` or not), comment lines starting with `#` or `;`, empty lines and lines of blanks.
 
@@ -1482,7 +1508,7 @@ of blanks are not printed.
 - The value comes out in capitals too: `\\U` has not been stopped after the name.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `web`, in `/root/sed/env.sed`:
+**Hint 3.** On `web`, in `/home/admin/sed/env.sed`:
 
 ```
 {program}```
@@ -1504,7 +1530,7 @@ name only:
             title=tr("requests.sed: what was asked"),
             hash="d48f2b7c1e06a593",
             description=tr("""
-Command: `sed -E -n -f /root/sed/requests.sed FILE`, `FILE` an access log of nginx such as
+Command: `sed -E -n -f /home/admin/sed/requests.sed FILE`, `FILE` an access log of nginx such as
 `/var/log/nginx/access.log` (the *combined* format):
 
 ```
@@ -1531,7 +1557,7 @@ lines (a request `-`, a request without version, binary garbage) are not printed
   `HTTP/` is written `\\/`, or change the delimiter.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `web`, in `/root/sed/requests.sed`:
+**Hint 3.** On `web`, in `/home/admin/sed/requests.sed`:
 
 ```
 {program}```
@@ -1558,9 +1584,9 @@ only when it matched (and `-n` silences the others):
             hash="5e0a3d8b6c2f1497",
             description=tr("""
 Sections @@ref:inplace@@ and @@ref:config@@. `gateway` keeps in `/srv/config` the configuration it deploys
-to the other machines. Write the three scripts below in `/root/sed`. They are run with `sed -i`: the
+to the other machines. Write the three scripts below in `/home/admin/sed`. They are run with `sed -i`: the
 evaluation then prints the file. Try them on copies (`sed-check` does): `cp /srv/config/hosts /tmp/h;
-sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
+sed -i -f /home/admin/sed/hosts.sed /tmp/h; cat /tmp/h`.
 """)
             + hint(tr("""
 **Hint 1.** What `-i` and `-i.bak` really do, and how to make a script idempotent, are in section
@@ -1581,7 +1607,7 @@ in `/srv/config`.
 
 ```
 cp /srv/config/hosts /tmp/h
-sed -i -f /root/sed/hosts.sed /tmp/h
+sed -i -f /home/admin/sed/hosts.sed /tmp/h
 diff /srv/config/hosts /tmp/h
 ```
 
@@ -1589,7 +1615,7 @@ then the second run, which must print `idempotent`:
 
 ```
 cp /tmp/h /tmp/h1
-sed -i -f /root/sed/hosts.sed /tmp/h
+sed -i -f /home/admin/sed/hosts.sed /tmp/h
 diff /tmp/h1 /tmp/h && echo idempotent
 ```
 
@@ -1607,7 +1633,7 @@ as an alias, edited twice), two directories of site files (three and four files)
             title=tr("sshd.sed: harden the SSH server"),
             hash="a7f3c1e9b0d64852",
             description=tr("""
-Command: `sed -i -f /root/sed/sshd.sed FILE`, `FILE` a configuration of the SSH server such as
+Command: `sed -i -f /home/admin/sed/sshd.sed FILE`, `FILE` a configuration of the SSH server such as
 `/srv/config/sshd_config`.
 
 In the lines **before the first line that starts with `Match`** (in any case), make the server listen on
@@ -1642,7 +1668,7 @@ not, a change limited to a part of the file, a keyword in any case. The flag `I`
   line (`.*`) and writes it again: a second run gives the same line.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `gateway`, in `/root/sed/sshd.sed`:
+**Hint 3.** On `gateway`, in `/home/admin/sed/sshd.sed`:
 
 ```
 {program}```
@@ -1663,7 +1689,7 @@ substitution per keyword, which writes the whole line (so a second run writes th
             title=tr("hosts.sed: move a host"),
             hash="16b9e4d2f5a03c87",
             description=tr("""
-Command: `sed -i -f /root/sed/hosts.sed FILE`, `FILE` a hosts file such as `/srv/config/hosts`: an
+Command: `sed -i -f /home/admin/sed/hosts.sed FILE`, `FILE` a hosts file such as `/srv/config/hosts`: an
 address, then the names of the machine, separated by blanks; comments start with `#`, also at the end of
 an entry.
 
@@ -1694,7 +1720,7 @@ are in section @@ref:regex@@.
 - In the text of `a`, `\\t` is a tab: `cat -A` must show `{address}^I{host}$` on the last line.
 """).format(host=d.host, address=d.host_address), level=2)
             + hint(tr("""
-**Hint 3.** On `gateway`, in `/root/sed/hosts.sed`:
+**Hint 3.** On `gateway`, in `/home/admin/sed/hosts.sed`:
 
 ```
 {program}```
@@ -1716,7 +1742,7 @@ must be followed by a blank or the end of the line; `\\t` in the text of `a` is 
             title=tr("sites.sed: move the sites to another port"),
             hash="c2d58f1a7e3b9064",
             description=tr("""
-Command: `sed -E -i.bak -f /root/sed/sites.sed DIR/*.conf`: the script edits **several files** of sites
+Command: `sed -E -i.bak -f /home/admin/sed/sites.sed DIR/*.conf`: the script edits **several files** of sites
 of nginx at once (such as `/srv/config/sites/*.conf`), each one keeping its original as `NAME.bak`.
 
 - Every `listen` directive on port 80 (`listen 80;`, `listen 80 default_server;`, `listen [::]:80;`)
@@ -1742,7 +1768,7 @@ The evaluation prints every file of the directory afterwards, the backups too.
   option makes the backups, the script does nothing about them.
 """).format(listen=d.listen_port), level=2)
             + hint(tr("""
-**Hint 3.** On `gateway`, in `/root/sed/sites.sed`:
+**Hint 3.** On `gateway`, in `/home/admin/sed/sites.sed`:
 
 ```
 {program}```
@@ -1769,7 +1795,7 @@ is a stream of its own, so `$a` adds the mark to each file:
             hash="f60e2b9d4c71a385",
             description=tr("""
 Section @@ref:case@@. Two scripts for the titles of the pages of the site, one title per line (such as
-`/srv/www/titles.txt`), run with `sed -E -f /root/sed/NAME.sed FILE`:
+`/srv/www/titles.txt`), run with `sed -E -f /home/admin/sed/NAME.sed FILE`:
 
 1. `slug.sed`: the **slug** of each title, the form used in URLs: in lower case, every run of
    characters that are not ASCII letters or digits replaced by one `-`, without `-` at the start or at
@@ -1792,12 +1818,12 @@ matters); several `s` one after the other are in section @@ref:several@@.
 - Every word comes out entirely in lower case: the two sequences are in the wrong order.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `gateway`, in `/root/sed/slug.sed`:
+**Hint 3.** On `gateway`, in `/home/admin/sed/slug.sed`:
 
 ```
 {slug}```
 
-and in `/root/sed/title-case.sed`:
+and in `/home/admin/sed/title-case.sed`:
 
 ```
 {title_case}```
@@ -2291,9 +2317,19 @@ toutes les connexions doit s'arrêter avant.
     "Reference solution: every script of every part and of the bonus.": "Solution de référence : tous les scripts de toutes les parties et du bonus.",
     "Organisation of the lab": "Organisation du TP",
     """
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
-part:
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+This lab never needs root: your scripts go in your own home directory. Nobody can log in as root here: its
+password is locked.
+
+In each part you write **sed scripts**, in files of `/home/admin/sed` on the machine of the part:
 
 | machine | address | data | scripts |
 |---------|---------|------|---------|
@@ -2305,7 +2341,7 @@ Each question gives the command line that runs the script (`sed -f`, `sed -E -f`
 must print or do and the cases it must handle. On each machine, `sed-check` runs your scripts on the data
 of the machine (the scripts of part 3 on a copy: the files of `/srv/config` do not change; `sshd.sed` and
 `hosts.sed` twice in a row, as the evaluation does) and compares what they print with the expected output
-(in `/root/sed/expected`); `sed-check mask` checks one script.
+(in `/home/admin/sed/expected`); `sed-check mask` checks one script.
 
 The evaluation does not use these data: it runs each script on **two other files of the same format**,
 written for the evaluation and removed afterwards, which contain the cases the question names. The
@@ -2316,9 +2352,21 @@ The values of your session: `nth.sed` redacts field **{field}**; `domain.sed` re
 `sshd.sed` sets the port **{port}**; `hosts.sed` gives the host `{host}` the address {address};
 `sites.sed` moves the sites to the port **{listen}**.
 """: """
-Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine ;
-vous travaillez en **root**. Dans chaque partie, vous écrivez des **scripts sed**, dans des fichiers de
-`/root/sed` sur la machine de la partie :
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Ce TP n'a jamais besoin de root : vos scripts vont dans votre répertoire personnel. Personne ne peut se
+connecter en root ici : son mot de passe est verrouillé.
+
+Dans chaque partie, vous écrivez des **scripts sed**, dans des fichiers de `/home/admin/sed` sur la machine de la
+partie :
 
 | machine | adresse | données | scripts |
 |---------|---------|------|---------|
@@ -2330,7 +2378,7 @@ Chaque question donne la ligne de commande qui lance le script (`sed -f`, `sed -
 qu'il doit afficher ou faire et les cas qu'il doit traiter. Sur chaque machine, `sed-check` lance vos scripts
 sur les données de la machine (les scripts de la partie 3 sur une copie : les fichiers de `/srv/config` ne
 changent pas ; `sshd.sed` et `hosts.sed` deux fois de suite, comme le fait l'évaluation) et compare ce qu'ils
-affichent avec la sortie attendue (dans `/root/sed/expected`) ; `sed-check mask` vérifie un seul script.
+affichent avec la sortie attendue (dans `/home/admin/sed/expected`) ; `sed-check mask` vérifie un seul script.
 
 L'évaluation n'utilise pas ces données : elle lance chaque script sur **deux autres fichiers du même format**,
 écrits pour l'évaluation et supprimés ensuite, qui contiennent les cas que cite la question. La sortie est
@@ -2344,7 +2392,7 @@ Les valeurs de votre instance : `nth.sed` caviarde le champ **{field}** ; `domai
     """
 **For the instructor.** Each question ends with its reference script, written for the values of this
 project. The states `solve_part1` to `solve_part3` and `solve_bonus` write the scripts of one part into
-`/root/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
+`/home/admin/sed` of its machine, `final` all of them. Each evaluation runs one test per machine: it writes two
 hidden inputs per script into `/tmp/sre-check.XXXXXX` (drawn from the data of the project, with the cases
 each question names), runs every script on both with `timeout 5` and the command line of its question,
 compares the output exactly with the Python reference of the lab and removes the directory. The scripts of
@@ -2354,7 +2402,7 @@ backups too).
 """: """
 **Pour l'enseignant.** Chaque question se termine par son script de référence, écrit pour les valeurs de ce
 projet. Les états `solve_part1` à `solve_part3` et `solve_bonus` écrivent les scripts d'une partie dans
-`/root/sed` de sa machine, `final` tous les scripts. Chaque évaluation lance un test par machine : il écrit,
+`/home/admin/sed` de sa machine, `final` tous les scripts. Chaque évaluation lance un test par machine : il écrit,
 pour chaque script, deux fichiers cachés de l'évaluation dans `/tmp/sre-check.XXXXXX` (tirés des données du
 projet, avec les cas que cite chaque question), lance chaque script sur les deux avec `timeout 5` et la ligne
 de commande de sa question, compare exactement la sortie avec la référence Python du TP et supprime le
@@ -2366,19 +2414,19 @@ avec `-i.bak` sur un répertoire, dont chaque fichier est affiché (les sauvegar
     "The s command (on app)": "La commande s (sur app)",
     """
 Sections @@ref:subst@@ and @@ref:regex@@ of the Informations tab. On `app`, write the three scripts below in
-`/root/sed`, then check them with `sed-check`.
+`/home/admin/sed`, then check them with `sed-check`.
 """: """
 Sections @@ref:subst@@ et @@ref:regex@@ de l'onglet Informations. Sur `app`, écrivez les trois scripts
-ci-dessous dans `/root/sed`, puis vérifiez-les avec `sed-check`.
+ci-dessous dans `/home/admin/sed`, puis vérifiez-les avec `sed-check`.
 """,
     """
 **Hint 1.** The replacement and the flags of `s` are in section @@ref:subst@@, the groups, the forms
 of `-E`, `\\b` and the count of the fields in section @@ref:regex@@. The outputs to obtain are in
-`/root/sed/expected`, one file per script.
+`/home/admin/sed/expected`, one file per script.
 """: """
 **Indice 1.** Le remplacement et les drapeaux de `s` sont dans la section @@ref:subst@@, les groupes,
 les formes de `-E`, `\\b` et le compte des champs dans la section @@ref:regex@@. Les sorties à obtenir
-sont dans `/root/sed/expected`, un fichier par script.
+sont dans `/home/admin/sed/expected`, un fichier par script.
 """,
     """
 **Hint 2.**
@@ -2432,7 +2480,7 @@ un autre).
 """,
     "iso-dates.sed: dates in the ISO 8601 form": "iso-dates.sed : des dates sous la forme ISO 8601",
     """
-Command: `sed -E -f /root/sed/iso-dates.sed FILE`, `FILE` a log such as `/var/log/app/billing.log`.
+Command: `sed -E -f /home/admin/sed/iso-dates.sed FILE`, `FILE` a log such as `/var/log/app/billing.log`.
 
 Write every date `DD/MM/YYYY` (two digits, `/`, two digits, `/`, four digits) in the ISO form
 `YYYY-MM-DD`: `invoice 1042 due 05/03/2026` becomes `invoice 1042 due 2026-03-05`. A date counts only
@@ -2443,7 +2491,7 @@ The files of the evaluation have several dates on a line, dates at the start and
 number (`123/45/67890`, `12/03/20261`), a date glued to a letter (`x12/03/2026`), a date of one-digit day
 and month (`1/2/2026`).
 """: """
-Commande : `sed -E -f /root/sed/iso-dates.sed FICHIER`, `FICHIER` étant un journal comme
+Commande : `sed -E -f /home/admin/sed/iso-dates.sed FICHIER`, `FICHIER` étant un journal comme
 `/var/log/app/billing.log`.
 
 Réécrivez chaque date `DD/MM/YYYY` (deux chiffres, `/`, deux chiffres, `/`, quatre chiffres) sous la forme ISO
@@ -2486,14 +2534,14 @@ du délimiteur sont dans la section @@ref:subst@@ ; `{2}` et la limite de mot `\
   pris la virgule. Une limite `\\b` ne prend aucun caractère.
 """,
     """
-**Hint 3.** On `app`, in `/root/sed/iso-dates.sed`:
+**Hint 3.** On `app`, in `/home/admin/sed/iso-dates.sed`:
 
 ```
 {program}```
 
 then `sed-check iso-dates`.
 """: """
-**Indice 3.** Sur `app`, dans `/root/sed/iso-dates.sed` :
+**Indice 3.** Sur `app`, dans `/home/admin/sed/iso-dates.sed` :
 
 ```
 {program}```
@@ -2519,7 +2567,7 @@ seconde date ne serait pas remplacée :
     "iso-dates.sed: groups, swapped, every match": "iso-dates.sed : groupes permutés, toutes les correspondances",
     "mask.sed: hide the secrets of a log": "mask.sed : cacher les secrets d'un journal",
     """
-Command: `sed -E -f /root/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app/auth.log`.
+Command: `sed -E -f /home/admin/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app/auth.log`.
 
 1. Replace the value of each `password=` (the characters after `=` up to the next blank or the end of
    the line, maybe none) by eight stars: `password=********`. Only the key `password` itself: not a key
@@ -2532,7 +2580,7 @@ Command: `sed -E -f /root/sed/mask.sed FILE`, `FILE` a log such as `/var/log/app
 The files of the evaluation have two passwords on a line, an empty value, a value holding `&` and `=`,
 a value followed by a tab, two card numbers on a line, and numbers that are no card number.
 """: """
-Commande : `sed -E -f /root/sed/mask.sed FICHIER`, `FICHIER` étant un journal comme `/var/log/app/auth.log`.
+Commande : `sed -E -f /home/admin/sed/mask.sed FICHIER`, `FICHIER` étant un journal comme `/var/log/app/auth.log`.
 
 1. Remplacez la valeur de chaque `password=` (les caractères qui suivent le `=` jusqu'au blanc suivant ou
    jusqu'à la fin de la ligne, éventuellement aucun) par huit astérisques : `password=********`. Seulement la
@@ -2578,14 +2626,14 @@ sont dans la section @@ref:regex@@ ; les groupes dans le remplacement, dans la s
 - Les quatre derniers chiffres sont le deuxième groupe ; le remplacement remet le séparateur trois fois.
 """,
     """
-**Hint 3.** On `app`, in `/root/sed/mask.sed`:
+**Hint 3.** On `app`, in `/home/admin/sed/mask.sed`:
 
 ```
 {program}```
 
 then `sed-check mask`.
 """: """
-**Indice 3.** Sur `app`, dans `/root/sed/mask.sed` :
+**Indice 3.** Sur `app`, dans `/home/admin/sed/mask.sed` :
 
 ```
 {program}```
@@ -2610,14 +2658,14 @@ séparateur, de sorte que les deux autres séparateurs doivent être identiques 
     "mask.sed: passwords and card numbers masked": "mask.sed : mots de passe et numéros de carte masqués",
     "nth.sed: redact one column of a CSV export": "nth.sed : caviarder une colonne d'un export CSV",
     """
-Command: `sed -f /root/sed/nth.sed FILE`, `FILE` a CSV export without quotes such as
+Command: `sed -f /home/admin/sed/nth.sed FILE`, `FILE` a CSV export without quotes such as
 `/srv/export/customers.csv`: a header line, then one record per line, fields separated by commas.
 
 Replace the **field {field}** of every record by `REDACTED`; the header line stays. Some fields are empty,
 the field {field} itself in one record of each file of the evaluation, and the fields before it in
 another one: an empty field is a field all the same.
 """: """
-Commande : `sed -f /root/sed/nth.sed FICHIER`, `FICHIER` étant un export CSV sans guillemets comme
+Commande : `sed -f /home/admin/sed/nth.sed FICHIER`, `FICHIER` étant un export CSV sans guillemets comme
 `/srv/export/customers.csv` : une ligne d'en-tête, puis un enregistrement par ligne, les champs séparés par
 des virgules.
 
@@ -2650,14 +2698,14 @@ de la section @@ref:subst@@. L'adresse qui laisse une ligne de côté (`!`) est 
 - L'en-tête doit garder son champ {field} : donnez une adresse au `s`.
 """,
     """
-**Hint 3.** On `app`, in `/root/sed/nth.sed`:
+**Hint 3.** On `app`, in `/home/admin/sed/nth.sed`:
 
 ```
 {program}```
 
 then `sed-check nth`.
 """: """
-**Indice 3.** Sur `app`, dans `/root/sed/nth.sed` :
+**Indice 3.** Sur `app`, dans `/home/admin/sed/nth.sed` :
 
 ```
 {program}```
@@ -2681,9 +2729,9 @@ vides (une correspondance vide entre deux virgules). `1!` épargne la ligne d'en
     "Part 2 - Regular expressions": "Partie 2 - Expressions régulières",
     "Regular expressions (on web)": "Expressions régulières (sur web)",
     """
-Sections @@ref:regex@@ to @@ref:several@@. On `web`, write the three scripts below in `/root/sed`.
+Sections @@ref:regex@@ to @@ref:several@@. On `web`, write the three scripts below in `/home/admin/sed`.
 """: """
-Sections @@ref:regex@@ à @@ref:several@@. Sur `web`, écrivez les trois scripts ci-dessous dans `/root/sed`.
+Sections @@ref:regex@@ à @@ref:several@@. Sur `web`, écrivez les trois scripts ci-dessous dans `/home/admin/sed`.
 """,
     """
 **Hint 1.** The greed of `.*`, the negated classes and the whole words are in section @@ref:regex@@,
@@ -2759,7 +2807,7 @@ configurations (`env`), deux journaux d'accès (`requests` : trois sortes de req
 """,
     "domain.sed: rename a domain": "domain.sed : renommer un domaine",
     """
-Command: `sed -f /root/sed/domain.sed FILE` (basic regular expressions), `FILE` a page such as
+Command: `sed -f /home/admin/sed/domain.sed FILE` (basic regular expressions), `FILE` a page such as
 `/srv/www/intranet/index.html`.
 
 The company renames its domain `{old}` to `{new}`. Replace every occurrence of `{old}` by `{new}`, as a
@@ -2770,7 +2818,7 @@ continues after it (`{old}munity.net`).
 The files of the evaluation also have a name that only looks like it, with other characters where
 `{old}` has its dots, and `{old_upper}` in capitals, which stays.
 """: """
-Commande : `sed -f /root/sed/domain.sed FICHIER` (expressions régulières basiques), `FICHIER` étant une page
+Commande : `sed -f /home/admin/sed/domain.sed FICHIER` (expressions régulières basiques), `FICHIER` étant une page
 comme `/srv/www/intranet/index.html`.
 
 L'entreprise renomme son domaine `{old}` en `{new}`. Remplacez chaque occurrence de `{old}` par `{new}`, comme
@@ -2808,14 +2856,14 @@ les drapeaux dans la section @@ref:subst@@.
   casse.
 """,
     """
-**Hint 3.** On `web`, in `/root/sed/domain.sed`:
+**Hint 3.** On `web`, in `/home/admin/sed/domain.sed`:
 
 ```
 {program}```
 
 then `sed-check domain`.
 """: """
-**Indice 3.** Sur `web`, dans `/root/sed/domain.sed` :
+**Indice 3.** Sur `web`, dans `/home/admin/sed/domain.sed` :
 
 ```
 {program}```
@@ -2837,7 +2885,7 @@ puis `sed-check domain`.
     "domain.sed: a domain renamed as a whole name": "domain.sed : un domaine renommé comme nom entier",
     "env.sed: settings as shell variables": "env.sed : des paramètres en variables du shell",
     """
-Command: `sed -E -f /root/sed/env.sed FILE`, `FILE` a configuration such as `/etc/app/settings.conf`:
+Command: `sed -E -f /home/admin/sed/env.sed FILE`, `FILE` a configuration such as `/etc/app/settings.conf`:
 lines `name = value` (the name: lower case letters, digits and `_`, starting with a letter; blanks around
 `=` or not), comment lines starting with `#` or `;`, empty lines and lines of blanks.
 
@@ -2847,7 +2895,7 @@ the `=` and the blanks that follow it, kept as it is: it may hold spaces and `=`
 (`api_query = https://api.example.net/v1?key=1&mode=full`). The comments, the empty lines and the lines
 of blanks are not printed.
 """: """
-Commande : `sed -E -f /root/sed/env.sed FICHIER`, `FICHIER` étant une configuration comme
+Commande : `sed -E -f /home/admin/sed/env.sed FICHIER`, `FICHIER` étant une configuration comme
 `/etc/app/settings.conf` : des lignes `nom = valeur` (le nom : lettres minuscules, chiffres et `_`, en
 commençant par une lettre ; des blancs autour du `=` ou non), des lignes de commentaire qui commencent par `#`
 ou `;`, des lignes vides et des lignes de blancs.
@@ -2887,14 +2935,14 @@ de blancs ne sont pas affichés.
 - La valeur sort elle aussi en capitales : `\\U` n'a pas été arrêté après le nom.
 """,
     """
-**Hint 3.** On `web`, in `/root/sed/env.sed`:
+**Hint 3.** On `web`, in `/home/admin/sed/env.sed`:
 
 ```
 {program}```
 
 then `sed-check env`.
 """: """
-**Indice 3.** Sur `web`, dans `/root/sed/env.sed` :
+**Indice 3.** Sur `web`, dans `/home/admin/sed/env.sed` :
 
 ```
 {program}```
@@ -2919,7 +2967,7 @@ seulement :
     "env.sed: NAME=\"value\", the name in capitals": "env.sed : NAME=\"value\", le nom en majuscules",
     "requests.sed: what was asked": "requests.sed : ce qui a été demandé",
     """
-Command: `sed -E -n -f /root/sed/requests.sed FILE`, `FILE` an access log of nginx such as
+Command: `sed -E -n -f /home/admin/sed/requests.sed FILE`, `FILE` an access log of nginx such as
 `/var/log/nginx/access.log` (the *combined* format):
 
 ```
@@ -2930,7 +2978,7 @@ For each line whose request (between the first double quotes) has the form `METH
 print the method, the path and the status code, separated by a space: `GET /index.html 200`. The other
 lines (a request `-`, a request without version, binary garbage) are not printed.
 """: """
-Commande : `sed -E -n -f /root/sed/requests.sed FICHIER`, `FICHIER` étant un journal d'accès de nginx comme
+Commande : `sed -E -n -f /home/admin/sed/requests.sed FICHIER`, `FICHIER` étant un journal d'accès de nginx comme
 `/var/log/nginx/access.log` (le format *combined*) :
 
 ```
@@ -2971,14 +3019,14 @@ signification) ne sont pas affichées.
   `HTTP/` s'écrit `\\/`, ou changez de délimiteur.
 """,
     """
-**Hint 3.** On `web`, in `/root/sed/requests.sed`:
+**Hint 3.** On `web`, in `/home/admin/sed/requests.sed`:
 
 ```
 {program}```
 
 then `sed-check requests`.
 """: """
-**Indice 3.** Sur `web`, dans `/root/sed/requests.sed` :
+**Indice 3.** Sur `web`, dans `/home/admin/sed/requests.sed` :
 
 ```
 {program}```
@@ -3003,14 +3051,14 @@ n'affiche la ligne que si la substitution a trouvé une correspondance (et `-n` 
     "Editing files in place (on gateway)": "Modifier des fichiers sur place (sur gateway)",
     """
 Sections @@ref:inplace@@ and @@ref:config@@. `gateway` keeps in `/srv/config` the configuration it deploys
-to the other machines. Write the three scripts below in `/root/sed`. They are run with `sed -i`: the
+to the other machines. Write the three scripts below in `/home/admin/sed`. They are run with `sed -i`: the
 evaluation then prints the file. Try them on copies (`sed-check` does): `cp /srv/config/hosts /tmp/h;
-sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
+sed -i -f /home/admin/sed/hosts.sed /tmp/h; cat /tmp/h`.
 """: """
 Sections @@ref:inplace@@ et @@ref:config@@. `gateway` conserve dans `/srv/config` la configuration qu'il
-déploie sur les autres machines. Écrivez les trois scripts ci-dessous dans `/root/sed`. Ils sont lancés avec
+déploie sur les autres machines. Écrivez les trois scripts ci-dessous dans `/home/admin/sed`. Ils sont lancés avec
 `sed -i` : l'évaluation affiche ensuite le fichier. Essayez-les sur des copies (c'est ce que fait
-`sed-check`) : `cp /srv/config/hosts /tmp/h; sed -i -f /root/sed/hosts.sed /tmp/h; cat /tmp/h`.
+`sed-check`) : `cp /srv/config/hosts /tmp/h; sed -i -f /home/admin/sed/hosts.sed /tmp/h; cat /tmp/h`.
 """,
     """
 **Hint 1.** What `-i` and `-i.bak` really do, and how to make a script idempotent, are in section
@@ -3042,7 +3090,7 @@ section @@ref:config@@. Les fichiers sont dans `/srv/config`.
 
 ```
 cp /srv/config/hosts /tmp/h
-sed -i -f /root/sed/hosts.sed /tmp/h
+sed -i -f /home/admin/sed/hosts.sed /tmp/h
 diff /srv/config/hosts /tmp/h
 ```
 
@@ -3050,7 +3098,7 @@ then the second run, which must print `idempotent`:
 
 ```
 cp /tmp/h /tmp/h1
-sed -i -f /root/sed/hosts.sed /tmp/h
+sed -i -f /home/admin/sed/hosts.sed /tmp/h
 diff /tmp/h1 /tmp/h && echo idempotent
 ```
 
@@ -3060,7 +3108,7 @@ diff /tmp/h1 /tmp/h && echo idempotent
 
 ```
 cp /srv/config/hosts /tmp/h
-sed -i -f /root/sed/hosts.sed /tmp/h
+sed -i -f /home/admin/sed/hosts.sed /tmp/h
 diff /srv/config/hosts /tmp/h
 ```
 
@@ -3068,7 +3116,7 @@ puis la deuxième exécution, qui doit afficher `idempotent` :
 
 ```
 cp /tmp/h /tmp/h1
-sed -i -f /root/sed/hosts.sed /tmp/h
+sed -i -f /home/admin/sed/hosts.sed /tmp/h
 diff /tmp/h1 /tmp/h && echo idempotent
 ```
 
@@ -3088,7 +3136,7 @@ fichiers de sites (de trois et de quatre fichiers).
 """,
     "sshd.sed: harden the SSH server": "sshd.sed : durcir le serveur SSH",
     """
-Command: `sed -i -f /root/sed/sshd.sed FILE`, `FILE` a configuration of the SSH server such as
+Command: `sed -i -f /home/admin/sed/sshd.sed FILE`, `FILE` a configuration of the SSH server such as
 `/srv/config/sshd_config`.
 
 In the lines **before the first line that starts with `Match`** (in any case), make the server listen on
@@ -3105,7 +3153,7 @@ sshd may be written in any case (`permitrootlogin yes`); other keywords that hol
 change (a `#Match` comment is no `Match` line, even when settings follow it). Run twice, the script
 changes nothing more: the evaluation runs it twice in a row on its second file.
 """: """
-Commande : `sed -i -f /root/sed/sshd.sed FICHIER`, `FICHIER` étant une configuration du serveur SSH comme
+Commande : `sed -i -f /home/admin/sed/sshd.sed FICHIER`, `FICHIER` étant une configuration du serveur SSH comme
 `/srv/config/sshd_config`.
 
 Dans les lignes **qui précèdent la première ligne commençant par `Match`** (dans n'importe quelle casse),
@@ -3157,14 +3205,14 @@ drapeau `I` est dans la section @@ref:subst@@.
   toute la ligne (`.*`) et la réécrit : une deuxième exécution donne la même ligne.
 """,
     """
-**Hint 3.** On `gateway`, in `/root/sed/sshd.sed`:
+**Hint 3.** On `gateway`, in `/home/admin/sed/sshd.sed`:
 
 ```
 {program}```
 
 then `sed-check sshd`.
 """: """
-**Indice 3.** Sur `gateway`, dans `/root/sed/sshd.sed` :
+**Indice 3.** Sur `gateway`, dans `/home/admin/sed/sshd.sed` :
 
 ```
 {program}```
@@ -3187,7 +3235,7 @@ une substitution par mot-clé, qui écrit la ligne entière (une deuxième exéc
     "sshd.sed: three settings, before Match, idempotent": "sshd.sed : trois paramètres, avant Match, idempotent",
     "hosts.sed: move a host": "hosts.sed : déplacer un hôte",
     """
-Command: `sed -i -f /root/sed/hosts.sed FILE`, `FILE` a hosts file such as `/srv/config/hosts`: an
+Command: `sed -i -f /home/admin/sed/hosts.sed FILE`, `FILE` a hosts file such as `/srv/config/hosts`: an
 address, then the names of the machine, separated by blanks; comments start with `#`, also at the end of
 an entry.
 
@@ -3201,7 +3249,7 @@ Names that start with `{host}` (`{host}0`, `{host}-old`) are other hosts. In the
 evaluation, the last line is an entry of `{host}`. Run twice, the script gives the same file: the
 evaluation runs it twice in a row on its second file.
 """: """
-Commande : `sed -i -f /root/sed/hosts.sed FICHIER`, `FICHIER` étant un fichier hosts comme
+Commande : `sed -i -f /home/admin/sed/hosts.sed FICHIER`, `FICHIER` étant un fichier hosts comme
 `/srv/config/hosts` : une adresse, puis les noms de la machine, séparés par des blancs ; les commentaires
 commencent par `#`, y compris à la fin d'une entrée.
 
@@ -3247,14 +3295,14 @@ classe niée sont dans la section @@ref:regex@@.
   dernière ligne.
 """,
     """
-**Hint 3.** On `gateway`, in `/root/sed/hosts.sed`:
+**Hint 3.** On `gateway`, in `/home/admin/sed/hosts.sed`:
 
 ```
 {program}```
 
 then `sed-check hosts`.
 """: """
-**Indice 3.** Sur `gateway`, dans `/root/sed/hosts.sed` :
+**Indice 3.** Sur `gateway`, dans `/home/admin/sed/hosts.sed` :
 
 ```
 {program}```
@@ -3280,7 +3328,7 @@ tabulation (GNU) :
     "hosts.sed: delete then append, $a first": "hosts.sed : supprimer puis ajouter, $a en premier",
     "sites.sed: move the sites to another port": "sites.sed : déplacer les sites vers un autre port",
     """
-Command: `sed -E -i.bak -f /root/sed/sites.sed DIR/*.conf`: the script edits **several files** of sites
+Command: `sed -E -i.bak -f /home/admin/sed/sites.sed DIR/*.conf`: the script edits **several files** of sites
 of nginx at once (such as `/srv/config/sites/*.conf`), each one keeping its original as `NAME.bak`.
 
 - Every `listen` directive on port 80 (`listen 80;`, `listen 80 default_server;`, `listen [::]:80;`)
@@ -3289,7 +3337,7 @@ of nginx at once (such as `/srv/config/sites/*.conf`), each one keeping its orig
 
 The evaluation prints every file of the directory afterwards, the backups too.
 """: """
-Commande : `sed -E -i.bak -f /root/sed/sites.sed RÉP/*.conf` : le script modifie **plusieurs fichiers** de
+Commande : `sed -E -i.bak -f /home/admin/sed/sites.sed RÉP/*.conf` : le script modifie **plusieurs fichiers** de
 sites de nginx d'un coup (comme `/srv/config/sites/*.conf`), chacun gardant son original sous le nom
 `NOM.bak`.
 
@@ -3331,14 +3379,14 @@ dans le remplacement dans la section @@ref:subst@@.
   C'est l'option qui fait les sauvegardes, le script ne s'en occupe pas.
 """,
     """
-**Hint 3.** On `gateway`, in `/root/sed/sites.sed`:
+**Hint 3.** On `gateway`, in `/home/admin/sed/sites.sed`:
 
 ```
 {program}```
 
 then `sed-check sites`.
 """: """
-**Indice 3.** Sur `gateway`, dans `/root/sed/sites.sed` :
+**Indice 3.** Sur `gateway`, dans `/home/admin/sed/sites.sed` :
 
 ```
 {program}```
@@ -3363,7 +3411,7 @@ fichier est un flux à part, donc `$a` ajoute la marque à chaque fichier :
     "Bonus: changing the case (on gateway)": "Bonus : changer la casse (sur gateway)",
     """
 Section @@ref:case@@. Two scripts for the titles of the pages of the site, one title per line (such as
-`/srv/www/titles.txt`), run with `sed -E -f /root/sed/NAME.sed FILE`:
+`/srv/www/titles.txt`), run with `sed -E -f /home/admin/sed/NAME.sed FILE`:
 
 1. `slug.sed`: the **slug** of each title, the form used in URLs: in lower case, every run of
    characters that are not ASCII letters or digits replaced by one `-`, without `-` at the start or at
@@ -3372,7 +3420,7 @@ Section @@ref:case@@. Two scripts for the titles of the pages of the site, one t
    lower case: `hELLO o'neil, e-mail` becomes `Hello O'Neil, E-Mail`. Everything else stays.
 """: """
 Section @@ref:case@@. Deux scripts pour les titres des pages du site, un titre par ligne (comme
-`/srv/www/titles.txt`), lancés par `sed -E -f /root/sed/NOM.sed FICHIER` :
+`/srv/www/titles.txt`), lancés par `sed -E -f /home/admin/sed/NOM.sed FICHIER` :
 
 1. `slug.sed` : le **slug** de chaque titre, la forme utilisée dans les URL : en minuscules, chaque suite de
    caractères qui ne sont ni des lettres ASCII ni des chiffres remplacée par un seul `-`, sans `-` au début ni
@@ -3408,24 +3456,24 @@ compte) ; plusieurs `s` à la suite sont dans la section @@ref:several@@.
 - Tous les mots sortent entièrement en minuscules : les deux séquences sont dans le mauvais ordre.
 """,
     """
-**Hint 3.** On `gateway`, in `/root/sed/slug.sed`:
+**Hint 3.** On `gateway`, in `/home/admin/sed/slug.sed`:
 
 ```
 {slug}```
 
-and in `/root/sed/title-case.sed`:
+and in `/home/admin/sed/title-case.sed`:
 
 ```
 {title_case}```
 
 then `sed-check slug title-case`.
 """: """
-**Indice 3.** Sur `gateway`, dans `/root/sed/slug.sed` :
+**Indice 3.** Sur `gateway`, dans `/home/admin/sed/slug.sed` :
 
 ```
 {slug}```
 
-et dans `/root/sed/title-case.sed` :
+et dans `/home/admin/sed/title-case.sed` :
 
 ```
 {title_case}```

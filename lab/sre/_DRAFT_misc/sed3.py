@@ -14,9 +14,9 @@ machine holding the data of one part where it would live on a real server:
   ``/srv/deploy/inventory.txt`` and ``/srv/deploy/NOTES.txt``: ``/usr/local/bin/render``, ``split.sed``; bonus
   ``uniq.sed``, ``paragraphs.sed``.
 
-The scripts go in ``/root/sed`` of their machine (``render`` in ``/usr/local/bin``). ``sed-check``
+The scripts go in ``/home/admin/sed`` of their machine (``render`` in ``/usr/local/bin``). ``sed-check``
 (``/usr/local/bin``, written by ``initial``) runs them on the data of the machine (``timeout 5`` each) and
-compares their output with the expected one, written in ``/root/sed/expected``. The data of the machines hold
+compares their output with the expected one, written in ``/home/admin/sed/expected``. The data of the machines hold
 the edge cases of the hidden inputs, so that ``sed-check`` shows the classic mistakes: ``tac`` and ``last`` are
 checked on two files each (``deploy.log`` and the one-line ``deploy.log.1``; ``auth.log`` and ``auth.log.1``,
 whose last line is the last login), the other samples hold every edge of both hidden inputs in one file.
@@ -36,7 +36,7 @@ Points: part 1 = 10, part 2 = 10, part 3 = 8, bonus 4 (28 + 4). The states ``sol
 
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from ipaddress import IPv4Network
 from itertools import groupby
@@ -47,6 +47,7 @@ from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from program_check import DEFAULT_TIMEOUT, CheckEntry, ProgramCase, cases_passed, check_cmd, check_script, parse_runs
+from sysadmin import LOGIN_SHELL, lock_root_password
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -60,8 +61,10 @@ eval_before_exit = True
 
 IMAGE = sre_docker_image("base13")
 MACHINES = ("logs", "build", "ops")
-SED_DIR = "/root/sed"
+SED_DIR = "/home/admin/sed"
+OLD_SED_DIR = "/root/sed"  # where the students of the projects started before 2026-12-28 write, as root
 EXPECTED_DIR = f"{SED_DIR}/expected"
+OWNER = "admin:admin"
 CHECK = "/usr/local/bin/sed-check"
 RENDER = "/usr/local/bin/render"
 HOSTS = "/etc/hosts"
@@ -595,10 +598,11 @@ class Program:
     sample: str                     # the data of the machine it is checked on by sed-check
     reference: Callable[..., str]
     executable: bool = False        # a script of its own (render), not a sed script
+    work_dir: str = SED_DIR
 
     @property
     def path(self) -> str:
-        return RENDER if self.executable else f"{SED_DIR}/{self.name}.sed"
+        return RENDER if self.executable else f"{self.work_dir}/{self.name}.sed"
 
     @property
     def key(self) -> str:
@@ -748,10 +752,15 @@ def _split_cmd(program: Program, file: str) -> str:
     return f"sh -c 'rm -f {' '.join(SPLIT_FILES)}; sed {program.options}-f {program.path} \"$1\" && {shown}' sh {file}"
 
 
+def in_project(d, program: Program) -> Program:
+    """*program* where the students of the project of *d* write it (Data.work_dir)."""
+    return replace(program, work_dir=d.work_dir)
+
+
 def program_cases(d, files: Dict[str, str], program: Program) -> List[ProgramCase]:
     """The two runs of a script (render: run with sh on the two pairs of files; split: the two files it writes
     printed)."""
-    cases = []
+    program, cases = in_project(d, program), []
     for i in (1, 2):
         if program.name == "render":
             command = f"sh {RENDER} vars.{i} template.{i}"
@@ -860,10 +869,14 @@ class Data(Data0):
     word: str = ""        # part 1: the word of before.sed
     user: str = ""        # part 1: the user of last.sed
     topic: str = ""       # bonus: the word of paragraphs.sed
+    # /home/admin/sed since the students log in as admin; the default is the directory of before, for the projects
+    # and the archives of that time
+    work_dir: str = OLD_SED_DIR
 
     @classmethod
     def generate(cls):
         d = cls()
+        d.work_dir = SED_DIR
         d.seed = random.randint(1, 10 ** 9)
         rnd = random.Random(d.seed)
         d.word = rnd.choice(WATCH_WORDS)
@@ -882,9 +895,9 @@ class Data(Data0):
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "logs": {"image": IMAGE, "color": "lightyellow"},
-        "build": {"image": IMAGE, "color": "lightblue"},
-        "ops": {"image": IMAGE, "color": "lightgreen"},
+        "logs": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "build": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "ops": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"logs": 0, "build": 0, "ops": 0}}
@@ -1121,6 +1134,7 @@ Check a generated script by printing it (`sed -n '...' vars | cat -A`) before ru
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
             self.file(m, HOSTS, "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
@@ -1131,12 +1145,15 @@ Check a generated script by printing it (`sed -n '...' vars | cat -A`) before ru
             self.file(machine_of(path), path, text)
         for p in PROGRAMS:
             self.file(p.machine, f"{EXPECTED_DIR}/{p.name}.out", sample_expected(p, files, d))
+        for m in MACHINES:
+            self.cmd(m, f"chown -R {OWNER} {SED_DIR}")
 
     def _solve_programs(self, part: str):
         for p in PROGRAMS:
             if p.part == part:
-                self.file(p.machine, p.path, solution(p.name, self.data),
-                          permissions=0o755 if p.executable else 0o644)
+                self.file(p.machine, in_project(self.data, p).path, solution(p.name, self.data),
+                          permissions=0o755 if p.executable else 0o644,  # render is a command, root's
+                          owner="root:root" if p.executable else OWNER)
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (the four scripts of logs).",
                                                   fr="Partie 1 : solution (les quatre scripts de la machine logs)."))
@@ -1204,9 +1221,20 @@ class Grade(Grade0):
             title=tr("Organisation of the lab"),
             hash="9e4b2c07d1f5a863",
             description=tr("""
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
-part (and one shell script, `/usr/local/bin/render`):
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+Only the script `render` of part 3 needs root here, to be written in `/usr/local/bin`. Nobody can log in as
+root here: its password is locked.
+
+In each part you write **sed scripts**, in files of `/home/admin/sed` on the machine of the part (and one shell
+script, `/usr/local/bin/render`):
 
 | machine | address | data | scripts |
 |---------|---------|------|---------|
@@ -1216,7 +1244,7 @@ part (and one shell script, `/usr/local/bin/render`):
 
 Each question gives the command line that runs the script, what it must print and the cases it must
 handle. On each machine, `sed-check` runs your scripts on the data of the machine, which hold these
-cases, and compares what they print with the expected output (in `/root/sed/expected`); `sed-check tac`
+cases, and compares what they print with the expected output (in `/home/admin/sed/expected`); `sed-check tac`
 checks one script. It runs `tac.sed` and `last.sed` on two files each (`deploy.log` and `deploy.log.1`,
 `auth.log` and `auth.log.1`), and stops a script after 5 seconds (exit status 124: a loop that never
 ends).
@@ -1251,12 +1279,12 @@ as `sh /usr/local/bin/render` on two pairs of files, then as `render` on the fir
             hash="1a6f3d9c08e2b475",
             description=tr("""
 Sections @@ref:buffers@@ and @@ref:hold@@ of the Informations tab. On `logs`, write the four scripts below in
-`/root/sed`, then check them with `sed-check`.
+`/home/admin/sed`, then check them with `sed-check`.
 """)
             + hint(tr("""
 **Hint 1.** The cycle and the two buffers are in section @@ref:buffers@@, `h`, `H`, `g`, `G` and `x`
 with their classic uses in section @@ref:hold@@, the ways to see the buffers in section @@ref:method@@.
-The outputs to obtain are in `/root/sed/expected`.
+The outputs to obtain are in `/home/admin/sed/expected`.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -1297,7 +1325,7 @@ with `{user}`).
             title=tr("tac.sed: the newest first"),
             hash="c8e05b1a7d93f264",
             description=tr("""
-Command: `sed -f /root/sed/tac.sed FILE`, `FILE` a log such as `/var/log/deploy.log`, oldest line first.
+Command: `sed -f /home/admin/sed/tac.sed FILE`, `FILE` a log such as `/var/log/deploy.log`, oldest line first.
 
 Print the lines of the file in **reverse order**, the last one first, as the command `tac` does. Empty
 lines are lines like the others. One file of the evaluation has a single line.
@@ -1316,7 +1344,7 @@ lines are lines like the others. One file of the evaluation has a single line.
   This `d` ends the cycle, so the copy to the hold space comes before it.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `logs`, in `/root/sed/tac.sed`:
+**Hint 3.** On `logs`, in `/home/admin/sed/tac.sed`:
 
 ```
 {program}```
@@ -1338,7 +1366,7 @@ the last line, which holds them all, is printed:
             title=tr("before.sed: what happened just before"),
             hash="5b2d8f4e1c06a937",
             description=tr("""
-Command: `sed -n -f /root/sed/before.sed FILE`, `FILE` a kernel log such as `/var/log/kern.log`.
+Command: `sed -n -f /home/admin/sed/before.sed FILE`, `FILE` a kernel log such as `/var/log/kern.log`.
 
 For each line that holds the text `{word}`, print **the line before it**, then the line itself. When
 two such lines follow each other, the first one is printed again before the second one, as its line before;
@@ -1361,7 +1389,7 @@ last line in the other, and on two lines in a row in both.
   copy.
 """).format(word=d.word), level=2)
             + hint(tr("""
-**Hint 3.** On `logs`, in `/root/sed/before.sed`:
+**Hint 3.** On `logs`, in `/home/admin/sed/before.sed`:
 
 ```
 {program}```
@@ -1383,7 +1411,7 @@ and the line printed:
             title=tr("prefix.sed: flatten an INI file"),
             hash="e7a1c95f30d2b846",
             description=tr("""
-Command: `sed -f /root/sed/prefix.sed FILE`, `FILE` an INI file such as `/etc/app/app.ini`: settings
+Command: `sed -f /home/admin/sed/prefix.sed FILE`, `FILE` an INI file such as `/etc/app/app.ini`: settings
 `name=value`, section headers `[section]`, comment lines starting with `;` or `#`, empty lines.
 
 Print each setting prefixed by the name of its section and a dot: in the section `[cache]`,
@@ -1409,7 +1437,7 @@ section name with a dot (`[web.front]`, printed `web.front.port=80`), and values
 - A header starts with `[` **and** ends with `]`: `\\[` and `\\]` in the regex. A value may hold a `]`.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `logs`, in `/root/sed/prefix.sed`:
+**Hint 3.** On `logs`, in `/home/admin/sed/prefix.sed`:
 
 ```
 {program}```
@@ -1431,7 +1459,7 @@ space is empty, so the setting stays as it is:
             title=tr("last.sed: the last login of a user"),
             hash="3f9d06b2e8a1c574",
             description=tr("""
-Command: `sed -n -f /root/sed/last.sed FILE`, `FILE` an auth log of sshd such as `/var/log/auth.log`.
+Command: `sed -n -f /home/admin/sed/last.sed FILE`, `FILE` an auth log of sshd such as `/var/log/auth.log`.
 
 Print the **last** line that records a login of `{user}`: a line holding `Accepted`, then later
 ` for {user} from ` (`... sshd[612]: Accepted publickey for {user} from 198.51.100.7 port 51234 ssh2`).
@@ -1453,7 +1481,7 @@ test `/./p` of the same section.
   login is kept; without the space after the name, a user whose name starts with `{user}` is.
 """).format(user=d.user), level=2)
             + hint(tr("""
-**Hint 3.** On `logs`, in `/root/sed/last.sed`:
+**Hint 3.** On `logs`, in `/home/admin/sed/last.sed`:
 
 ```
 {program}```
@@ -1479,8 +1507,8 @@ printed (`/./`: not when it is empty):
             title=tr("Several lines and loops (on build)"),
             hash="b4f80e6a2d19c357",
             description=tr("""
-Sections @@ref:multiline@@ and @@ref:branch@@. On `build`, write the four scripts below in `/root/sed`;
-each is run as `sed -f /root/sed/NAME.sed FILE`.
+Sections @@ref:multiline@@ and @@ref:branch@@. On `build`, write the four scripts below in `/home/admin/sed`;
+each is run as `sed -f /home/admin/sed/NAME.sed FILE`.
 """)
             + hint(tr("""
 **Hint 1.** `N`, `P`, `D` and the sliding window are in section @@ref:multiline@@, the labels, `t` and
@@ -1545,7 +1573,7 @@ line, are in section @@ref:branch@@.
   goes back for ever; a `t` goes back only when the `s` has changed something.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `build`, in `/root/sed/join.sed`:
+**Hint 3.** On `build`, in `/home/admin/sed/join.sed`:
 
 ```
 {program}```
@@ -1586,7 +1614,7 @@ section @@ref:buffers@@.
 - A line of blanks is not empty: `^$` and not `^[[:space:]]*$`. `cat -A /srv/build/README.txt` shows it.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `build`, in `/root/sed/squeeze.sed`:
+**Hint 3.** On `build`, in `/home/admin/sed/squeeze.sed`:
 
 ```
 {program}```
@@ -1630,7 +1658,7 @@ with `t` in section @@ref:branch@@.
   cycle. `p` would print the two lines of the window.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `build`, in `/root/sed/unfold.sed`:
+**Hint 3.** On `build`, in `/home/admin/sed/unfold.sed`:
 
 ```
 {program}```
@@ -1672,7 +1700,7 @@ at its start, at its end, between parentheses, or followed by letters (`the 1234
 - `\\>` after the three digits misses `1234567th`: there is no end of word before a letter.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `build`, in `/root/sed/thousands.sed`:
+**Hint 3.** On `build`, in `/home/admin/sed/thousands.sed`:
 
 ```
 {program}```
@@ -1774,7 +1802,7 @@ escape of a replacement, the first line and the execute bit of a command.
 - No `-E` for the second sed: `{braces}` would no longer be two plain characters.
 """).format(host="{{HOST}}", hostname="{{HOSTNAME}}", name="{{NAME}}", braces="{{"), level=2)
             + hint(tr("""
-**Hint 3.** On `ops`, in `/usr/local/bin/render`:
+**Hint 3.** On `ops`, in a root shell (`sudo -i`), in `/usr/local/bin/render`:
 
 ```
 {program}```
@@ -1790,7 +1818,7 @@ sed-check render
             + instructor(tr("""
 **Solution.** The first sed escapes `\\`, `/` and `&` (the set `[\\/&]`), then turns each line
 `NAME=value` into `s/{{{{NAME}}}}/value/g`; the second one reads that script on its standard input (`-f -`).
-Write it with `chmod 755 /usr/local/bin/render`:
+Write it in a root shell, then `chmod 755 /usr/local/bin/render`:
 
 ```
 {program}```
@@ -1805,7 +1833,7 @@ Write it with `chmod 755 /usr/local/bin/render`:
             title=tr("split.sed: one file per level"),
             hash="4e8f2a6d0b9c1357",
             description=tr("""
-Command: `sed -n -f /root/sed/split.sed FILE`, `FILE` an application log such as `/var/log/app/app.log`:
+Command: `sed -n -f /home/admin/sed/split.sed FILE`, `FILE` an application log such as `/var/log/app/app.log`:
 lines `DATE TIME LEVEL message`.
 
 Write the lines whose level (the third field) is `ERROR` into the file `errors.log`, and those whose level
@@ -1828,7 +1856,7 @@ The evaluation runs the script in its work directory, then prints the two files.
 - Nothing to do for a level without any line: sed creates both files when it starts.
 """), level=2)
             + hint(tr("""
-**Hint 3.** On `ops`, in `/root/sed/split.sed`:
+**Hint 3.** On `ops`, in `/home/admin/sed/split.sed`:
 
 ```
 {program}```
@@ -1854,7 +1882,7 @@ starts, before reading the first line, so `warnings.log` exists even when it sta
             title=tr("Bonus: sliding windows (on ops)"),
             hash="8a3c5e1f7b0d2946",
             description=tr("""
-Two more scripts on `ops`, run as `sed -f /root/sed/NAME.sed FILE`.
+Two more scripts on `ops`, run as `sed -f /home/admin/sed/NAME.sed FILE`.
 
 1. `uniq.sed`, on a list such as `/srv/deploy/inventory.txt`: print it without the lines that are
    identical to the line **just before** them, as the command `uniq` does (a line that comes back later,
@@ -1882,12 +1910,12 @@ in section @@ref:hold@@. A back-reference `\\1` may stand in the regex itself, a
   deleted as the others.
 """).format(topic=d.topic), level=2)
             + hint(tr("""
-**Hint 3.** On `ops`, in `/root/sed/uniq.sed`:
+**Hint 3.** On `ops`, in `/home/admin/sed/uniq.sed`:
 
 ```
 {uniq}```
 
-and in `/root/sed/paragraphs.sed`:
+and in `/home/admin/sed/paragraphs.sed`:
 
 ```
 {paragraphs}```
@@ -2339,9 +2367,20 @@ Vérifiez un script généré en l'affichant (`sed -n '...' vars | cat -A`) avan
     "Reference solution: every script of every part and of the bonus.": "Solution de référence : tous les scripts de toutes les parties et du bonus.",
     "Organisation of the lab": "Organisation du TP",
     """
-Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine; you
-work as **root**. In each part you write **sed scripts**, in files of `/root/sed` on the machine of the
-part (and one shell script, `/usr/local/bin/render`):
+Read the **Informations** tab first: it is the course of this lab. Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+Only the script `render` of part 3 needs root here, to be written in `/usr/local/bin`. Nobody can log in as
+root here: its password is locked.
+
+In each part you write **sed scripts**, in files of `/home/admin/sed` on the machine of the part (and one shell
+script, `/usr/local/bin/render`):
 
 | machine | address | data | scripts |
 |---------|---------|------|---------|
@@ -2351,7 +2390,7 @@ part (and one shell script, `/usr/local/bin/render`):
 
 Each question gives the command line that runs the script, what it must print and the cases it must
 handle. On each machine, `sed-check` runs your scripts on the data of the machine, which hold these
-cases, and compares what they print with the expected output (in `/root/sed/expected`); `sed-check tac`
+cases, and compares what they print with the expected output (in `/home/admin/sed/expected`); `sed-check tac`
 checks one script. It runs `tac.sed` and `last.sed` on two files each (`deploy.log` and `deploy.log.1`,
 `auth.log` and `auth.log.1`), and stops a script after 5 seconds (exit status 124: a loop that never
 ends).
@@ -2364,9 +2403,21 @@ when both outputs are right, half of them when one is.
 The values of your session: `before.sed` looks for `{word}`; `last.sed` for the logins of `{user}`;
 `paragraphs.sed` for `{topic}`.
 """: """
-Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine ; vous
-travaillez en **root**. Dans chaque partie, vous écrivez des **scripts sed**, dans des fichiers de `/root/sed`
-sur la machine de la partie (et un script shell, `/usr/local/bin/render`) :
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez un terminal sur chaque machine.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Seul le script `render` de la partie 3 a besoin de root ici, pour être écrit dans `/usr/local/bin`. Personne
+ne peut se connecter en root ici : son mot de passe est verrouillé.
+
+Dans chaque partie, vous écrivez des **scripts sed**, dans des fichiers de `/home/admin/sed` sur la machine de la
+partie (et un script shell, `/usr/local/bin/render`) :
 
 | machine | adresse | données | scripts |
 |---------|---------|------|---------|
@@ -2376,7 +2427,7 @@ sur la machine de la partie (et un script shell, `/usr/local/bin/render`) :
 
 Chaque question donne la ligne de commande qui lance le script, ce qu'il doit afficher et les cas qu'il doit
 traiter. Sur chaque machine, `sed-check` lance vos scripts sur les données de la machine, qui contiennent ces
-cas, et compare ce qu'ils affichent avec la sortie attendue (dans `/root/sed/expected`) ; `sed-check tac`
+cas, et compare ce qu'ils affichent avec la sortie attendue (dans `/home/admin/sed/expected`) ; `sed-check tac`
 vérifie un seul script. Il lance `tac.sed` et `last.sed` sur deux fichiers chacun (`deploy.log` et
 `deploy.log.1`, `auth.log` et `auth.log.1`), et arrête un script au bout de 5 secondes (code de retour 124 :
 une boucle qui ne se termine jamais).
@@ -2413,19 +2464,19 @@ ensuite les deux fichiers qu'il a écrits.
     "The hold space (on logs)": "L'espace de réserve (sur logs)",
     """
 Sections @@ref:buffers@@ and @@ref:hold@@ of the Informations tab. On `logs`, write the four scripts below in
-`/root/sed`, then check them with `sed-check`.
+`/home/admin/sed`, then check them with `sed-check`.
 """: """
 Sections @@ref:buffers@@ et @@ref:hold@@ de l'onglet Informations. Sur `logs`, écrivez les quatre scripts
-ci-dessous dans `/root/sed`, puis vérifiez-les avec `sed-check`.
+ci-dessous dans `/home/admin/sed`, puis vérifiez-les avec `sed-check`.
 """,
     """
 **Hint 1.** The cycle and the two buffers are in section @@ref:buffers@@, `h`, `H`, `g`, `G` and `x`
 with their classic uses in section @@ref:hold@@, the ways to see the buffers in section @@ref:method@@.
-The outputs to obtain are in `/root/sed/expected`.
+The outputs to obtain are in `/home/admin/sed/expected`.
 """: """
 **Indice 1.** Le cycle et les deux espaces sont dans la section @@ref:buffers@@, `h`, `H`, `g`, `G` et
 `x` avec leurs usages classiques dans la section @@ref:hold@@, les moyens de voir les deux espaces dans
-la section @@ref:method@@. Les sorties à obtenir sont dans `/root/sed/expected`.
+la section @@ref:method@@. Les sorties à obtenir sont dans `/home/admin/sed/expected`.
 """,
     """
 **Hint 2.**
@@ -2493,12 +2544,12 @@ dernière connexion, puis la dernière connexion sur la dernière ligne ; un uti
 """,
     "tac.sed: the newest first": "tac.sed : les plus récentes d'abord",
     """
-Command: `sed -f /root/sed/tac.sed FILE`, `FILE` a log such as `/var/log/deploy.log`, oldest line first.
+Command: `sed -f /home/admin/sed/tac.sed FILE`, `FILE` a log such as `/var/log/deploy.log`, oldest line first.
 
 Print the lines of the file in **reverse order**, the last one first, as the command `tac` does. Empty
 lines are lines like the others. One file of the evaluation has a single line.
 """: """
-Commande : `sed -f /root/sed/tac.sed FICHIER`, `FICHIER` étant un journal comme `/var/log/deploy.log`, la ligne la
+Commande : `sed -f /home/admin/sed/tac.sed FICHIER`, `FICHIER` étant un journal comme `/var/log/deploy.log`, la ligne la
 plus ancienne en premier.
 
 Affichez les lignes du fichier dans l'**ordre inverse**, la dernière en premier, comme le fait la commande
@@ -2532,14 +2583,14 @@ Affichez les lignes du fichier dans l'**ordre inverse**, la dernière en premier
   lui.
 """,
     """
-**Hint 3.** On `logs`, in `/root/sed/tac.sed`:
+**Hint 3.** On `logs`, in `/home/admin/sed/tac.sed`:
 
 ```
 {program}```
 
 then `sed-check tac`.
 """: """
-**Indice 3.** Sur `logs`, dans `/root/sed/tac.sed` :
+**Indice 3.** Sur `logs`, dans `/home/admin/sed/tac.sed` :
 
 ```
 {program}```
@@ -2564,7 +2615,7 @@ l'espace de réserve (`h`), et seule la dernière ligne, qui les contient toutes
     "tac.sed: the lines in reverse order": "tac.sed : les lignes dans l'ordre inverse",
     "before.sed: what happened just before": "before.sed : ce qui s'est passé juste avant",
     """
-Command: `sed -n -f /root/sed/before.sed FILE`, `FILE` a kernel log such as `/var/log/kern.log`.
+Command: `sed -n -f /home/admin/sed/before.sed FILE`, `FILE` a kernel log such as `/var/log/kern.log`.
 
 For each line that holds the text `{word}`, print **the line before it**, then the line itself. When
 two such lines follow each other, the first one is printed again before the second one, as its line before;
@@ -2572,7 +2623,8 @@ a line of the file may be printed twice. A line `{word}` on line 1 has no line b
 alone (no empty line before it). In the files of the evaluation, `{word}` is on line 1 in one, on the
 last line in the other, and on two lines in a row in both.
 """: """
-Commande : `sed -n -f /root/sed/before.sed FICHIER`, `FICHIER` étant un journal du noyau comme `/var/log/kern.log`.
+Commande : `sed -n -f /home/admin/sed/before.sed FICHIER`, `FICHIER` étant un journal du noyau comme
+`/var/log/kern.log`.
 
 Pour chaque ligne qui contient le texte `{word}`, affichez **la ligne qui la précède**, puis la ligne
 elle-même. Quand deux telles lignes se suivent, la première est affichée de nouveau avant la seconde, comme sa
@@ -2609,14 +2661,14 @@ sur deux lignes consécutives dans les deux.
   sauter la copie.
 """,
     """
-**Hint 3.** On `logs`, in `/root/sed/before.sed`:
+**Hint 3.** On `logs`, in `/home/admin/sed/before.sed`:
 
 ```
 {program}```
 
 then `sed-check before`.
 """: """
-**Indice 3.** Sur `logs`, dans `/root/sed/before.sed` :
+**Indice 3.** Sur `logs`, dans `/home/admin/sed/before.sed` :
 
 ```
 {program}```
@@ -2641,7 +2693,7 @@ où l'espace de réserve est vide), échangé de nouveau, puis la ligne est affi
     "before.sed: each match after the line before it": "before.sed : chaque correspondance après la ligne qui la précède",
     "prefix.sed: flatten an INI file": "prefix.sed : aplatir un fichier INI",
     """
-Command: `sed -f /root/sed/prefix.sed FILE`, `FILE` an INI file such as `/etc/app/app.ini`: settings
+Command: `sed -f /home/admin/sed/prefix.sed FILE`, `FILE` an INI file such as `/etc/app/app.ini`: settings
 `name=value`, section headers `[section]`, comment lines starting with `;` or `#`, empty lines.
 
 Print each setting prefixed by the name of its section and a dot: in the section `[cache]`,
@@ -2651,7 +2703,7 @@ the comments and the empty lines are not printed.
 The files of the evaluation have settings before the first section (in one of them), an empty section, a
 section name with a dot (`[web.front]`, printed `web.front.port=80`), and values that hold `=` and `]`.
 """: """
-Commande : `sed -f /root/sed/prefix.sed FICHIER`, `FICHIER` étant un fichier INI comme `/etc/app/app.ini` : des
+Commande : `sed -f /home/admin/sed/prefix.sed FICHIER`, `FICHIER` étant un fichier INI comme `/etc/app/app.ini` : des
 paramètres `name=value`, des en-têtes de section `[section]`, des lignes de commentaire commençant par `;` ou
 `#`, des lignes vides.
 
@@ -2694,14 +2746,14 @@ avec `G`, et la substitution qui échange les deux parties autour de `\\n`.
   valeur peut contenir un `]`.
 """,
     """
-**Hint 3.** On `logs`, in `/root/sed/prefix.sed`:
+**Hint 3.** On `logs`, in `/home/admin/sed/prefix.sed`:
 
 ```
 {program}```
 
 then `sed-check prefix`.
 """: """
-**Indice 3.** Sur `logs`, dans `/root/sed/prefix.sed` :
+**Indice 3.** Sur `logs`, dans `/home/admin/sed/prefix.sed` :
 
 ```
 {program}```
@@ -2726,14 +2778,14 @@ section, l'espace de réserve est vide, donc le paramètre reste tel quel :
     "prefix.sed: section.name=value, the section kept in the hold space": "prefix.sed : section.name=value, la section gardée dans l'espace de réserve",
     "last.sed: the last login of a user": "last.sed : la dernière connexion d'un utilisateur",
     """
-Command: `sed -n -f /root/sed/last.sed FILE`, `FILE` an auth log of sshd such as `/var/log/auth.log`.
+Command: `sed -n -f /home/admin/sed/last.sed FILE`, `FILE` an auth log of sshd such as `/var/log/auth.log`.
 
 Print the **last** line that records a login of `{user}`: a line holding `Accepted`, then later
 ` for {user} from ` (`... sshd[612]: Accepted publickey for {user} from 198.51.100.7 port 51234 ssh2`).
 The files of the evaluation have failed logins of `{user}` (`Failed password for {user}`), logins of a user
 whose name starts with `{user}`, and in one of them the last login of `{user}` is the last line of the file.
 """: """
-Commande : `sed -n -f /root/sed/last.sed FICHIER`, `FICHIER` étant un journal d'authentification de sshd comme
+Commande : `sed -n -f /home/admin/sed/last.sed FICHIER`, `FICHIER` étant un journal d'authentification de sshd comme
 `/var/log/auth.log`.
 
 Affichez la **dernière** ligne qui enregistre une connexion de `{user}` : une ligne contenant `Accepted`, puis
@@ -2770,14 +2822,14 @@ test `/./p` of the same section.
   `{user}`.
 """,
     """
-**Hint 3.** On `logs`, in `/root/sed/last.sed`:
+**Hint 3.** On `logs`, in `/home/admin/sed/last.sed`:
 
 ```
 {program}```
 
 then `sed-check last`.
 """: """
-**Indice 3.** Sur `logs`, dans `/root/sed/last.sed` :
+**Indice 3.** Sur `logs`, dans `/home/admin/sed/last.sed` :
 
 ```
 {program}```
@@ -2801,11 +2853,11 @@ réserve est affiché (`/./` : pas quand il est vide) :
     "Part 2 - Several lines and loops": "Partie 2 - Plusieurs lignes et boucles",
     "Several lines and loops (on build)": "Plusieurs lignes et boucles (sur build)",
     """
-Sections @@ref:multiline@@ and @@ref:branch@@. On `build`, write the four scripts below in `/root/sed`;
-each is run as `sed -f /root/sed/NAME.sed FILE`.
+Sections @@ref:multiline@@ and @@ref:branch@@. On `build`, write the four scripts below in `/home/admin/sed`;
+each is run as `sed -f /home/admin/sed/NAME.sed FILE`.
 """: """
 Sections @@ref:multiline@@ et @@ref:branch@@. Sur `build`, écrivez les quatre scripts ci-dessous dans
-`/root/sed` ; chacun est lancé sous la forme `sed -f /root/sed/NOM.sed FICHIER`.
+`/home/admin/sed` ; chacun est lancé sous la forme `sed -f /home/admin/sed/NOM.sed FICHIER`.
 """,
     """
 **Hint 1.** `N`, `P`, `D` and the sliding window are in section @@ref:multiline@@, the labels, `t` and
@@ -2922,14 +2974,14 @@ la dernière ligne, sont dans la section @@ref:branch@@.
   ajouter. Un `b` y retourne sans fin ; un `t` ne retourne que si le `s` a changé quelque chose.
 """,
     """
-**Hint 3.** On `build`, in `/root/sed/join.sed`:
+**Hint 3.** On `build`, in `/home/admin/sed/join.sed`:
 
 ```
 {program}```
 
 then `sed-check join`.
 """: """
-**Indice 3.** Sur `build`, dans `/root/sed/join.sed` :
+**Indice 3.** Sur `build`, dans `/home/admin/sed/join.sed` :
 
 ```
 {program}```
@@ -2991,14 +3043,14 @@ dernière ligne, dans la section @@ref:buffers@@.
   montre.
 """,
     """
-**Hint 3.** On `build`, in `/root/sed/squeeze.sed`:
+**Hint 3.** On `build`, in `/home/admin/sed/squeeze.sed`:
 
 ```
 {program}```
 
 then `sed-check squeeze`.
 """: """
-**Indice 3.** Sur `build`, dans `/root/sed/squeeze.sed` :
+**Indice 3.** Sur `build`, dans `/home/admin/sed/squeeze.sed` :
 
 ```
 {program}```
@@ -3065,14 +3117,14 @@ boucle avec `t` dans la section @@ref:branch@@.
   le cycle suivant. `p` afficherait les deux lignes de la fenêtre.
 """,
     """
-**Hint 3.** On `build`, in `/root/sed/unfold.sed`:
+**Hint 3.** On `build`, in `/home/admin/sed/unfold.sed`:
 
 ```
 {program}```
 
 then `sed-check unfold`.
 """: """
-**Indice 3.** Sur `build`, dans `/root/sed/unfold.sed` :
+**Indice 3.** Sur `build`, dans `/home/admin/sed/unfold.sed` :
 
 ```
 {program}```
@@ -3136,14 +3188,14 @@ de fois `\\{3\\}`.
 - `\\>` après les trois chiffres manque `1234567th` : il n'y a pas de fin de mot avant une lettre.
 """,
     """
-**Hint 3.** On `build`, in `/root/sed/thousands.sed`:
+**Hint 3.** On `build`, in `/home/admin/sed/thousands.sed`:
 
 ```
 {program}```
 
 then `sed-check thousands`.
 """: """
-**Indice 3.** Sur `build`, dans `/root/sed/thousands.sed` :
+**Indice 3.** Sur `build`, dans `/home/admin/sed/thousands.sed` :
 
 ```
 {program}```
@@ -3304,7 +3356,7 @@ l'échappement d'un remplacement, la première ligne d'une commande et son droit
 - Pas de `-E` pour le second sed : `{braces}` n'y serait plus deux caractères ordinaires.
 """,
     """
-**Hint 3.** On `ops`, in `/usr/local/bin/render`:
+**Hint 3.** On `ops`, in a root shell (`sudo -i`), in `/usr/local/bin/render`:
 
 ```
 {program}```
@@ -3317,7 +3369,7 @@ render /srv/deploy/vars.env /srv/deploy/site.conf.tmpl
 sed-check render
 ```
 """: """
-**Indice 3.** Sur `ops`, dans `/usr/local/bin/render` :
+**Indice 3.** Sur `ops`, dans un shell root (`sudo -i`), dans `/usr/local/bin/render` :
 
 ```
 {program}```
@@ -3333,14 +3385,14 @@ sed-check render
     """
 **Solution.** The first sed escapes `\\`, `/` and `&` (the set `[\\/&]`), then turns each line
 `NAME=value` into `s/{{{{NAME}}}}/value/g`; the second one reads that script on its standard input (`-f -`).
-Write it with `chmod 755 /usr/local/bin/render`:
+Write it in a root shell, then `chmod 755 /usr/local/bin/render`:
 
 ```
 {program}```
 """: """
 **Solution.** Le premier sed échappe `\\`, `/` et `&` (l'ensemble `[\\/&]`), puis transforme chaque ligne
 `NAME=value` en `s/{{{{NAME}}}}/value/g` ; le second lit ce script sur son entrée standard (`-f -`). Écrivez-le
-et donnez-lui le mode 755 (`chmod 755 /usr/local/bin/render`) :
+dans un shell root, puis `chmod 755 /usr/local/bin/render` :
 
 ```
 {program}```
@@ -3349,7 +3401,7 @@ et donnez-lui le mode 755 (`chmod 755 /usr/local/bin/render`) :
     "render run by its name (#!/bin/sh and the execute bit)": "render lancé par son nom (#!/bin/sh et le droit d'exécution)",
     "split.sed: one file per level": "split.sed : un fichier par niveau",
     """
-Command: `sed -n -f /root/sed/split.sed FILE`, `FILE` an application log such as `/var/log/app/app.log`:
+Command: `sed -n -f /home/admin/sed/split.sed FILE`, `FILE` an application log such as `/var/log/app/app.log`:
 lines `DATE TIME LEVEL message`.
 
 Write the lines whose level (the third field) is `ERROR` into the file `errors.log`, and those whose level
@@ -3359,7 +3411,7 @@ no WARN line). Messages of other levels may hold the words ERROR and WARN.
 
 The evaluation runs the script in its work directory, then prints the two files.
 """: """
-Commande : `sed -n -f /root/sed/split.sed FICHIER`, `FICHIER` étant un journal d'application comme
+Commande : `sed -n -f /home/admin/sed/split.sed FICHIER`, `FICHIER` étant un journal d'application comme
 `/var/log/app/app.log` : des lignes `DATE TIME LEVEL message`.
 
 Écrivez les lignes dont le niveau (le troisième champ) est `ERROR` dans le fichier `errors.log`, et celles dont
@@ -3395,14 +3447,14 @@ L'évaluation lance le script dans son répertoire de travail, puis affiche les 
 - Rien à faire pour un niveau sans aucune ligne : sed crée les deux fichiers en démarrant.
 """,
     """
-**Hint 3.** On `ops`, in `/root/sed/split.sed`:
+**Hint 3.** On `ops`, in `/home/admin/sed/split.sed`:
 
 ```
 {program}```
 
 then `sed-check split`.
 """: """
-**Indice 3.** Sur `ops`, dans `/root/sed/split.sed` :
+**Indice 3.** Sur `ops`, dans `/home/admin/sed/split.sed` :
 
 ```
 {program}```
@@ -3426,7 +3478,7 @@ démarrage, avant de lire la première ligne, donc `warnings.log` existe même q
     "Bonus - Sliding windows": "Bonus - Fenêtres glissantes",
     "Bonus: sliding windows (on ops)": "Bonus : fenêtres glissantes (sur ops)",
     """
-Two more scripts on `ops`, run as `sed -f /root/sed/NAME.sed FILE`.
+Two more scripts on `ops`, run as `sed -f /home/admin/sed/NAME.sed FILE`.
 
 1. `uniq.sed`, on a list such as `/srv/deploy/inventory.txt`: print it without the lines that are
    identical to the line **just before** them, as the command `uniq` does (a line that comes back later,
@@ -3437,7 +3489,7 @@ Two more scripts on `ops`, run as `sed -f /root/sed/NAME.sed FILE`.
    first paragraph; in the other one it is in the last paragraph, which ends the file without an empty line
    after it, and that file starts with empty lines.
 """: """
-Deux scripts de plus sur `ops`, lancés sous la forme `sed -f /root/sed/NOM.sed FICHIER`.
+Deux scripts de plus sur `ops`, lancés sous la forme `sed -f /home/admin/sed/NOM.sed FICHIER`.
 
 1. `uniq.sed`, sur une liste comme `/srv/deploy/inventory.txt` : affichez-la sans les lignes identiques à la
    ligne **juste avant** elles, comme le fait la commande `uniq` (une ligne qui revient plus loin, pas juste
@@ -3480,24 +3532,24 @@ l'expression régulière elle-même, comme dans le TP sed 2.
   dernière ligne a été supprimée comme les autres.
 """,
     """
-**Hint 3.** On `ops`, in `/root/sed/uniq.sed`:
+**Hint 3.** On `ops`, in `/home/admin/sed/uniq.sed`:
 
 ```
 {uniq}```
 
-and in `/root/sed/paragraphs.sed`:
+and in `/home/admin/sed/paragraphs.sed`:
 
 ```
 {paragraphs}```
 
 then `sed-check uniq paragraphs`.
 """: """
-**Indice 3.** Sur `ops`, dans `/root/sed/uniq.sed` :
+**Indice 3.** Sur `ops`, dans `/home/admin/sed/uniq.sed` :
 
 ```
 {uniq}```
 
-et dans `/root/sed/paragraphs.sed` :
+et dans `/home/admin/sed/paragraphs.sed` :
 
 ```
 {paragraphs}```

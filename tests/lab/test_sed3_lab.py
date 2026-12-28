@@ -102,7 +102,7 @@ class TestPrograms:
         assert by_key['render.1'].command == 'sh /usr/local/bin/render vars.1 template.1'
         assert by_key['render.name'].command == 'render vars.1 template.1'
         assert by_key['render.name'].expected == by_key['render.1'].expected
-        assert by_key['split.2'].command == ("sh -c 'rm -f errors.log warnings.log; sed -n -f /root/sed/split.sed "
+        assert by_key['split.2'].command == ("sh -c 'rm -f errors.log warnings.log; sed -n -f /home/admin/sed/split.sed "
                                              "\"$1\" && echo \"== errors.log\" && cat errors.log && echo "
                                              "\"== warnings.log\" && cat warnings.log' sh applog.2")
         assert all(c.exact for m in lab.MACHINES for c in machine_cases(lab, data, m)[1])
@@ -118,11 +118,11 @@ class TestPrograms:
             assert command.count('timeout 5 ') == (2 if name in ('tac', 'last') else 1), name
             if not p.executable:
                 assert f'timeout 5 sed {p.options}-f {p.path} ' in command, name
-        assert entries['tac'] == ("sh -c 'echo \"== deploy.log\" && timeout 5 sed -f /root/sed/tac.sed /var/log/deploy.log"
-                                  " && echo \"== deploy.log.1\" && timeout 5 sed -f /root/sed/tac.sed "
+        assert entries['tac'] == ("sh -c 'echo \"== deploy.log\" && timeout 5 sed -f /home/admin/sed/tac.sed /var/log/deploy.log"
+                                  " && echo \"== deploy.log.1\" && timeout 5 sed -f /home/admin/sed/tac.sed "
                                   "/var/log/deploy.log.1'")
         assert '/var/log/auth.log ' in entries['last'] and entries['last'].endswith("/var/log/auth.log.1'")
-        assert entries['thousands'] == f'timeout 5 sed -f /root/sed/thousands.sed {lab.STATS}'
+        assert entries['thousands'] == f'timeout 5 sed -f /home/admin/sed/thousands.sed {lab.STATS}'
 
     def test_each_machine_check_is_small(self, lab):
         for seed in range(30):
@@ -374,7 +374,7 @@ class TestStates:
         for p in lab.PROGRAMS:
             files = h.files(ops, 1, p.machine)
             assert files[lab.CHECK].count(f'check {p.name} ') == 1
-            expected = files[f'/root/sed/expected/{p.name}.out']
+            expected = files[f'/home/admin/sed/expected/{p.name}.out']
             assert expected == lab.sample_expected(p, samples, data) and expected.strip()
 
     def test_solve_states(self, lab, data, tmp_pub_dir):

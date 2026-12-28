@@ -259,18 +259,18 @@ class TestStates:
             f"usermod -s '' {login}" for login, _, shell in accounts if not shell]
         assert 'useradd -r -M -s /sbin/nologin scanner' in server1
         assert h.commands(ops, 2, 'server') == ['cat /etc/passwd']
-        assert set(h.files(ops, 3, 'server')) == {'/root/awk/expected/humans.out', '/root/awk/expected/logins.out'}
+        assert set(h.files(ops, 3, 'server')) == {'/home/admin/awk/expected/humans.out', '/home/admin/awk/expected/logins.out'}
         samples = lab.samples(data)
         for p in lab.PROGRAMS:
             files = h.files(ops, 1, p.machine)
             assert files[lab.CHECK].count(f'check {p.name} ') == 1
             if p.sample != lab.PASSWD:
                 assert files[p.sample] == samples[p.sample]
-                assert files[f'/root/awk/expected/{p.name}.out'] == p.reference(samples[p.sample], data)
+                assert files[f'/home/admin/awk/expected/{p.name}.out'] == p.reference(samples[p.sample], data)
         sensors = h.files(ops, 1, 'sensors')
         assert sensors[lab.FREEZER] == samples[lab.FREEZER]
-        assert sensors['/root/awk/expected/stats-freezer.out'] == lab.ref_stats(samples[lab.FREEZER])
-        assert sensors[lab.CHECK].count('check stats-freezer /root/awk/stats.awk ') == 1
+        assert sensors['/home/admin/awk/expected/stats-freezer.out'] == lab.ref_stats(samples[lab.FREEZER])
+        assert sensors[lab.CHECK].count('check stats-freezer /home/admin/awk/stats.awk ') == 1
         assert h.files(ops, 1, 'web')[lab.HOSTS] != samples[lab.HOSTS]  # the sample is server's alone
 
     def test_initial_reads_passwd_back(self, lab, data, tmp_pub_dir):
@@ -285,10 +285,12 @@ class TestStates:
         results[key] = (passwd, 0)
         ns._ops = {}
         ns.initial()
-        files = {op.filename: op.content for op in ns._ops[3]['server']}
+        *writes, chown = ns._ops[3]['server']       # given to the students once they are written
+        assert str(chown) == 'chown -R admin:admin /home/admin/awk'
+        files = {op.filename: op.content for op in writes}
         content = {k: v.decode() if isinstance(v, bytes) else v for k, v in files.items()}
-        assert content['/root/awk/expected/humans.out'] == lab.ref_humans(passwd)
-        assert content['/root/awk/expected/logins.out'] == lab.ref_logins(passwd)
+        assert content['/home/admin/awk/expected/humans.out'] == lab.ref_humans(passwd)
+        assert content['/home/admin/awk/expected/logins.out'] == lab.ref_logins(passwd)
 
     def test_solve_states(self, lab, data, tmp_pub_dir):
         ns = h.net_scheme(lab, FILE, data)
@@ -307,9 +309,9 @@ class TestStates:
             script = pc.check_script(lab.check_entries(m))
             for p in lab.PROGRAMS:
                 assert (f'check {p.name} {p.path} ' in script) == (p.machine == m)
-            assert f'awk -f /root/awk/per-client.awk {lab.ACCESS_LOG}' in pc.check_script(lab.check_entries('web'))
+            assert f'awk -f /home/admin/awk/per-client.awk {lab.ACCESS_LOG}' in pc.check_script(lab.check_entries('web'))
         assert [e.name for e in lab.check_entries('sensors')] == ['stats', 'stats-freezer', 'alerts', 'fahrenheit']
-        assert lab.check_entries('sensors')[1].command == f'awk -f /root/awk/stats.awk {lab.FREEZER}'
+        assert lab.check_entries('sensors')[1].command == f'awk -f /home/admin/awk/stats.awk {lab.FREEZER}'
 
 
 class TestGrading:

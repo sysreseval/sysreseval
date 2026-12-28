@@ -274,17 +274,17 @@ class TestStates:
         for p in lab.PROGRAMS:
             files = h.files(ops, 1, p.machine)
             assert files[lab.CHECK].count(f'check {p.name} ') == 1
-            assert files[f'/root/awk/expected/{p.name}.out'] == p.sample_reference(data, samples)
+            assert files[f'/home/admin/awk/expected/{p.name}.out'] == p.sample_reference(data, samples)
         assert len([x for x in samples if x.startswith(lab.DF_DIR + '/')]) == 4
         check = h.files(ops, 1, 'bastion')[lab.CHECK]
         status = lab.report_of(samples[lab.AUTH_LOG], data)[1]
-        assert status == 1 and f"check ssh-report /usr/local/bin/ssh-report /root/awk/expected/ssh-report.out no 1 " \
+        assert status == 1 and f"check ssh-report /usr/local/bin/ssh-report /home/admin/awk/expected/ssh-report.out no 1 " \
                                f"on_terminal ssh-report {lab.AUTH_LOG}\n" in check
-        assert ("check ssh-report-rotated /usr/local/bin/ssh-report /root/awk/expected/ssh-report-rotated.out no 0 "
+        assert ("check ssh-report-rotated /usr/local/bin/ssh-report /home/admin/awk/expected/ssh-report-rotated.out no 0 "
                 f"on_terminal ssh-report {lab.AUTH_LOG_OLD}\n") in check
         assert 'script -qec' in check and 'on_terminal awk' not in check                # ssh-report alone
         assert not any('script -qec' in h.files(ops, 1, m)[lab.CHECK] for m in ('app', 'admin'))
-        assert h.files(ops, 1, 'bastion')['/root/awk/expected/ssh-report-rotated.out'] == lab.ref_report(
+        assert h.files(ops, 1, 'bastion')['/home/admin/awk/expected/ssh-report-rotated.out'] == lab.ref_report(
             samples[lab.AUTH_LOG_OLD], data)
         assert [e.name for e in lab.check_entries(data, 'bastion')] == ['ssh-report', 'ssh-report-rotated', 'sessions']
 

@@ -4,6 +4,7 @@ for real in a temporary directory (as the current user: no owner, no group)."""
 import json
 import locale
 import os
+import shlex
 import subprocess
 import sys
 import time
@@ -37,6 +38,22 @@ f\t640\tstudent\tstudent\t6\t1795715816.2034528250\t5426731\t2\t\t/srv/t/docs/a.
 ===SRE-SHA256
 5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03  /srv/t/docs/a.txt
 """
+
+
+class TestLogin:
+    def test_the_login_shell(self):
+        words = shlex.split(s.LOGIN_SHELL)
+        assert words == ['/usr/bin/env', '-u', 'HOME', '/sbin/agetty', '-o', r'-p -- \u', '--noclear', '-', 'linux']
+
+    def test_the_password_of_root_and_not_its_account(self):
+        class Scheme:
+            sent = []
+
+            def cmd(self, machine, command, step=1):
+                self.sent.append((machine, command, step))
+        s.lock_root_password(Scheme(), 'web')
+        s.lock_root_password(Scheme(), 'db', step=3)
+        assert Scheme.sent == [('web', 'passwd -l root', 1), ('db', 'passwd -l root', 3)]
 
 
 class TestSnapshots:

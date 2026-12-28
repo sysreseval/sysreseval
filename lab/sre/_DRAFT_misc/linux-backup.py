@@ -44,7 +44,9 @@ from fakelog import fakelog_content
 from ips import random_ipv4networks, random_ipv4s
 from net_config import set_net_config_entry, set_ip_forward
 from sysadmin import (
+    LOGIN_SHELL,
     install_tree,
+    lock_root_password,
     marked_cmd,
     norm,
     parse_crontab,
@@ -382,12 +384,12 @@ def backup_script(d) -> str:
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "archive": {"image": IMAGE, "color": "lightyellow"},
-        "recover": {"image": IMAGE, "color": "lightyellow"},
-        "sync": {"image": IMAGE, "color": "lightblue"},
-        "web": {"image": IMAGE, "color": "lightgreen"},
-        "vault": {"image": IMAGE, "color": "lightgrey"},
-        "snap": {"image": IMAGE, "color": "lightblue"},
+        "archive": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "recover": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "sync": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
+        "web": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
+        "vault": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightgrey"},
+        "snap": {"image": IMAGE, "shell": LOGIN_SHELL, "color": "lightblue"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {m: 0 for m in MACHINES}}
@@ -583,6 +585,7 @@ A file is linked only when its content, mode, owner and date are the same: copy 
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             set_ip_forward(net_scheme=self, machine_name=m, ip_forward=False)
             self.file(m, "/etc/hosts", "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
@@ -735,7 +738,18 @@ class Grade(Grade0):
             hash="5cda0fd8fda43315",
             description=tr("""
 Read the **Informations** tab first: it is the course of this lab (tar, compression, checksums,
-rsync, ssh keys, snapshots). Open a terminal on the machines; you work as **root**.
+rsync, ssh keys, snapshots). Open a terminal on the machines.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. A backup reads the files of everybody and puts back their owners, which only root may do: do the work
+of this lab in a root shell. Nobody can log in as root here: its password is locked.
 
 | machine | address | parts | what is there |
 |---------|---------|-------|---------------|
@@ -799,7 +813,7 @@ Check each archive with `tar -tvf`.
 - `gzip` alone removes the original. If `{log}` is gone, `gunzip` on the `.gz` file brings it back.
 """).format(log=BIG_LOG), level=2)
             + hint(tr("""
-**Hint 3.** On `archive`:
+**Hint 3.** On `archive`, in a root shell (`sudo -i`):
 
 ```
 tar -czf {www_archive} -C /srv www
@@ -808,7 +822,7 @@ gzip -k {log}
 ```
 """).format(www_archive=WWW_ARCHIVE, app_archive=APP_ARCHIVE, log=BIG_LOG), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 tar -czf {www_archive} -C /srv www
@@ -877,7 +891,7 @@ section @@ref:checksums@@.
   missing (`No such file or directory`).
 """).format(extra=EXTRA_CONF, checked=CHECKED), level=2)
             + hint(tr("""
-**Hint 3.** On `recover`, the restoration:
+**Hint 3.** On `recover`, in a root shell (`sudo -i`), the restoration:
 
 ```
 tar -xpzf {site} -C / etc/shop/shop.conf var/www/shop/uploads
@@ -892,7 +906,7 @@ tar -tvzf {site} etc/shop/shop.conf
 ```
 """).format(site=SITE_ARCHIVE, daily=DAILY, invoice=d.invoice, checked=CHECKED), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 tar -tvzf {site}                                     # the names: etc/shop/shop.conf ...
@@ -966,15 +980,16 @@ the directory `{cache}/`, which must not be copied.
   directory, they stay in the mirror: remove them by hand, or add `--delete-excluded` once.
 """).format(mirror=MIRROR, ext=d.scratch_ext), level=2)
             + hint(tr("""
-**Hint 3.** On `sync`:
+**Hint 3.** On `sync`, in a root shell (`sudo -i`):
 
 ```
 rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/
 ```
 """).format(source=SOURCE, mirror=MIRROR, ext=d.scratch_ext, cache=d.cache_dir), level=3)
             + instructor(tr("""
-**Solution.** `rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (test it
-first with `-n --itemize-changes`).
+**Solution.** In a root shell (`sudo -i`):
+`rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (test it first with
+`-n --itemize-changes`).
 """).format(source=SOURCE, mirror=MIRROR, ext=d.scratch_ext, cache=d.cache_dir)),
         )
         mirror = parse_snapshot(sync.get("mirror", ("", 1))[0])
@@ -1027,7 +1042,8 @@ three commands; copying a tree to another machine is in the examples of section 
   `site`: look at the `/` at the end of the source. A `*` in the source would forget the hidden files.
 """).format(store=d.store_account, script=BACKUP_SCRIPT, vault_dir=VAULT_DIR), level=2)
             + hint(tr("""
-**Hint 3.** On `web` (accept the key of `vault`, then type the password of `{store}`):
+**Hint 3.** On `web`, in a root shell (`sudo -i`); accept the key of `vault`, then type the password of
+`{store}`:
 
 ```
 ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519
@@ -1047,7 +1063,7 @@ chmod 755 {script}
 ```
 """).format(store=d.store_account, script=BACKUP_SCRIPT, content=backup_script(d)), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519
@@ -1112,14 +1128,14 @@ file is linked.
   identical copies by links.
 """).format(snaps=SNAP_ROOT, old=d.snap_old), level=2)
             + hint(tr("""
-**Hint 3.** On `snap`:
+**Hint 3.** On `snap`, in a root shell (`sudo -i`):
 
 ```
 rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/
 ```
 """).format(snaps=SNAP_ROOT, old=d.snap_old, docs=DOCS, new=d.snap_new), level=3)
             + instructor(tr("""
-**Solution.** `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/`.
+**Solution.** In a root shell (`sudo -i`): `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/`.
 """).format(snaps=SNAP_ROOT, old=d.snap_old, docs=DOCS, new=d.snap_new)),
         )
         new = parse_snapshot(snap.get("new", ("", 1))[0])
@@ -1163,17 +1179,17 @@ the one that lists the content of the result; a crontab line for a backup of eve
   seen only then (`Bad session key`).
 - `file` must say that the result is encrypted: a `.gpg` name proves nothing.
 - In the crontab line, the minute comes first, then the hour, and `{script}` has its whole path.
-  `crontab -l` must show the line; cron does not run on these machines, so do not wait for the backup.
+  `crontab -l`, as root, must show the line; cron does not run on these machines, so do not wait for the backup.
 """).format(script=BACKUP_SCRIPT), level=2)
             + hint(tr("""
-**Hint 3.** On `archive`:
+**Hint 3.** On `archive`, in a root shell (`sudo -i`):
 
 ```
 tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback \\
     --passphrase '{passphrase}' -c -o {secret_archive}
 ```
 
-On `web`, the line to add with `crontab -e`:
+On `web`, the line to add with `crontab -e`, in a root shell too (the crontab of root):
 
 ```
 0 {hour} * * * {script}
@@ -1181,7 +1197,7 @@ On `web`, the line to add with `crontab -e`:
 """).format(passphrase=d.passphrase, secret_archive=SECRET_ARCHIVE, hour=d.cron_hour,
                   script=BACKUP_SCRIPT), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** In root shells:
 `tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}`;
 `crontab -e`: `0 {hour} * * * {script}` (cron itself is not running in these machines: the line is
 what is graded).
@@ -1551,7 +1567,18 @@ Un fichier n'est lié que si son contenu, son mode, son propriétaire et sa date
     "Organisation of the lab": "Organisation du TP",
     """
 Read the **Informations** tab first: it is the course of this lab (tar, compression, checksums,
-rsync, ssh keys, snapshots). Open a terminal on the machines; you work as **root**.
+rsync, ssh keys, snapshots). Open a terminal on the machines.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+In `sudo command > file`, your own shell opens the file, without the rights of root: use a root shell for
+that. A backup reads the files of everybody and puts back their owners, which only root may do: do the work
+of this lab in a root shell. Nobody can log in as root here: its password is locked.
 
 | machine | address | parts | what is there |
 |---------|---------|-------|---------------|
@@ -1567,7 +1594,20 @@ The parts can be done in any order. To check part 4, each evaluation adds a file
 `web`). Use the evaluation button to see your progress.
 """: """
 Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP (tar, compression, sommes de contrôle,
-rsync, clés ssh, instantanés). Ouvrez un terminal sur les machines ; vous travaillez en **root**.
+rsync, clés ssh, instantanés). Ouvrez un terminal sur les machines.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Dans `sudo commande > fichier`, c'est votre propre shell qui ouvre le fichier, sans les droits de root :
+utilisez un shell root pour cela. Une sauvegarde lit les fichiers de tout le monde et remet leurs
+propriétaires, ce que seul root peut faire : faites le travail de ce TP dans un shell root. Personne ne peut
+se connecter en root ici : son mot de passe est verrouillé.
 
 | machine | adresse | parties | ce qu'il y a |
 |---------|---------|-------|---------------|
@@ -1654,7 +1694,7 @@ section @@ref:compression@@.
 - `gzip` seul supprime l'original. Si `{log}` a disparu, `gunzip` sur le fichier `.gz` le fait revenir.
 """,
     """
-**Hint 3.** On `archive`:
+**Hint 3.** On `archive`, in a root shell (`sudo -i`):
 
 ```
 tar -czf {www_archive} -C /srv www
@@ -1662,7 +1702,7 @@ tar -cJf {app_archive} -C / etc/app
 gzip -k {log}
 ```
 """: """
-**Indice 3.** Sur `archive` :
+**Indice 3.** Sur `archive`, dans un shell root (`sudo -i`) :
 
 ```
 tar -czf {www_archive} -C /srv www
@@ -1671,7 +1711,7 @@ gzip -k {log}
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 tar -czf {www_archive} -C /srv www
@@ -1682,7 +1722,7 @@ gzip -k {log}
 tar always records the owners and the modes when it creates an archive (`-p` and root matter when
 extracting).
 """: """
-**Solution.** Sur `archive` :
+**Solution.** Sur `archive`, dans un shell root (`sudo -i`) :
 
 ```
 tar -czf {www_archive} -C /srv www
@@ -1756,7 +1796,7 @@ vérifie une liste de sommes de contrôle est dans la section @@ref:checksums@@.
   fichiers manquent (`No such file or directory`).
 """,
     """
-**Hint 3.** On `recover`, the restoration:
+**Hint 3.** On `recover`, in a root shell (`sudo -i`), the restoration:
 
 ```
 tar -xpzf {site} -C / etc/shop/shop.conf var/www/shop/uploads
@@ -1770,7 +1810,7 @@ cd {checked} && sha256sum -c SHA256SUMS
 tar -tvzf {site} etc/shop/shop.conf
 ```
 """: """
-**Indice 3.** Sur `recover`, la restauration :
+**Indice 3.** Sur `recover`, dans un shell root (`sudo -i`), la restauration :
 
 ```
 tar -xpzf {site} -C / etc/shop/shop.conf var/www/shop/uploads
@@ -1785,7 +1825,7 @@ tar -tvzf {site} etc/shop/shop.conf
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 tar -tvzf {site}                                     # the names: etc/shop/shop.conf ...
@@ -1794,7 +1834,7 @@ for f in {daily}/*.tar.gz; do tar -tzf $f | grep -q {invoice} && echo $f; done
 cd {checked} && sha256sum -c SHA256SUMS
 ```
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 tar -tvzf {site}                                     # les noms : etc/shop/shop.conf ...
@@ -1876,24 +1916,26 @@ expliquent le `/` à la fin de la source, `--delete` et les motifs de `--exclude
   `--delete-excluded`.
 """,
     """
-**Hint 3.** On `sync`:
+**Hint 3.** On `sync`, in a root shell (`sudo -i`):
 
 ```
 rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/
 ```
 """: """
-**Indice 3.** Sur `sync` :
+**Indice 3.** Sur `sync`, dans un shell root (`sudo -i`) :
 
 ```
 rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/
 ```
 """,
     """
-**Solution.** `rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (test it
-first with `-n --itemize-changes`).
+**Solution.** In a root shell (`sudo -i`):
+`rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (test it first with
+`-n --itemize-changes`).
 """: """
-**Solution.** `rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (testez-le
-d'abord avec `-n --itemize-changes`).
+**Solution.** Dans un shell root (`sudo -i`) :
+`rsync -a --delete --exclude '*.{ext}' --exclude '{cache}/' {source}/ {mirror}/` (testez-le d'abord avec
+`-n --itemize-changes`).
 """,
     "every file of the source, up to date": "chaque fichier de la source, à jour",
     "the file deleted from the source is gone": "le fichier supprimé de la source a disparu",
@@ -1951,7 +1993,8 @@ trois commandes ; la copie d'un arbre vers une autre machine est dans les exempl
   fichiers cachés.
 """,
     """
-**Hint 3.** On `web` (accept the key of `vault`, then type the password of `{store}`):
+**Hint 3.** On `web`, in a root shell (`sudo -i`); accept the key of `vault`, then type the password of
+`{store}`:
 
 ```
 ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519
@@ -1970,7 +2013,8 @@ chmod 755 {script}
 {script}
 ```
 """: """
-**Indice 3.** Sur `web` (acceptez la clé de `vault`, puis tapez le mot de passe de `{store}`) :
+**Indice 3.** Sur `web`, dans un shell root (`sudo -i`) ; acceptez la clé de `vault`, puis tapez le mot de
+passe de `{store}` :
 
 ```
 ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519
@@ -1990,7 +2034,7 @@ chmod 755 {script}
 ```
 """,
     """
-**Solution.**
+**Solution.** In a root shell (`sudo -i`):
 
 ```
 ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519
@@ -2007,7 +2051,7 @@ The `/` at the end of `{site}/` copies the content of the site, hidden files inc
 `{vault_dir}`: without it the files would land in `{vault_dir}/site/`, and `scp -r {site}/*` would leave
 the hidden files out (the probe among them).
 """: """
-**Solution.**
+**Solution.** Dans un shell root (`sudo -i`) :
 
 ```
 ssh-keygen -t ed25519 -N '' -f /root/.ssh/id_ed25519
@@ -2068,22 +2112,22 @@ un fichier est lié.
   identiques par des liens.
 """,
     """
-**Hint 3.** On `snap`:
+**Hint 3.** On `snap`, in a root shell (`sudo -i`):
 
 ```
 rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/
 ```
 """: """
-**Indice 3.** Sur `snap` :
+**Indice 3.** Sur `snap`, dans un shell root (`sudo -i`) :
 
 ```
 rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/
 ```
 """,
     """
-**Solution.** `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/`.
+**Solution.** In a root shell (`sudo -i`): `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/`.
 """: """
-**Solution.** `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/` (sur `snap`).
+**Solution.** Dans un shell root (`sudo -i`) : `rsync -a --link-dest={snaps}/{old} {docs}/ {snaps}/{new}/` (sur `snap`).
 """,
     "today's snapshot is complete": "l'instantané du jour est complet",
     "unchanged files are hard links": "les fichiers inchangés sont des liens physiques",
@@ -2119,7 +2163,7 @@ dans la section @@ref:remote@@.
   seen only then (`Bad session key`).
 - `file` must say that the result is encrypted: a `.gpg` name proves nothing.
 - In the crontab line, the minute comes first, then the hour, and `{script}` has its whole path.
-  `crontab -l` must show the line; cron does not run on these machines, so do not wait for the backup.
+  `crontab -l`, as root, must show the line; cron does not run on these machines, so do not wait for the backup.
 """: """
 **Indice 2.**
 
@@ -2127,43 +2171,43 @@ dans la section @@ref:remote@@.
   ne se voit qu'à ce moment-là (`Bad session key`).
 - `file` doit dire que le résultat est chiffré : un nom en `.gpg` ne prouve rien.
 - Dans la ligne de crontab, la minute vient d'abord, puis l'heure, et `{script}` a son chemin complet.
-  `crontab -l` doit montrer la ligne ; cron ne tourne pas sur ces machines, n'attendez donc pas la
+  `crontab -l`, en root, doit montrer la ligne ; cron ne tourne pas sur ces machines, n'attendez donc pas la
   sauvegarde.
 """,
     """
-**Hint 3.** On `archive`:
+**Hint 3.** On `archive`, in a root shell (`sudo -i`):
 
 ```
 tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback \\
     --passphrase '{passphrase}' -c -o {secret_archive}
 ```
 
-On `web`, the line to add with `crontab -e`:
+On `web`, the line to add with `crontab -e`, in a root shell too (the crontab of root):
 
 ```
 0 {hour} * * * {script}
 ```
 """: """
-**Indice 3.** Sur `archive` :
+**Indice 3.** Sur `archive`, dans un shell root (`sudo -i`) :
 
 ```
 tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback \\
     --passphrase '{passphrase}' -c -o {secret_archive}
 ```
 
-Sur `web`, la ligne à ajouter avec `crontab -e` :
+Sur `web`, la ligne à ajouter avec `crontab -e`, dans un shell root aussi (la crontab de root) :
 
 ```
 0 {hour} * * * {script}
 ```
 """,
     """
-**Solution.**
+**Solution.** In root shells:
 `tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}`;
 `crontab -e`: `0 {hour} * * * {script}` (cron itself is not running in these machines: the line is
 what is graded).
 """: """
-**Solution.**
+**Solution.** Dans des shells root :
 `tar -czf - -C /srv secret | gpg --batch --yes --pinentry-mode loopback --passphrase '{passphrase}' -c -o {secret_archive}` ;
 `crontab -e` : `0 {hour} * * * {script}` (cron lui-même ne tourne pas dans ces machines : c'est la ligne qui
 est évaluée).

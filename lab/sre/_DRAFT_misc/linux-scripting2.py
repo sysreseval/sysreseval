@@ -13,8 +13,8 @@ machines, one per part, on the Debian 13 images (bash 5.2):
   (``EnvironmentFile``, ``SyslogIdentifier``, the ``<N>`` prefixes of the journal) and its timer.
 
 ``bash-check`` (``/usr/local/bin``, written by ``initial``) runs the scripts on the sample data of the machine
-(``/root/samples/<name>``) and compares what they print and their exit statuses with the expected text of
-``/root/expected``, as in the first lab (``lib/program_check.py``, ``steps_cmd``).
+(``/home/admin/samples/<name>``) and compares what they print and their exit statuses with the expected text of
+``/home/admin/expected``, as in the first lab (``lib/program_check.py``, ``steps_cmd``).
 
 Grading: the samples are never graded. At each evaluation one test per machine writes **hidden inputs** (two
 series of runs per check, drawn from ``Data.seed``) into a temporary directory, runs the scripts there and compares
@@ -48,7 +48,7 @@ import json
 import random
 import re
 import shlex
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from ipaddress import IPv4Network
 from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -60,7 +60,8 @@ from program_check import (STEP_HEAD, STEP_STATUS, CheckEntry, ProgramCase, Step
                            check_cmd, check_script, parse_runs, steps_cmd, steps_expected, write_file_cmd,
                            write_odd_file_cmd)
 from state_helpers import WAIT_FOR_SYSTEMD_CMD
-from sysadmin import marked_cmd, parse_marked, parse_systemctl_show, systemctl_show_cmd
+from sysadmin import (LOGIN_SHELL, lock_root_password, marked_cmd, parse_marked, parse_systemctl_show,
+                      systemctl_show_cmd)
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -78,8 +79,9 @@ SYSTEMD_MACHINE = {"image": sre_docker_image("init13"), "privileged": True, "ent
 MACHINES = ("library", "batch", "timers")
 BIN = "/usr/local/bin"
 SITE_LIB = "/usr/local/lib/site.sh"
-SAMPLES = "/root/samples"
-EXPECTED_DIR = "/root/expected"
+SAMPLES = "/home/admin/samples"
+EXPECTED_DIR = "/home/admin/expected"
+OWNER = "admin:admin"
 CHECK = f"{BIN}/bash-check"
 HOSTS = "/etc/hosts"
 STEP_TIMEOUT = 5          # seconds for one run of a script
@@ -1304,11 +1306,19 @@ def sample_dir(check: Check) -> str:
     return f"{SAMPLES}/{check.name}"
 
 
+# the driver of the students' sample directory, started from a root shell, leaves nothing that admin cannot remove
+NEW_RUN = "rm -rf export tmp state\n"
+GIVE_BACK = """[ "$(id -u)" -ne 0 ] || trap 'chown -R --reference=. export tmp state' EXIT     # root gives its files back
+"""
+
+
 def sample_setup_cmd(d, check: Check) -> str:
     """The command that makes the sample directory of a check again (initial runs it)."""
     directory = sample_dir(check)
-    return " && ".join([f"rm -rf {directory}", f"mkdir -p {directory}", f"cd {directory}"]
-                       + scenario_setup(sample_scenario(d, check)))
+    sc = sample_scenario(d, check)
+    if "scenario" in sc.files:       # this copy alone: the checks run the driver as it is, in directories of their own
+        sc = replace(sc, files={**sc.files, "scenario": sc.files["scenario"].replace(NEW_RUN, GIVE_BACK + NEW_RUN)})
+    return " && ".join([f"rm -rf {directory}", f"mkdir -p {directory}", f"cd {directory}"] + scenario_setup(sc))
 
 
 def check_command(d, check: Check) -> str:
@@ -1394,9 +1404,9 @@ def queue_files(d) -> List[str]:
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "library": {"image": BASE_IMAGE, "color": "lightyellow"},
-        "batch": {"image": BASE_IMAGE, "color": "lightgreen"},
-        "timers": {**SYSTEMD_MACHINE, "color": "lightblue"},
+        "library": {"image": BASE_IMAGE, "shell": LOGIN_SHELL, "color": "lightyellow"},
+        "batch": {"image": BASE_IMAGE, "shell": LOGIN_SHELL, "color": "lightgreen"},
+        "timers": {**SYSTEMD_MACHINE, "shell": LOGIN_SHELL, "color": "lightblue"},
     }
     _network_specs = {"lan": {"color": "lightyellow"}}
     _topology = {"lan": {"library": 0, "batch": 0, "timers": 0}}
@@ -1662,6 +1672,8 @@ WantedBy=timers.target
   service that has never run: `OnActiveSec=` (counted from the start of the timer) or `OnBootSec=`
   gives the first run. A timer starts the service of the same name.
 - No comment at the end of a line of a unit file: systemd takes it for a part of the value.
+- Starting a service and reading the lines of the services in the journal need root: as an ordinary user,
+  `journalctl` shows your own messages only, or nothing.
 - After a unit file is written or changed: `systemctl daemon-reload`. A timer is enabled and started
   (`systemctl enable --now cleanup.timer`); its service is not enabled: the timer starts it.
 
@@ -1784,6 +1796,7 @@ does not look at the first line.
         d = self.data
         for m, nc in self.net_config.items():
             set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
+            lock_root_password(self, m)
             self.file(m, HOSTS, "127.0.0.1\tlocalhost\n"
                       + "".join(f"{getattr(d.ips, x).ip}\t{x}\n" for x in MACHINES))
             self.file(m, CHECK, check_script(check_entries(d, m), command_name="bash-check",
@@ -1796,12 +1809,15 @@ does not look at the first line.
         self.cmd("timers", "systemctl disable isc-dhcp-server >/dev/null 2>&1; systemctl reset-failed; true")
         for check in CHECKS:
             self.cmd(check.machine, sample_setup_cmd(d, check))
+        for m in MACHINES:
+            self.cmd(m, f"chown -R {OWNER} {SAMPLES} {EXPECTED_DIR}")
         # batch: the fragile script, the two commands it calls, the orders of the shop and yesterday's export
         self.file("batch", EXPORT, FRAGILE_EXPORT, permissions=0o755)
         self.file("batch", FETCH, FETCH_ORDERS, permissions=0o755)
         self.file("batch", CHECK_ORDERS, CHECK_ORDERS_PROGRAM, permissions=0o755)
         self.file("batch", SHOP_ORDERS, shop_orders(d))
         self.file("batch", f"{EXPORT_DIR}/orders.txt", previous_export(d))
+        self.cmd("batch", f"chown -R {OWNER} {EXPORT_DIR}")
         # timers: the queue of the machine and the environment file of the service
         self.file("timers", QUEUE_ENV, queue_env(d))
         self.cmd("timers", f"mkdir -p {QUEUE_DIR} && touch " + " ".join(queue_files(d)))
@@ -1907,7 +1923,7 @@ class Grade(Grade0):
         def script_hint(name, check):
             machine, path, _, _ = SOLUTION_FILES[name]
             return hint(tr("""
-**Hint 3.** On `{machine}`, in `{path}`:
+**Hint 3.** On `{machine}`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -1917,7 +1933,7 @@ then `chmod +x {path}` and `bash-check {check}`.
 
         def library_hint(code, check):
             return hint(tr("""
-**Hint 3.** On `library`, at the end of `{path}` (create the file when it does not exist):
+**Hint 3.** On `library`, in a root shell (`sudo -i`), at the end of `{path}` (create the file when it does not exist):
 
 ```
 {code}```
@@ -1930,8 +1946,8 @@ then `bash-check {check}`.
 
         def export_hint(step):
             return hint(tr("""
-**Hint 3.** The script with this step and the steps of the questions before it. On `batch`, in
-`{path}`:
+**Hint 3.** The script with this step and the steps of the questions before it. On `batch`, in a
+root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -1944,8 +1960,21 @@ then `bash-check export-orders`.
             hash="efd09e105116d552",
             description=tr("""
 Read the **Informations** tab first: it is the course of this lab, which follows the lab *Shell scripting
-1* (arguments, tests, loops, expansions). Open a terminal on each machine; you work as **root**. Scripts
-are written in `/usr/local/bin`, start with the line `#!/bin/bash`, are executable (`chmod +x`) and are
+1* (arguments, tests, loops, expansions). Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+Here, root is needed to write in `/usr/local/bin`, `/usr/local/lib` and `/etc/systemd/system`, and to manage
+the services of `timers`: edit these files with `sudo nano FILE`, or with the editor of your choice in a
+root shell; run your scripts, and `bash-check`, as `admin`. The hints say when a root shell is needed.
+Nobody can log in as root here: its password is locked.
+
+Scripts are written in `/usr/local/bin`, start with the line `#!/bin/bash`, are executable (`chmod +x`) and are
 run **by their name**.
 
 | machine | address | work |
@@ -1957,10 +1986,10 @@ run **by their name**.
 The parts are independent: do them in any order.
 
 **Checking your work.** On each machine, `bash-check` runs what you wrote several times, with the files
-of the directory `/root/samples/NAME`, and compares what it prints and its exit statuses with the expected
-text (`/root/expected/NAME.out`); `bash-check NAME` runs one check. The text of a check shows each run
+of the directory `/home/admin/samples/NAME`, and compares what it prints and its exit statuses with the expected
+text (`/home/admin/expected/NAME.out`); `bash-check NAME` runs one check. The text of a check shows each run
 after a line `== COMMAND`, followed by what the run printed and by a line `exit status N`; where the error
-output is checked too, its lines follow `stderr: `. To try a run yourself, `cd /root/samples/NAME` and
+output is checked too, its lines follow `stderr: `. To try a run yourself, `cd /home/admin/samples/NAME` and
 type the command. `bash-check` works in a directory of its own, which holds the same files: what you
 change in the samples does not change its answer.
 
@@ -2020,7 +2049,7 @@ Sections @@ref:functions@@ and @@ref:library@@ of the Informations tab. On `libr
             + hint(tr("""
 **Hint 1.** How a function is written, what `local` and `return` do and how a function gives a text back
 are in section @@ref:functions@@; how a script reads a library is in section @@ref:library@@. The texts
-to obtain are in `/root/expected`.
+to obtain are in `/home/admin/expected`.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -2037,7 +2066,7 @@ to obtain are in `/root/expected`.
 **Hint 3.** Try these lines in a terminal of `library`:
 
 ```
-cd /root/samples/join_by
+cd /home/admin/samples/join_by
 bash -c 'f() { v=changed; }; v=kept; f; echo "$v"'
 bash -c 'f() { local v=changed; }; v=kept; f; echo "$v"'
 bash -c 'f() { return 3; }; f; echo "status $?"'
@@ -2097,7 +2126,7 @@ it was given. Write `die` with `log`: a function calls another one as it calls a
 """), level=2)
             + library_hint(LIB_LOG_DIE, "log-die")
             + instructor(tr("""
-**Solution.** On `library`, at the end of `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), at the end of `{path}`:
 
 ```
 {code}```
@@ -2137,7 +2166,7 @@ character that is not a digit.
 """), level=2)
             + library_hint(LIB_IS_NUMBER, "is_number")
             + instructor(tr("""
-**Solution.** On `library`, at the end of `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), at the end of `{path}`:
 
 ```
 {code}```
@@ -2178,7 +2207,7 @@ first argument once it is saved in a variable.
 """), level=2)
             + library_hint(LIB_JOIN_BY, "join_by")
             + instructor(tr("""
-**Solution.** On `library`, at the end of `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), at the end of `{path}`:
 
 ```
 {code}```
@@ -2224,7 +2253,7 @@ With the file above and your library, `disk-report 90 FILE` prints `/var` and wr
 `{tag}: 1 of 3 file systems at 90% or more` on the error output.
 
 **How it is checked.** `bash-check` and the evaluation run the script with `SITE_LIB=lib/site.sh`, a
-**stand-in library** (read `/root/samples/disk-report/lib/site.sh`): its functions only write how they
+**stand-in library** (read `/home/admin/samples/disk-report/lib/site.sh`): its functions only write how they
 were called, each line after a mark (a word such as `spy-cedar`), and its `is_number` knows the numbers
 of the runs and no other. So the expected text shows the calls of your script: `MARK join_by: [, ]
 [/var]`, `MARK log: 1 of 3 ...`, `MARK die: ...`. A script that carries its own copy of the functions,
@@ -2241,8 +2270,8 @@ loop `while read` and the arrays are in the course of the first lab.
 - Read the file with `while read -r mount use; do ... done < "$file"`, compare with `-ge`, and count the
   lines in a variable.
 - Collect the mount points in an array: `full=()` before the loop, `full+=("$mount")` in it.
-- To try a run by hand: `cd /root/samples/disk-report`, then copy a command from a line `== ...` of
-  `/root/expected/disk-report.out`. Without `SITE_LIB=lib/site.sh` in front, the script reads your own
+- To try a run by hand: `cd /home/admin/samples/disk-report`, then copy a command from a line `== ...` of
+  `/home/admin/expected/disk-report.out`. Without `SITE_LIB=lib/site.sh` in front, the script reads your own
   library.
 
 After the loop, the array is given to `join_by`, one argument per mount point, and its number of elements
@@ -2255,7 +2284,7 @@ echo "${#full[@]} file systems"
 """), level=2)
             + script_hint("disk-report", "disk-report")
             + instructor(tr("""
-**Solution.** On `library`, in `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -2308,7 +2337,7 @@ The check uses a stand-in library, as the one of `disk-report` does.
 """), level=2)
             + script_hint("user-count", "user-count")
             + instructor(tr("""
-**Solution.** On `library`, in `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -2344,7 +2373,7 @@ each has its own points and none needs another. Keep the steps of the script and
 same commands called the same way (`fetch-orders`, then `check-orders FILE` on the sorted orders), the
 same line `export done: N orders`, the same content of `orders.txt`.
 
-**How it is checked.** `/root/samples/export-orders/scenario NAME` runs your script in one situation and
+**How it is checked.** `/home/admin/samples/export-orders/scenario NAME` runs your script in one situation and
 prints what it saw, one fact per line. It works in its own directory: `export/` is `EXPORT_DIR` (it
 starts with the export of the day before), `tmp/` is `TMPDIR`, and `bin/` holds stand-ins of
 `fetch-orders` and `check-orders`, which fail or wait when the scenario asks (read `scenario` and the two
@@ -2362,7 +2391,7 @@ stand-ins: they are short).
 | `kill-9` | the script is killed with `kill -9` while `check-orders` runs, then run again |
 
 `bash-check export-orders` runs the eight scenarios and compares their facts with those of a hardened
-script (`/root/expected/export-orders.out`). A property below counts only where the normal run (`ok`:
+script (`/home/admin/expected/export-orders.out`). A property below counts only where the normal run (`ok`:
 status 0, the line `export done`, the right `orders.txt`) is still right.
 """)
             + hint(tr("""
@@ -2373,8 +2402,8 @@ status 0, the line `export done`, the right `orders.txt`) is still right.
             + hint(tr("""
 **Hint 2.**
 
-- Keep a copy of the script as it was given: `cp /usr/local/bin/export-orders /root/export-orders.orig`.
-- Run one scenario by hand: `cd /root/samples/export-orders`, then `./scenario fetch-fails`. What your
+- Keep a copy of the script as it was given: `cp /usr/local/bin/export-orders ~/export-orders.orig`.
+- Run one scenario by hand: `cd /home/admin/samples/export-orders`, then `./scenario fetch-fails`. What your
   script printed in its last run is in `state/out` and `state/err`, what it left in `export/` and `tmp/`.
 - In the answer of `bash-check export-orders`, a line that starts with `-` is the fact expected, the
   line with `+` under it is yours.
@@ -2384,7 +2413,7 @@ status 0, the line `export done`, the right `orders.txt`) is still right.
 **Hint 3.** Try these lines in a terminal of `batch`, before you change the script:
 
 ```
-cd /root/samples/export-orders
+cd /home/admin/samples/export-orders
 ./scenario ok
 ./scenario fetch-fails
 cat state/err
@@ -2453,7 +2482,7 @@ commands that fail although nothing is wrong.
 """), level=2)
             + export_hint(0)
             + instructor(tr("""
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -2498,7 +2527,7 @@ script.
 """), level=2)
             + export_hint(1)
             + instructor(tr("""
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -2543,7 +2572,7 @@ Scenarios: the lines `orders.txt while the export ran` and `mode of orders.txt` 
 """), level=2)
             + export_hint(2)
             + instructor(tr("""
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -2588,7 +2617,7 @@ creates and removes is not a lock.
 """).format(busy=d.busy_status), level=2)
             + export_hint(3)
             + instructor(tr("""
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -2635,7 +2664,7 @@ prefixes `<N>` of the journal, the unit of a service and the unit of a timer.
 - A unit file takes no comment at the end of a line.
 """).format(id=d.journal_id), level=2)
             + hint(tr("""
-**Hint 3.** Try these lines in a terminal of `timers`:
+**Hint 3.** Try these lines in a terminal of `timers`, in a root shell (`sudo -i`):
 
 ```
 echo "a plain line" | systemd-cat -t demo
@@ -2707,7 +2736,7 @@ and the same for the limit. Then:
 """), level=2)
             + script_hint("queue-watch", "queue-watch")
             + instructor(tr("""
-**Solution.** On `timers`, in `{path}`:
+**Solution.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -2729,8 +2758,8 @@ Write `/etc/systemd/system/{service}`: a service that runs `/usr/local/bin/queue
 - the settings of the machine: `EnvironmentFile={env}`;
 - the identifier **{id}** for its lines in the journal (`SyslogIdentifier=`).
 
-Then `systemctl daemon-reload`, and run it: `systemctl start {service}`. The journal now holds its line,
-with its priority and without the prefix: `journalctl -t {id} -n 1` shows `N jobs waiting in {queue}`,
+Then, in a root shell, `systemctl daemon-reload`, and run it: `systemctl start {service}`. The journal now
+holds its line, with its priority and without the prefix: `journalctl -t {id} -n 1` shows `N jobs waiting in {queue}`,
 and `journalctl -t {id} -p warning` shows nothing as long as fewer than {slimit} jobs wait.
 
 **The evaluation** reads the service as systemd sees it ({service_points} points), then starts it twice
@@ -2752,16 +2781,16 @@ environment file and its identifier.
   the timer will start the service.
 - `systemctl status {service}` after a start: `status=0/SUCCESS`, and the line of the script.
 - The fields of the last line: `journalctl -t {id} -n 1 -o verbose`.
-- To see a warning, add jobs: `for i in 1 2 3 4 5 6 7 8; do touch {queue}/test-$i.job; done`, start the
+- To see a warning, add jobs, in a root shell: `for i in 1 2 3 4 5 6 7 8; do touch {queue}/test-$i.job; done`, start the
   service, read `journalctl -t {id} -p warning -n 1`, then `rm {queue}/test-*.job`.
 """).format(service=SERVICE, id=d.journal_id, queue=QUEUE_DIR), level=2)
             + hint(tr("""
-**Hint 3.** On `timers`, in `{path}`:
+**Hint 3.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {unit}```
 
-On `timers`, run:
+On `timers`, in a root shell (`sudo -i`), run:
 
 ```
 systemctl daemon-reload
@@ -2770,12 +2799,12 @@ journalctl -t {id} -n 1 --no-pager
 ```
 """).format(path=SERVICE_FILE, unit=sol(SERVICE), service=SERVICE, id=d.journal_id), level=3)
             + instructor(tr("""
-**Solution.** On `timers`, in `{path}`:
+**Solution.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {unit}```
 
-On `timers`, run:
+On `timers`, in a root shell (`sudo -i`), run:
 
 ```
 systemctl daemon-reload
@@ -2816,12 +2845,12 @@ follow a new unit file.
   systemd read.
 """).format(timer=TIMER), level=2)
             + hint(tr("""
-**Hint 3.** On `timers`, in `{path}`:
+**Hint 3.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {unit}```
 
-On `timers`, run:
+On `timers`, in a root shell (`sudo -i`), run:
 
 ```
 systemctl daemon-reload
@@ -2830,12 +2859,12 @@ systemctl list-timers {timer} --no-pager
 ```
 """).format(path=TIMER_FILE, unit=sol(TIMER), timer=TIMER), level=3)
             + instructor(tr("""
-**Solution.** On `timers`, in `{path}`:
+**Solution.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {unit}```
 
-On `timers`, run:
+On `timers`, in a root shell (`sudo -i`), run:
 
 ```
 systemctl daemon-reload
@@ -2886,7 +2915,7 @@ Two checks: `bash-check mkreport mkreport-errors`.
 """).format(count=d.report_count, errors=POINTS["errors"], usage=d.usage_status)
             + hint(tr("""
 **Hint 1.** Section @@ref:getopts@@: the list of the letters, the `:` in front of it, `$OPTARG` and
-`$OPTIND`. The texts to obtain are in `/root/expected`.
+`$OPTIND`. The texts to obtain are in `/home/admin/expected`.
 """))
             + hint(tr("""
 **Hint 2.**
@@ -2900,7 +2929,7 @@ Two checks: `bash-check mkreport mkreport-errors`.
 """), level=2)
             + script_hint("mkreport", "mkreport mkreport-errors")
             + instructor(tr("""
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -3374,6 +3403,8 @@ WantedBy=timers.target
   service that has never run: `OnActiveSec=` (counted from the start of the timer) or `OnBootSec=`
   gives the first run. A timer starts the service of the same name.
 - No comment at the end of a line of a unit file: systemd takes it for a part of the value.
+- Starting a service and reading the lines of the services in the journal need root: as an ordinary user,
+  `journalctl` shows your own messages only, or nothing.
 - After a unit file is written or changed: `systemctl daemon-reload`. A timer is enabled and started
   (`systemctl enable --now cleanup.timer`); its service is not enabled: the timer starts it.
 
@@ -3439,6 +3470,8 @@ WantedBy=timers.target
   `OnBootSec=` donne la première exécution. Un timer démarre le service du même nom.
 - Pas de commentaire à la fin d'une ligne d'un fichier d'unité : systemd le prend pour une partie de la
   valeur.
+- Démarrer un service et lire les lignes des services dans le journal demandent les droits de root : pour un
+  utilisateur ordinaire, `journalctl` ne montre que ses propres messages, ou rien.
 - Après l'écriture ou la modification d'un fichier d'unité : `systemctl daemon-reload`. Un timer est activé
   et démarré (`systemctl enable --now cleanup.timer`) ; son service n'est pas activé : c'est le timer qui le
   démarre.
@@ -3647,14 +3680,14 @@ qui ne regarde pas la première ligne.
     "Bonus: solution (mkreport of batch).": "Bonus : solution (mkreport de la machine batch).",
     "Reference solution: every part and the bonus.": "Solution de référence : toutes les parties et le bonus.",
     """
-**Hint 3.** On `{machine}`, in `{path}`:
+**Hint 3.** On `{machine}`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
 
 then `chmod +x {path}` and `bash-check {check}`.
 """: """
-**Indice 3.** Sur `{machine}`, dans `{path}` :
+**Indice 3.** Sur `{machine}`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -3662,14 +3695,14 @@ then `chmod +x {path}` and `bash-check {check}`.
 puis `chmod +x {path}` et `bash-check {check}`.
 """,
     """
-**Hint 3.** On `library`, at the end of `{path}` (create the file when it does not exist):
+**Hint 3.** On `library`, in a root shell (`sudo -i`), at the end of `{path}` (create the file when it does not exist):
 
 ```
 {code}```
 
 then `bash-check {check}`.
 """: """
-**Indice 3.** Sur `library`, à la fin de `{path}` (créez le fichier s'il n'existe pas) :
+**Indice 3.** Sur `library`, dans un shell root (`sudo -i`), à la fin de `{path}` (créez le fichier s'il n'existe pas) :
 
 ```
 {code}```
@@ -3677,8 +3710,8 @@ then `bash-check {check}`.
 puis `bash-check {check}`.
 """,
     """
-**Hint 3.** The script with this step and the steps of the questions before it. On `batch`, in
-`{path}`:
+**Hint 3.** The script with this step and the steps of the questions before it. On `batch`, in a
+root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -3686,7 +3719,7 @@ puis `bash-check {check}`.
 then `bash-check export-orders`.
 """: """
 **Indice 3.** Le script avec cette étape et les étapes des questions précédentes. Sur `batch`, dans
-`{path}` :
+un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -3696,8 +3729,21 @@ puis `bash-check export-orders`.
     "Organisation of the lab": "Organisation du TP",
     """
 Read the **Informations** tab first: it is the course of this lab, which follows the lab *Shell scripting
-1* (arguments, tests, loops, expansions). Open a terminal on each machine; you work as **root**. Scripts
-are written in `/usr/local/bin`, start with the line `#!/bin/bash`, are executable (`chmod +x`) and are
+1* (arguments, tests, loops, expansions). Open a terminal on each machine.
+
+**Logging in.** A terminal asks for a login: type `admin`, then the password `admin` (nothing is shown while
+you type it). You work as the ordinary user `admin`, and `sudo` gives you the rights of root when a command
+needs them (the usual sign: `Permission denied`). It asks for the password of `admin`:
+
+- `sudo command` runs one command as root;
+- `sudo -i` opens a **root shell**: the prompt ends with `#` instead of `$`, and `exit` closes it.
+
+Here, root is needed to write in `/usr/local/bin`, `/usr/local/lib` and `/etc/systemd/system`, and to manage
+the services of `timers`: edit these files with `sudo nano FILE`, or with the editor of your choice in a
+root shell; run your scripts, and `bash-check`, as `admin`. The hints say when a root shell is needed.
+Nobody can log in as root here: its password is locked.
+
+Scripts are written in `/usr/local/bin`, start with the line `#!/bin/bash`, are executable (`chmod +x`) and are
 run **by their name**.
 
 | machine | address | work |
@@ -3709,10 +3755,10 @@ run **by their name**.
 The parts are independent: do them in any order.
 
 **Checking your work.** On each machine, `bash-check` runs what you wrote several times, with the files
-of the directory `/root/samples/NAME`, and compares what it prints and its exit statuses with the expected
-text (`/root/expected/NAME.out`); `bash-check NAME` runs one check. The text of a check shows each run
+of the directory `/home/admin/samples/NAME`, and compares what it prints and its exit statuses with the expected
+text (`/home/admin/expected/NAME.out`); `bash-check NAME` runs one check. The text of a check shows each run
 after a line `== COMMAND`, followed by what the run printed and by a line `exit status N`; where the error
-output is checked too, its lines follow `stderr: `. To try a run yourself, `cd /root/samples/NAME` and
+output is checked too, its lines follow `stderr: `. To try a run yourself, `cd /home/admin/samples/NAME` and
 type the command. `bash-check` works in a directory of its own, which holds the same files: what you
 change in the samples does not change its answer.
 
@@ -3736,8 +3782,23 @@ status **{die}**; a second copy of `export-orders` ends with the status **{busy}
 by default and ends a usage error with the status **{usage}**.
 """: """
 Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP, qui fait suite au TP *Scripts shell 1*
-(arguments, tests, boucles, développements). Ouvrez un terminal sur chaque machine ; vous travaillez en
-**root**. Les scripts s'écrivent dans `/usr/local/bin`, commencent par la ligne `#!/bin/bash`, sont
+(arguments, tests, boucles, développements). Ouvrez un terminal sur chaque machine.
+
+**Se connecter.** Un terminal demande un nom d'utilisateur (`login:`) : tapez `admin`, puis le mot de passe
+`admin` (rien ne s'affiche pendant la saisie). Vous travaillez sous le compte ordinaire `admin`, et `sudo`
+vous donne les droits de root quand une commande en a besoin (le signe habituel : `Permission denied`). Il
+demande le mot de passe d'`admin` :
+
+- `sudo commande` lance une commande en root ;
+- `sudo -i` ouvre un **shell root** : l'invite se termine par `#` au lieu de `$`, et `exit` le ferme.
+
+Ici, root est nécessaire pour écrire dans `/usr/local/bin`, `/usr/local/lib` et `/etc/systemd/system`, et
+pour gérer les services de `timers` : modifiez ces fichiers avec `sudo nano FICHIER`, ou avec l'éditeur de
+votre choix dans un shell root ; lancez vos scripts, ainsi que `bash-check`, sous le compte `admin`. Les
+indices disent quand un shell root est nécessaire. Personne ne peut se connecter en root ici : son mot de
+passe est verrouillé.
+
+Les scripts s'écrivent dans `/usr/local/bin`, commencent par la ligne `#!/bin/bash`, sont
 exécutables (`chmod +x`) et sont lancés **par leur nom**.
 
 | machine | adresse | travail |
@@ -3749,11 +3810,11 @@ exécutables (`chmod +x`) et sont lancés **par leur nom**.
 Les parties sont indépendantes : faites-les dans l'ordre que vous voulez.
 
 **Vérifier votre travail.** Sur chaque machine, `bash-check` lance plusieurs fois ce que vous avez écrit,
-avec les fichiers du répertoire `/root/samples/NOM`, et compare ce qui est affiché et les codes de retour
-avec le texte attendu (`/root/expected/NOM.out`) ; `bash-check NOM` lance une seule vérification. Le texte
+avec les fichiers du répertoire `/home/admin/samples/NOM`, et compare ce qui est affiché et les codes de retour
+avec le texte attendu (`/home/admin/expected/NOM.out`) ; `bash-check NOM` lance une seule vérification. Le texte
 d'une vérification montre chaque exécution après une ligne `== COMMANDE`, suivie de ce que l'exécution a
 affiché et d'une ligne `exit status N` ; là où la sortie d'erreur est vérifiée aussi, ses lignes suivent
-`stderr: `. Pour essayer une exécution vous-même, faites `cd /root/samples/NOM` et tapez la commande.
+`stderr: `. Pour essayer une exécution vous-même, faites `cd /home/admin/samples/NOM` et tapez la commande.
 `bash-check` travaille dans un répertoire à lui, qui contient les mêmes fichiers : ce que vous modifiez dans
 les exemples ne change pas sa réponse.
 
@@ -3825,11 +3886,11 @@ Sections @@ref:functions@@ et @@ref:library@@ de l'onglet Informations. Sur `lib
     """
 **Hint 1.** How a function is written, what `local` and `return` do and how a function gives a text back
 are in section @@ref:functions@@; how a script reads a library is in section @@ref:library@@. The texts
-to obtain are in `/root/expected`.
+to obtain are in `/home/admin/expected`.
 """: """
 **Indice 1.** Comment s'écrit une fonction, ce que font `local` et `return` et comment une fonction rend un
 texte : tout cela est dans la section @@ref:functions@@ ; comment un script charge une bibliothèque, dans la
-section @@ref:library@@. Les textes à obtenir sont dans `/root/expected`.
+section @@ref:library@@. Les textes à obtenir sont dans `/home/admin/expected`.
 """,
     """
 **Hint 2.**
@@ -3857,7 +3918,7 @@ section @@ref:library@@. Les textes à obtenir sont dans `/root/expected`.
 **Hint 3.** Try these lines in a terminal of `library`:
 
 ```
-cd /root/samples/join_by
+cd /home/admin/samples/join_by
 bash -c 'f() { v=changed; }; v=kept; f; echo "$v"'
 bash -c 'f() { local v=changed; }; v=kept; f; echo "$v"'
 bash -c 'f() { return 3; }; f; echo "status $?"'
@@ -3873,7 +3934,7 @@ the variable `count`, set between its two commands. Then, after each function, `
 **Indice 3.** Essayez ces lignes dans un terminal de `library` :
 
 ```
-cd /root/samples/join_by
+cd /home/admin/samples/join_by
 bash -c 'f() { v=changed; }; v=kept; f; echo "$v"'
 bash -c 'f() { local v=changed; }; v=kept; f; echo "$v"'
 bash -c 'f() { return 3; }; f; echo "status $?"'
@@ -3965,7 +4026,7 @@ fonction. `>&2` à la fin d'une commande envoie ce qu'elle affiche sur la sortie
   dans une copie du shell : seule la copie se termine, et la ligne suivante montre son code de retour.
 """,
     """
-**Solution.** On `library`, at the end of `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), at the end of `{path}`:
 
 ```
 {code}```
@@ -3973,7 +4034,7 @@ fonction. `>&2` à la fin d'une commande envoie ce qu'elle affiche sur la sortie
 `die` ends the shell that runs it: the script, or the subshell when it is called between parentheses, in
 `$(...)` or in a pipeline.
 """: """
-**Solution.** Sur `library`, à la fin de `{path}` :
+**Solution.** Sur `library`, dans un shell root (`sudo -i`), à la fin de `{path}` :
 
 ```
 {code}```
@@ -4027,14 +4088,14 @@ quel texte, `[!0-9]` un caractère qui n'est pas un chiffre.
 - `[ "$1" -ge 0 ]` n'est pas une réponse : il écrit un message d'erreur pour un mot, et accepte `+3`.
 """,
     """
-**Solution.** On `library`, at the end of `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), at the end of `{path}`:
 
 ```
 {code}```
 
 `[[ $1 =~ ^[0-9]+$ ]]` as the only command of the function is right too.
 """: """
-**Solution.** Sur `library`, à la fin de `{path}` :
+**Solution.** Sur `library`, dans un shell root (`sudo -i`), à la fin de `{path}` :
 
 ```
 {code}```
@@ -4092,7 +4153,7 @@ premier argument une fois qu'il est rangé dans une variable.
 - `local IFS=$1` avec `"$*"` ne joint qu'avec le premier caractère du séparateur : cela échoue sur `', '`.
 """,
     """
-**Solution.** On `library`, at the end of `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), at the end of `{path}`:
 
 ```
 {code}```
@@ -4100,7 +4161,7 @@ premier argument une fois qu'il est rangé dans une variable.
 Without `local`, the runs that end with `variables changed:` name `separator`, `line`, `first` and
 `word`.
 """: """
-**Solution.** Sur `library`, à la fin de `{path}` :
+**Solution.** Sur `library`, dans un shell root (`sudo -i`), à la fin de `{path}` :
 
 ```
 {code}```
@@ -4141,7 +4202,7 @@ With the file above and your library, `disk-report 90 FILE` prints `/var` and wr
 `{tag}: 1 of 3 file systems at 90% or more` on the error output.
 
 **How it is checked.** `bash-check` and the evaluation run the script with `SITE_LIB=lib/site.sh`, a
-**stand-in library** (read `/root/samples/disk-report/lib/site.sh`): its functions only write how they
+**stand-in library** (read `/home/admin/samples/disk-report/lib/site.sh`): its functions only write how they
 were called, each line after a mark (a word such as `spy-cedar`), and its `is_number` knows the numbers
 of the runs and no other. So the expected text shows the calls of your script: `MARK join_by: [, ]
 [/var]`, `MARK log: 1 of 3 ...`, `MARK die: ...`. A script that carries its own copy of the functions,
@@ -4179,7 +4240,7 @@ Avec le fichier ci-dessus et votre bibliothèque, `disk-report 90 FICHIER` affic
 `{tag}: 1 of 3 file systems at 90% or more` sur la sortie d'erreur.
 
 **Comment c'est vérifié.** `bash-check` et l'évaluation lancent le script avec `SITE_LIB=lib/site.sh`, une
-**bibliothèque factice** (lisez `/root/samples/disk-report/lib/site.sh`) : ses fonctions écrivent seulement
+**bibliothèque factice** (lisez `/home/admin/samples/disk-report/lib/site.sh`) : ses fonctions écrivent seulement
 comment elles ont été appelées, chaque ligne après une marque (un mot comme `spy-cedar`), et son `is_number`
 connaît les nombres des exécutions et aucun autre. Le texte attendu montre donc les appels de votre script :
 `MARQUE join_by: [, ] [/var]`, `MARQUE log: 1 of 3 ...`, `MARQUE die: ...`. Un script qui embarque sa propre copie
@@ -4199,8 +4260,8 @@ boucle `while read` et les tableaux sont dans le cours du premier TP.
 - Read the file with `while read -r mount use; do ... done < "$file"`, compare with `-ge`, and count the
   lines in a variable.
 - Collect the mount points in an array: `full=()` before the loop, `full+=("$mount")` in it.
-- To try a run by hand: `cd /root/samples/disk-report`, then copy a command from a line `== ...` of
-  `/root/expected/disk-report.out`. Without `SITE_LIB=lib/site.sh` in front, the script reads your own
+- To try a run by hand: `cd /home/admin/samples/disk-report`, then copy a command from a line `== ...` of
+  `/home/admin/expected/disk-report.out`. Without `SITE_LIB=lib/site.sh` in front, the script reads your own
   library.
 
 After the loop, the array is given to `join_by`, one argument per mount point, and its number of elements
@@ -4219,8 +4280,8 @@ echo "${#full[@]} file systems"
   lignes dans une variable.
 - Rassemblez les points de montage dans un tableau : `full=()` avant la boucle, `full+=("$mount")` dans la
   boucle.
-- Pour essayer une exécution à la main : `cd /root/samples/disk-report`, puis copiez une commande d'une ligne
-  `== ...` de `/root/expected/disk-report.out`. Sans `SITE_LIB=lib/site.sh` devant, le script charge votre
+- Pour essayer une exécution à la main : `cd /home/admin/samples/disk-report`, puis copiez une commande d'une ligne
+  `== ...` de `/home/admin/expected/disk-report.out`. Sans `SITE_LIB=lib/site.sh` devant, le script charge votre
   propre bibliothèque.
 
 Après la boucle, le tableau est donné à `join_by`, un argument par point de montage, et son nombre d'éléments
@@ -4232,7 +4293,7 @@ echo "${#full[@]} file systems"
 ```
 """,
     """
-**Solution.** On `library`, in `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -4240,7 +4301,7 @@ echo "${#full[@]} file systems"
 The stand-in `join_by` writes each argument between square brackets: mount points joined by hand, or
 the array expanded with `[*]` in place of `[@]`, show as one argument.
 """: """
-**Solution.** Sur `library`, dans `{path}` :
+**Solution.** Sur `library`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -4322,14 +4383,14 @@ propres `$1` et `$2`, et rend un nombre en l'affichant.
   `/usr/local/bin/sh`.
 """,
     """
-**Solution.** On `library`, in `{path}`:
+**Solution.** On `library`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
 
 Only what the script prints is graded: a script that counts without a function gets the points too.
 """: """
-**Solution.** Sur `library`, dans `{path}` :
+**Solution.** Sur `library`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -4357,7 +4418,7 @@ each has its own points and none needs another. Keep the steps of the script and
 same commands called the same way (`fetch-orders`, then `check-orders FILE` on the sorted orders), the
 same line `export done: N orders`, the same content of `orders.txt`.
 
-**How it is checked.** `/root/samples/export-orders/scenario NAME` runs your script in one situation and
+**How it is checked.** `/home/admin/samples/export-orders/scenario NAME` runs your script in one situation and
 prints what it saw, one fact per line. It works in its own directory: `export/` is `EXPORT_DIR` (it
 starts with the export of the day before), `tmp/` is `TMPDIR`, and `bin/` holds stand-ins of
 `fetch-orders` and `check-orders`, which fail or wait when the scenario asks (read `scenario` and the two
@@ -4375,7 +4436,7 @@ stand-ins: they are short).
 | `kill-9` | the script is killed with `kill -9` while `check-orders` runs, then run again |
 
 `bash-check export-orders` runs the eight scenarios and compares their facts with those of a hardened
-script (`/root/expected/export-orders.out`). A property below counts only where the normal run (`ok`:
+script (`/home/admin/expected/export-orders.out`). A property below counts only where the normal run (`ok`:
 status 0, the line `export done`, the right `orders.txt`) is still right.
 """: """
 Sections @@ref:strict@@ à @@ref:lock@@ de l'onglet Informations. Sur `batch`, le script
@@ -4396,7 +4457,7 @@ Il fonctionne **tant que rien ne se passe mal**. Les quatre questions ci-dessous
 ce qu'il affiche : les mêmes commandes appelées de la même façon (`fetch-orders`, puis `check-orders FICHIER`
 sur les commandes clients triées), la même ligne `export done: N orders`, le même contenu de `orders.txt`.
 
-**Comment c'est vérifié.** `/root/samples/export-orders/scenario NOM` lance votre script dans une situation
+**Comment c'est vérifié.** `/home/admin/samples/export-orders/scenario NOM` lance votre script dans une situation
 et affiche ce qu'il a constaté, un fait par ligne. Il travaille dans son propre répertoire : `export/` est
 `EXPORT_DIR` (il contient au départ l'export de la veille), `tmp/` est `TMPDIR`, et `bin/` contient des
 versions factices de `fetch-orders` et de `check-orders`, qui échouent ou attendent quand le scénario le
@@ -4414,7 +4475,7 @@ demande (lisez `scenario` et les deux commandes factices : ils sont courts).
 | `kill-9` | le script est tué avec `kill -9` pendant que `check-orders` s'exécute, puis relancé |
 
 `bash-check export-orders` lance les huit scénarios et compare leurs faits avec ceux d'un script durci
-(`/root/expected/export-orders.out`). Une propriété ci-dessous ne compte que là où l'exécution normale (`ok` :
+(`/home/admin/expected/export-orders.out`). Une propriété ci-dessous ne compte que là où l'exécution normale (`ok` :
 code de retour 0, la ligne `export done`, le bon `orders.txt`) est encore juste.
 """,
     """
@@ -4429,8 +4490,8 @@ déplacement) et @@ref:lock@@ (une seule copie à la fois).
     """
 **Hint 2.**
 
-- Keep a copy of the script as it was given: `cp /usr/local/bin/export-orders /root/export-orders.orig`.
-- Run one scenario by hand: `cd /root/samples/export-orders`, then `./scenario fetch-fails`. What your
+- Keep a copy of the script as it was given: `cp /usr/local/bin/export-orders ~/export-orders.orig`.
+- Run one scenario by hand: `cd /home/admin/samples/export-orders`, then `./scenario fetch-fails`. What your
   script printed in its last run is in `state/out` and `state/err`, what it left in `export/` and `tmp/`.
 - In the answer of `bash-check export-orders`, a line that starts with `-` is the fact expected, the
   line with `+` under it is yours.
@@ -4439,8 +4500,8 @@ déplacement) et @@ref:lock@@ (une seule copie à la fois).
 **Indice 2.**
 
 - Gardez une copie du script tel qu'il a été fourni :
-  `cp /usr/local/bin/export-orders /root/export-orders.orig`.
-- Lancez un scénario à la main : `cd /root/samples/export-orders`, puis `./scenario fetch-fails`. Ce que
+  `cp /usr/local/bin/export-orders ~/export-orders.orig`.
+- Lancez un scénario à la main : `cd /home/admin/samples/export-orders`, puis `./scenario fetch-fails`. Ce que
   votre script a affiché à sa dernière exécution est dans `state/out` et `state/err`, ce qu'il a laissé dans
   `export/` et `tmp/`.
 - Dans la réponse de `bash-check export-orders`, une ligne qui commence par `-` est le fait attendu, la ligne
@@ -4451,7 +4512,7 @@ déplacement) et @@ref:lock@@ (une seule copie à la fois).
 **Hint 3.** Try these lines in a terminal of `batch`, before you change the script:
 
 ```
-cd /root/samples/export-orders
+cd /home/admin/samples/export-orders
 ./scenario ok
 ./scenario fetch-fails
 cat state/err
@@ -4468,7 +4529,7 @@ number.
 **Indice 3.** Essayez ces lignes dans un terminal de `batch`, avant de modifier le script :
 
 ```
-cd /root/samples/export-orders
+cd /home/admin/samples/export-orders
 ./scenario ok
 ./scenario fetch-fails
 cat state/err
@@ -4575,7 +4636,7 @@ commandes qui échouent alors que tout va bien.
   `{ grep -v '^#' || true; }`.
 """,
     """
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -4583,7 +4644,7 @@ commandes qui échouent alors que tout va bien.
 `set -e` without `pipefail` misses `fetch-fails`; `pipefail` without the `|| true` of `grep` fails
 `empty`; without `set -u` the scenario `unset` exports a file whose first line has no date.
 """: """
-**Solution.** Sur `batch`, dans `{path}` :
+**Solution.** Sur `batch`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -4647,7 +4708,7 @@ termine un script.
 - `./scenario killed`, puis `ls tmp export` montre ce qu'une exécution a laissé.
 """,
     """
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -4656,7 +4717,7 @@ The two elements need neither `set -e` nor the other steps: the trap alone remov
 every end, and bash runs it at once when the TERM arrives. A work file from `mktemp` removed by the last
 line of the script, without a trap, gets neither: the TERM leaves the file.
 """: """
-**Solution.** Sur `batch`, dans `{path}` :
+**Solution.** Sur `batch`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -4718,7 +4779,7 @@ que `mktemp` lui donne.
   de `EXIT`, ajoutez `"$new"` à son `rm -f`.
 """,
     """
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -4727,7 +4788,7 @@ A new file made in `/tmp` and moved to `$EXPORT_DIR` passes here (one file syste
 is a copy between two file systems on a real server; a new file without `chmod` leaves `orders.txt` in
 mode 600.
 """: """
-**Solution.** Sur `batch`, dans `{path}` :
+**Solution.** Sur `batch`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -4789,7 +4850,7 @@ script crée et supprime n'est pas un verrou.
   exécutions suivantes renoncent.
 """,
     """
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -4798,7 +4859,7 @@ script crée et supprime n'est pas un verrou.
 after 15 seconds. The commands the script starts inherit the descriptor 9: after a `kill -9`, the lock
 lasts until the `check-orders` it was running has ended, which the scenario waits for.
 """: """
-**Solution.** Sur `batch`, dans `{path}` :
+**Solution.** Sur `batch`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -4858,7 +4919,7 @@ préfixes `<N>` du journal, l'unité d'un service et l'unité d'un timer.
 - Un fichier d'unité n'accepte pas de commentaire à la fin d'une ligne.
 """,
     """
-**Hint 3.** Try these lines in a terminal of `timers`:
+**Hint 3.** Try these lines in a terminal of `timers`, in a root shell (`sudo -i`):
 
 ```
 echo "a plain line" | systemd-cat -t demo
@@ -4872,7 +4933,7 @@ journalctl -t demo -n 1 -o verbose --no-pager | grep -E 'PRIORITY|SYSLOG_IDENTIF
 `journalctl` shows the two lines, without the prefix; the second one shows the warning alone; the last
 one shows the fields of an entry.
 """: """
-**Indice 3.** Essayez ces lignes dans un terminal de `timers` :
+**Indice 3.** Essayez ces lignes dans un terminal de `timers`, dans un shell root (`sudo -i`) :
 
 ```
 echo "a plain line" | systemd-cat -t demo
@@ -4986,7 +5047,7 @@ et de même pour la limite. Ensuite :
 - À la main : `QUEUE_DIR=/srv/queue queue-watch; echo "status $?"`, puis `bash-check queue-watch`.
 """,
     """
-**Solution.** On `timers`, in `{path}`:
+**Solution.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -4994,7 +5055,7 @@ et de même pour la limite. Ensuite :
 `ls "$dir"/*.job | wc -l` writes an error when the queue is empty; a limit compared with `-gt` misses
 the run where the count equals the limit.
 """: """
-**Solution.** Sur `timers`, dans `{path}` :
+**Solution.** Sur `timers`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
@@ -5011,8 +5072,8 @@ Write `/etc/systemd/system/{service}`: a service that runs `/usr/local/bin/queue
 - the settings of the machine: `EnvironmentFile={env}`;
 - the identifier **{id}** for its lines in the journal (`SyslogIdentifier=`).
 
-Then `systemctl daemon-reload`, and run it: `systemctl start {service}`. The journal now holds its line,
-with its priority and without the prefix: `journalctl -t {id} -n 1` shows `N jobs waiting in {queue}`,
+Then, in a root shell, `systemctl daemon-reload`, and run it: `systemctl start {service}`. The journal now
+holds its line, with its priority and without the prefix: `journalctl -t {id} -n 1` shows `N jobs waiting in {queue}`,
 and `journalctl -t {id} -p warning` shows nothing as long as fewer than {slimit} jobs wait.
 
 **The evaluation** reads the service as systemd sees it ({service_points} points), then starts it twice
@@ -5027,8 +5088,8 @@ termine (`Type=oneshot`), avec
 - les réglages de la machine : `EnvironmentFile={env}` ;
 - l'identifiant **{id}** pour ses lignes dans le journal (`SyslogIdentifier=`).
 
-Puis `systemctl daemon-reload`, et exécutez-le : `systemctl start {service}`. Le journal contient maintenant
-sa ligne, avec sa priorité et sans le préfixe : `journalctl -t {id} -n 1` montre
+Puis, dans un shell root, `systemctl daemon-reload`, et exécutez-le : `systemctl start {service}`. Le journal
+contient maintenant sa ligne, avec sa priorité et sans le préfixe : `journalctl -t {id} -n 1` montre
 `N jobs waiting in {queue}`, et `journalctl -t {id} -p warning` ne montre rien tant que moins de {slimit}
 tâches attendent.
 
@@ -5054,7 +5115,7 @@ fichier d'environnement et son identifiant.
   the timer will start the service.
 - `systemctl status {service}` after a start: `status=0/SUCCESS`, and the line of the script.
 - The fields of the last line: `journalctl -t {id} -n 1 -o verbose`.
-- To see a warning, add jobs: `for i in 1 2 3 4 5 6 7 8; do touch {queue}/test-$i.job; done`, start the
+- To see a warning, add jobs, in a root shell: `for i in 1 2 3 4 5 6 7 8; do touch {queue}/test-$i.job; done`, start the
   service, read `journalctl -t {id} -p warning -n 1`, then `rm {queue}/test-*.job`.
 """: """
 **Indice 2.**
@@ -5064,17 +5125,17 @@ fichier d'environnement et son identifiant.
   c'est le timer qui démarrera le service.
 - `systemctl status {service}` après un démarrage : `status=0/SUCCESS`, et la ligne du script.
 - Les champs de la dernière ligne : `journalctl -t {id} -n 1 -o verbose`.
-- Pour voir un avertissement, ajoutez des tâches :
+- Pour voir un avertissement, ajoutez des tâches, dans un shell root :
   `for i in 1 2 3 4 5 6 7 8; do touch {queue}/test-$i.job; done`, démarrez le service, lisez
   `journalctl -t {id} -p warning -n 1`, puis `rm {queue}/test-*.job`.
 """,
     """
-**Hint 3.** On `timers`, in `{path}`:
+**Hint 3.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {unit}```
 
-On `timers`, run:
+On `timers`, in a root shell (`sudo -i`), run:
 
 ```
 systemctl daemon-reload
@@ -5082,12 +5143,12 @@ systemctl start {service}
 journalctl -t {id} -n 1 --no-pager
 ```
 """: """
-**Indice 3.** Sur `timers`, dans `{path}` :
+**Indice 3.** Sur `timers`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {unit}```
 
-Sur `timers`, exécutez :
+Sur `timers`, dans un shell root (`sudo -i`), exécutez :
 
 ```
 systemctl daemon-reload
@@ -5096,12 +5157,12 @@ journalctl -t {id} -n 1 --no-pager
 ```
 """,
     """
-**Solution.** On `timers`, in `{path}`:
+**Solution.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {unit}```
 
-On `timers`, run:
+On `timers`, in a root shell (`sudo -i`), run:
 
 ```
 systemctl daemon-reload
@@ -5111,12 +5172,12 @@ systemctl start {service}
 Without `EnvironmentFile=` the script looks at `{default}`, which does not exist: the service fails with
 a line of priority 3. Without `SyslogIdentifier=` the lines are filed under `queue-watch`.
 """: """
-**Solution.** Sur `timers`, dans `{path}` :
+**Solution.** Sur `timers`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {unit}```
 
-Sur `timers`, exécutez :
+Sur `timers`, dans un shell root (`sudo -i`), exécutez :
 
 ```
 systemctl daemon-reload
@@ -5167,12 +5228,12 @@ suivent un nouveau fichier d'unité.
   ce que systemd a lu.
 """,
     """
-**Hint 3.** On `timers`, in `{path}`:
+**Hint 3.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {unit}```
 
-On `timers`, run:
+On `timers`, in a root shell (`sudo -i`), run:
 
 ```
 systemctl daemon-reload
@@ -5180,12 +5241,12 @@ systemctl enable --now {timer}
 systemctl list-timers {timer} --no-pager
 ```
 """: """
-**Indice 3.** Sur `timers`, dans `{path}` :
+**Indice 3.** Sur `timers`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {unit}```
 
-Sur `timers`, exécutez :
+Sur `timers`, dans un shell root (`sudo -i`), exécutez :
 
 ```
 systemctl daemon-reload
@@ -5194,12 +5255,12 @@ systemctl list-timers {timer} --no-pager
 ```
 """,
     """
-**Solution.** On `timers`, in `{path}`:
+**Solution.** On `timers`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {unit}```
 
-On `timers`, run:
+On `timers`, in a root shell (`sudo -i`), run:
 
 ```
 systemctl daemon-reload
@@ -5210,12 +5271,12 @@ The evaluation accepts `OnBootSec=` or `OnStartupSec=` for the first run, whatev
 `OnUnitInactiveSec=` for the period. A timer with the period alone never starts a service that has not
 run yet: it does not pass.
 """: """
-**Solution.** Sur `timers`, dans `{path}` :
+**Solution.** Sur `timers`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {unit}```
 
-Sur `timers`, exécutez :
+Sur `timers`, dans un shell root (`sudo -i`), exécutez :
 
 ```
 systemctl daemon-reload
@@ -5282,10 +5343,10 @@ Deux vérifications : `bash-check mkreport mkreport-errors`.
 """,
     """
 **Hint 1.** Section @@ref:getopts@@: the list of the letters, the `:` in front of it, `$OPTARG` and
-`$OPTIND`. The texts to obtain are in `/root/expected`.
+`$OPTIND`. The texts to obtain are in `/home/admin/expected`.
 """: """
 **Indice 1.** Section @@ref:getopts@@ : la liste des lettres, le `:` placé devant elle, `$OPTARG` et
-`$OPTIND`. Les textes à obtenir sont dans `/root/expected`.
+`$OPTIND`. Les textes à obtenir sont dans `/home/admin/expected`.
 """,
     """
 **Hint 2.**
@@ -5307,7 +5368,7 @@ Deux vérifications : `bash-check mkreport mkreport-errors`.
 - La ligne de `-v` vient après le rapport et va sur la sortie d'erreur.
 """,
     """
-**Solution.** On `batch`, in `{path}`:
+**Solution.** On `batch`, in a root shell (`sudo -i`), in `{path}`:
 
 ```
 {program}```
@@ -5317,7 +5378,7 @@ The hidden runs: no option, `-n`, `-v -n`, `-o` followed by the file shown, a na
 letter, no argument, options without a name, `-n` and `-o` without their value, `-v` alone ({errors}
 points). A script that reads its options by hand usually fails the glued forms and `--`.
 """: """
-**Solution.** Sur `batch`, dans `{path}` :
+**Solution.** Sur `batch`, dans un shell root (`sudo -i`), dans `{path}` :
 
 ```
 {program}```
