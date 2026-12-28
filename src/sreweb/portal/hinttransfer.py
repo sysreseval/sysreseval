@@ -76,7 +76,7 @@ class HintTransfer:
         self.given = 0                          # the levels the projects were given since the start
         self._reports: dict = {}                # host -> its last report (a list of ProjectHints)
         self._report_serial: dict = {}          # host -> the serial of that report
-        self._status_serial: dict = {}          # host -> the serial its status told when the report was asked
+        self._asked_status: dict = {}           # host -> its status (the object) when that report was asked
         self._delivered: dict = {}              # (host, rln) -> the revision the project was last given
         self._retry_at: dict = {}               # (host, rln) -> not before (monotonic)
         self._in_flight: dict = {}              # (host, rln) -> the task that gives
@@ -120,11 +120,13 @@ class HintTransfer:
         return status is not None and status.reachable and status.hints_serial is not None
 
     def _to_ask(self, name: str) -> bool:
-        """Poked, or its status tells a serial that is neither the one of the report read last
-        nor the one the status told when that report was asked (a report is newer than the
-        status of before it)."""
-        told = self.pool.status[name].hints_serial
-        return name in self._poked or told not in (self._report_serial.get(name), self._status_serial.get(name))
+        """Poked, or a status polled since the last report tells another serial than that report.
+        The status held when the report was asked is older than it and says nothing of it: it is
+        known by the object (the pool puts a new one at each poll), not by its serial, which is
+        told again once a project started since is closed."""
+        status = self.pool.status[name]
+        return name in self._poked or (status is not self._asked_status.get(name)
+                                       and status.hints_serial != self._report_serial.get(name))
 
     async def tick(self):
         if not self.enabled:
@@ -152,7 +154,7 @@ class HintTransfer:
             self._saved_at = self.monotonic()
 
     def _forget_host(self, name: str):
-        for known in (self._reports, self._report_serial, self._status_serial, self._warned):
+        for known in (self._reports, self._report_serial, self._asked_status, self._warned):
             known.pop(name, None)
 
     async def _ask(self, name: str):
@@ -161,7 +163,7 @@ class HintTransfer:
         host = self.pool.hosts.get(name)
         if host is None:
             return
-        told = self.pool.status[name].hints_serial
+        status = self.pool.status[name]
         try:
             async with self.pool.session.get(f"{host.url}/v1/hints", headers=self.pool.headers(host),
                                              timeout=aiohttp.ClientTimeout(total=REPORT_TIMEOUT)) as resp:
@@ -174,7 +176,7 @@ class HintTransfer:
             return self._warn(name, "GET /v1/hints: not a report")
         self._warned.pop(name, None)
         self._report_serial[name], self._reports[name] = found
-        self._status_serial[name] = told
+        self._asked_status[name] = status
 
     def _warn(self, key, message: str):
         """One warning per host or project and message."""

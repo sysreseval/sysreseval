@@ -640,10 +640,11 @@ class Rig:
             await host.server.close()
 
     def told(self):
-        """The status of every host polled now."""
+        """The status of every host polled now: a new object each time, as the pool does."""
         for name, host in self.hosts.items():
             if name in self.pool.status:
-                self.pool.status[name].hints_serial = None if name in self.older else host.serial()
+                serial = None if name in self.older else host.serial()
+                self.pool.status[name] = SimpleNamespace(**{**vars(self.pool.status[name]), 'hints_serial': serial})
 
     async def round(self, poll=True):
         """One round (after a poll of the statuses unless told otherwise), its calls awaited."""
@@ -808,6 +809,29 @@ class TestTheRounds:
                 assert h1.reports == 2
                 await rig.rounds(2)                 # ... and then the one of the report
                 assert h1.reports == 2
+        run(go())
+
+    def test_a_project_started_and_closed_between_two_statuses_is_no_longer_seen(self):
+        """The host then tells the serial it told before the project: its report is read again
+        all the same, and the hints of the project are not seen running for ever."""
+        async def go():
+            async with Rig('h1', 'h2') as rig:
+                h1, h2 = rig.hosts['h1'], rig.hosts['h2']
+                await rig.round()
+                before = h1.serial()
+                h1.projects[A] = {'q': 1}           # started, and a hint taken on its page: the routes poke
+                rig.transfer.poke('h1')
+                await rig.round(poll=False)
+                assert h1.reports == 2 and rig.transfer.store.counts() == (1, 1)
+                del h1.projects[A]                  # closed before the next status of the host
+                assert h1.serial() == before
+                rig.now = 2000.0
+                await rig.rounds(3)
+                assert h1.reports == 3              # once: the report then tells what the status does
+                rig.now = 9000.0
+                h2.projects[B] = {'q': 0}           # a copy started later: seen last while the first one ran
+                await rig.rounds()
+                assert h2.given == [(B, [hint('q', 1, 1000.0, 1000.0)])]
         run(go())
 
     def test_an_older_agent_is_left_alone(self):

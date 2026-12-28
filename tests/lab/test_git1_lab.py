@@ -80,15 +80,17 @@ class TestData:
             assert all(a.tree != b.tree for a, b in zip(i.commits, i.commits[1:]))
 
     def test_every_bug_changes_the_total(self, lab, tmp_path):
-        d = lab.Data.generate()
-        totals = set()
-        for bug in (None, *range(len(lab.BUGS))):
-            program = lab.stock_program('x', ['names'], bug=bug)
-            (tmp_path / 'stock.csv').write_text(lab.inventory(d).commits[0].files['stock.csv'])
+        """A project holds one of the bugs: each gives a wrong total, two of them the same one when
+        the first and the last article are as many."""
+        def total(bug):
             scope = {'__name__': 'stock', 'open': lambda name: open(tmp_path / name)}
-            exec(compile(program, 'stock.py', 'exec'), scope)
-            totals.add(scope['total']())
-        assert len(totals) == 1 + len(lab.BUGS) and lab.inventory(d).total in totals
+            exec(compile(lab.stock_program('x', ['names'], bug=bug), 'stock.py', 'exec'), scope)
+            return scope['total']()
+        for _ in range(60):
+            i = lab.inventory(lab.Data.generate())
+            (tmp_path / 'stock.csv').write_text(i.commits[0].files['stock.csv'])
+            assert total(None) == i.total
+            assert i.total not in [total(bug) for bug in range(len(lab.BUGS))]
 
 
 # ---------------------------------------------------------------------------
