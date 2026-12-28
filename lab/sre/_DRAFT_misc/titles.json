@@ -292,7 +292,8 @@
       "fr"
     ],
     "lvm.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "mail1.py": [
       "fr",
@@ -575,7 +576,8 @@
     "fr": "Archives et sauvegardes : tar, compression et rsync"
   },
   "lvm.py": {
-    "en": "Logical volumes with LVM: resizing, snapshots, thin pools, RAID and repairs"
+    "en": "Logical volumes with LVM: resizing, snapshots, thin pools, RAID and repairs",
+    "fr": "Volumes logiques avec LVM : redimensionnement, instantanés, volumes fins, RAID et réparations"
   },
   "@subtitle lan": {
     "en": "Ethernet and local networks",

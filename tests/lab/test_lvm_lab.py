@@ -334,18 +334,42 @@ class TestGrade:
             hashes[fault] = question.question_hash
         assert len(set(hashes.values())) == 4
 
-    def test_what_a_student_reads(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('language', ['en', 'fr'])
+    def test_what_a_student_reads(self, lab, data, tmp_pub_dir, language):
         """The solutions and the one typed answer are for the instructor, a hint is shown once it is taken, and no placeholder is
         left in a text."""
         grade = _simulate(lab, data, _nothing, answers=None)
         for q in grade.get_questions_ordered():
-            text = q.description.resolve('en')
+            text = q.description.resolve(language)
             assert not re.search(r'\{[a-z_]\w*\}', text), q.question_hash
             for taken in range(4):
                 shown = keep_fragments(text, instructor=False, hints=taken)
                 assert 'Solution.' not in shown and data.code_word not in shown
                 if 'Solution.' in text:
                     assert hint_levels(shown) == list(range(1, taken + 1)), q.question_hash
+
+    def test_the_languages(self, lab):
+        assert set(lab._TRANSLATIONS) == {'fr'}
+        assert lab.title.resolve('fr').startswith('Volumes logiques avec LVM : ')
+
+    @pytest.mark.parametrize('language, paragraphs, again', [
+        ('en', ['Going back', 'When a disk dies', 'Activation at boot', 'Encryption', 'A cache'], 'Start part {} again'),
+        ('fr', ['Revenir en arrière', 'Quand un disque meurt', "L'activation au démarrage", 'Le chiffrement', 'Un cache'],
+         'Recommencer la partie {}')])
+    def test_what_the_questions_quote_has_the_same_name_where_it_is(self, lab, data, tmp_pub_dir, language, paragraphs, again):
+        """The paragraphs of the course and the states that the questions name."""
+        def words(text):
+            return ' '.join(text.resolve(language).split())
+
+        grade = _simulate(lab, data, _nothing, answers=None)
+        questions = ' '.join(words(q.description) for q in grade.get_questions_ordered())
+        course = words(lab.NetScheme(data=data, running_lab_name=_running_name()).informations)
+        for name in paragraphs:
+            assert f'*{name}*' in questions and f'**{name}' in course, name
+        assert f"*{again.format('N')}*" in questions
+        for n in range(1, 8):
+            state = getattr(lab.NetScheme, f'restart_part{n}')
+            assert words(state._sre_state_description).startswith(again.format(n))
 
 
 class TestReplay:
