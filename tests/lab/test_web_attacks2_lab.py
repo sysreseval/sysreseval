@@ -236,6 +236,20 @@ class TestDraws:
             # the networks are disjoint and private
             assert not d.nets.lan.overlaps(d.nets.back)
 
+    def test_the_two_sites_never_share_a_secret(self, lab, monkeypatch):
+        """A door code is one of 9000 values and a loyalty number one of 900000: drawn once for
+        prod and once for dev, the two were the same in one project of 9000, where the answer of
+        part 1 could be read on the site to repair.  The draw of dev is made again until every
+        value differs."""
+        real = lab._make_secrets
+        prod = real()
+        draws = [prod, {**real(), 'door_code': prod['door_code']},
+                 {**real(), 'loyalty_number': prod['loyalty_number']}]
+        monkeypatch.setattr(lab, '_make_secrets', lambda: draws.pop(0) if draws else real())
+        d = lab.Data.generate()
+        assert d.prod == prod and draws == []                   # both draws of dev were refused
+        assert all(d.prod[k] != d.dev[k] for k in d.prod)
+
 
 # ---------------------------------------------------------------------------
 # the files of initial

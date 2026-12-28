@@ -292,8 +292,8 @@ class TestStudentFlow:
                 # the log: the automatic start carries the exam, the dismiss is logged
                 lines = access_lines(tmp_path)
                 starts = [l for l in lines if l['event'] == 'start' and l.get('login') == 'alice']
-                assert [(l.get('lab'), l.get('exam'), l['status']) for l in starts] == [(SSH, None, '200'),
-                                                                                       (DHCP, str(xid), '200')]
+                assert (starts[0].get('lab'), starts[0].get('exam'), starts[0]['status']) == (SSH, None, '200')
+                assert {l.get('lab') for l in starts[1:]} == {DHCP} and exam_starts(starts[1:], xid) == ['200']
                 assert [l['status'] for l in lines if l['event'] == 'exam_dismiss'] == ['200']
         run(go())
 
@@ -328,8 +328,11 @@ class TestStudentFlow:
                 assert not (h.pub / 'projects' / rln / '.private' / 'flavor.json').exists()
                 assert js_errors(page) == [], page.errors
                 starts = [l for l in access_lines(tmp_path) if l['event'] == 'start']
-                assert [(l.get('exam'), l.get('result'), l.get('flavor_ignored')) for l in starts] == [
-                    (None, 'flavor_form', None), (str(exam['id']), 'created', None)]
+                assert (starts[0].get('exam'), starts[0].get('result'), starts[0].get('flavor_ignored')) == (
+                    None, 'flavor_form', None)
+                # the start of the exam, made once and first (what may follow it: exam_starts)
+                assert exam_starts(starts[1:], exam['id']) == ['200']
+                assert (starts[1].get('result'), starts[1].get('flavor_ignored')) == ('created', None)
         run(go())
 
 
@@ -541,9 +544,11 @@ async def _lingering(h, rln) -> bool:
 def exam_starts(lines, exam_id) -> list:
     """The statuses of the start lines of the connection log, all of the exam *exam_id*, up to
     the start that was made.  A page may ask once more for the lab it has just started, when
-    the exam tells it something before its list of projects is read again: that request comes
-    after the start has ended and is refused (409), so the lines after the start are refusals,
-    which this checks and leaves out."""
+    the exam tells it something before its list of projects is read again, or when a list it
+    had asked for before the start ended comes back after it (the page reads its list every
+    five seconds): that request comes after the start has ended and is refused (409), so the
+    lines after the start are refusals, which this checks and leaves out.  A test compares the
+    start lines of an exam through this, never as a whole list."""
     assert {line.get('exam') for line in lines} == {str(exam_id)}, lines
     statuses = [line['status'] for line in lines]
     assert statuses.count('200') == 1, statuses
@@ -616,9 +621,10 @@ class TestSelfEvaluations:
                 status, answer = await api(h, 'POST', f'/api/projects/a01/{rln}/eval', ALICE)
                 assert status == 200 and answer['result'] == {'grades': None} and answer['exam_self_evals']['left'] == 0
                 assert runs == 2 and self_evaluations(tmp_path) == 2
-                # the page loaded again
-                await page.evaluate('window.location.reload()')
-                await page.wait_for(TABBAR_SHOWN, what="the page loaded again")
+                # the page loaded again.  The tab bar of the page of before is shown until the new
+                # document comes: the mark is on the old one alone, so the wait is for the new one
+                await page.evaluate("(() => { window.__old_page = true; window.location.reload(); return true; })()")
+                await page.wait_for(f"!window.__old_page && {TABBAR_SHOWN}", what="the page loaded again")
                 await page.click(EVALUATION_TAB)
                 await page.wait_for(f"{EVAL_BAR} === 'No evaluation left in this exam'", what="none left")
                 assert js_errors(page) == [] and js_errors(second) == [], (page.errors, second.errors)

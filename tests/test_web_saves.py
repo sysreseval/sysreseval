@@ -719,9 +719,15 @@ class TestHostsAndLabs:
                 code, result = await restore(h, PROF, kept, host='a01', instructor_mode=True)
                 assert code == 200 and result['status'] == 'created'
                 assert sre_calls(tmp_path, 'restore')[-1] == ['restore', '--instructor-mode', '--', '-']
-                h.portal.pool.status['a01'].saves = False
+                # the host loses the saves for real.  A flag set by hand on its status is taken back
+                # by the next poll of the pool (one every 0.1 s here), which makes a new status
+                (tmp_path / 'saves' / store.MARKER).unlink()
+                await h.agent.saves.refresh()
+                await h.portal.pool.refresh()
+                assert h.portal.pool.status['a01'].saves is False
                 code, answer = await restore(h, PROF, kept, host='a01')
-                assert code == 503 and 'saved projects' in answer['error']
+                assert code == 503 and answer['error'] == 'the host a01 has no access to the saved projects'
+                assert len(sre_calls(tmp_path, 'restore')) == 1          # the host was asked nothing
         run(go())
 
     def test_a_lab_that_is_gone(self, tmp_path):

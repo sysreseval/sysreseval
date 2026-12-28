@@ -136,6 +136,10 @@ class Data(Data0):
         d.victim_order = d.student_order + secrets_mod.randbelow(30) + 5
         d.prod = _make_secrets()
         d.dev = _make_secrets()
+        # a door code is one of 9000 values: drawn once for each site, the two were the same in one
+        # project of 9000, and a value typed for prod could then be read on dev without the attack
+        while any(d.dev[k] == d.prod[k] for k in d.prod):
+            d.dev = _make_secrets()
         # the bonus access log: the attacker walks the order numbers; two customers read their own
         attacker_ip = f"203.0.113.{secrets_mod.randbelow(200) + 20}"
         normal_ips = [f"198.51.100.{secrets_mod.randbelow(90) + 10}" for _ in range(2)]
