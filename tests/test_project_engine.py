@@ -325,6 +325,52 @@ class TestSeveralProjectsEvaluatedInOneProcess:
         action_eval_all()
         assert order[0] == with_kathara and set(order[1:]) == {with_podman, other_podman}
 
+    def test_eval_all_goes_on_after_an_evaluation_that_failed(self, engines, mock_sre_args, monkeypatch, capsys):
+        """An evaluation that ends the command (`error_quit`) and one that raises: each is told,
+        the other projects of its group and those of the next group are evaluated, and the
+        command ends with status 1.  Before: the first one ended `eval-all` with the projects of
+        the other engine not evaluated, and the second one was not told."""
+        with_podman, with_kathara, other_kathara, other_podman = (
+            _start(), _start(engine=KATHARA), _start(engine=KATHARA), _start())
+        evaluated = []
+
+        def evaluation(running_lab_name, multiples_evals=False, print_result=False):
+            if running_lab_name == with_kathara:
+                raise SystemExit(3)
+            if running_lab_name == with_podman:
+                raise RuntimeError("no machine answers")
+            evaluated.append(running_lab_name)
+
+        from SRE.command import eval_all
+        monkeypatch.setattr(eval_all, 'do_eval', evaluation)
+        mock_sre_args.display_grades = False
+        capsys.readouterr()
+        with pytest.raises(SystemExit) as ended:
+            action_eval_all()
+        assert ended.value.code == 1
+        assert sorted(evaluated) == sorted([other_kathara, other_podman])
+        assert capsys.readouterr().err.splitlines() == [
+            f"{with_kathara}: evaluation failed: ended with status 3",
+            f"{with_podman}: evaluation failed: RuntimeError: no machine answers"]
+
+    @pytest.mark.parametrize('status', [0, None])
+    def test_an_evaluation_that_ends_without_an_error_is_no_failure(self, engines, mock_sre_args, monkeypatch,
+                                                                    capsys, status):
+        first, second = _start(), _start()
+        evaluated = []
+
+        def evaluation(running_lab_name, multiples_evals=False, print_result=False):
+            evaluated.append(running_lab_name)
+            if running_lab_name == first:
+                raise SystemExit(status)
+
+        from SRE.command import eval_all
+        monkeypatch.setattr(eval_all, 'do_eval', evaluation)
+        mock_sre_args.display_grades = False
+        capsys.readouterr()
+        action_eval_all()
+        assert sorted(evaluated) == sorted([first, second]) and capsys.readouterr().err == ''
+
     @pytest.mark.parametrize('command', ['eval_exam', 'end_exam'])
     def test_the_evaluations_of_an_exam_go_the_same_way(self, engines, monkeypatch, command):
         """`eval-exam` and `end-exam` evaluate every project of the exam in threads too: in the

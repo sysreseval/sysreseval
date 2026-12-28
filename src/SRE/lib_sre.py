@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import math
 
 from dataclasses import asdict
@@ -416,6 +417,46 @@ class _MacContainer(_TypedContainer):
     _type_name = "EUI"
 
 
+class _ClassTable:
+    """The classes registered under a type key (``module.QualName``), read as a mapping.
+
+    Every lab file is imported under one module name, so the labs of two projects register their
+    classes under the same keys, while the commands that evaluate several projects in one
+    process (``eval-all``, ``eval-exam``, ``end-exam``) import one lab per project, each in a
+    thread of its own.  A thread that is not the main one finds first the classes it registered
+    itself, those of the lab it imported: an evaluation decodes its data with the classes of its
+    own module, and what a lab keeps on its class (``compute_pre_generate``) is not shared with
+    the evaluation of another project.  The main thread, and any thread for a key it did not
+    register, read the last class registered in the process, as always (`of_process`, which is
+    what ``_registry`` names).  The rule of `utils.lab_module` for the module itself."""
+
+    def __init__(self):
+        self.of_process = {}
+        self._of_thread = threading.local()
+
+    def register(self, key, cls):
+        self.of_process[key] = cls
+        if threading.current_thread() is not threading.main_thread():
+            try:
+                own = self._of_thread.classes
+            except AttributeError:
+                own = self._of_thread.classes = {}
+            own[key] = cls
+
+    def __contains__(self, key):
+        return key in self.of_process       # (what a thread registered is there too)
+
+    def __getitem__(self, key):
+        own = getattr(self._of_thread, 'classes', None)
+        if own is not None and key in own:
+            return own[key]
+        return self.of_process[key]
+
+
+_flavor_classes = _ClassTable()
+_data_classes = _ClassTable()
+
+
 @dataclass
 class Flavor0:
     """Base class for optional lab-parameterisation dataclasses.
@@ -434,13 +475,13 @@ class Flavor0:
     Override :meth:`allowed_by_user` to restrict which values students may choose.
     """
 
-    _registry = {}
+    _registry = _flavor_classes.of_process
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         key = f"{cls.__module__}.{cls.__qualname__}"
         cls._type_key = key
-        Flavor0._registry[key] = cls
+        _flavor_classes.register(key, cls)
 
     def to_dict(self):
         """Serialise dataclass fields to a plain dict using :meth:`Data0._encode_value`."""
@@ -507,21 +548,22 @@ class Data0:
 
     The class-level ``_registry`` maps ``"module.ClassName"`` keys to concrete
     subclasses so that ``from_dict``/``unpack``/``from_json`` can reconstruct the
-    correct type from serialised data without knowing it in advance.
+    correct type from serialised data without knowing it in advance (in a thread that
+    imported a lab of its own, the classes of that lab first: `_ClassTable`).
 
     Override ``generate(flavor=None)`` as a ``@classmethod`` to produce a fresh
     randomised instance.  The result is serialised to ``data.json`` at lab start
     and reloaded for each evaluation.
     """
 
-    _registry = {}
+    _registry = _data_classes.of_process
     _rng = random.Random()
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
         key = f"{cls.__module__}.{cls.__qualname__}"
         cls._type_key = key
-        Data0._registry[key] = cls
+        _data_classes.register(key, cls)
 
     def __post_init__(self):
         """Inject ``ips``, ``nets``, ``ips6``, ``nets6``, ``macs``, and ``flavor`` into every instance.
@@ -618,9 +660,9 @@ class Data0:
             setattr(obj.macs, k, EUI(v))
         if flavor_data is not None:
             flavor_key = flavor_data.get("__flavor_type__")
-            if flavor_key not in Flavor0._registry:
+            if flavor_key not in _flavor_classes:
                 raise ValueError(f"unknown Flavor0 type: {flavor_key!r}")
-            flavor_cls = Flavor0._registry[flavor_key]
+            flavor_cls = _flavor_classes[flavor_key]
             object.__setattr__(obj, 'flavor', flavor_cls.from_dict(flavor_data["data"]))
         object.__setattr__(obj, '__flavor_name', flavor_name)
         object.__setattr__(obj, '__current_srelab_file', current_srelab_file)
@@ -669,9 +711,9 @@ class Data0:
                 return EUI(v[params.data_json_mac_marker])
             if "__type__" in v:
                 type_key = v["__type__"]
-                if type_key not in Data0._registry:
+                if type_key not in _data_classes:
                     raise ValueError(f"unknown Data0 type: {type_key!r}")
-                return Data0._registry[type_key].from_dict(v["data"])
+                return _data_classes[type_key].from_dict(v["data"])
         return v
 
     # ---------------- msgpack ----------------
@@ -690,9 +732,9 @@ class Data0:
         """Deserialise a msgpack blob produced by :meth:`pack`.  Raises ``ValueError`` for unknown types."""
         obj = msgpack.unpackb(blob, raw=False)
         type_key = obj.get("__type__")
-        if type_key not in Data0._registry:
+        if type_key not in _data_classes:
             raise ValueError(f"unknown Data0 type: {type_key!r}")
-        result = Data0._registry[type_key].from_dict(obj["data"])
+        result = _data_classes[type_key].from_dict(obj["data"])
         type(result).compute_pre_generate(result.flavor)
         result.compute_post_generate()
         return result
@@ -709,7 +751,7 @@ class Data0:
     def from_json(cls, s):
         """Deserialise a JSON string produced by :meth:`to_json`."""
         obj = json.loads(s)
-        concrete = Data0._registry[obj["__type__"]]
+        concrete = _data_classes[obj["__type__"]]
         result = concrete.from_dict(obj["data"])
         type(result).compute_pre_generate(result.flavor)
         result.compute_post_generate()
@@ -725,7 +767,7 @@ class Data0:
         path = Path(filename)
         with path.open("r", encoding="utf-8") as f:
             obj = json.load(f)
-        concrete = Data0._registry[obj["__type__"]]
+        concrete = _data_classes[obj["__type__"]]
         result = concrete.from_dict(obj["data"])
         type(result).compute_pre_generate(result.flavor)
         result.compute_post_generate()

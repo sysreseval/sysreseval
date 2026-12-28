@@ -316,6 +316,8 @@ The request is written while the command is root, and belongs to root. On a host
 
 Evaluates every running lab instance concurrently. `--no-display-grades` suppresses the per-lab grade summary.
 
+An evaluation that fails does not stop the others: the project is named on stderr with the error (`<project>: evaluation failed: <error>`), every other project is evaluated, and the command ends with status 1. It ends with status 0 when every project was evaluated.
+
 ### `sre check [-p] <lab> [<state>] [--for-user <login>]…`
 
 Validates a lab module without deploying: imports it, runs `Data.generate()`, checks that the `Data` instance survives the `data.json` round trip (`to_json()` / `from_json()`, `pack()` / `unpack()`), builds `NetScheme` (and prints the weight of every machine and of the lab: `weight: 210 (35 machine(s))`, or the one the module declares with `lab_weight`), runs `initial()`, calls `Grade.grade()`. With `state`, also validates that state method. The networks that are not hubs are printed with their type and the VLANs of their ports, and the console commands a state sends to a managed switch are listed with its other operations (`switch <network>: cmd …`). The numbered sections of `informations` (`info_subtitle()` / `@@sec@@` markers) are resolved as at `sre start` and printed as an outline (number, title, tag), and the `@@ref@@` references of the question texts are checked: a marker outside a header, a level jump, a tag defined twice or unknown, or languages whose sections differ, is a `FAIL`.

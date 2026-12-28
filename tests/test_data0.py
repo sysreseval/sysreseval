@@ -1,8 +1,11 @@
 """Tests for Data0 serialization, ips/nets/macs containers, type enforcement, and Flavor0."""
 import json
+import threading
+import types
 from dataclasses import dataclass
 from ipaddress import IPv4Address, IPv4Interface, IPv4Network
 
+import msgpack
 import pytest
 from netaddr import EUI
 
@@ -955,3 +958,244 @@ class TestStandaloneFields:
         object.__setattr__(d, 'flavor', f)
         d2 = Data0.from_json(d.to_json())
         assert d2.flavor.gw == IPv4Interface('10.0.0.1/24') and type(d2.flavor.gw) is IPv4Interface
+
+
+# ---------------------------------------------------------------------------
+# Two classes under one key: the lab each thread imported
+# ---------------------------------------------------------------------------
+
+# Every lab file is imported under one module name, so the classes of two labs have the same
+# keys.  A stand-in lab, executed once per import: the name of one field of its Data tells two
+# labs apart, and its Data keeps on the class what the flavor says, as a lab does.
+LAB_NAME = 'lab_of_a_thread'
+LAB_TEXT = '''
+from dataclasses import dataclass
+from SRE.lib_sre import Data0, Flavor0
+
+
+@dataclass(slots=True)
+class Flavor(Flavor0):
+    size: str = "small"
+
+
+@dataclass(slots=True)
+class Inner(Data0):
+    value: int = 0
+
+
+@dataclass(slots=True)
+class Data(Data0):
+    inner: Inner = None
+    {field}: int = 0
+
+    @classmethod
+    def compute_pre_generate(cls, flavor=None):
+        cls.size_of_the_class = flavor.size if flavor is not None else None
+'''
+DATA_KEY, INNER_KEY, FLAVOR_KEY = (f'{LAB_NAME}.{name}' for name in ('Data', 'Inner', 'Flavor'))
+
+
+def import_lab(field: str) -> types.ModuleType:
+    """The stand-in lab imported now, by the calling thread: new classes under the same keys."""
+    module = types.ModuleType(LAB_NAME)
+    exec(compile(LAB_TEXT.format(field=field), f'<the lab with {field}>', 'exec'), module.__dict__)
+    return module
+
+
+def data_of(lab, field: str, number: int, size: str):
+    data = lab.Data(inner=lab.Inner(value=number), **{field: number})
+    object.__setattr__(data, 'flavor', lab.Flavor(size=size))
+    return data
+
+
+def _through_a_file(data, tmp_path):
+    path = tmp_path / f'data-{threading.get_ident()}.json'
+    data.save_to_json_file(path)
+    return type(data).load_from_json_file(path)         # (as the commands call it)
+
+
+DECODERS = {
+    'from_json': lambda data, tmp_path: Data0.from_json(data.to_json()),
+    'from_json of the class of the lab': lambda data, tmp_path: type(data).from_json(data.to_json()),
+    'unpack': lambda data, tmp_path: Data0.unpack(data.pack()),
+    'load_from_json_file': _through_a_file,
+}
+
+
+def in_a_thread(work, *args):
+    """What *work* returns, called in a thread of its own; its exception is raised here."""
+    outcome = {}
+
+    def run():
+        try:
+            outcome['value'] = work(*args)
+        except BaseException as e:      # noqa: B902  (given to the caller)
+            outcome['error'] = e
+    thread = threading.Thread(target=run)
+    thread.start()
+    thread.join(20)
+    assert not thread.is_alive()
+    if 'error' in outcome:
+        raise outcome['error']
+    return outcome['value']
+
+
+def each_in_its_thread(labs: list, work) -> list:
+    """One thread per ``(field, size)`` of *labs*: it imports its lab, waits until every thread
+    has imported its own, then calls ``work(lab, field, size)``.  What each call returned, in the
+    order of *labs*; the exception of a thread is raised here."""
+    imported = threading.Barrier(len(labs), timeout=20)
+    outcomes = [None] * len(labs)
+
+    def run(index, field, size):
+        try:
+            lab = import_lab(field)
+            imported.wait()
+            outcomes[index] = ('value', work(lab, field, size))
+        except BaseException as e:      # noqa: B902  (given to the caller)
+            imported.abort()
+            outcomes[index] = ('error', e)
+    threads = [threading.Thread(target=run, args=(index, field, size)) for index, (field, size) in enumerate(labs)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(30)
+        assert not thread.is_alive()
+    for kind, value in outcomes:
+        if kind == 'error':
+            raise value
+    return [value for _, value in outcomes]
+
+
+def seen(decoded, lab, field) -> tuple:
+    """Whether *decoded*, its nested value and its flavor are of the classes of *lab*; then its
+    values and what its class and the class of *lab* keep of the flavor."""
+    return (type(decoded) is lab.Data, type(decoded.inner) is lab.Inner, type(decoded.flavor) is lab.Flavor,
+            getattr(decoded, field), decoded.inner.value, decoded.flavor.size,
+            type(decoded).size_of_the_class, lab.Data.size_of_the_class)
+
+
+class TestTheClassesOfAThread:
+    """`sre eval-all`, `eval-exam` and `end-exam` import one lab per project, each in a thread:
+    a thread decodes with the classes it registered itself."""
+
+    @pytest.mark.parametrize('decoder', sorted(DECODERS))
+    def test_two_labs_with_other_fields(self, decoder, tmp_path):
+        def work(lab, field, size):
+            return seen(DECODERS[decoder](data_of(lab, field, len(field), size), tmp_path), lab, field)
+        assert each_in_its_thread([('first', 'small'), ('the_second', 'large')], work) == [
+            (True, True, True, 5, 5, 'small', 'small', 'small'),
+            (True, True, True, 10, 10, 'large', 'large', 'large')]
+
+    @pytest.mark.parametrize('decoder', sorted(DECODERS))
+    def test_the_same_lab_twice_keeps_on_each_class_what_its_own_flavor_says(self, decoder, tmp_path):
+        def work(lab, field, size):
+            return seen(DECODERS[decoder](data_of(lab, field, len(size), size), tmp_path), lab, field)
+        assert each_in_its_thread([('same', 'small'), ('same', 'large'), ('same', 'medium')], work) == [
+            (True, True, True, 5, 5, 'small', 'small', 'small'),
+            (True, True, True, 5, 5, 'large', 'large', 'large'),
+            (True, True, True, 6, 6, 'medium', 'medium', 'medium')]
+
+    def test_the_classes_are_those_the_decorator_returned(self):
+        """A dataclass with slots is registered twice, the class of the class statement and the
+        one the decorator makes of it: the second one is the class of the lab."""
+        def work(lab, field, size):
+            decoded = Data0.from_json(data_of(lab, field, 1, size).to_json())
+            return (hasattr(decoded, '__slots__') and type(decoded).__slots__ == ('inner', field),
+                    type(decoded) is lab.Data)
+        assert each_in_its_thread([('one', 'small'), ('two', 'small')], work) == [(True, True), (True, True)]
+
+    def test_a_thread_that_imports_again_reads_its_last_lab(self):
+        def work():
+            import_lab('before')
+            lab = import_lab('after')
+            return seen(Data0.from_json(data_of(lab, 'after', 2, 'large').to_json()), lab, 'after')
+        assert in_a_thread(work) == (True, True, True, 2, 2, 'large', 'large', 'large')
+
+    def test_a_thread_keeps_its_lab_when_others_import_one_after(self):
+        """The main thread too: `eval-exam` imports there the lab of a project it has evaluated,
+        for its records, while the other projects are being evaluated."""
+        imported, go, outcome = threading.Event(), threading.Event(), []
+
+        def work():
+            lab = import_lab('of_a_thread')
+            imported.set()
+            assert go.wait(20)
+            outcome.append(seen(Data0.from_json(data_of(lab, 'of_a_thread', 2, 'large').to_json()),
+                                lab, 'of_a_thread'))
+        thread = threading.Thread(target=work)
+        thread.start()
+        assert imported.wait(20)
+        import_lab('of_the_main_thread')
+        in_a_thread(import_lab, 'of_a_third_thread')
+        go.set()
+        thread.join(20)
+        assert outcome == [(True, True, True, 2, 2, 'large', 'large', 'large')]
+
+    def test_the_main_thread_reads_the_last_one_registered(self):
+        """As always: also when it registered classes itself under those keys before."""
+        import_lab('of_the_main_thread')
+        (theirs,) = each_in_its_thread([('of_a_thread', 'small')], lambda lab, field, size: lab)
+        decoded = Data0.from_json(data_of(theirs, 'of_a_thread', 3, 'large').to_json())
+        assert seen(decoded, theirs, 'of_a_thread') == (True, True, True, 3, 3, 'large', 'large', 'large')
+        mine = import_lab('of_the_main_thread_again')
+        decoded = Data0.unpack(data_of(mine, 'of_the_main_thread_again', 4, 'small').pack())
+        assert seen(decoded, mine, 'of_the_main_thread_again') == (True, True, True, 4, 4, 'small', 'small', 'small')
+
+    def test_a_thread_that_imported_no_lab_reads_the_last_one_registered(self):
+        def decode(lab, field):
+            return seen(Data0.from_json(data_of(lab, field, 7, 'large').to_json()), lab, field)
+        mine = import_lab('of_the_main_thread')
+        assert in_a_thread(decode, mine, 'of_the_main_thread') == (True, True, True, 7, 7, 'large', 'large', 'large')
+        (theirs,) = each_in_its_thread([('of_a_thread', 'small')], lambda lab, field, size: lab)
+        assert in_a_thread(decode, theirs, 'of_a_thread') == (True, True, True, 7, 7, 'large', 'large', 'large')
+
+    def test_a_thread_reads_what_it_did_not_register_in_the_tables_of_the_process(self):
+        """Its own lab for the keys of a lab, and for the others (a class of a library, of the
+        main thread) the one class there is."""
+        def work(lab, field, size):
+            own = Data0.from_json(data_of(lab, field, 1, size).to_json())
+            nested = NestedData.generate()
+            object.__setattr__(nested, 'flavor', SimpleFlavor(level=3, name='x'))
+            other = Data0.from_json(nested.to_json())
+            return (type(own) is lab.Data, type(other) is NestedData, type(other.inner) is SimpleData,
+                    type(other.flavor) is SimpleFlavor)
+        assert each_in_its_thread([('one', 'small'), ('two', 'small')], work) == [(True, True, True, True)] * 2
+
+    def test_the_tables_of_the_process_hold_the_last_class_whatever_thread_made_it(self):
+        mine = import_lab('of_the_main_thread')
+        assert (Data0._registry[DATA_KEY], Data0._registry[INNER_KEY], Flavor0._registry[FLAVOR_KEY]) == (
+            mine.Data, mine.Inner, mine.Flavor)
+        theirs = in_a_thread(import_lab, 'of_a_thread')
+        assert (Data0._registry[DATA_KEY], Data0._registry[INNER_KEY], Flavor0._registry[FLAVOR_KEY]) == (
+            theirs.Data, theirs.Inner, theirs.Flavor)
+        assert FLAVOR_KEY not in Data0._registry and DATA_KEY not in Flavor0._registry
+
+    @pytest.mark.parametrize('thread', [False, True], ids=['the main thread', 'a thread with a lab'])
+    def test_a_type_nobody_registered(self, thread, tmp_path):
+        """What each decoder raised before, in a thread as in the main one."""
+        def raised(call) -> tuple:
+            try:
+                call()
+            except Exception as e:      # noqa: B902  (the kind and the text are compared)
+                return type(e), str(e)
+            return None
+
+        def work():
+            lab = import_lab('known') if thread else None
+            unknown = {'__type__': 'nowhere.Data', 'data': {}}
+            path = tmp_path / 'unknown.json'
+            path.write_text(json.dumps(unknown))
+            nested = {'__type__': SimpleData._type_key, 'data': {'value': unknown}}
+            flavored = {'__type__': SimpleData._type_key,
+                        'data': {'flavor': {'__flavor_type__': 'nowhere.Flavor', 'data': {}}}}
+            return (raised(lambda: Data0.from_json(json.dumps(unknown))),
+                    raised(lambda: Data0.load_from_json_file(path)),
+                    raised(lambda: Data0.unpack(msgpack.packb(unknown, use_bin_type=True))),
+                    raised(lambda: Data0.from_json(json.dumps(nested))),
+                    raised(lambda: Data0.from_json(json.dumps(flavored))),
+                    lab is None or type(Data0.from_json(data_of(lab, 'known', 1, 'small').to_json())) is lab.Data)
+        assert (in_a_thread(work) if thread else work()) == (
+            (KeyError, "'nowhere.Data'"), (KeyError, "'nowhere.Data'"),
+            (ValueError, "unknown Data0 type: 'nowhere.Data'"), (ValueError, "unknown Data0 type: 'nowhere.Data'"),
+            (ValueError, "unknown Flavor0 type: 'nowhere.Flavor'"), True)

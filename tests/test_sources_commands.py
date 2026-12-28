@@ -304,9 +304,7 @@ class TestAnEvaluation:
 
     def test_two_labs_evaluated_at_once_have_each_their_own(self, host, mock_sre_args, monkeypatch):
         """`sre eval-all` imports the labs of several projects in the threads of one process:
-        what each uses is read from its files, not from what the process has imported.  (Two
-        labs with the same Data: the class a project is loaded with is the one of the lab
-        imported last, whatever its thread.)"""
+        what each uses is read from its files, not from what the process has imported."""
         alice, bob = start_as('alice', 'course/hints.py'), start_as('bob', 'course/plain.py')
         both_started = threading.Barrier(2, timeout=20)
         threads = set()
