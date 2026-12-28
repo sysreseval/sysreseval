@@ -1747,6 +1747,49 @@ Helpers of the PostgreSQL lab (`lab/sre/_DRAFT_misc/postgresql.py`: Debian's clu
 
 Facts worth knowing (Debian 13, PostgreSQL 17, measured live): a `CHECK` lets `NULL` pass, and `lower()` / `upper()` of an empty range are `NULL` (`CHECK (lower(r) < upper(r))` accepts an empty range, `NOT isempty(r)` refuses it); `COPY` and `OVERRIDING SYSTEM VALUE` leave the sequence where it was; `ALTER SYSTEM` writes `postgresql.auto.conf` in the data directory, read after every file of `conf.d`; `%x` is 0 in the log line of a single statement, so the log gives the time of an accident and `pg_waldump --rmgr=Transaction` its number; after `pg_promote()` the control file keeps the old timeline until the next checkpoint has ended (the server asks for one itself, `CHECKPOINT` waits for it), and until then `pg_rewind` finds nothing to do; `pg_rewind` copies the `postgresql.auto.conf` of the other machine; `pg_verifybackup` 17 does not check a backup in tar format; a view reads its tables with the rights of its owner, so `FORCE ROW LEVEL SECURITY` or `security_invoker` each closes it; `pg_createconfig_patroni` needs `--hostip` and `--network` on a machine without default route, and the REST API then listens on that address only, never on 127.0.0.1. A PL/pgSQL body ends with a line `END`: never use that word as the delimiter of a heredoc that holds one.
 
+### MongoDB helpers (from `/opt/sre/lib/mongodb.py`, `mongodb_setup.py`, `mongodb_probe.py` and `mongodb_app.py`)
+
+Helpers of the MongoDB lab (`lab/sre/_DRAFT_misc/mongodb.py`: a server and its accounts; two files to import, to repair and to protect by a rule; three aggregation views; indexes chosen from a plan; two Python programs, one update that decides and one transaction; a dump and an oplog; a replica set; four tickets; bonuses sharding, TLS, change streams, a delayed member). The image is `sysreseval/mongo13` (since 1.56, on `init13`, **amd64 only**, a processor with AVX): MongoDB 9.0 (`mongod`, `mongos`), `mongosh`, the database tools and Debian's `python3-pymongo`. Nothing starts by itself; a server needs systemd, so give its machine `"privileged": True` and `"entrypoint": "/sbin/init"`.
+
+```python
+from mongodb import (Setup, setup_cmd, setup_source, mongod_options, replica_options, yaml_text, mongo_uri, Timestamp, js, jsonl,
+                     probe_source, probe_cmd, parse_probe, at, service_cmd, parse_service, app_config, app_source, APPS_CMD,
+                     parse_apps, uses_index, exact_documents, field_digest, documents_digest)
+```
+
+The host has no `bson`: a document is written with the types of Python (`int`, `float`, `Decimal`, `datetime`, `Timestamp`) and travels as *extended JSON*, which keeps them.
+
+| Function | Returns / does |
+|----------|----------------|
+| `mongod_options(host, port, cache, data, log, more)`, `replica_options(name)`, `merged(options, more)`, `yaml_text(options)` | the options of a server as a dictionary, then the text of `mongod.conf`. `cache` is `cacheSizeGB`; its default follows the memory of the **host**, so always give it (0.25 is the smallest) |
+| `mongo_uri(host, user, password, database, **options)` | an address, its special characters written with their codes |
+| `ejson(value)` / `plain(value)`, `jsonl(documents)`, `js(value)` | extended JSON and back; one document a line, for `mongoimport`; the value as one types it in `mongosh`, for a solution |
+| `digest(rows)`, `documents_digest(documents)`, `field_digest(documents, key, name)` | the MD5 of documents in any order. `12.5` and `12.50` are the same decimal and an integer is the same on 32 and 64 bits; a double or a string in the place of a decimal is not |
+| `Setup(uri)` with `.initiate()`, `.first_account()`, `.sign_in()`, `.account()`, `.command()`, `.insert()`, `.generate()`, `.index()`, `.wait_member()`, `.write_bson()`; `.text()`, `setup_cmd(path)` | the steps that prepare a given server, in one file run by `mongodb_setup.py` and then removed (it holds passwords): much faster than one `mongosh` per step, which takes about a second to start. `generate()` has the server itself compute thousands of documents from expressions of their number |
+| `inserted()`, `updated()`, `deleted()`, `dropped()`, `oplog_entry()`, `collection_metadata()` | entries of an oplog as MongoDB 9.0 writes them, and the metadata of a dump: a backup and its oplog written from the drawn values, at chosen times |
+| `probe_cmd({part: settings})` / `parse_probe(out)` / `at(document, *path, default=None)` | the command that runs the grader's client for some parts, its document, and a value of it read without ever raising |
+| `uses_index(plan)`, `exact_documents(plan)` | the plan reads an index, no whole collection, and sorts nothing; no document was read for nothing |
+| `service_cmd(unit)` + `parse_service()`, `APPS_CMD` + `parse_apps(out, fresh=15)` | `(enabled, active, users)`; the last status of each given application |
+
+**The grader's client, `mongodb_probe.py`** (pymongo), runs on a hidden machine, and on the workstation for the parts that run the students' programs. The parts asked for run at the same time and it prints **one JSON document** `{part: facts}`, never a verdict; a step that failed is missing and its reason is under `errors`. An action is `"ok"`, `"refused"` (the account may not: code 13), `"sign-in"` (code 18 or 11) or `"failed: …"`: give points for a refusal only when the access it protects works, since a server that is down refuses everybody. It leaves nothing behind: a marked document is removed at once, a document that must be refused is tried in a transaction that is given up, the views run on hidden documents in a database dropped at the end. It never stops a server.
+
+| Part | Facts |
+|------|-------|
+| `server` | what the administrator, an application and a reader may do, the options in force |
+| `documents` | the digest of each field, the code of the refusal of each bad document (121: the rule, 11000: a unique index) |
+| `aggregation` | the documents that the student's **views** give on data they have not seen |
+| `indexes` | the plan of each query (stages, keys and documents read), the indexes with what makes them different |
+| `programs` | the student's programs alone, refused, and in many copies at once through a slow relay (a program that reads, then writes, sells the same seat twice); one is cut after its second write |
+| `recovery` | digests of the restored collections, and of the documents that only the dump had |
+| `replica` | the set as each member tells it, a document written once and read on each member |
+| `tickets` | what each application needs, done with its own account, and what it must not be able to do |
+| `sharding`, `tls`, `delayed` | the key, the zones and the shards asked by a query; the connections in clear, by password and by certificate; the options of a member and the documents brought back |
+| `streams` | a program that follows a collection while it is stopped, killed at work, and started again from an older place |
+
+**The given applications, `mongodb_app.py`**, are configured by an INI file (`app_config()`; the docstring lists the settings): `till` (reads and writes every few seconds), `search` (a query with a time limit) and `accident` (deletes documents once, and only if a delayed member follows). One line of journal when the result changes, and a status file for the evaluation.
+
+Facts worth knowing (MongoDB 9.0.9, measured live): `systemctl start mongod` returns 0 even when the server refuses its configuration, whose errors are in the **journal** only, since no log file is open yet; the errors that come later are in the log, as lines with `"s":"E"` or `"s":"F"`. A tab in the file gives `illegal map value`, a forgotten space after a colon `Unrecognized option`. `deleteMany` is one `applyOps` entry of the oplog on `admin.$cmd`, `updateMany` one entry per document. A delayed member **with** a vote blocks the writes that wait for a majority. A transaction whose client was killed keeps its locks for a minute: `killAllSessions` frees them. `mongoimport --drop` of a part of a collection loses the rest. A server uses 130 to 190 MB, `mongos` 76 to 150. A query with a limit in milliseconds needs a big collection to be slow: 200 000 documents were scanned in 50 ms.
+
 ### Pacemaker and Corosync helpers (from `/opt/sre/lib/pacemaker.py`, `/opt/sre/lib/cluster_probe.py` and `/opt/sre/lib/redfish_bmc.py`)
 
 Helpers of the cluster lab (`lab/sre/_DRAFT_misc/ha-cluster.py`: a cluster of three nodes built with `pcs`, with two links; an address and a web server owned by a cluster; a node drained, a service left alone, a limit of failures; four nodes in two rooms, with fencing and a tie-breaker; a MariaDB primary that moves; three tickets; bonus a quorum device; image `sysreseval/web13` since 1.54: Pacemaker 3.0, Corosync 3.1, pcs 0.12, fence-agents-redfish, corosync-qnetd).

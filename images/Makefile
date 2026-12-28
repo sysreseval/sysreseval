@@ -17,6 +17,7 @@ NAMESPACE ?= sysreseval
 # built on base13 takes this version with it.  The Debian 12 images are not concerned and stay at 1.38:
 VERSION_base12 := 1.38
 VERSION_init12 := 1.38
+VERSION_mongo13 := 1.56
 # What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
@@ -45,8 +46,10 @@ VERSION_init12 := 1.38
 # ad13 1.50: a new image, Samba as an Active Directory domain controller, winbind, sssd, realmd and
 # mod_auth_gssapi for the Active Directory lab (lab/sre/_DRAFT_misc/samba-ad.py), FROM init13; nothing is
 # built FROM ad13
+# mongo13 1.56: a new image, MongoDB (mongod, mongos, mongosh, the database tools) and python3-pymongo for the
+# MongoDB lab (lab/sre/_DRAFT_misc/mongodb.py), FROM init13; amd64 only; nothing is built FROM mongo13
 
-IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 base12 init12
+IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 base12 init12
 
 .PHONY: all $(IMAGES) push $(addprefix push-,$(IMAGES)) help docker-hub-images
 
@@ -139,6 +142,12 @@ mobile13: init13
 ad13: init13
 	$(BUILD)
 
+# The MongoDB lab (mongodb.py): the server, the router, mongosh and the database tools (.deb of MongoDB's
+# repository pinned by SHA-256) and Debian's python3-pymongo, on init13; nothing autostarts.  amd64 only (no
+# arm64 build for Debian 13); mongo13/cache/ holds the .deb for a build host without access to repo.mongodb.org.
+mongo13: init13
+	$(BUILD)
+
 # The Docker Hub images shipped in the devops13 image: one `docker save` per tag into devops13/cache/
 # (<repository>_<tag>.tar), pulled through the build host's own Docker daemon (its registry mirror
 # and proxy apply), for the architecture of that daemon.  A tarball already there is kept.  The
@@ -178,8 +187,8 @@ $(PUSH_TARGETS): push-%:
 
 help:
 	@echo "Targets:"
-	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + base12 + init12"
-	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | base12 | init12  build one image (deps included)"
+	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + mongo13 + base12 + init12"
+	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | mongo13 | base12 | init12  build one image (deps included)"
 	@echo "  docker-hub-images the Docker Hub tarballs of the devops13 image (devops13/cache/)"
 	@echo "  push              push all images"
 	@echo "  push-<name>       push one image"

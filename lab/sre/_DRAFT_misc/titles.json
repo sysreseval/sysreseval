@@ -43,6 +43,7 @@
     "mail1.py": 60,
     "mail2.py": 52,
     "mariadb.py": 147,
+    "mongodb.py": 722,
     "mpls-vpn.py": 139,
     "mpls.py": 120,
     "mqtt.py": 90,
@@ -300,6 +301,9 @@
     "mariadb.py": [
       "en",
       "fr"
+    ],
+    "mongodb.py": [
+      "en"
     ],
     "mpls-vpn.py": [
       "fr",
@@ -827,6 +831,9 @@
   "postgresql.py": {
     "en": "PostgreSQL: administration and SQL",
     "fr": "PostgreSQL : administration et SQL"
+  },
+  "mongodb.py": {
+    "en": "MongoDB: servers, documents, aggregation, indexes, programs, recovery, replication"
   },
   "ha-cluster.py": {
     "en": "A cluster with Pacemaker and Corosync: quorum, resources, fencing, failover",

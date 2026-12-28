@@ -1,0 +1,11 @@
+Files dropped here are used by the build instead of being downloaded (see the header of ../Dockerfile): for a
+build host that cannot reach repo.mongodb.org.  The directory is otherwise empty; the files are not committed
+(.gitignore).  Take the versions the Dockerfile names (amd64 only), all from
+https://repo.mongodb.org/apt/debian/dists/trixie/mongodb-org/9.0/main/binary-amd64/
+
+  mongodb-org-server_<version>_amd64.deb
+  mongodb-org-mongos_<version>_amd64.deb
+  mongodb-mongosh_<version>_amd64.deb
+  mongodb-database-tools_<version>_amd64.deb
+
+Each is checked against the SHA-256 of the Dockerfile.

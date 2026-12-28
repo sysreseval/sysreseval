@@ -111,6 +111,7 @@ the status says which directory that is:
 | Web hosting | `web-hosting.py` | Virtual hosts on Apache and nginx, PHP-FPM, a MariaDB server to clean up, WordPress. | Draft |
 | MariaDB | `mariadb.py` | Configuration, securing an inherited server, schema and SQL, privileges, backups, point-in-time recovery, replication, indexes. | Draft |
 | PostgreSQL | `postgresql.py` | Clusters and settings, roles, constraints, PL/pgSQL, indexes, WAL archive and recovery, a standby server. | Draft |
+| MongoDB | `mongodb.py` | A server and its accounts, documents and their rules, aggregation, indexes, Python programs, recovery, a replica set, troubleshooting. | Draft |
 | Cluster with Pacemaker | `ha-cluster.py` | A three-node cluster, an address and a web server it owns, maintenance, fencing, a MariaDB primary that moves, troubleshooting. | Draft |
 | VoIP | `voip.py` | Asterisk and softphones: accounts, dialplan, RTP and codecs, voicemail and menus, a trunk between sites, NAT. | Draft |
 | ISP access network | `isp-access.py` | PPPoE sessions, RADIUS accounts, IPv6 prefix delegation, carrier-grade NAT, a rate per subscriber, troubleshooting. | Draft |
