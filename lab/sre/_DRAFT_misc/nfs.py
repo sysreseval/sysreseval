@@ -1828,7 +1828,7 @@ setpriv --reuid {number} --clear-groups cat {top}/direction/code.txt
 `{word}`.
 """).format(number=d.code_uid, top=top, word=d.code_word))
             + tr("""
-Code word: @@{code}@@
+Code word: @@{code:.*}@@
 """),
             cheat_answers={"final": {"code": d.code_word}, "solve_part3": {"code": d.code_word}},
         )
@@ -4142,9 +4142,9 @@ setpriv --reuid {number} --clear-groups cat {top}/direction/code.txt
 `{word}`.
 """,
     """
-Code word: @@{code}@@
+Code word: @@{code:.*}@@
 """: """
-Mot de code : @@{code}@@
+Mot de code : @@{code:.*}@@
 """,
     "the code word": "le mot de code",
     "Part 4 - NFSv4 and a firewall": "Partie 4 - NFSv4 et un pare-feu",

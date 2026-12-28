@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from SRE import params
+from SRE.form_spec import FIELD_RE
 from SRE.instructor_text import hint_levels, keep_fragments, set_instructor_context
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -347,6 +348,14 @@ class TestGrade:
 
     def test_the_code_word_alone(self, lab, data, tmp_pub_dir):
         assert _totals(_simulate(lab, data, _nothing)) == (4, 0)
+
+    def test_the_code_word_has_a_box(self, lab, data, tmp_pub_dir):
+        """A marker without a colon is no field: the text shows it as it is, and nobody can answer; `final` gives the points all the same."""
+        questions = _simulate(lab, data, _nothing, answers=None).get_questions_ordered()
+        for language in ('en', 'fr'):
+            fields = [match for q in questions for match in FIELD_RE.findall(q.description.resolve(language))]
+            assert [name for name, _ in fields] == ['code'], language
+            assert re.fullmatch(fields[0][1], data.code_word), language
 
     def test_every_question_has_a_fixed_hash(self, lab):
         text = _LAB_PATH.read_text()
