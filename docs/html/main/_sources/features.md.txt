@@ -106,11 +106,14 @@ levels of the hints by year of study, is described in
 
 ### A lab started twice
 
-On the hosts of a web portal the hints follow the student: a hint taken in one project is also taken
-in the student's other projects of the same lab, so reading the hints in one copy to answer in another
-gains nothing. By default a new project takes over the hints the student still had before them in the
-four hours before it started; a lab changes that with `hint_transfer_period` (`"infinity"`, `"30m"`, `0`
-for never).
+On the hosts of a web portal the hints follow the student where they cost points: a hint taken in
+one project is also taken in the student's other projects of the same lab in which a hint has a
+penalty, so reading the hints in one copy to answer in another gains nothing. By default such a
+project takes over the hints the student still had before them in the four hours before it started;
+a lab changes that with `hint_transfer_period` (`"infinity"`, `"30m"`, `0` for never). On the web
+site the time runs from the student's last action in the copy that holds the hints, so a copy left
+running overnight gives nothing to the one started the next morning. A project whose hints are free
+takes over none: a lab started again shows no hint until its button is pressed.
 
 ### What the instructor sees
 
@@ -425,7 +428,7 @@ values.
 | `max_hint_level` | The highest level of the hints offered, a whole number; `0`: none | [Hints](lab-authoring.md#hints--hint), *Offering the first levels only* |
 | `hint_penalties` | What each level of the hints costs: `["20%", "35%"]` or `[0.5, 1]`; `[]`: they are free | [The cost of the hints](lab-authoring.md#the-cost-of-the-hints--hint_penalties) |
 | `hint_penalties_by_order` | `true`: the hints of a question cost on the graded elements that follow it, in a lab whose elements do not name their question | [The cost of the hints](lab-authoring.md#the-cost-of-the-hints--hint_penalties), *Which grade elements* |
-| `hint_transfer_period` | How far back a new project takes over the hints of the student's other projects of the lab: seconds, `"30m"`, `"4h"`, `"2d"` or `"infinity"`; `0`: never | [Hints](lab-authoring.md#hints--hint), *The hints of the other projects of the lab* |
+| `hint_transfer_period` | How far back a new project in which a hint costs points takes over the hints of the student's other projects of the lab: seconds, `"30m"`, `"4h"`, `"2d"` or `"infinity"`; `0`: never (where the hints are free: never, whatever it says) | [Hints](lab-authoring.md#hints--hint), *The hints of the other projects of the lab* |
 | `allow_self_grade` | `true`: the students may evaluate their project themselves | [Student self-evaluation](lab-authoring.md#student-self-evaluation) |
 | `delay_between_self_grade` | The seconds to wait between two self-evaluations | [Student self-evaluation](lab-authoring.md#student-self-evaluation) |
 | `max_self_grades_in_exam` | How many self-evaluations a student has during an exam; `0`: none | [Self-evaluations during an exam](exam.md#self-evaluations-during-an-exam) |
@@ -594,7 +597,7 @@ The values are written here as in a lab file.
 | `max_hint_level` | a whole number | every level | The highest level offered for each question; `0`: none |
 | `hint_penalties` | a list, or `{"self": […], "exo": […]}` | free | What the hints cost, one value per level: `["20%", "35%"]` of the points obtained, or points `[0.5, 1]` |
 | `hint_penalties_by_order` | `True` / `False` | `False` | `True`: a graded element that names no question takes the questions written just before it |
-| `hint_transfer_period` | seconds, `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `"4h"` | How far back a new project takes over the hints of the student's other projects of the lab; `0`: never |
+| `hint_transfer_period` | seconds, `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `"4h"` | How far back a new project in which a hint costs points takes over the hints of the student's other projects of the lab; `0`: never (where the hints are free: never, whatever it says) |
 
 **Self-evaluations**
 

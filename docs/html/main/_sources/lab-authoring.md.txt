@@ -420,7 +420,7 @@ class NetScheme(NetScheme0):
 | `x11_host` | `False` | Forward X11 to the host: inject `SRE_HOST_IP` (and the host's X magic cookie as `SRE_XAUTH_COOKIE`) so GUI apps launched in the container display on the host's X server (`DISPLAY` is set by the `.bashrc` of the images; needs `bridged=True` to reach the host). On the web site the apps show in the Display tab, a virtual desktop of the project (`SRE_DISPLAY`) |
 | `hidden` | `False` | Hidden from the Machines tab; left out of the project `sre export` writes |
 | `allow_connection` | `True` | Show *Connect* button in the GUI |
-| `shell` | `None` | Shell launched by `sre connect` (interactive terminal session). A login prompt is `/usr/bin/env -u HOME /sbin/agetty -o '-p -- \u' --noclear - linux` (a raw string in Python): `login -p` keeps the environment of the exec, which runs as root, so the `SRE_*` variables of an `x11_host` machine reach the session; on Debian 13 (util-linux 2.41) it would also keep `HOME=/root` and log the user in there (`/root: change directory failed: Permission denied`), hence `env -u HOME` |
+| `shell` | `None` | Shell launched by `sre connect` (interactive terminal session). A login prompt is `/usr/bin/env -u HOME /sbin/agetty -o '-p -- \u' --noclear - linux` (a raw string in Python): `login -p` keeps the environment of the exec, which runs as root, so the `SRE_*` variables of an `x11_host` machine reach the session; on Debian 13 (util-linux 2.41) it would also keep `HOME=/root` and log the user in there (`/root: change directory failed: Permission denied`), hence `env -u HOME`. `lib/sysadmin.py` has this line as `LOGIN_SHELL`, and `lock_root_password(net_scheme, machine, step=1)` for the state `initial`: the students log in as `admin` (password `admin`, an account of the images), `sudo` is their only way to root, and the jobs of root (cron, at) still run. The labs of the group *Linux system administration* do so |
 | `kathara_shell` | `None` | Shell Kathara uses to execute startup `exec_commands` inside the container |
 | `privileged` | `None` | Run the container in privileged mode. Refused at startup unless `params.allow_privileged_machines = True` |
 | `ipv6` | `None` | Enable IPv6 in the container. `None`: the module-level `ipv6` option decides (Kathara's own setting, off, when that one is absent too); `True` / `False`: per-machine override. See [IPv6 labs](#ipv6-labs) |
@@ -1261,7 +1261,14 @@ For its students and for the grading, a question then has the levels up to that 
 
 A level above the cap that a student took before the cap was set is neither shown nor counted, and the log of the hints taken is left as it is: without the attribute it counts again. An instructor still reads every level with the *Instructor mode* button of a debug project or of a project in instructor mode. `sre check` says what the cap does (`ok  max_hint_level = 1: the hints of a question are offered up to that level (4 question(s) have more)`), notes a cap in a lab without `hint()`, and fails on a value that is not a whole number, 0 or more.
 
-**The hints of the other projects of the lab — `hint_transfer_period`.** The hints are taken per project, so a student who starts a lab twice could read every hint in one copy and answer in the other. On the web site, and on every host of its pool, the hints therefore follow the student: a hint taken in one project is taken in the other projects **of the same student and of the same lab file**, on whatever host they run, and in a project of that lab started later. The portal carries them from one host to the other ([Web front-end](web.md), *Hints*); the project that receives a hint writes it in its own log, and from then on it is a hint of that project like the others: shown in the question with the values of that project, counted by `self.hints_used()` and by the [cost of the hints](#the-cost-of-the-hints--hint_penalties), written in its archives. The Evaluation tab says how many levels came this way (*Taken in another project of this lab: 2*) and the reports mark them.
+**The hints of the other projects of the lab — `hint_transfer_period`.** The hints are taken per project, so a student who starts a lab twice could read every hint in one copy and answer in the other, where the hints read cost nothing. On the web site, and on every host of its pool, the hints therefore follow the student **where a hint costs points**: a hint taken in one project is taken in the other projects **of the same student and of the same lab file** in which a hint costs something, on whatever host they run, and in such a project of that lab started later. The portal carries them from one host to the other ([Web front-end](web.md), *Hints*); the project that receives a hint writes it in its own log, and from then on it is a hint of that project like the others: shown in the question with the values of that project, counted by `self.hints_used()` and by the [cost of the hints](#the-cost-of-the-hints--hint_penalties), written in its archives. The Evaluation tab says how many levels came this way (*Taken in another project of this lab: 2*) and the reports mark them.
+
+**A project whose hints are free takes none.** There is nothing to escape in it, and all the student would see is a lab started again that shows hints nobody asked for. Such a project starts like a new one: each hint waits for its button, whatever its student took elsewhere and whatever the period below, and its archives and reports list the hints taken in that project alone. A hint costs something in a project when
+
+- a grade element takes points off for the hints of a question ([The cost of the hints](#the-cost-of-the-hints--hint_penalties)): the `hint_penalties` of the lab, of the `titles.json` of its directory or of an [`adjust_parameters` script](#parameters-adjusted-at-the-start-of-a-project-adjust_parameters), taken by an element that names a question (`hints=`) or by order (`hint_penalties_by_order`), or the `hint_penalties=` of one element; in the self-evaluations or in the other evaluations, either is enough;
+- or the lab counts the hints itself in `grade()` (`self.hints_used()`).
+
+Letters in place of the grades of a self-evaluation (`no_mark_on_self_grade`) change nothing either way: a penalty counts with them, and numbers without a penalty leave the hints free. Penalties that are all 0, penalties that no grade element takes, penalties on levels that `max_hint_level` does not offer and a text about the hints (`set_hints_text()`) are not a cost. The rule is per project, not per question: as soon as one hint costs points in a project, it takes every hint its student took elsewhere, those of its questions whose hints are free too. It is asked each time hints are given to the project, like the period: a lab file may have free hints under one name and penalties under another (the attributes a directory gives its labs), and only the projects started under the second name take the hints of the others, those taken for nothing under the first name included.
 
 How far back a project looks is the choice of the lab:
 
@@ -1272,18 +1279,19 @@ hint_transfer_period = "infinity"    # whenever the hint was taken
 hint_transfer_period = 0             # this lab takes no hint from another project
 ```
 
-A project takes the hints its student still had before them **that long before the project started**. A hint stays on the screen of a project as long as that project runs, so what counts is the last time the hint was seen in a running project, not the time it was taken:
+A project takes the hints its student still had before them **that long before the project started**. A hint stays on the screen of the project it was taken in, so what counts is the last time the student had that project before them, not the time the hint was taken:
 
-- the hints of a project that still runs always count, however long ago they were taken;
-- the hints of a closed project count for the period after it was closed: with `"4h"`, a lab done again the next day starts without hints, a lab started again an hour after the first copy was closed starts with them;
-- a project that was given a hint shows it in its turn: as long as it runs, that hint counts for the other projects of the lab like one taken in it, and a project that gets it from there records that project and the time the hint reached it;
+- **a project of the web site** shows its hints as long as its student uses it: the period runs from their **last action** in it (typing in a terminal, an answer, an evaluation, a state, a hint, a key, a click or the wheel on its page: the *Last action* column of the Watch page), whether the project was closed then or left running. With `"4h"`, a lab done again the next day starts without hints, also when the copy of the day before ran all night and was closed in the morning; a lab started again an hour after the student last worked in the first copy starts with them, and so does a second copy started while they work in the first;
+- **a project of the Qt GUI** of a workstation shows its hints as long as it runs (nothing tells when its student last used it): its hints always count while it runs, and for the period after it was closed;
+- a project that was given a hint shows it in its turn: that hint counts for the other projects of the lab like one taken in it, and a project that gets it from there records that project and the time the hint reached it;
+- a student who comes back to a copy they had left has its hints before them again: their other copies of the lab are given those hints then;
 - a project never loses a hint, and a hint taken in another project while this one runs always counts.
 
 Two projects are copies of one lab when they run the same lab file, links resolved (a lab reached through two directories is one lab); the flavor and the drawn values do not matter. A hint is found again by the hash of its question, so a question whose hash depends on the drawn values (a title or a text holding a value of `Data`) cannot be matched in another copy: `sre check` builds the lab twice and names such questions; give them a fixed `hash=` ([Questions](#questions)). Levels are passed on, not texts: the second copy shows its own text of that level.
 
-The attribute may be set for a directory of labs in its `titles.json` ([the attributes a directory gives its labs](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)): `"@attributes": {"*": {"hint_transfer_period": "infinity"}}` for a graded session, `0` for a directory of free exercises. `sre check` prints what the lab does (`ok  hint_transfer_period: a project of this lab takes the hints its student took in another project of the lab, since 4 h before its own start (the '4h' of the site)`) and fails on a value that is no period.
+The attribute may be set for a directory of labs in its `titles.json` ([the attributes a directory gives its labs](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes)): `"@attributes": {"*": {"hint_transfer_period": "infinity"}}` for a graded session, `0` for a directory whose hints cost points and must not follow the student all the same (a directory of free exercises needs nothing: its projects take none). `sre check` prints what the lab does (`ok  hint_transfer_period: a project of this lab takes the hints its student took in another project of the lab, since 4 h before its own start (the '4h' of the site)`, or, for a lab none of whose hints costs anything, `ok  hint_transfer_period: the hints of this lab are free, so a project of it takes no hint from another project of its student (where they cost points, it takes them, since 4 h before its own start; the '4h' of the site)`) and fails on a value that is no period.
 
-Limits: the hints belong to a running project, and what follows the student is what the portal of the web site saw. A host that is not in the pool of a web site, or whose agent is stopped, passes nothing on: there, a student who closes the project and starts the lab again has taken none. A hint taken in the GUI of a pool host reaches the other projects a few seconds later (at the next status of its host), one taken on the web site at once. A project restored from a save has the hints taken before that save (`sre check` notes it for a lab with `allow_save_restore = True`) and is given those of the student's other projects of the lab like any project. Nothing follows a student from one account to another, nor from the screen of a classmate. A grade that depends on the hints should therefore not be the only reason to keep a project.
+Limits: the hints belong to a running project, and what follows the student is what the portal of the web site saw. A host that is not in the pool of a web site, or whose agent is stopped, passes nothing on: there, a student who closes the project and starts the lab again has taken none. A hint taken in the GUI of a pool host reaches the other projects a few seconds later (at the next status of its host), one taken on the web site at once. The last action of a student on the web site is known to within five minutes (a project counts as used for five minutes after it), and reading is no action: a hint read on a page left open, without a key, a click or the wheel, was last seen when its student last touched that page. A project restored from a save has the hints taken before that save (`sre check` notes it for a lab with `allow_save_restore = True`) and is given those of the student's other projects of the lab like any project. Nothing follows a student from one account to another, nor from the screen of a classmate. A grade that depends on the hints should therefore not be the only reason to keep a project.
 
 ### The cost of the hints — `hint_penalties`
 
@@ -1746,6 +1754,49 @@ Helpers of the PostgreSQL lab (`lab/sre/_DRAFT_misc/postgresql.py`: Debian's clu
 
 Facts worth knowing (Debian 13, PostgreSQL 17, measured live): a `CHECK` lets `NULL` pass, and `lower()` / `upper()` of an empty range are `NULL` (`CHECK (lower(r) < upper(r))` accepts an empty range, `NOT isempty(r)` refuses it); `COPY` and `OVERRIDING SYSTEM VALUE` leave the sequence where it was; `ALTER SYSTEM` writes `postgresql.auto.conf` in the data directory, read after every file of `conf.d`; `%x` is 0 in the log line of a single statement, so the log gives the time of an accident and `pg_waldump --rmgr=Transaction` its number; after `pg_promote()` the control file keeps the old timeline until the next checkpoint has ended (the server asks for one itself, `CHECKPOINT` waits for it), and until then `pg_rewind` finds nothing to do; `pg_rewind` copies the `postgresql.auto.conf` of the other machine; `pg_verifybackup` 17 does not check a backup in tar format; a view reads its tables with the rights of its owner, so `FORCE ROW LEVEL SECURITY` or `security_invoker` each closes it; `pg_createconfig_patroni` needs `--hostip` and `--network` on a machine without default route, and the REST API then listens on that address only, never on 127.0.0.1. A PL/pgSQL body ends with a line `END`: never use that word as the delimiter of a heredoc that holds one.
 
+### MongoDB helpers (from `/opt/sre/lib/mongodb.py`, `mongodb_setup.py`, `mongodb_probe.py` and `mongodb_app.py`)
+
+Helpers of the MongoDB lab (`lab/sre/_DRAFT_misc/mongodb.py`: a server and its accounts; two files to import, to repair and to protect by a rule; three aggregation views; indexes chosen from a plan; two Python programs, one update that decides and one transaction; a dump and an oplog; a replica set; four tickets; bonuses sharding, TLS, change streams, a delayed member). The image is `sysreseval/mongo13` (since 1.56, on `init13`, **amd64 only**, a processor with AVX): MongoDB 9.0 (`mongod`, `mongos`), `mongosh`, the database tools and Debian's `python3-pymongo`. Nothing starts by itself; a server needs systemd, so give its machine `"privileged": True` and `"entrypoint": "/sbin/init"`.
+
+```python
+from mongodb import (Setup, setup_cmd, setup_source, mongod_options, replica_options, yaml_text, mongo_uri, Timestamp, js, jsonl,
+                     probe_source, probe_cmd, parse_probe, at, service_cmd, parse_service, app_config, app_source, APPS_CMD,
+                     parse_apps, uses_index, exact_documents, field_digest, documents_digest)
+```
+
+The host has no `bson`: a document is written with the types of Python (`int`, `float`, `Decimal`, `datetime`, `Timestamp`) and travels as *extended JSON*, which keeps them.
+
+| Function | Returns / does |
+|----------|----------------|
+| `mongod_options(host, port, cache, data, log, more)`, `replica_options(name)`, `merged(options, more)`, `yaml_text(options)` | the options of a server as a dictionary, then the text of `mongod.conf`. `cache` is `cacheSizeGB`; its default follows the memory of the **host**, so always give it (0.25 is the smallest) |
+| `mongo_uri(host, user, password, database, **options)` | an address, its special characters written with their codes |
+| `ejson(value)` / `plain(value)`, `jsonl(documents)`, `js(value)` | extended JSON and back; one document a line, for `mongoimport`; the value as one types it in `mongosh`, for a solution |
+| `digest(rows)`, `documents_digest(documents)`, `field_digest(documents, key, name)` | the MD5 of documents in any order. `12.5` and `12.50` are the same decimal and an integer is the same on 32 and 64 bits; a double or a string in the place of a decimal is not |
+| `Setup(uri)` with `.initiate()`, `.first_account()`, `.sign_in()`, `.account()`, `.command()`, `.insert()`, `.generate()`, `.index()`, `.wait_member()`, `.write_bson()`; `.text()`, `setup_cmd(path)` | the steps that prepare a given server, in one file run by `mongodb_setup.py` and then removed (it holds passwords): much faster than one `mongosh` per step, which takes about a second to start. `generate()` has the server itself compute thousands of documents from expressions of their number |
+| `inserted()`, `updated()`, `deleted()`, `dropped()`, `oplog_entry()`, `collection_metadata()` | entries of an oplog as MongoDB 9.0 writes them, and the metadata of a dump: a backup and its oplog written from the drawn values, at chosen times |
+| `probe_cmd({part: settings})` / `parse_probe(out)` / `at(document, *path, default=None)` | the command that runs the grader's client for some parts, its document, and a value of it read without ever raising |
+| `uses_index(plan)`, `exact_documents(plan)` | the plan reads an index, no whole collection, and sorts nothing; no document was read for nothing |
+| `service_cmd(unit)` + `parse_service()`, `APPS_CMD` + `parse_apps(out, fresh=15)` | `(enabled, active, users)`; the last status of each given application |
+
+**The grader's client, `mongodb_probe.py`** (pymongo), runs on a hidden machine, and on the workstation for the parts that run the students' programs. The parts asked for run at the same time and it prints **one JSON document** `{part: facts}`, never a verdict; a step that failed is missing and its reason is under `errors`. An action is `"ok"`, `"refused"` (the account may not: code 13), `"sign-in"` (code 18 or 11) or `"failed: …"`: give points for a refusal only when the access it protects works, since a server that is down refuses everybody. It leaves nothing behind: a marked document is removed at once, a document that must be refused is tried in a transaction that is given up, the views run on hidden documents in a database dropped at the end. It never stops a server.
+
+| Part | Facts |
+|------|-------|
+| `server` | what the administrator, an application and a reader may do, the options in force |
+| `documents` | the digest of each field, the code of the refusal of each bad document (121: the rule, 11000: a unique index) |
+| `aggregation` | the documents that the student's **views** give on data they have not seen |
+| `indexes` | the plan of each query (stages, keys and documents read), the indexes with what makes them different |
+| `programs` | the student's programs alone, refused, and in many copies at once through a slow relay (a program that reads, then writes, sells the same seat twice); one is cut after its second write |
+| `recovery` | digests of the restored collections, and of the documents that only the dump had |
+| `replica` | the set as each member tells it, a document written once and read on each member |
+| `tickets` | what each application needs, done with its own account, and what it must not be able to do |
+| `sharding`, `tls`, `delayed` | the key, the zones and the shards asked by a query; the connections in clear, by password and by certificate; the options of a member and the documents brought back |
+| `streams` | a program that follows a collection while it is stopped, killed at work, and started again from an older place |
+
+**The given applications, `mongodb_app.py`**, are configured by an INI file (`app_config()`; the docstring lists the settings): `till` (reads and writes every few seconds), `search` (a query with a time limit) and `accident` (deletes documents once, and only if a delayed member follows). One line of journal when the result changes, and a status file for the evaluation.
+
+Facts worth knowing (MongoDB 9.0.9, measured live): `systemctl start mongod` returns 0 even when the server refuses its configuration, whose errors are in the **journal** only, since no log file is open yet; the errors that come later are in the log, as lines with `"s":"E"` or `"s":"F"`. A tab in the file gives `illegal map value`, a forgotten space after a colon `Unrecognized option`. `deleteMany` is one `applyOps` entry of the oplog on `admin.$cmd`, `updateMany` one entry per document. A delayed member **with** a vote blocks the writes that wait for a majority. A transaction whose client was killed keeps its locks for a minute: `killAllSessions` frees them. `mongoimport --drop` of a part of a collection loses the rest. A server uses 130 to 190 MB, `mongos` 76 to 150. A query with a limit in milliseconds needs a big collection to be slow: 200 000 documents were scanned in 50 ms.
+
 ### Pacemaker and Corosync helpers (from `/opt/sre/lib/pacemaker.py`, `/opt/sre/lib/cluster_probe.py` and `/opt/sre/lib/redfish_bmc.py`)
 
 Helpers of the cluster lab (`lab/sre/_DRAFT_misc/ha-cluster.py`: a cluster of three nodes built with `pcs`, with two links; an address and a web server owned by a cluster; a node drained, a service left alone, a limit of failures; four nodes in two rooms, with fencing and a tie-breaker; a MariaDB primary that moves; three tickets; bonus a quorum device; image `sysreseval/web13` since 1.54: Pacemaker 3.0, Corosync 3.1, pcs 0.12, fence-agents-redfish, corosync-qnetd).
@@ -1775,6 +1826,65 @@ web.sim("loss", 2, "site-web") == ["w2"]    # after the second step
 **The power of the machines (`redfish_bmc.py`).** The machines of a lab have no power controller. `install_power_agent(net_scheme, machine, key, listen=, keep=)` gives a node the commands `power-cut` and `power-back`: its links go down and every service is killed at once, without a goodbye; ten seconds after the power is back, what is enabled at boot starts. `install_bmc(net_scheme, machine, username, password, key, nodes)` makes another machine the power controller of these nodes: it answers the part of Redfish that the real agent `fence_redfish` uses, over HTTPS with a login. The ten seconds matter: a node that is back within a second is a member again when the cluster announces its fencing, and Pacemaker then stops on it for good.
 
 Facts worth knowing (Debian 13, measured live): losing all the nodes in a simulation then giving them back is not a cold start, since the scheduler still knows where each resource was (`cold` erases that history); with `udpu` Corosync finds its interface by its network, so a wrong address of the same network does no harm, and an address of another one stops it at once; a name given to `127.0.1.1` blocks `pcs cluster start` for 90 s; `pcs resource create … --group` prints a deprecation warning and works; `pcs resource move` removes its own constraint and `pcs resource ban` leaves it; `pcs resource debug-start` refuses a systemd unit; pcsd takes 170 MB per machine with one worker. With the Podman engine `knet` may not force the size of its buffers: the image adds `allow_knet_handle_fallback: yes` to a `corosync.conf` that uses it, before Corosync starts.
+
+### Machines with a kernel of their own (from `/opt/sre/lib/uml.py` and `/opt/sre/lib/uml_guest.py`)
+
+LVM, software RAID, device encryption and the NFS server belong to the kernel, and all the machines of a host share one kernel: the volume groups of two projects would meet, what a project leaves active would outlive it, the disks of the host would be in reach, and the rootless machines of the Podman engine have none of it. With the image `storage13` (amd64 only), a machine runs a small Debian 13, **the guest**, under a kernel that is an ordinary process (User Mode Linux). No KVM, no privileged machine, the same thing with the three engines; everything ends with the machine. The students work in the guest: *Connect* opens a terminal in it, and it may be rebooted.
+
+```python
+import uml
+
+class NetScheme(NetScheme0):
+    _machine_specs = {"disks1": {**uml.GUEST_MACHINE, "color": "lightyellow"}}     # the image, the shell and the weight
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        uml.start_guest(self, "disks1", disks={"b": 800, "c": 800})     # /dev/ubdb and /dev/ubdc, 800 MiB each
+        uml.guest_script(self, "disks1", "vgcreate -qy office /dev/ubdb /dev/ubdc\n")
+
+class Grade(Grade0):
+    def grade(self):
+        out, code = self.test("disks1", uml.guest_cmd("vgs --reportformat json"), timeout=uml.TEST_TIMEOUT, allow_error=True)
+```
+
+| Function | Use |
+|----------|-----|
+| `GUEST_MACHINE` | the keys of the specification of such a machine: `image`, `shell` (what *Connect* runs), `weight` (`GUEST_WEIGHT`: about 200 MiB once the guest has worked) |
+| `start_guest(net_scheme, machine, disks, absent=(), memory=192, step=1, fresh=False)` | writes the program of the machine and its configuration, starts the guest and waits for the end of its boot (5 to 10 s, more on a host where many start at once). `disks` = `{letter: MiB}`: the disks are `/dev/ubd<letter>`, from `b` on (`a` is the system), files with holes; `absent`: disks that exist but are not plugged in. `fresh=True` throws away the guest that was there, for a state that starts a part again |
+| `guest_script(net_scheme, machine, script, step, timeout, allow_error)` | a bash script in the guest, during a state; it stops at the first command that fails |
+| `guest_cmd(command)`, `script_cmd(script)` | the command of the machine that runs a shell command, or a whole script, in its guest: for `test()` and `cmd()`. A guest that a student shut down is started again by it |
+| `write_file(path, content, mode, owner)` | the lines of a script that write a file of the guest |
+| `tool(net_scheme, machine, "unplug", "e")` | an order to the program: `start`, `stop`, `cut` (a power cut), `reset`, `plug <letter> [MiB]`, `unplug <letter>` (a disk that fails: it must not be in use at that moment) |
+| `save_guest(net_scheme, machine)`, `restore_guest(net_scheme, machine)` | in the states `save()` and `restore()` of a lab with `allow_save_restore = True`: the disks go into one file that the save keeps. A restored guest **boots**: what the students had mounted or activated by hand is for the lab to bring back |
+
+Things to know when writing such a lab:
+
+- a file written by `self.file()` goes on the machine, where the students never are: use `write_file()` in a script;
+- the evaluation goes through ssh inside the machine: one `test()` with every command (`marked_cmd()` of `sysadmin.py`) rather than twenty;
+- the machine has no network interface for the guest: these guests are for storage. The kernel has no `nf_tables`;
+- the guest does not stop in emergency mode when a file system of `/etc/fstab` cannot be mounted: it goes on, and the unit is shown by `systemctl --failed`. A device that does not come is given up after 30 s;
+- the UUID of a disk, its label and its content are in the guest: `lsblk` of the machine shows those of the host.
+
+### LVM helpers (from `/opt/sre/lib/lvm.py`)
+
+Helpers of the LVM lab (`lab/sre/_DRAFT_misc/lvm.py`: a group, volumes and `/etc/fstab`; three volumes resized; a worn disk replaced under a running service; snapshots to get a file back, to undo an upgrade and to copy a site; a thin pool that grows by itself; a mirror and a failed disk; three repairs; bonuses an encrypted disk, a cache, a RAID 5). The machine is read once, by the JSON reports of `pvs`, `vgs` and `lvs`, `findmnt`, `/etc/fstab` and the size of each file system:
+
+```python
+import lvm, uml
+from sysadmin import marked_cmd, parse_marked
+
+out, _ = self.test("disks1", uml.guest_cmd(marked_cmd(lvm.report_cmds())), timeout=uml.TEST_TIMEOUT, allow_error=True)
+st = lvm.Storage.from_marked(parse_marked(out))
+docs = st.volume("office", "docs")                      # None, or a Volume
+docs is not None and docs.size == 200 * lvm.MIB and st.disks_of(docs) == {"/dev/ubdb"}
+st.mounted(docs, "/srv/docs", "ext4") and st.in_fstab(docs, "/srv/docs", "ext4") and st.fills(docs)
+```
+
+- `Storage`: `group(name)` (`Group`: `extent_size`, `missing`, `autoactivation`…; `None` when there is no such group **or when two groups have that name**), `group_on(device)`, `disks(group)`, `physical_volume(device)`, `volume(group, name)` (`Volume`: `size`, `layout`, `segment_type`, `origin`, `pool`, `active`, `read_only`, `in_sync`, `health`, `stripes`, `stripe_size`, `cache_mode`, `is_snapshot`, `is_thin_snapshot`), `snapshots(volume)`, `disks_of(volume)` (through the RAID, thin and cache layers; a disk that is gone is `lvm.MISSING`), `mount_of()` / `mounted()` / `in_fstab()` (whatever way the line names the volume: path, label, UUID), `file_system(volume)`, `fills(volume)` (the file system was resized with its volume). Sizes are in bytes. Everything is `None`, empty or false on an empty output;
+- `parse_settings()` reads the lines of `lvmconfig <section>/<option>`;
+- for the states: `random_uuid()`, `set_option(section, option, value)` (a line of `/etc/lvm/lvm.conf`), `wait_in_sync("group/volume", …)`, and `note_in_use()` / `use_again()`, two scripts for `save()` and `restore()` that activate and mount again what was in use.
+
+Facts worth knowing (LVM 2.03.31, measured): `dmeventd` extends a thin pool when it **fills up further**, not when `lvm.conf` changes; the extension leaves its command in `/etc/lvm/archive`; the merge of a snapshot whose origin is mounted waits for the next activation; a thin snapshot is not activated by itself (`-K`); a group with a missing disk is not activated at boot; the default LUKS format takes some ten seconds, and `cryptsetup` may warn about the memory and succeed.
 
 ### File services helpers (from `/opt/sre/lib/samba.py`, `/opt/sre/lib/ftp.py` and `/opt/sre/lib/pxe.py`)
 
@@ -3676,6 +3786,35 @@ Without the copy, a re-evaluation gives 0 to everything graded on the capture. A
 
 In the `grade()` of a lab, `self.archived_file(name)` gives the bytes of any file saved in the archive (`None` in an evaluation, or when the archive does not hold it).
 
+### Which code graded an evaluation: `lab_version` and the sources
+
+Each evaluation archive records the code that graded it, so that months later a grade can be read with the lab and the libraries that gave it, and the archives graded before a fix can be told from the others: the **sources** of the lab are its file and the files of `lib/` it uses, each named by the id git gives its content, with one short digest for the whole (the key `sources` of the archive; see [The sources of an evaluation](internals.md#the-sources-of-an-evaluation)). A project records those it was started with too. Nothing is to be written in a lab for it.
+
+**Which libraries are found.** A file `<name>.py` of `lib/` counts for a lab when the lab file, or a library that counts already, imports `<name>` or names `<name>.py` anywhere in its text. Imports are found wherever they are written (at the top, in a function, `from x import y`). A program that is copied into a machine and never imported is found by its name:
+
+```python
+PROBE = Path(__file__).with_name('dhcp_probe.py').read_text()      # found: the file is named
+```
+
+What is **not** found is a name built when the code runs:
+
+```python
+script = (LIB / f"{kind}_probe.py").read_text()                    # not found
+# uses: dns_probe.py, http_probe.py                                 <- name them: a comment is enough
+```
+
+`sre check <lab>` prints the list (`ok  sources: 1a2b3c4d5e6f (lab file <id>, 9 file(s) of lib/: …)`): read it once for a new lab. A file listed that the lab does not really use does no harm, since each file has its own id. The files beside the `srelab.py` of a lab that is a directory, and anything in `lib/` that is not a Python file at its top, are not covered.
+
+**`lab_version`.** The ids tell exactly which content graded an evaluation, and `git log --find-object=<id>` finds the commit of a file from its id, but they say nothing to a reader. A lab may add a label of its own:
+
+```python
+lab_version = 3              # or "2026-12 b"
+```
+
+It is recorded beside the ids and shown before the digest (`3 (1a2b3c4d5e6f)`). Change it when the grading changes in a way an instructor should know of (a question added, a tolerance widened); two evaluations with one `lab_version` and two digests were still graded by different contents, and `sre check-eval` names the files that differ. A `titles.json` may not set it.
+
+**What the commands tell.** `sre cat --grades` prints the sources of an archive; `sre check-eval` adds a line under its verdict when the sources changed since the stored grade (`sources: 1a2b3c4d5e6f → 9f8e7d6c5b4a (lab file, lib/dhcp.py)`); `sre re-eval` counts on stderr the archives by the sources that had graded them, and writes its own in the new archive; `sre sheet` and the summary of `sre outline` have a `sources` column. See the [CLI Reference](cli.md#post-exam-management).
+
 ### Program checking helpers (from `/opt/sre/lib/program_check.py`)
 
 For a lab whose answers are **programs** (awk programs, shell scripts): the grader writes hidden inputs of the format a question describes into a temporary directory of the machine, runs the student's program on them and compares its output with what a Python reference of the lab computes from the same inputs. A copied output never passes, and a program written only for the sample data of the machine fails the edge cases the question announces. Used by `lab/sre/_DRAFT_misc/awk1.py` and `awk2.py`, by the three sed labs `sed1.py`, `sed2.py`, `sed3.py` (every case exact), and by the two shell scripting labs `linux-scripting1.py` and `linux-scripting2.py` (bash scripts run by their name: each case is a series of runs, see below).
@@ -3685,7 +3824,7 @@ from program_check import ProgramCase, CheckEntry, check_cmd, parse_runs, case_o
 from program_check import Step, StepResult, steps_cmd, steps_expected
 ```
 
-`ProgramCase(key, command, expected, ordered=True, status=0, stdin=None, exact=False, terminal=False)` — one run: `command` is run in the work directory, where the input files are (`"awk -f /root/awk/humans.awk passwd.1"`); `expected` is the expected standard output; `ordered=False` compares the lines in any order; `status` is the expected exit status (`None`: any); `stdin` names a file of the work directory read as standard input (else `/dev/null`); `exact=True` compares the output as it is printed, its empty lines (a trailing one too) and the blanks at the end of its lines included, only a missing newline at the very end tolerated: the run prints the mark `EXACT_END` after the output, so that the lines read back keep a last empty line (`exact_text(run.out)` gives the output without the mark); `terminal=True` runs the program on a terminal of its own (`script` of util-linux), where its lines and those of the commands it starts come in the order a student sees: an awk program that forgets `close()` after `print | "sort"` looks right in a file only. A command that edits a file in place runs as `sh -c 'sed -i -f PROG "$1" && cat "$1"' sh FILE`, so that `timeout` and the redirections cover all of it. `key`: letters, digits, `_ . : -`, unique in a check.
+`ProgramCase(key, command, expected, ordered=True, status=0, stdin=None, exact=False, terminal=False)` — one run: `command` is run in the work directory, where the input files are (`"awk -f /home/admin/awk/humans.awk passwd.1"`); `expected` is the expected standard output; `ordered=False` compares the lines in any order; `status` is the expected exit status (`None`: any); `stdin` names a file of the work directory read as standard input (else `/dev/null`); `exact=True` compares the output as it is printed, its empty lines (a trailing one too) and the blanks at the end of its lines included, only a missing newline at the very end tolerated: the run prints the mark `EXACT_END` after the output, so that the lines read back keep a last empty line (`exact_text(run.out)` gives the output without the mark); `terminal=True` runs the program on a terminal of its own (`script` of util-linux), where its lines and those of the commands it starts come in the order a student sees: an awk program that forgets `close()` after `print | "sort"` looks right in a file only. A command that edits a file in place runs as `sh -c 'sed -i -f PROG "$1" && cat "$1"' sh FILE`, so that `timeout` and the redirections cover all of it. `key`: letters, digits, `_ . : -`, unique in a check.
 
 `check_cmd(files, cases, timeout=5, output_limit=20000, error_limit=600, odd_files=None, setup=()) → str` — one shell command for `grade.test()`: `mktemp -d /tmp/sre-check.XXXXXX`, the `files` (`{name: text}`; a name may hold directories, `df/web1.txt`, never `..`) written in base64 on one line, every case run with `ulimit -f`, `timeout` and its output cut at `output_limit` bytes, the directory removed. The command is a pure function of its arguments (no compression: a re-evaluation finds a test of the archive by its command), and holds no newline and no `@@@`. Keep the inputs of one machine to some tens of KB: every test of a machine and a step travels in one environment string (128 KiB at most on Linux). Two optional arguments, for scripts that work on files (a call without them builds the same command as before, byte for byte: the archives of the labs above re-grade by command): `odd_files` (`{name: text}`) are files whose name may hold any character but NUL (blanks, a newline, quotes, `*`, a leading dash; no absolute path, no `..`): the name travels in base64 like the text (`write_odd_file_cmd(name, text)`); `setup` is a sequence of one-line commands run in the work directory after the files and before the cases (`chmod +x bin/probe`, `ln -s target link`, `mkdir -p empty`, `mkfifo`): a set-up that fails ends the test, and no case passes.
 
@@ -3701,7 +3840,7 @@ case = ProgramCase("label.1", steps_cmd([s for s, _ in steps]), steps_expected(s
 
 Two labels of one case never match, and a label holds no newline. A step that may hang gets its own `timeout`, shorter than the one of the case.
 
-`check_script(entries, command_name="awk-check", expected_dir="/root/awk/expected") → str` — the text of a self-check command for the students (POSIX sh), written by `initial` with the expected outputs of the sample data of the machine: `CheckEntry(name, program, command, expected, ordered=True, status=0, exact=False, terminal=False)` per program (a terminal entry is run on a terminal too: its command is plain words, or any one-line command, which is then given quoted to the shell of that terminal, so `bash -c 'a; b'` plays several runs on one terminal; an exact entry compared with `cmp` as printed; the comment at the head of the script says which; the sed labs pass `command_name="sed-check"`, `expected_dir="/root/sed/expected"`, and run a script that edits in place on a copy of the sample). Without argument it checks every program, else the names given; it prints `NAME: OK`, `NAME: missing (write PATH)`, `NAME: exit status N (expected M)` or `NAME: DIFFERENT` with the first lines of a `diff -u`, and exits 1 when one is not OK.
+`check_script(entries, command_name="awk-check", expected_dir="/home/admin/awk/expected") → str` — the text of a self-check command for the students (POSIX sh), written by `initial` with the expected outputs of the sample data of the machine: `CheckEntry(name, program, command, expected, ordered=True, status=0, exact=False, terminal=False)` per program (a terminal entry is run on a terminal too: its command is plain words, or any one-line command, which is then given quoted to the shell of that terminal, so `bash -c 'a; b'` plays several runs on one terminal; an exact entry compared with `cmp` as printed; the comment at the head of the script says which; the sed labs pass `command_name="sed-check"`, `expected_dir="/root/sed/expected"`, and run a script that edits in place on a copy of the sample). Without argument it checks every program, else the names given; it prints `NAME: OK`, `NAME: missing (write PATH)`, `NAME: exit status N (expected M)` or `NAME: DIFFERENT` with the first lines of a `diff -u`, and exits 1 when one is not OK.
 
 ## Module-level Attributes
 
@@ -3728,7 +3867,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 | `max_hint_level` | `int` | none (every level) | The highest level of the [hints](#hints--hint) the lab offers (*Offering the first levels only*): the button, `sre hint`, `self.hints_used()`, the cost of the hints and the archives stop there; `0`: no level. An instructor still reads every level. `sre check` refuses a value that is not a whole number, 0 or more |
 | `hint_penalties` | `list` or `dict` | none | What the [hints](#hints--hint) of the lab cost: one value per level, the whole penalty once that level is taken, as percentages of the grade obtained (`["20%", "35%", "50%"]`) or as points (`[0.5, 1]`); `{"self": [...], "exo": [...]}` for other values in a self-evaluation and in the other evaluations. It applies to the grade elements that name a question (`add_grade_element(..., hints=)`). See [The cost of the hints](#the-cost-of-the-hints--hint_penalties). `sre check` refuses a value that cannot be read |
 | `hint_penalties_by_order` | `bool` | `False` | If `True`, a grade element written without `hints=` takes the questions registered since the grade element before it. `sre check` refuses a value that is not a `bool` |
-| `hint_transfer_period` | `int`, `float` or `str` | none (`"4h"`, `params.default_hint_transfer_period`) | How far back a project of the lab takes the [hints its student took in another project of the same lab](#hints--hint) (*The hints of the other projects of the lab*), counted from its own start: a number of seconds, `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` (whenever), `0` (none). The hints of a project that still runs always count. `sre check` refuses a value that is no period |
+| `hint_transfer_period` | `int`, `float` or `str` | none (`"4h"`, `params.default_hint_transfer_period`) | How far back a project of the lab takes the [hints its student took in another project of the same lab](#hints--hint) (*The hints of the other projects of the lab*), counted from its own start: a number of seconds, `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` (whenever), `0` (none). Only a project in which a hint costs points takes any: where the hints are free it takes none, whatever the period. The period runs from the last time the student used the project the hint is in (a project of the web site) or from its close (a project of the Qt GUI). `sre check` refuses a value that is no period |
 | `hide_potential_penalty_grades_in_self_grade` | `bool` | `False` | During a student-triggered evaluation, drop grade-list entries whose `grade` and `max_grade` are both `0` (i.e. penalty rubrics that have not yet fired). Has no effect on instructor-triggered evals |
 
 ### Automatic evaluation
@@ -3747,6 +3886,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 |-----------|------|---------|-------------|
 | `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs`. An entry ending with `@@@day` (`"/net/archives/r306@@@day"`) gets one subdirectory per day, as in `params.py`; `@@@daystart` takes the day the project started, `@@@start` adds one subdirectory per running project (`"/net/archives/r306@@@daystart@@@start"`): see [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch) and the section after it |
 | `files_to_save_in_archives` | `list[str]` | `[]` | Name patterns (`"*"`, `"*.pcap"`) of the files copied into each evaluation archive (under the `files` key), among the files the project keeps on the host (`.private/files/`). A file of a machine or of the shared directory is not there by itself: a state copies it with `cp_to_host()`. See [Files a re-evaluation needs](#files-a-re-evaluation-needs) |
+| `lab_version` | `int` \| `str` | unset | A version of the lab written by hand (`lab_version = 3`, `lab_version = "2026-12 b"`: a whole number, or a text of one line and 64 characters at most), recorded in each project and each evaluation archive beside the ids of the lab file and of the libraries it uses, and shown before their digest in the spreadsheets of `sre sheet` and `sre outline`. A label for people: what tells two versions apart is the content of the files. See [Which code graded an evaluation](#which-code-graded-an-evaluation-lab_version-and-the-sources) |
 | `record_sessions` | `bool` | `False` | If `True`, the terminal sessions opened from the GUI are recorded (asciinema) outside an exam. During an exam this attribute is not read: the setting of the exam decides (`record_sessions` of [`exam.json`](exam-reference.md)) |
 | `save_record_interval_during_exams` | `int` | `params.default_save_record_interval_during_exams` (`60`) | Minimum delay in seconds between two automatic session-record saves for the same project during an exam; the `.tar.gz` files are written in the directories of the evaluation archives (`params.archive_dirs` and the `archive_dirs` of the lab). Set to `0` to disable automatic saving for this lab |
 
@@ -4094,7 +4234,7 @@ So the lab of an exam listed without a preset starts with the flavor of its entr
 | a number above 0 | `maximum_mark` |
 | a list of non-empty strings | `archive_dirs` (the list replaces the one of the lab file) |
 | the penalties of the hints: a list, or a table of lists | `hint_penalties`, written as in a lab file: `["20%", "35%"]`, `[0.5, 1]`, `{"self": ["10%"], "exo": [1, 2]}`; `[]` makes the hints of a lab free again. With `hint_penalties_by_order` a directory can give a cost to the hints of a lab whose file declares none |
-| a period: a number of seconds, 0 or more, or `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `hint_transfer_period`: `"infinity"` for the labs of a graded session, `0` for a directory whose labs take no hint from another project |
+| a period: a number of seconds, 0 or more, or `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `hint_transfer_period`: `"infinity"` for the labs of a graded session, `0` for a directory whose labs take no hint from another project (where the hints are free they take none, whatever it says) |
 | the path of a Python script, or `""` | `adjust_parameters`: the script run when a project of the lab starts ([Parameters adjusted at the start of a project](#parameters-adjusted-at-the-start-of-a-project-adjust_parameters)); a relative path is relative to the directory of this `titles.json`, `""` means no script for a lab whose file names one |
 
 The value is set on the module of the lab right after its import, by every command that loads the lab, so the lab behaves as if its file said so. An attribute that the lab file reads itself while it is imported (in a class body, in a default argument) is not concerned: that code ran before. Any other attribute (`allow_save_restore`, `save_key`, `shared_path`, `title`, the images…) is refused there.
