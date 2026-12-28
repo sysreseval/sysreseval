@@ -441,6 +441,17 @@ class TestTheLimitsOfTheHost:
     #: the same with the hard limit: root alone gets out of it
     CHILD_HARD = CHILD.replace("(0, resource.getrlimit(resource.RLIMIT_FSIZE)[1])", "(0, 0)")
 
+    #: whether the kernel lets this user raise a hard limit, asked with a limit the call leaves alone
+    MAY_RAISE = (
+        "import resource\n"
+        "resource.setrlimit(resource.RLIMIT_CORE, (0, 0))\n"
+        "try:\n"
+        "    resource.setrlimit(resource.RLIMIT_CORE, (0, 1))\n"
+        "    print('yes')\n"
+        "except (ValueError, OSError):\n"
+        "    print('no')\n"
+    )
+
     def test_in_a_real_process(self, tmp_path):
         where = tmp_path / 'made'
         where.mkdir()
@@ -451,12 +462,16 @@ class TestTheLimitsOfTheHost:
 
     def test_a_hard_limit_in_a_real_process(self, tmp_path):
         """What `ulimit -f 0` sets is the hard limit too: root, which `sre` is on the student
-        path, lifts it; anybody else keeps it, and nothing fails."""
+        path, lifts it; anybody else keeps it, and nothing fails.  The kernel is asked, not the
+        uid: root in a default container (the one that builds the Debian packages) has no
+        CAP_SYS_RESOURCE, and keeps it too."""
+        may_raise = _run_child(tmp_path, self.MAY_RAISE).stdout.strip()
+        assert may_raise in ('yes', 'no')
         where = tmp_path / 'made'
         where.mkdir()
         before, after = _run_child(tmp_path, self.CHILD_HARD, where).stdout.splitlines()
         assert before == 'cut 64'
-        assert after.split()[0] == ('written' if os.geteuid() == 0 else 'cut'), after
+        assert after.split()[0] == ('written' if may_raise == 'yes' else 'cut'), after
 
 
 def _fake_proc(root, procs):
