@@ -27,6 +27,7 @@ the status says which directory that is:
 | Scheduled tasks and logs | `linux-scheduling.py` | cron and at, systemd timers, reading and limiting the journal, logrotate. | Draft |
 | Debian packages | `linux-packages.py` | dpkg queries and local packages, a signed APT repository, upgrades, holds and downgrades, clean removal. | Draft |
 | Archives and backups | `linux-backup.py` | tar and compression, selective restore and checksums, rsync mirrors, a backup over SSH, snapshots with hard links. | Draft |
+| Logical volumes | `lvm.py` | Volume groups and volumes, resizing, replacing a disk, snapshots, thin pools, mirrors and a failed disk, repairs; encryption, cache and RAID 5 as bonuses. | Draft |
 | **Ethernet and local networks** | | | |
 | Network bridges | `bridge.py` | A Linux bridge between two switches: MAC table, layer-2 filtering with nftables, an address on the bridge, spanning tree. | Published |
 | VLANs | `vlan.py` | 802.1Q sub-interfaces, a router on a stick, VLANs extended by bridges, a VLAN-aware bridge, a brouter. | Published |

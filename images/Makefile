@@ -18,6 +18,7 @@ NAMESPACE ?= sysreseval
 VERSION_base12 := 1.38
 VERSION_init12 := 1.38
 VERSION_mongo13 := 1.56
+VERSION_storage13 := 1.57
 # What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
@@ -48,8 +49,10 @@ VERSION_mongo13 := 1.56
 # built FROM ad13
 # mongo13 1.56: a new image, MongoDB (mongod, mongos, mongosh, the database tools) and python3-pymongo for the
 # MongoDB lab (lab/sre/_DRAFT_misc/mongodb.py), FROM init13; amd64 only; nothing is built FROM mongo13
+# storage13 1.57: a new image, a small Debian 13 under a User Mode Linux kernel, with the LVM, RAID, encryption and
+# NFS tools, for the LVM lab (lab/sre/_DRAFT_misc/lvm.py), FROM base13; amd64 only; nothing is built FROM storage13
 
-IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 base12 init12
+IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 storage13 base12 init12
 
 .PHONY: all $(IMAGES) push $(addprefix push-,$(IMAGES)) help docker-hub-images
 
@@ -148,6 +151,13 @@ ad13: init13
 mongo13: init13
 	$(BUILD)
 
+# The LVM lab (lvm.py): /usr/local/lib/sre-guest holds the User Mode Linux kernel of Debian 13 (the
+# package of the day of the build) and the system it runs, a Debian 13 made in stages of the same Dockerfile (lvm2,
+# mdadm, cryptsetup, the NFS server...): device-mapper, md and nfsd of a kernel of their own, in a machine without
+# any privilege.  amd64 only (Debian builds that kernel for no other architecture of ours).
+storage13: base13
+	$(BUILD)
+
 # The Docker Hub images shipped in the devops13 image: one `docker save` per tag into devops13/cache/
 # (<repository>_<tag>.tar), pulled through the build host's own Docker daemon (its registry mirror
 # and proxy apply), for the architecture of that daemon.  A tarball already there is kept.  The
@@ -187,8 +197,8 @@ $(PUSH_TARGETS): push-%:
 
 help:
 	@echo "Targets:"
-	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + mongo13 + base12 + init12"
-	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | mongo13 | base12 | init12  build one image (deps included)"
+	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + mongo13 + storage13 + base12 + init12"
+	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | mongo13 | storage13 | base12 | init12  build one image (deps included)"
 	@echo "  docker-hub-images the Docker Hub tarballs of the devops13 image (devops13/cache/)"
 	@echo "  push              push all images"
 	@echo "  push-<name>       push one image"

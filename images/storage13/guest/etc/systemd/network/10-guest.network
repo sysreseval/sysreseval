@@ -1,0 +1,12 @@
+# the link of the guest with its machine (lib/uml_guest.py): commands and terminals come through it
+[Match]
+Name=vec0
+
+[Network]
+LinkLocalAddressing=no
+IPv6AcceptRA=no
+
+# an address of 169.254.0.0/16 is probed for a conflict first, which keeps the guest out of reach for 6 s
+[Address]
+Address=169.254.7.2/30
+DuplicateAddressDetection=none

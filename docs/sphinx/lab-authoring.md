@@ -1827,6 +1827,65 @@ web.sim("loss", 2, "site-web") == ["w2"]    # after the second step
 
 Facts worth knowing (Debian 13, measured live): losing all the nodes in a simulation then giving them back is not a cold start, since the scheduler still knows where each resource was (`cold` erases that history); with `udpu` Corosync finds its interface by its network, so a wrong address of the same network does no harm, and an address of another one stops it at once; a name given to `127.0.1.1` blocks `pcs cluster start` for 90 s; `pcs resource create … --group` prints a deprecation warning and works; `pcs resource move` removes its own constraint and `pcs resource ban` leaves it; `pcs resource debug-start` refuses a systemd unit; pcsd takes 170 MB per machine with one worker. With the Podman engine `knet` may not force the size of its buffers: the image adds `allow_knet_handle_fallback: yes` to a `corosync.conf` that uses it, before Corosync starts.
 
+### Machines with a kernel of their own (from `/opt/sre/lib/uml.py` and `/opt/sre/lib/uml_guest.py`)
+
+LVM, software RAID, device encryption and the NFS server belong to the kernel, and all the machines of a host share one kernel: the volume groups of two projects would meet, what a project leaves active would outlive it, the disks of the host would be in reach, and the rootless machines of the Podman engine have none of it. With the image `storage13` (amd64 only), a machine runs a small Debian 13, **the guest**, under a kernel that is an ordinary process (User Mode Linux). No KVM, no privileged machine, the same thing with the three engines; everything ends with the machine. The students work in the guest: *Connect* opens a terminal in it, and it may be rebooted.
+
+```python
+import uml
+
+class NetScheme(NetScheme0):
+    _machine_specs = {"disks1": {**uml.GUEST_MACHINE, "color": "lightyellow"}}     # the image, the shell and the weight
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        uml.start_guest(self, "disks1", disks={"b": 800, "c": 800})     # /dev/ubdb and /dev/ubdc, 800 MiB each
+        uml.guest_script(self, "disks1", "vgcreate -qy office /dev/ubdb /dev/ubdc\n")
+
+class Grade(Grade0):
+    def grade(self):
+        out, code = self.test("disks1", uml.guest_cmd("vgs --reportformat json"), timeout=uml.TEST_TIMEOUT, allow_error=True)
+```
+
+| Function | Use |
+|----------|-----|
+| `GUEST_MACHINE` | the keys of the specification of such a machine: `image`, `shell` (what *Connect* runs), `weight` (`GUEST_WEIGHT`: about 200 MiB once the guest has worked) |
+| `start_guest(net_scheme, machine, disks, absent=(), memory=192, step=1, fresh=False)` | writes the program of the machine and its configuration, starts the guest and waits for the end of its boot (5 to 10 s, more on a host where many start at once). `disks` = `{letter: MiB}`: the disks are `/dev/ubd<letter>`, from `b` on (`a` is the system), files with holes; `absent`: disks that exist but are not plugged in. `fresh=True` throws away the guest that was there, for a state that starts a part again |
+| `guest_script(net_scheme, machine, script, step, timeout, allow_error)` | a bash script in the guest, during a state; it stops at the first command that fails |
+| `guest_cmd(command)`, `script_cmd(script)` | the command of the machine that runs a shell command, or a whole script, in its guest: for `test()` and `cmd()`. A guest that a student shut down is started again by it |
+| `write_file(path, content, mode, owner)` | the lines of a script that write a file of the guest |
+| `tool(net_scheme, machine, "unplug", "e")` | an order to the program: `start`, `stop`, `cut` (a power cut), `reset`, `plug <letter> [MiB]`, `unplug <letter>` (a disk that fails: it must not be in use at that moment) |
+| `save_guest(net_scheme, machine)`, `restore_guest(net_scheme, machine)` | in the states `save()` and `restore()` of a lab with `allow_save_restore = True`: the disks go into one file that the save keeps. A restored guest **boots**: what the students had mounted or activated by hand is for the lab to bring back |
+
+Things to know when writing such a lab:
+
+- a file written by `self.file()` goes on the machine, where the students never are: use `write_file()` in a script;
+- the evaluation goes through ssh inside the machine: one `test()` with every command (`marked_cmd()` of `sysadmin.py`) rather than twenty;
+- the machine has no network interface for the guest: these guests are for storage. The kernel has no `nf_tables`;
+- the guest does not stop in emergency mode when a file system of `/etc/fstab` cannot be mounted: it goes on, and the unit is shown by `systemctl --failed`. A device that does not come is given up after 30 s;
+- the UUID of a disk, its label and its content are in the guest: `lsblk` of the machine shows those of the host.
+
+### LVM helpers (from `/opt/sre/lib/lvm.py`)
+
+Helpers of the LVM lab (`lab/sre/_DRAFT_misc/lvm.py`: a group, volumes and `/etc/fstab`; three volumes resized; a worn disk replaced under a running service; snapshots to get a file back, to undo an upgrade and to copy a site; a thin pool that grows by itself; a mirror and a failed disk; three repairs; bonuses an encrypted disk, a cache, a RAID 5). The machine is read once, by the JSON reports of `pvs`, `vgs` and `lvs`, `findmnt`, `/etc/fstab` and the size of each file system:
+
+```python
+import lvm, uml
+from sysadmin import marked_cmd, parse_marked
+
+out, _ = self.test("disks1", uml.guest_cmd(marked_cmd(lvm.report_cmds())), timeout=uml.TEST_TIMEOUT, allow_error=True)
+st = lvm.Storage.from_marked(parse_marked(out))
+docs = st.volume("office", "docs")                      # None, or a Volume
+docs is not None and docs.size == 200 * lvm.MIB and st.disks_of(docs) == {"/dev/ubdb"}
+st.mounted(docs, "/srv/docs", "ext4") and st.in_fstab(docs, "/srv/docs", "ext4") and st.fills(docs)
+```
+
+- `Storage`: `group(name)` (`Group`: `extent_size`, `missing`, `autoactivation`…; `None` when there is no such group **or when two groups have that name**), `group_on(device)`, `disks(group)`, `physical_volume(device)`, `volume(group, name)` (`Volume`: `size`, `layout`, `segment_type`, `origin`, `pool`, `active`, `read_only`, `in_sync`, `health`, `stripes`, `stripe_size`, `cache_mode`, `is_snapshot`, `is_thin_snapshot`), `snapshots(volume)`, `disks_of(volume)` (through the RAID, thin and cache layers; a disk that is gone is `lvm.MISSING`), `mount_of()` / `mounted()` / `in_fstab()` (whatever way the line names the volume: path, label, UUID), `file_system(volume)`, `fills(volume)` (the file system was resized with its volume). Sizes are in bytes. Everything is `None`, empty or false on an empty output;
+- `parse_settings()` reads the lines of `lvmconfig <section>/<option>`;
+- for the states: `random_uuid()`, `set_option(section, option, value)` (a line of `/etc/lvm/lvm.conf`), `wait_in_sync("group/volume", …)`, and `note_in_use()` / `use_again()`, two scripts for `save()` and `restore()` that activate and mount again what was in use.
+
+Facts worth knowing (LVM 2.03.31, measured): `dmeventd` extends a thin pool when it **fills up further**, not when `lvm.conf` changes; the extension leaves its command in `/etc/lvm/archive`; the merge of a snapshot whose origin is mounted waits for the next activation; a thin snapshot is not activated by itself (`-K`); a group with a missing disk is not activated at boot; the default LUKS format takes some ten seconds, and `cryptsetup` may warn about the memory and succeed.
+
 ### File services helpers (from `/opt/sre/lib/samba.py`, `/opt/sre/lib/ftp.py` and `/opt/sre/lib/pxe.py`)
 
 Helpers of the file services lab (`lab/sre/_DRAFT_misc/file-services.py`: a Samba server for a team with its accounts, a group share and a public share; `smbclient` and a permanent `mount.cifs` with a credentials file; vsftpd with explicit FTPS behind a stateful nftables firewall, the passive range and the FTP conntrack helper; a network boot server, tftpd-hpa + ISC DHCP + nginx, that answers BIOS, UEFI and iPXE clients differently; three services with one fault each to repair; bonus SMB 3 only, signed and encrypted; image `sysreseval/identity13` since 1.46: Samba 4.22, cifs-utils, vsftpd 3.0.5, lftp, tftpd-hpa, tftp-hpa, the iPXE boot programs). Every access is tried from a hidden client, and a refusal counts only once the matching access works: an untouched project scores 0. `container_engines = ("kathara", "kathara-kvm")`: `mount.cifs` needs a machine that is really root. Every grading command is one line (a command is cut at its newlines on its way to a machine).

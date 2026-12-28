@@ -1,0 +1,8 @@
+# Debian's unit without its OnFailure=emergency.target (a drop-in cannot take a dependency away).  A real server stops in
+# emergency mode when a file system of /etc/fstab cannot be mounted, and waits for somebody at its console.  The guest has
+# no console: it goes on with its boot, and the unit that failed is there to be read (systemctl --failed).
+[Unit]
+Description=Local File Systems
+Documentation=man:systemd.special(7)
+DefaultDependencies=no
+Conflicts=shutdown.target

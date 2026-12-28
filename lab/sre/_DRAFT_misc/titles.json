@@ -40,6 +40,7 @@
     "linux-scripting2.py": 14,
     "linux-shell.py": 2,
     "linux-users.py": 3,
+    "lvm.py": 350,
     "mail1.py": 60,
     "mail2.py": 52,
     "mariadb.py": 147,
@@ -290,6 +291,9 @@
       "en",
       "fr"
     ],
+    "lvm.py": [
+      "en"
+    ],
     "mail1.py": [
       "fr",
       "en"
@@ -511,7 +515,8 @@
     ]
   },
   "@save_restore": {
-    "anycast.py": true
+    "anycast.py": true,
+    "lvm.py": true
   },
   "@subtitle linux-admin": {
     "en": "Linux system administration",
@@ -568,6 +573,9 @@
   "linux-backup.py": {
     "en": "Archives and backups: tar, compression and rsync",
     "fr": "Archives et sauvegardes : tar, compression et rsync"
+  },
+  "lvm.py": {
+    "en": "Logical volumes with LVM: resizing, snapshots, thin pools, RAID and repairs"
   },
   "@subtitle lan": {
     "en": "Ethernet and local networks",

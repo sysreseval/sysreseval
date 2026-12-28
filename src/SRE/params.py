@@ -299,6 +299,8 @@ image_weights = {
                                     # machine its own weight
     "mongo13": 45,                  # systemd and one mongod: 160 to 190 MiB; the MongoDB lab gives each machine its own
                                     # weight
+    "storage13": 50,                # a guest system under a kernel of its own (lib/uml.py): 115 to 185 MiB measured in
+                                    # projects just solved, some 200 for a guest used for long
 }
 
 
@@ -476,7 +478,7 @@ default_docker_image_version = "1.55"
 # Version of the images that have their own, e.g. {"identity13": "1.35"}; the others take
 # default_docker_image_version.  Both lines are written by `make images` from images/Makefile
 # (VERSION and its VERSION_<image> lines): keep this one on a single line.
-docker_image_versions = {"base12": "1.38", "init12": "1.38", "mongo13": "1.56"}
+docker_image_versions = {"base12": "1.38", "init12": "1.38", "mongo13": "1.56", "storage13": "1.57"}
 # The last version of the images renamed since: base → base12 and init → init12 (2026-11-18), frr →
 # routing-frr, and the images built on base13 / init13 took a 13 suffix (monitoring → monitoring13...,
 # 2026-11-25), some of them merged the same day (routing-frr, sdn, ntp → netdev13; ldap-mail, aaa →

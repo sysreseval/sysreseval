@@ -1,0 +1,2 @@
+# <device>   <mount point>  <type>  <options>  <dump>  <fsck>
+/dev/ubda    /              ext4    defaults   0       1
