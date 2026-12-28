@@ -33,7 +33,7 @@ counts only when what must work works.  The clients are read in ``/proc/mounts``
 ``final`` (and one ``solve_...`` state per part and per bonus) applies the reference solution; every question ends with its
 solution, shown to the instructor only.  The students may start a machine again as it was (``restart_...``).
 
-Written in English first (``_TRANSLATIONS`` is empty).
+Written in English first, its French in ``_TRANSLATIONS['fr']``.
 """
 
 import hashlib
@@ -58,7 +58,8 @@ from tls import generate_ca_pem
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("NFS: exports, mounts, identities, NFSv4, Kerberos, failures and repairs")
+title = tr("NFS: exports, mounts, identities, NFSv4, Kerberos, failures and repairs",
+           fr="NFS : exports, montages, identités, NFSv4, Kerberos, pannes et réparations")
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -742,7 +743,7 @@ An export opens a door, the permissions of the files still apply behind it: a di
 By default (`sec=sys`), the client tells the server the **numbers** of the user, UID and GIDs, and the server believes them. Names
 are not sent. Two consequences:
 
-- the same person must have **the same numbers on every machine**. with the UID 1500 on the server and 1501 on the client,
+- the same person must have **the same numbers on every machine**. With the UID 1500 on the server and 1501 on the client,
   `marie` is a stranger to the files of `marie`, and whoever has the UID 1500 on the client is at home in them;
 - root of a client can take any UID (`su`, `useradd -u`): `sec=sys` protects against mistakes, not against the administrator of a
   client.
@@ -1108,38 +1109,46 @@ A repair is finished when it is written in a file: `exportfs -o ...` or `mount` 
             for client in ("pc1", "pc2"):
                 uml.guest_script(self, client, mount_again(self.data, machine), step=3, allow_error=True)
 
-    @sre_state(user_allowed=True, description=tr("Start pc1 again as at the beginning (your work on pc1 for parts 2 and 5 and for the TLS bonus is lost)."))
+    @sre_state(user_allowed=True, description=tr("Start pc1 again as at the beginning (your work on pc1 for parts 2 and 5 and for the TLS bonus is lost).",
+                                                 fr="Recommencer avec pc1 comme au début (votre travail sur pc1 pour les parties 2 et 5 et pour le bonus TLS est perdu)."))
     def restart_pc1(self):
         self._again("pc1")
 
-    @sre_state(user_allowed=True, description=tr("Start pc2 again as at the beginning (your work on pc2 for parts 3, 5 and 6 and for the autofs bonus is lost)."))
+    @sre_state(user_allowed=True, description=tr("Start pc2 again as at the beginning (your work on pc2 for parts 3, 5 and 6 and for the autofs bonus is lost).",
+                                                 fr="Recommencer avec pc2 comme au début (votre travail sur pc2 pour les parties 3, 5 et 6 et pour le bonus autofs est perdu)."))
     def restart_pc2(self):
         self._again("pc2")
 
-    @sre_state(user_allowed=True, description=tr("Start nas again as at the beginning, if you spoilt its files (parts 2 and 3)."))
+    @sre_state(user_allowed=True, description=tr("Start nas again as at the beginning, if you spoilt its files (parts 2 and 3).",
+                                                 fr="Recommencer avec nas comme au début, si vous avez abîmé ses fichiers (parties 2 et 3)."))
     def restart_nas(self):
         self._again("nas")
 
-    @sre_state(user_allowed=True, description=tr("Start files again as at the beginning (part 1 and the server of the TLS bonus are lost)."))
+    @sre_state(user_allowed=True, description=tr("Start files again as at the beginning (part 1 and the server of the TLS bonus are lost).",
+                                                 fr="Recommencer avec files comme au début (la partie 1 et le serveur du bonus TLS sont perdus)."))
     def restart_files(self):
         self._again("files")
 
-    @sre_state(user_allowed=True, description=tr("Start depot again and empty the firewall of gw (part 4 is lost)."))
+    @sre_state(user_allowed=True, description=tr("Start depot again and empty the firewall of gw (part 4 is lost).",
+                                                 fr="Recommencer avec depot comme au début et vider le pare-feu de gw (la partie 4 est perdue)."))
     def restart_depot(self):
         self._again("depot")
         self.cmd("gw", "nft flush ruleset")
 
-    @sre_state(user_allowed=True, description=tr("Start ledger again as at the beginning (your work on ledger for part 5 and for the quota bonus is lost)."))
+    @sre_state(user_allowed=True, description=tr("Start ledger again as at the beginning (your work on ledger for part 5 and for the quota bonus is lost).",
+                                                 fr="Recommencer avec ledger comme au début (votre travail sur ledger pour la partie 5 et pour le bonus sur les quotas est perdu)."))
     def restart_ledger(self):
         self._again("ledger")
 
-    @sre_state(user_allowed=True, description=tr("Start vault again as at the beginning (your work on vault for part 6 is lost)."))
+    @sre_state(user_allowed=True, description=tr("Start vault again as at the beginning (your work on vault for part 6 is lost).",
+                                                 fr="Recommencer avec vault comme au début (votre travail sur vault pour la partie 6 est perdu)."))
     def restart_vault(self):
         self._again("vault")
         # the tickets of the machine pc2 are for a key that is gone
         uml.guest_script(self, "pc2", "rm -f /tmp/krb5ccmachine_*\nsystemctl try-restart rpc-gssd\n")
 
-    @sre_state(user_allowed=True, description=tr("Start attic again as at the beginning (part 7 is lost)."))
+    @sre_state(user_allowed=True, description=tr("Start attic again as at the beginning (part 7 is lost).",
+                                                 fr="Recommencer avec attic comme au début (la partie 7 est perdue)."))
     def restart_attic(self):
         self._again("attic")
 
@@ -1155,48 +1164,58 @@ A repair is finished when it is written in a file: `exportfs -o ...` or `mount` 
         self.file("gw", "/etc/nftables.conf", ruleset(self.data))
         self.cmd("gw", "nft -f /etc/nftables.conf")
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (the three exports of files)."))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the three exports of files).",
+                                                  fr="Partie 1 : solution (les trois exports de files)."))
     def solve_part1(self):
         self._apply(solve_part1(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (/etc/fstab of pc1, then a reboot)."))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (/etc/fstab of pc1, then a reboot).",
+                                                  fr="Partie 2 : solution (/etc/fstab de pc1, puis un redémarrage)."))
     def solve_part2(self):
         self._apply(solve_part2(self.data), reboot=True)
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (the accounts of pc2; code word typed)."))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the accounts of pc2; code word typed).",
+                                                  fr="Partie 3 : solution (les comptes de pc2 ; mot de code saisi)."))
     def solve_part3(self):
         self._apply(solve_part3(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 4: solution (the tree and the ports of depot, the firewall of gw)."))
+    @sre_state(user_allowed=False, description=tr("Part 4: solution (the tree and the ports of depot, the firewall of gw).",
+                                                  fr="Partie 4 : solution (l'arborescence et les ports de depot, le pare-feu de gw)."))
     def solve_part4(self):
         self._apply(solve_part4(self.data))
         self._solve_firewall()
 
-    @sre_state(user_allowed=False, description=tr("Part 5: solution (sync and mountpoint on ledger, the mounts of pc1 and pc2)."))
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (sync and mountpoint on ledger, the mounts of pc1 and pc2).",
+                                                  fr="Partie 5 : solution (sync et mountpoint sur ledger, les montages de pc1 et pc2)."))
     def solve_part5(self):
         self._apply(solve_part5(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 6: solution (Kerberos on vault and pc2)."))
+    @sre_state(user_allowed=False, description=tr("Part 6: solution (Kerberos on vault and pc2).",
+                                                  fr="Partie 6 : solution (Kerberos sur vault et pc2)."))
     def solve_part6(self):
         self._apply(solve_part6(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 7: solution (the three tickets of attic)."))
+    @sre_state(user_allowed=False, description=tr("Part 7: solution (the three tickets of attic).",
+                                                  fr="Partie 7 : solution (les trois tickets d'attic)."))
     def solve_part7(self):
         self._apply(solve_part7(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the share over TLS)."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the share over TLS).",
+                                                  fr="Bonus : solution (le partage sur TLS)."))
     def solve_bonus_tls(self):
         self._apply(solve_tls(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the home directories by autofs)."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the home directories by autofs).",
+                                                  fr="Bonus : solution (les répertoires personnels par autofs)."))
     def solve_bonus_autofs(self):
         self._apply(solve_autofs(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the quotas)."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the quotas).", fr="Bonus : solution (les quotas)."))
     def solve_bonus_quota(self):
         self._apply(solve_quota(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Reference solution: every part and every bonus, code word typed."))
+    @sre_state(user_allowed=False, description=tr("Reference solution: every part and every bonus, code word typed.",
+                                                  fr="Solution de référence : toutes les parties et tous les bonus, mot de code saisi."))
     def final(self):
         d = self.data
         self._apply(solve_part1(d), solve_tls(d), solve_part2(d), solve_part3(d), solve_part4(d), solve_quota(d), solve_part5(d),
@@ -2680,4 +2699,2646 @@ The files `aquota.user` of `quotacheck` in place of `tune2fs` are accepted.
                       tr("a client reads its limits"), bonus=True)
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "NFS: exports, mounts, identities, NFSv4, Kerberos, failures and repairs": "NFS : exports, montages, identités, NFSv4, Kerberos, pannes et réparations",
+    "**Contents**\n": """**Sommaire**
+""",
+    "What NFS does": "Ce que fait NFS",
+    """
+
+**NFS** (*Network File System*) lets a machine use a directory of another one as if it were its own. The **server** *exports*
+the directory, the **client** *mounts* it; programs then open, read and write files there without knowing where they are.
+
+```
+ client                                           server
+ /mnt/photos/a.jpg  --- open, read, write --->    /srv/photos/a.jpg   (ext4, XFS...)
+```
+
+Both ends are in the kernel. Two families of versions are in use:
+
+| | NFS 3 | NFS 4 (4.0, 4.1, 4.2) |
+|---|---|---|
+| ports | 2049, 111 (`rpcbind`), and three that change at each start | **2049** only |
+| finding an export | a separate protocol, *mount* (`rpc.mountd`) | in NFS itself: one tree, from the root `/` |
+| locks | a separate protocol, *NLM* (`lockd`, `rpc.statd`) | in NFS itself |
+| state | none: the server remembers nothing of its clients | sessions, open files, locks |
+| identities | numbers (UID, GID) | numbers, or names with Kerberos |
+
+A client that does not ask for a version gets the highest that both know: 4.2 on a current Linux.
+""": """
+
+**NFS** (*Network File System*) permet à une machine d'utiliser un répertoire d'une autre machine comme si c'était le sien. Le **serveur**
+*exporte* le répertoire, le **client** le *monte* ; les programmes y ouvrent, lisent et écrivent ensuite des fichiers sans savoir où ils sont.
+
+```
+ client                                           serveur
+ /mnt/photos/a.jpg  --- open, read, write --->    /srv/photos/a.jpg   (ext4, XFS...)
+```
+
+Les deux extrémités sont dans le noyau. Deux familles de versions sont en service :
+
+| | NFS 3 | NFS 4 (4.0, 4.1, 4.2) |
+|---|---|---|
+| ports | 2049, 111 (`rpcbind`), et trois qui changent à chaque démarrage | **2049** seulement |
+| trouver un export | un protocole à part, *mount* (`rpc.mountd`) | dans NFS lui-même : une seule arborescence, à partir de la racine `/` |
+| verrous | un protocole à part, *NLM* (`lockd`, `rpc.statd`) | dans NFS lui-même |
+| état | aucun : le serveur ne retient rien de ses clients | sessions, fichiers ouverts, verrous |
+| identités | des numéros (UID, GID) | des numéros, ou des noms avec Kerberos |
+
+Un client qui ne demande pas de version obtient la plus haute que les deux connaissent : 4.2 sur un Linux actuel.
+""",
+    "A server: /etc/exports": "Un serveur : /etc/exports",
+    """
+
+The package is `nfs-kernel-server`, the service `nfs-server`:
+
+```
+systemctl enable --now nfs-server        # now, and at each boot
+```
+
+`/etc/exports` has one line per directory: the directory, then its clients, each with its options **in parentheses, without a
+blank before them**:
+
+```
+/srv/photos   192.0.2.0/24(rw,no_subtree_check)  198.51.100.7(ro,no_subtree_check)
+/srv/music    *(ro,no_subtree_check)
+```
+
+A client is a network, an address, a name of machine, or `*` for anybody. When several fit, an address or a name wins over a
+network.
+
+| option | meaning | default |
+|---|---|---|
+| `ro` / `rw` | read only / read and write | `ro` |
+| `sync` / `async` | answer once the data is on the disk / before | `sync` |
+| `root_squash` / `no_root_squash` | root of the client becomes `nobody` / stays root | `root_squash` |
+| `all_squash` | every user becomes `nobody` | no |
+| `anonuid=`, `anongid=` | the numbers used in place of those of `nobody` | 65534 |
+| `sec=` | how users are recognised (section @@ref:kerberos@@) | `sys` |
+| `no_subtree_check` | do not check at each request that the file is under the exported directory (recommended) | yes |
+
+After a change, nothing is restarted:
+
+```
+exportfs -ra        # read /etc/exports again
+exportfs -s         # what is exported now, with every option, defaults included
+```
+
+`exportfs -s` is the first thing to read when a client does not get what you expect: it shows what the server **understood**.
+
+An export opens a door, the permissions of the files still apply behind it: a directory exported `rw` that belongs to root in mode
+755 can be written by nobody else.
+""": """
+
+Le paquet est `nfs-kernel-server`, le service `nfs-server` :
+
+```
+systemctl enable --now nfs-server        # maintenant, et à chaque démarrage
+```
+
+`/etc/exports` a une ligne par répertoire : le répertoire, puis ses clients, chacun avec ses options **entre parenthèses, sans espace
+avant la parenthèse** :
+
+```
+/srv/photos   192.0.2.0/24(rw,no_subtree_check)  198.51.100.7(ro,no_subtree_check)
+/srv/music    *(ro,no_subtree_check)
+```
+
+Un client est un réseau, une adresse, un nom de machine, ou `*` pour n'importe qui. Quand plusieurs conviennent, une adresse ou un nom
+l'emporte sur un réseau.
+
+| option | sens | par défaut |
+|---|---|---|
+| `ro` / `rw` | lecture seule / lecture et écriture | `ro` |
+| `sync` / `async` | répondre une fois les données sur le disque / avant | `sync` |
+| `root_squash` / `no_root_squash` | root du client devient `nobody` / reste root | `root_squash` |
+| `all_squash` | tous les utilisateurs deviennent `nobody` | non |
+| `anonuid=`, `anongid=` | les numéros à utiliser à la place de ceux de `nobody` | 65534 |
+| `sec=` | comment les utilisateurs sont reconnus (section @@ref:kerberos@@) | `sys` |
+| `no_subtree_check` | ne pas vérifier à chaque requête que le fichier est sous le répertoire exporté (recommandé) | oui |
+
+Après une modification, rien n'est redémarré :
+
+```
+exportfs -ra        # relit /etc/exports
+exportfs -s         # ce qui est exporté maintenant, avec toutes les options, y compris celles par défaut
+```
+
+`exportfs -s` est la première chose à lire quand un client n'obtient pas ce que vous attendez : la commande montre ce que le serveur a
+**compris**.
+
+Un export ouvre une porte, mais les droits des fichiers s'appliquent toujours derrière elle : dans un répertoire exporté en `rw` qui
+appartient à root avec les droits 755, personne d'autre ne peut écrire.
+""",
+    "Who is who: UID, GID, root": "Qui est qui : UID, GID, root",
+    """
+
+By default (`sec=sys`), the client tells the server the **numbers** of the user, UID and GIDs, and the server believes them. Names
+are not sent. Two consequences:
+
+- the same person must have **the same numbers on every machine**. With the UID 1500 on the server and 1501 on the client,
+  `marie` is a stranger to the files of `marie`, and whoever has the UID 1500 on the client is at home in them;
+- root of a client can take any UID (`su`, `useradd -u`): `sec=sys` protects against mistakes, not against the administrator of a
+  client.
+
+root itself is a special case: by default, `root_squash` turns it into `nobody`. This is why `root` of a client may be refused a file
+that an ordinary user reads.
+
+```
+ls -ln /mnt/photos          # the numbers, as the server has them
+id marie                    # those of an account here
+```
+
+To change the numbers of an account, in this order, and logged out:
+
+```
+groupmod -g 1500 marie
+usermod -u 1500 marie                  # the files of the home directory get the new UID too, not the new GID
+find / -xdev -uid 1501                 # what still has the old UID, elsewhere: chown
+find / -xdev -gid 1501                 # what still has the old GID, everywhere: chgrp
+```
+
+**More than sixteen groups.** A request of `sec=sys` has room for 16 GIDs; those after are lost. With `manage-gids=y` in the section
+`[mountd]` of `/etc/nfs.conf` (the setting of Debian), the server ignores the list of the client and looks up the groups of the user
+**in its own** `/etc/group`.
+""": """
+
+Par défaut (`sec=sys`), le client donne au serveur les **numéros** de l'utilisateur, UID et GID, et le serveur le croit. Les noms ne sont pas
+envoyés. Deux conséquences :
+
+- la même personne doit avoir **les mêmes numéros sur toutes les machines**. Avec l'UID 1500 sur le serveur et 1501 sur le client, `marie`
+  n'a aucun droit particulier sur les fichiers de `marie`, et celui qui a l'UID 1500 sur le client y est chez lui ;
+- root d'un client peut prendre n'importe quel UID (`su`, `useradd -u`) : `sec=sys` protège des erreurs, pas de l'administrateur d'un
+  client.
+
+root lui-même est un cas particulier : par défaut, `root_squash` le transforme en `nobody`. C'est pourquoi `root` d'un client peut se voir
+refuser un fichier qu'un utilisateur ordinaire lit.
+
+```
+ls -ln /mnt/photos          # les numéros, tels que le serveur les a
+id marie                    # ceux d'un compte d'ici
+```
+
+Pour changer les numéros d'un compte, dans cet ordre, et sans session ouverte sous ce compte :
+
+```
+groupmod -g 1500 marie
+usermod -u 1500 marie                  # les fichiers du répertoire personnel prennent aussi le nouvel UID, pas le nouveau GID
+find / -xdev -uid 1501                 # ce qui a encore l'ancien UID, ailleurs : chown
+find / -xdev -gid 1501                 # ce qui a encore l'ancien GID, partout : chgrp
+```
+
+**Plus de seize groupes.** Une requête en `sec=sys` a de la place pour 16 GID ; les suivants sont perdus. Avec `manage-gids=y` dans la section
+`[mountd]` de `/etc/nfs.conf` (le réglage de Debian), le serveur ignore la liste du client et cherche les groupes de l'utilisateur
+**dans son propre** `/etc/group`.
+""",
+    "A client: mounting": "Un client : monter",
+    """
+
+```
+showmount -e server                                      # the exports (NFS 3 only: it asks rpc.mountd)
+mount -t nfs server:/srv/photos /mnt/photos              # the highest version
+mount -t nfs -o vers=3,ro server:/srv/photos /mnt/photos
+umount /mnt/photos
+findmnt -t nfs,nfs4                                      # what is mounted, and the options really used
+```
+
+For each boot, a line of `/etc/fstab`:
+
+```
+server:/srv/photos  /mnt/photos  nfs  vers=4.2,_netdev  0 0
+```
+
+then `systemctl daemon-reload` and `mount /mnt/photos`.
+
+| option | effect |
+|---|---|
+| `vers=3`, `vers=4.2` | the version |
+| `_netdev` | needs the network (implied by the type `nfs`) |
+| `noauto` | not mounted at boot |
+| `user` | an ordinary user may mount it, and unmount it |
+| `nconnect=N` | N TCP connections in place of one |
+| `x-systemd.automount` | mounted when somebody goes into the directory, not at boot |
+| `x-systemd.idle-timeout=60` | with the one before: unmounted after 60 s without use |
+
+- A line without `noauto` whose server is off **delays the boot**, a minute and a half by default. `x-systemd.automount` avoids it.
+- After a change of an automount line: `systemctl daemon-reload`, then `systemctl start mnt-photos.automount` (the name of the
+  directory, with `-` for `/`).
+- The connections are shared by all the mounts of one server in one version: **the first mount decides** of `nconnect`, the next ones
+  do not change it.
+""": """
+
+```
+showmount -e server                                      # les exports (NFS 3 seulement : la question est posée à rpc.mountd)
+mount -t nfs server:/srv/photos /mnt/photos              # la version la plus haute
+mount -t nfs -o vers=3,ro server:/srv/photos /mnt/photos
+umount /mnt/photos
+findmnt -t nfs,nfs4                                      # ce qui est monté, et les options réellement utilisées
+```
+
+Pour chaque démarrage, une ligne de `/etc/fstab` :
+
+```
+server:/srv/photos  /mnt/photos  nfs  vers=4.2,_netdev  0 0
+```
+
+puis `systemctl daemon-reload` et `mount /mnt/photos`.
+
+| option | effet |
+|---|---|
+| `vers=3`, `vers=4.2` | la version |
+| `_netdev` | a besoin du réseau (implicite avec le type `nfs`) |
+| `noauto` | pas monté au démarrage |
+| `user` | un utilisateur ordinaire peut le monter, et le démonter |
+| `nconnect=N` | N connexions TCP au lieu d'une |
+| `x-systemd.automount` | monté quand quelqu'un entre dans le répertoire, pas au démarrage |
+| `x-systemd.idle-timeout=60` | avec la précédente : démonté après 60 s sans utilisation |
+
+- Une ligne sans `noauto` dont le serveur est éteint **retarde le démarrage**, d'une minute et demie par défaut. `x-systemd.automount` l'évite.
+- Après la modification d'une ligne avec automount : `systemctl daemon-reload`, puis `systemctl start mnt-photos.automount` (le nom du
+  répertoire, avec `-` à la place de `/`).
+- Les connexions sont partagées par tous les montages d'un même serveur dans une même version : **le premier montage décide** de `nconnect`,
+  les suivants n'y changent rien.
+""",
+    "NFSv4: one tree, one port": "NFSv4 : une arborescence, un port",
+    """
+
+An NFS 4 client does not name an export, it walks in a tree that starts at `/`. Without anything special, the server shows its own paths:
+`server:/srv/photos`. With `fsid=0`, one export becomes the **root of the tree**, and the paths of the clients start from there:
+
+```
+/srv/tree          192.0.2.0/24(ro,fsid=0,no_subtree_check)
+/srv/tree/photos   192.0.2.0/24(rw,no_subtree_check)
+```
+
+A client of NFS 4 mounts `server:/photos`, a client of NFS 3 still `server:/srv/tree/photos`.
+
+The directories to share are seldom under one another. A **bind mount** shows a directory in a second place, without a copy:
+
+```
+mount --bind /home/photos /srv/tree/photos
+```
+
+and in `/etc/fstab`:
+
+```
+/home/photos  /srv/tree/photos  none  bind  0 0
+```
+
+Each bind mount under the root needs its own line in `/etc/exports`; otherwise the client sees an empty directory.
+""": """
+
+Un client NFS 4 ne nomme pas un export, il parcourt une arborescence qui part de `/`. Sans réglage particulier, le serveur montre ses propres
+chemins : `server:/srv/photos`. Avec `fsid=0`, un export devient la **racine de l'arborescence**, et les chemins des clients partent de là :
+
+```
+/srv/tree          192.0.2.0/24(ro,fsid=0,no_subtree_check)
+/srv/tree/photos   192.0.2.0/24(rw,no_subtree_check)
+```
+
+Un client NFS 4 monte `server:/photos`, un client NFS 3 toujours `server:/srv/tree/photos`.
+
+Les répertoires à partager sont rarement rangés au même endroit. Un **montage lié** (*bind mount*) montre un répertoire à un second endroit,
+sans copie :
+
+```
+mount --bind /home/photos /srv/tree/photos
+```
+
+et dans `/etc/fstab` :
+
+```
+/home/photos  /srv/tree/photos  none  bind  0 0
+```
+
+Chaque montage lié placé sous la racine a besoin de sa propre ligne dans `/etc/exports` ; sinon le client voit un répertoire vide.
+""",
+    "Behind a firewall": "Derrière un pare-feu",
+    """
+
+NFS 4 needs TCP port 2049, nothing else. NFS 3 needs `rpcbind` (111), 2049, and three services whose ports change at each start:
+`rpcinfo -p server` lists them.
+
+| service | name in `rpcinfo` | used for |
+|---|---|---|
+| `rpc.mountd` | `mountd` | asking for an export |
+| `lockd` (kernel) | `nlockmgr` | locks |
+| `rpc.statd` | `status` | giving locks back after a crash |
+
+A firewall needs ports that stay. In `/etc/nfs.conf`, or in a file of your own `/etc/nfs.conf.d/ports.conf`:
+
+```
+[mountd]
+port=4001
+[statd]
+port=4002
+[lockd]
+port=4003
+udp-port=4003
+```
+
+then `systemctl restart rpc-statd nfs-server`, and check with `rpcinfo -p`.
+
+On the router, a filter of forwarded packets with nftables, everything refused but what is named:
+
+```
+flush ruleset
+table inet filter {
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+        ct state established,related accept
+        ip saddr 192.0.2.0/24 ip daddr 198.51.100.7 tcp dport { 80, 443 } accept
+    }
+}
+```
+
+`nft -f FILE` loads it. A mount through a firewall that drops packets does not fail, it **waits**: two minutes for `mount`; `showmount` and
+`rpcinfo` do not even react to Ctrl-C at once.
+""": """
+
+NFS 4 a besoin du port TCP 2049, et de rien d'autre. NFS 3 a besoin de `rpcbind` (111), de 2049, et de trois services dont les ports changent à
+chaque démarrage : `rpcinfo -p server` en donne la liste.
+
+| service | nom dans `rpcinfo` | sert à |
+|---|---|---|
+| `rpc.mountd` | `mountd` | demander un export |
+| `lockd` (noyau) | `nlockmgr` | les verrous |
+| `rpc.statd` | `status` | rendre les verrous après un arrêt brutal |
+
+Un pare-feu a besoin de ports qui ne changent pas. Dans `/etc/nfs.conf`, ou dans un fichier à vous, `/etc/nfs.conf.d/ports.conf` :
+
+```
+[mountd]
+port=4001
+[statd]
+port=4002
+[lockd]
+port=4003
+udp-port=4003
+```
+
+puis `systemctl restart rpc-statd nfs-server`, et vérifiez avec `rpcinfo -p`.
+
+Sur le routeur, un filtre des paquets qui le traversent, avec nftables, où tout est refusé sauf ce qui est nommé :
+
+```
+flush ruleset
+table inet filter {
+    chain forward {
+        type filter hook forward priority 0; policy drop;
+        ct state established,related accept
+        ip saddr 192.0.2.0/24 ip daddr 198.51.100.7 tcp dport { 80, 443 } accept
+    }
+}
+```
+
+`nft -f FICHIER` le charge. Un montage à travers un pare-feu qui jette les paquets n'échoue pas, il **attend** : deux minutes pour `mount` ;
+`showmount` et `rpcinfo` ne réagissent même pas tout de suite à Ctrl-C.
+""",
+    "When something fails": "Quand quelque chose tombe en panne",
+    """
+
+### @@sec@@ The server stops answering: hard or soft
+
+- `hard` (the default): the program waits, however long, and goes on when the server is back. Nothing is lost. It cannot be interrupted
+  except by `kill -9`.
+- `soft`: after a while the program gets an error (*Input/output error*). A program that writes may then lose data without noticing:
+  only for reading, or for programs that check.
+
+The time is set by `timeo` (in **tenths of a second**) and `retrans`. Over TCP, with NFS 3, a request fails after
+
+```
+timeo x (retrans + 1)
+```
+
+`soft,timeo=100,retrans=2` gives up after 30 s. The defaults, 600 and 2, make three minutes. With NFS 4 the first failure takes much longer,
+since the client also tries to save its session.
+
+One program often makes several requests: `ls` asks for the directory, then for each file.
+
+### @@sec@@ The server loses its power: sync or async
+
+A server that answers `sync` has the data on its disk when the client is told "done". With `async` it answers first and writes later: faster,
+but if it stops in between, the data is lost, **and the client was told that it was safe**. Neither the program nor the user can know.
+
+### @@sec@@ The disk is not there
+
+If the disk mounted on `/srv/photos` is missing one morning, the directory is still there: empty, on the system disk. The server exports that,
+and the clients see that their files are gone, or fill the system disk. With the option `mountpoint` in `/etc/exports`, the directory is exported
+only when a file system is mounted on it.
+
+### @@sec@@ Two machines write in the same file
+
+A program that reads a number, adds one and writes it back must hold a **lock** meanwhile (`flock`, `fcntl`). NFS carries the locks to the server:
+a lock taken on one client is seen by the others. The option `nolock` (NFS 3) keeps them on the client: each machine then believes it is alone.
+
+After a restart of the server, clients have a **grace period** (50 to 90 s) to claim back the locks they had; nobody gets a new one meanwhile.
+A program that asks for a lock just after a restart waits: this is not a failure.
+""": """
+
+### @@sec@@ Le serveur ne répond plus : hard ou soft
+
+- `hard` (par défaut) : le programme attend, aussi longtemps qu'il le faut, et continue quand le serveur est revenu. Rien n'est perdu. Seul
+  `kill -9` peut l'interrompre.
+- `soft` : au bout d'un moment, le programme reçoit une erreur (*Input/output error*). Un programme qui écrit peut alors perdre des données sans
+  s'en apercevoir : à réserver à la lecture, ou aux programmes qui vérifient.
+
+Le délai se règle avec `timeo` (en **dixièmes de seconde**) et `retrans`. Sur TCP, avec NFS 3, une requête échoue après
+
+```
+timeo x (retrans + 1)
+```
+
+`soft,timeo=100,retrans=2` abandonne après 30 s. Les valeurs par défaut, 600 et 2, font trois minutes. Avec NFS 4, le premier échec est beaucoup
+plus long, car le client essaie aussi de sauver sa session.
+
+Un même programme fait souvent plusieurs requêtes : `ls` demande le répertoire, puis chaque fichier.
+
+### @@sec@@ Le serveur perd son alimentation : sync ou async
+
+Un serveur en `sync` a les données sur son disque quand il dit au client « c'est fait ». En `async`, il répond d'abord et écrit plus tard : c'est
+plus rapide, mais s'il s'arrête entre les deux, les données sont perdues, **et le client a reçu l'assurance qu'elles étaient à l'abri**. Ni le
+programme ni l'utilisateur ne peuvent le savoir.
+
+### @@sec@@ Le disque n'est pas là
+
+Si un matin le disque monté sur `/srv/photos` manque, le répertoire est toujours là : vide, sur le disque du système. Le serveur exporte ce
+répertoire vide, et les clients voient que leurs fichiers ont disparu, ou remplissent le disque du système. Avec l'option `mountpoint` dans
+`/etc/exports`, le répertoire n'est exporté que si un système de fichiers y est monté.
+
+### @@sec@@ Deux machines écrivent dans le même fichier
+
+Un programme qui lit un nombre, lui ajoute un et le réécrit doit tenir un **verrou** pendant ce temps (`flock`, `fcntl`). NFS transmet les verrous
+au serveur : un verrou pris sur un client est vu par les autres. L'option `nolock` (NFS 3) les garde sur le client : chaque machine se croit
+alors seule.
+
+Après un redémarrage du serveur, les clients ont un **délai de grâce** (50 à 90 s) pour réclamer les verrous qu'ils avaient ; pendant ce temps,
+personne n'en obtient de nouveau. Un programme qui demande un verrou juste après un redémarrage attend : ce n'est pas une panne.
+""",
+    "Kerberos: proving who one is": "Kerberos : prouver qui l'on est",
+    """
+
+With `sec=krb5`, a user is not a number the client announces but a **principal** proven by a ticket:
+
+| | proves who one is | detects a change on the way | encrypts |
+|---|---|---|---|
+| `sec=krb5` | yes | no | no |
+| `sec=krb5i` | yes | yes | no |
+| `sec=krb5p` | yes | yes | yes |
+
+The **KDC** knows every principal. Those of the users have a password; those of the machines a random key, written in a file of the machine, the
+**keytab** `/etc/krb5.keytab`. Both the server and each client need one, for the service `nfs`:
+
+```
+kadmin -p admin/admin                      # on each machine; asks for the password of the administrator
+kadmin:  addprinc -randkey nfs/server.example.org
+kadmin:  ktadd nfs/server.example.org      # writes the key in /etc/krb5.keytab
+klist -k                                   # what the keytab holds
+```
+
+The name is the **full name** of the machine. Then:
+
+- **on the server**, the export has `sec=krb5p`. The daemons that need the keytab look for it when they start: `systemctl restart nfs-server`
+  after `ktadd`;
+- **on a client**, `rpc.gssd` gets the tickets. It is started by `nfs-client.target` (`systemctl enable --now nfs-client.target`), only if the keytab
+  is there: `systemctl restart rpc-gssd` after `ktadd`. Without it, `mount` says *an incorrect mount option was specified*.
+
+The mount itself uses the key of the machine; each user then needs a ticket of their own:
+
+```
+su - marie
+kinit              # asks for the password of marie
+klist
+ls /mnt/photos
+kdestroy
+```
+
+Without a ticket: *Permission denied*, even with the right UID, even for root. A ticket is a file, `/tmp/krb5cc_<UID>`: root of the **same** machine
+can still steal it while it is valid.
+""": """
+
+Avec `sec=krb5`, un utilisateur n'est pas un numéro annoncé par le client, mais un **principal** prouvé par un ticket :
+
+| | prouve qui l'on est | détecte une modification en chemin | chiffre |
+|---|---|---|---|
+| `sec=krb5` | oui | non | non |
+| `sec=krb5i` | oui | oui | non |
+| `sec=krb5p` | oui | oui | oui |
+
+Le **KDC** connaît tous les principaux. Ceux des utilisateurs ont un mot de passe ; ceux des machines une clé aléatoire, écrite dans un fichier de
+la machine, le **keytab** `/etc/krb5.keytab`. Le serveur et chaque client en ont besoin, pour le service `nfs` :
+
+```
+kadmin -p admin/admin                      # sur chaque machine ; demande le mot de passe de l'administrateur
+kadmin:  addprinc -randkey nfs/server.example.org
+kadmin:  ktadd nfs/server.example.org      # écrit la clé dans /etc/krb5.keytab
+klist -k                                   # ce que contient le keytab
+```
+
+Le nom est le **nom complet** de la machine. Ensuite :
+
+- **sur le serveur**, l'export a `sec=krb5p`. Les démons qui ont besoin du keytab le cherchent quand ils démarrent :
+  `systemctl restart nfs-server` après `ktadd` ;
+- **sur un client**, `rpc.gssd` obtient les tickets. Il est démarré par `nfs-client.target` (`systemctl enable --now nfs-client.target`), seulement
+  si le keytab est là : `systemctl restart rpc-gssd` après `ktadd`. Sans lui, `mount` dit *an incorrect mount option was specified*.
+
+Le montage lui-même utilise la clé de la machine ; chaque utilisateur a ensuite besoin de son propre ticket :
+
+```
+su - marie
+kinit              # demande le mot de passe de marie
+klist
+ls /mnt/photos
+kdestroy
+```
+
+Sans ticket : *Permission denied*, même avec le bon UID, même pour root. Un ticket est un fichier, `/tmp/krb5cc_<UID>` : root de la **même** machine
+peut toujours le voler tant qu'il est valable.
+""",
+    "Going further: TLS, home directories, quotas": "Pour aller plus loin : TLS, répertoires personnels, quotas",
+    """
+
+### @@sec@@ NFS over TLS
+
+TLS encrypts the traffic without Kerberos: the server proves who it is with a certificate; users are still numbers (`sec=sys`). The handshake is made
+by a daemon, `tlshd` (package `ktls-utils`), on both sides, set in `/etc/tlshd.conf`:
+
+```
+[authenticate.server]
+x509.certificate= /etc/ssl/certs/nfs.crt
+x509.private_key= /etc/ssl/private/nfs.key
+
+[authenticate.client]
+x509.truststore= /etc/ssl/certs/our-ca.crt
+```
+
+The server exports with `xprtsec=tls` (a client without TLS is refused), the client mounts with `xprtsec=tls`. The name used in the mount must be in the
+`subjectAltName` of the certificate: neither an address nor a short name fits if the certificate has the full one. The key must be readable by root alone.
+`journalctl -u tlshd` says why a handshake failed.
+
+Making a certificate signed by a CA whose key is at hand:
+
+```
+openssl req -newkey rsa:2048 -nodes -subj /CN=server.example.org \\
+    -addext subjectAltName=DNS:server.example.org -keyout nfs.key -out nfs.csr
+openssl x509 -req -in nfs.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+    -copy_extensions copy -out nfs.crt
+```
+
+### @@sec@@ Home directories on demand: autofs
+
+With hundreds of users, each home directory is mounted when its owner arrives, and one line serves them all. `autofs` reads a **master map**, which
+gives the directory it watches, and a **map**, which says what to mount for each name asked for there:
+
+```
+# /etc/auto.master.d/photos.autofs
+/albums  /etc/auto.photos  --timeout=300
+
+# /etc/auto.photos: the key * is any name, & is the name asked for
+*  -fstype=nfs4,rw  server:/srv/photos/&
+```
+
+After `systemctl restart autofs`, `/albums` looks empty; `ls /albums/summer` mounts `server:/srv/photos/summer`, for 300 s after its last use.
+
+### @@sec@@ Quotas
+
+A quota limits what a user may keep on a file system, in space and in number of files: the **soft** limit may be passed for some days, the **hard** one never.
+Quotas belong to the file system of the server; NFS clients are stopped by them like local users (*Disk quota exceeded*). With ext4:
+
+```
+tune2fs -O quota /dev/sdb1        # the file system not mounted
+                                  # /etc/fstab: the option usrquota
+setquota -u marie 200M 250M 0 0 /srv/photos
+repquota -us /srv/photos          # every user
+```
+
+`quota`, typed on a **client**, asks the server through a service of its own, `rpc.rquotad`: `quotarpc` on Debian. It only starts if a line of `/etc/fstab`
+has a quota option.
+""": """
+
+### @@sec@@ NFS sur TLS
+
+TLS chiffre le trafic sans Kerberos : le serveur prouve qui il est avec un certificat ; les utilisateurs sont toujours des numéros (`sec=sys`). La
+négociation TLS est faite par un démon, `tlshd` (paquet `ktls-utils`), des deux côtés, réglé dans `/etc/tlshd.conf` :
+
+```
+[authenticate.server]
+x509.certificate= /etc/ssl/certs/nfs.crt
+x509.private_key= /etc/ssl/private/nfs.key
+
+[authenticate.client]
+x509.truststore= /etc/ssl/certs/our-ca.crt
+```
+
+Le serveur exporte avec `xprtsec=tls` (un client sans TLS est refusé), le client monte avec `xprtsec=tls`. Le nom utilisé pour le montage doit être
+dans le `subjectAltName` du certificat : ni une adresse ni un nom court ne conviennent si le certificat porte le nom complet. La clé ne doit être
+lisible que par root. `journalctl -u tlshd` dit pourquoi une négociation a échoué.
+
+Fabriquer un certificat signé par une CA dont on a la clé sous la main :
+
+```
+openssl req -newkey rsa:2048 -nodes -subj /CN=server.example.org \\
+    -addext subjectAltName=DNS:server.example.org -keyout nfs.key -out nfs.csr
+openssl x509 -req -in nfs.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 \\
+    -copy_extensions copy -out nfs.crt
+```
+
+### @@sec@@ Des répertoires personnels à la demande : autofs
+
+Avec des centaines d'utilisateurs, chaque répertoire personnel est monté quand son propriétaire arrive, et une seule ligne suffit pour tous.
+`autofs` lit une **table maîtresse** (*master map*), qui donne le répertoire à surveiller, et une **table** (*map*), qui dit quoi monter pour
+chaque nom demandé dans ce répertoire :
+
+```
+# /etc/auto.master.d/photos.autofs
+/albums  /etc/auto.photos  --timeout=300
+
+# /etc/auto.photos : la clé * est n'importe quel nom, & est le nom demandé
+*  -fstype=nfs4,rw  server:/srv/photos/&
+```
+
+Après `systemctl restart autofs`, `/albums` paraît vide ; `ls /albums/summer` monte `server:/srv/photos/summer`, jusqu'à 300 s après sa dernière
+utilisation.
+
+### @@sec@@ Les quotas
+
+Un quota limite ce qu'un utilisateur peut garder sur un système de fichiers, en place et en nombre de fichiers : la limite **souple** (*soft*) peut
+être dépassée pendant quelques jours, la limite **stricte** (*hard*) jamais. Les quotas appartiennent au système de fichiers du serveur ; ils arrêtent
+les clients NFS comme les utilisateurs locaux (*Disk quota exceeded*). Avec ext4 :
+
+```
+tune2fs -O quota /dev/sdb1        # le système de fichiers n'est pas monté
+                                  # /etc/fstab : l'option usrquota
+setquota -u marie 200M 250M 0 0 /srv/photos
+repquota -us /srv/photos          # tous les utilisateurs
+```
+
+`quota`, tapé sur un **client**, interroge le serveur par un service à part, `rpc.rquotad` : `quotarpc` sous Debian. Il ne démarre que si une ligne de
+`/etc/fstab` a une option de quota.
+""",
+    "Finding a fault": "Trouver une panne",
+    """
+
+From the client to the server, one layer at a time:
+
+1. does the server answer? `ping`, then `rpcinfo -p server`;
+2. what does it export, and to whom? `exportfs -s` **on the server**;
+3. what does it say? `journalctl -u nfs-mountd -u nfs-server`, on the server, just after a refusal;
+4. what did the client obtain? `mount -v`, `findmnt -t nfs,nfs4`;
+5. who asks? `id` on both sides, `ls -ln`.
+
+| message of the client | where to look |
+|---|---|
+| `Connection refused` | `nfs-server` does not run |
+| nothing for two minutes | a firewall, a wrong address |
+| `access denied by server`, `Operation not permitted` | the client is not in the export (network, name), or not with that `sec=` |
+| `No such file or directory` | not exported, the wrong path (NFS 4: from the root of the tree), option `mountpoint` |
+| `requested NFS version ... is not supported` | the versions of the server: `cat /proc/fs/nfsd/versions`, `/etc/nfs.conf` and `/etc/nfs.conf.d/` |
+| `Read-only file system` | the export is `ro` for this client |
+| `Permission denied` on a file | UID and GID, squash, mode of the directory; with Kerberos, the ticket |
+| `Stale file handle` | what was exported has gone, or was replaced: unmount, mount again |
+
+A repair is finished when it is written in a file: `exportfs -o ...` or `mount` typed by hand are forgotten at the next boot.
+""": """
+
+Du client vers le serveur, une couche à la fois :
+
+1. le serveur répond-il ? `ping`, puis `rpcinfo -p server` ;
+2. qu'exporte-t-il, et à qui ? `exportfs -s` **sur le serveur** ;
+3. que dit-il ? `journalctl -u nfs-mountd -u nfs-server`, sur le serveur, juste après un refus ;
+4. qu'a obtenu le client ? `mount -v`, `findmnt -t nfs,nfs4` ;
+5. qui demande ? `id` des deux côtés, `ls -ln`.
+
+| message du client | où regarder |
+|---|---|
+| `Connection refused` | `nfs-server` ne tourne pas |
+| rien pendant deux minutes | un pare-feu, une mauvaise adresse |
+| `access denied by server`, `Operation not permitted` | le client n'est pas dans l'export (réseau, nom), ou pas avec ce `sec=` |
+| `No such file or directory` | pas exporté, mauvais chemin (NFS 4 : à partir de la racine de l'arborescence), option `mountpoint` |
+| `requested NFS version ... is not supported` | les versions du serveur : `cat /proc/fs/nfsd/versions`, `/etc/nfs.conf` et `/etc/nfs.conf.d/` |
+| `Read-only file system` | l'export est en `ro` pour ce client |
+| `Permission denied` sur un fichier | UID et GID, *squash*, droits du répertoire ; avec Kerberos, le ticket |
+| `Stale file handle` | ce qui était exporté a disparu, ou a été remplacé : démontez, puis remontez |
+
+Une réparation est terminée quand elle est écrite dans un fichier : un `exportfs -o ...` ou un `mount` tapé à la main est oublié au démarrage
+suivant.
+""",
+    "The commands in short": "Les commandes en bref",
+    """
+
+| to do | command |
+|---|---|
+| start a server for good | `systemctl enable --now nfs-server` |
+| read `/etc/exports` again, see the result | `exportfs -ra`, `exportfs -s` |
+| see the settings of the server | `nfsconf --dump`, `cat /proc/fs/nfsd/versions` |
+| see the ports | `rpcinfo -p`, `ss -tlnp` |
+| see the mounts | `findmnt -t nfs,nfs4`, `nfsstat -m` |
+| check `/etc/fstab` | `findmnt --verify` |
+| act as somebody else | `su - marie`, `setpriv --reuid 1500 --clear-groups COMMAND` |
+| see the traffic | `tcpdump -n port 2049` |
+""": """
+
+| pour | commande |
+|---|---|
+| démarrer un serveur pour de bon | `systemctl enable --now nfs-server` |
+| relire `/etc/exports`, voir le résultat | `exportfs -ra`, `exportfs -s` |
+| voir les réglages du serveur | `nfsconf --dump`, `cat /proc/fs/nfsd/versions` |
+| voir les ports | `rpcinfo -p`, `ss -tlnp` |
+| voir les montages | `findmnt -t nfs,nfs4`, `nfsstat -m` |
+| vérifier `/etc/fstab` | `findmnt --verify` |
+| agir en tant que quelqu'un d'autre | `su - marie`, `setpriv --reuid 1500 --clear-groups COMMANDE` |
+| voir le trafic | `tcpdump -n port 2049` |
+""",
+    "Start pc1 again as at the beginning (your work on pc1 for parts 2 and 5 and for the TLS bonus is lost).": "Recommencer avec pc1 comme au début (votre travail sur pc1 pour les parties 2 et 5 et pour le bonus TLS est perdu).",
+    "Start pc2 again as at the beginning (your work on pc2 for parts 3, 5 and 6 and for the autofs bonus is lost).": "Recommencer avec pc2 comme au début (votre travail sur pc2 pour les parties 3, 5 et 6 et pour le bonus autofs est perdu).",
+    "Start nas again as at the beginning, if you spoilt its files (parts 2 and 3).": "Recommencer avec nas comme au début, si vous avez abîmé ses fichiers (parties 2 et 3).",
+    "Start files again as at the beginning (part 1 and the server of the TLS bonus are lost).": "Recommencer avec files comme au début (la partie 1 et le serveur du bonus TLS sont perdus).",
+    "Start depot again and empty the firewall of gw (part 4 is lost).": "Recommencer avec depot comme au début et vider le pare-feu de gw (la partie 4 est perdue).",
+    "Start ledger again as at the beginning (your work on ledger for part 5 and for the quota bonus is lost).": "Recommencer avec ledger comme au début (votre travail sur ledger pour la partie 5 et pour le bonus sur les quotas est perdu).",
+    "Start vault again as at the beginning (your work on vault for part 6 is lost).": "Recommencer avec vault comme au début (votre travail sur vault pour la partie 6 est perdu).",
+    "Start attic again as at the beginning (part 7 is lost).": "Recommencer avec attic comme au début (la partie 7 est perdue).",
+    "Part 1: solution (the three exports of files).": "Partie 1 : solution (les trois exports de files).",
+    "Part 2: solution (/etc/fstab of pc1, then a reboot).": "Partie 2 : solution (/etc/fstab de pc1, puis un redémarrage).",
+    "Part 3: solution (the accounts of pc2; code word typed).": "Partie 3 : solution (les comptes de pc2 ; mot de code saisi).",
+    "Part 4: solution (the tree and the ports of depot, the firewall of gw).": "Partie 4 : solution (l'arborescence et les ports de depot, le pare-feu de gw).",
+    "Part 5: solution (sync and mountpoint on ledger, the mounts of pc1 and pc2).": "Partie 5 : solution (sync et mountpoint sur ledger, les montages de pc1 et pc2).",
+    "Part 6: solution (Kerberos on vault and pc2).": "Partie 6 : solution (Kerberos sur vault et pc2).",
+    "Part 7: solution (the three tickets of attic).": "Partie 7 : solution (les trois tickets d'attic).",
+    "Bonus: solution (the share over TLS).": "Bonus : solution (le partage sur TLS).",
+    "Bonus: solution (the home directories by autofs).": "Bonus : solution (les répertoires personnels par autofs).",
+    "Bonus: solution (the quotas).": "Bonus : solution (les quotas).",
+    "Reference solution: every part and every bonus, code word typed.": "Solution de référence : toutes les parties et tous les bonus, mot de code saisi.",
+    "NFS: this session": "NFS : cette séance",
+    """
+Read the **Informations** tab first: it is the course of this lab. Then open a terminal on the machine of the part you want to do; you
+work as **root**. The parts are **independent**, in any order.
+
+| part | you work on | with |
+|---|---|---|
+| 1 - a server from nothing | `files` | `pc1`, `pc2` to test |
+| 2 - permanent mounts | `pc1` | `nas` |
+| 3 - who is who | `pc2` | `nas` |
+| 4 - NFSv4 and a firewall | `depot`, `gw` | `pc1`, `pc2` to test |
+| 5 - failures and locks | `ledger`, `pc1`, `pc2` | |
+| 6 - Kerberos | `vault`, `pc2` | `kdc` |
+| 7 - repairs | `attic` | `pc1` to test |
+
+| network | addresses | machines |
+|---|---|---|
+| `office` | {office} | `pc1` {pc1}, `files` {files_o}, `nas` {nas_o}, `ledger` {ledger_o}, `attic` {attic}, `gw` {gw_o} |
+| `workshop` | {workshop} | `pc2` {pc2}, `files` {files_w}, `nas` {nas_w}, `ledger` {ledger_w}, `vault` {vault}, `kdc` {kdc}, `gw` {gw_w} |
+| `dmz` | {dmz} | `depot` {depot}, `gw` {gw_d} |
+
+- Every machine knows the others by their name: `pc1`, or `pc1.{domain}` in full (`/etc/hosts`).
+- Each share has a file `about.txt`, to see that you are in the right one. Mount the share `NAME` on `/mnt/NAME`.
+- `nas` and `kdc` belong to somebody else: they have no terminal.
+- These machines, but `gw` and `kdc`, have a kernel of their own: you may `reboot` them (about ten seconds; the terminal comes back by itself).
+- The states *Start ... again* give one machine back as it was at the beginning. When it is a server, `pc1` and `pc2` unmount what they had from
+  it, and mount again what their `/etc/fstab` says.
+
+The evaluation mounts the exports from other machines of `office` and `workshop`, and reads your configuration.
+""": """
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez ensuite un terminal sur la machine de la partie que vous voulez
+faire ; vous y travaillez en tant que **root**. Les parties sont **indépendantes**, dans l'ordre que vous voulez.
+
+| partie | vous travaillez sur | avec |
+|---|---|---|
+| 1 - un serveur à partir de rien | `files` | `pc1`, `pc2` pour tester |
+| 2 - des montages permanents | `pc1` | `nas` |
+| 3 - qui est qui | `pc2` | `nas` |
+| 4 - NFSv4 et un pare-feu | `depot`, `gw` | `pc1`, `pc2` pour tester |
+| 5 - pannes et verrous | `ledger`, `pc1`, `pc2` | |
+| 6 - Kerberos | `vault`, `pc2` | `kdc` |
+| 7 - réparations | `attic` | `pc1` pour tester |
+
+| réseau | adresses | machines |
+|---|---|---|
+| `office` | {office} | `pc1` {pc1}, `files` {files_o}, `nas` {nas_o}, `ledger` {ledger_o}, `attic` {attic}, `gw` {gw_o} |
+| `workshop` | {workshop} | `pc2` {pc2}, `files` {files_w}, `nas` {nas_w}, `ledger` {ledger_w}, `vault` {vault}, `kdc` {kdc}, `gw` {gw_w} |
+| `dmz` | {dmz} | `depot` {depot}, `gw` {gw_d} |
+
+- Chaque machine connaît les autres par leur nom : `pc1`, ou `pc1.{domain}` en entier (`/etc/hosts`).
+- Chaque partage contient un fichier `about.txt`, pour voir que vous êtes dans le bon. Montez le partage `NOM` sur `/mnt/NOM`.
+- `nas` et `kdc` appartiennent à quelqu'un d'autre : ils n'ont pas de terminal.
+- Ces machines, sauf `gw` et `kdc`, ont leur propre noyau : vous pouvez les redémarrer avec `reboot` (une dizaine de secondes ; le terminal
+  revient tout seul).
+- Les états *Recommencer avec ...* remettent une machine comme elle était au début. Quand c'est un serveur, `pc1` et `pc2` démontent ce qui
+  venait de lui, et remontent ce que dit leur `/etc/fstab`.
+
+L'évaluation monte les exports depuis d'autres machines d'`office` et de `workshop`, et lit votre configuration.
+""",
+    """
+**For the instructor.** Each question ends with its solution, computed for the values of this project. The state `final` applies every part and every
+bonus; `solve_part1` to `solve_part7`, `solve_bonus_tls`, `solve_bonus_autofs` and `solve_bonus_quota` do one at a time. The machines are User Mode Linux
+guests (a Linux kernel that is an ordinary process of the container): *Connect* opens a terminal in the guest. The grading mounts the exports from a hidden
+guest, `probe`, which has an address in `office` ({probe_o}) and one in `workshop` ({probe_w}): these show in the logs of the servers. The tickets of part 7
+are drawn among five; here: {tickets}.
+""": """
+**Pour l'enseignant.** Chaque question se termine par sa solution, calculée avec les valeurs de ce projet. L'état `final` applique toutes les
+parties et tous les bonus ; `solve_part1` à `solve_part7`, `solve_bonus_tls`, `solve_bonus_autofs` et `solve_bonus_quota` en font un à la fois. Les
+machines sont des systèmes invités User Mode Linux (un noyau Linux qui est un processus ordinaire du conteneur) : *Connecter* ouvre un terminal dans
+le système invité. La notation monte les exports depuis un système invité caché, `probe`, qui a une adresse dans `office` ({probe_o}) et une dans
+`workshop` ({probe_w}) : elles apparaissent dans les journaux des serveurs. Les tickets de la partie 7 sont tirés au sort parmi cinq ; ici : {tickets}.
+""",
+    "Part 1 - A server from nothing": "Partie 1 - Un serveur à partir de rien",
+    "A share for two networks": "Un partage pour deux réseaux",
+    """
+Sections @@ref:server@@ and @@ref:mount@@. On `files`, the package is installed, the service is off, nothing is exported. The directories exist, with their
+files: do not change their permissions.
+
+Export `/srv/{share}`:
+
+- to the network `office`: read and write;
+- to the network `workshop`: read only;
+- to nobody else.
+
+The server must start by itself at each boot. Test from `pc1` and from `pc2`.
+""": """
+Sections @@ref:server@@ et @@ref:mount@@. Sur `files`, le paquet est installé, le service est arrêté, rien n'est exporté. Les répertoires existent, avec
+leurs fichiers : ne changez pas leurs droits.
+
+Exportez `/srv/{share}` :
+
+- au réseau `office` : en lecture et écriture ;
+- au réseau `workshop` : en lecture seule ;
+- à personne d'autre.
+
+Le serveur doit démarrer tout seul à chaque démarrage de la machine. Testez depuis `pc1` et depuis `pc2`.
+""",
+    """
+**Hint 1.** Section @@ref:server@@: one line of `/etc/exports`, the directory then its two clients. The addresses of the two networks are in the table of the
+first question.
+""": """
+**Indice 1.** Section @@ref:server@@ : une ligne de `/etc/exports`, le répertoire puis ses deux clients. Les adresses des deux réseaux sont dans le
+tableau de la première question.
+""",
+    """
+**Hint 2.**
+
+- `systemctl enable` makes a service start at boot, `--now` starts it as well.
+- After each change of `/etc/exports`: `exportfs -ra`, then read `exportfs -s`. A client `<world>` or `*` there means a blank before a parenthesis.
+- From `pc2`, `touch` must answer *Read-only file system*.
+""": """
+**Indice 2.**
+
+- `systemctl enable` fait démarrer un service au démarrage de la machine, `--now` le démarre en plus tout de suite.
+- Après chaque modification de `/etc/exports` : `exportfs -ra`, puis lisez `exportfs -s`. Un client `<world>` ou `*` dans cette liste signifie qu'il y a
+  un espace avant une parenthèse.
+- Depuis `pc2`, `touch` doit répondre *Read-only file system*.
+""",
+    """
+**Hint 3.** In `/etc/exports`:
+
+```
+{line}
+```
+
+and to test from `pc1`:
+
+```
+mkdir -p /mnt/{share}
+mount -t nfs files:/srv/{share} /mnt/{share}
+```
+""": """
+**Indice 3.** Dans `/etc/exports` :
+
+```
+{line}
+```
+
+et pour tester depuis `pc1` :
+
+```
+mkdir -p /mnt/{share}
+mount -t nfs files:/srv/{share} /mnt/{share}
+```
+""",
+    """
+**Solution.** In `/etc/exports`:
+
+```
+{line}
+```
+
+then
+
+```
+systemctl enable --now nfs-server
+exportfs -ra
+exportfs -s
+```
+
+`root_squash` is a default: a file made by root of a client belongs to `nobody`. The network may also be written with its mask.
+""": """
+**Solution.** Dans `/etc/exports` :
+
+```
+{line}
+```
+
+puis
+
+```
+systemctl enable --now nfs-server
+exportfs -ra
+exportfs -s
+```
+
+`root_squash` est une valeur par défaut : un fichier créé par root d'un client appartient à `nobody`. Le réseau peut aussi s'écrire avec son masque.
+""",
+    "read and write for office, root turned into nobody": "lecture et écriture pour office, root transformé en nobody",
+    "read only for workshop, nobody else": "lecture seule pour workshop, personne d'autre",
+    "Root on one machine only": "root sur une seule machine",
+    """
+Section @@ref:server@@. `/srv/{share}` belongs to root and only root may write there. It is maintained from `pc1`. Export it so that
+
+- root of `pc1` writes there **as root**: the files made from `pc1` belong to root;
+- the other machines of `office` only read;
+- `workshop` cannot mount it.
+""": """
+Section @@ref:server@@. `/srv/{share}` appartient à root et seul root peut y écrire. Son contenu est tenu à jour depuis `pc1`. Exportez-le de sorte que
+
+- root de `pc1` y écrive **en tant que root** : les fichiers créés depuis `pc1` appartiennent à root ;
+- les autres machines d'`office` ne fassent que lire ;
+- `workshop` ne puisse pas le monter.
+""",
+    """
+**Hint 1.** The table of options of section @@ref:server@@ has one about root. A line of `/etc/exports` may name a machine **and** the network it is in.
+""": """
+**Indice 1.** Dans le tableau des options de la section @@ref:server@@, l'une concerne root. Une ligne de `/etc/exports` peut nommer une machine **et** le
+réseau dans lequel elle se trouve.
+""",
+    """
+**Hint 2.**
+
+- When a machine and its network are both named, the machine wins, in any order.
+- Test on `pc1`: `touch /mnt/{share}/x; ls -l /mnt/{share}/x`. *Permission denied*: root became `nobody`, and the directory is closed to it.
+- With `no_root_squash` for the whole network, root of any machine there is root in your files.
+""": """
+**Indice 2.**
+
+- Quand une machine et son réseau sont tous deux nommés, la machine l'emporte, quel que soit l'ordre.
+- Testez sur `pc1` : `touch /mnt/{share}/x; ls -l /mnt/{share}/x`. *Permission denied* : root est devenu `nobody`, et le répertoire lui est fermé.
+- Avec `no_root_squash` pour tout le réseau, root de n'importe quelle machine y est root dans vos fichiers.
+""",
+    """
+**Hint 3.**
+
+```
+{line}
+```
+""": """
+**Indice 3.**
+
+```
+{line}
+```
+""",
+    """
+**Solution.**
+
+```
+{line}
+```
+
+then `exportfs -ra`. `pc1` in place of the address works as well, as long as the server finds the name of that address (`/etc/hosts`).
+""": """
+**Solution.** Dans `/etc/exports` :
+
+```
+{line}
+```
+
+puis `exportfs -ra`. `pc1` à la place de l'adresse fonctionne aussi, tant que le serveur trouve le nom de cette adresse (`/etc/hosts`).
+""",
+    "root of pc1 writes as root": "root de pc1 écrit en tant que root",
+    "the rest of office reads, workshop is refused": "le reste d'office lit, workshop est refusé",
+    "A drop box": "Une boîte de dépôt",
+    """
+Sections @@ref:server@@ and @@ref:identity@@. Everybody, in `office` and in `workshop`, may leave files in `/srv/{share}`. The directory belongs to `{user}`,
+an account of `files`, who sorts them: **whoever writes, root included, the file must belong to `{user}`** (user and group). Do not change the
+permissions of the directory.
+
+All this, the three shares, must be there after a reboot of `files`.
+""": """
+Sections @@ref:server@@ et @@ref:identity@@. Tout le monde, dans `office` et dans `workshop`, peut déposer des fichiers dans `/srv/{share}`. Le répertoire
+appartient à `{user}`, un compte de `files`, qui les trie : **quel que soit l'auteur, root compris, le fichier doit appartenir à `{user}`** (utilisateur
+et groupe). Ne changez pas les droits du répertoire.
+
+Tout cela, les trois partages, doit être là après un redémarrage de `files`.
+""",
+    """
+**Hint 1.** Two rows of the table of options: one turns every user into `nobody`, the other one chooses another account than `nobody`.
+""": """
+**Indice 1.** Deux lignes du tableau des options : l'une transforme tous les utilisateurs en `nobody`, l'autre choisit un autre compte que `nobody`.
+""",
+    """
+**Hint 2.** The options take numbers: `id {user}` on `files`. `root_squash` alone only concerns root. If a test from `pc1` answers *Permission denied*, look at
+the options that `exportfs -s` shows for this share.
+""": """
+**Indice 2.** Les options prennent des numéros : `id {user}` sur `files`. `root_squash` seul ne concerne que root. Si un test depuis `pc1` répond
+*Permission denied*, regardez les options que `exportfs -s` montre pour ce partage.
+""",
+    """
+**Hint 3.** Each of the two networks has the options
+
+```
+rw,all_squash,anonuid={number},anongid={number},no_subtree_check
+```
+""": """
+**Indice 3.** Chacun des deux réseaux a les options
+
+```
+rw,all_squash,anonuid={number},anongid={number},no_subtree_check
+```
+""",
+    """
+**Solution.** `id {user}` gives {number} for both numbers:
+
+```
+{line}
+```
+
+then `exportfs -ra`. The two points *at boot* need the three shares, the service enabled, and `/etc/exports` equal to what is exported.
+""": """
+**Solution.** `id {user}` donne {number} pour les deux numéros :
+
+```
+{line}
+```
+
+puis `exportfs -ra`. Les deux points *à chaque démarrage* demandent les trois partages, le service activé, et un `/etc/exports` identique à ce qui est
+exporté.
+""",
+    "every file of the drop box belongs to the same account": "chaque fichier de la boîte de dépôt appartient au même compte",
+    "the three shares are exported at each boot": "les trois partages sont exportés à chaque démarrage",
+    "Part 2 - Permanent mounts": "Partie 2 - Des montages permanents",
+    "An old application": "Une vieille application",
+    """
+Section @@ref:mount@@. `nas` exports `/srv/{share}` to `office`, read and write. An application of `pc1` reads it, and only knows NFS 3. On `pc1`, mount it on
+`/mnt/{share}`, **in version 3 and read only**, now and at each boot.
+""": """
+Section @@ref:mount@@. `nas` exporte `/srv/{share}` à `office`, en lecture et écriture. Une application de `pc1` le lit, et ne connaît que NFS 3. Sur `pc1`,
+montez-le sur `/mnt/{share}`, **en version 3 et en lecture seule**, maintenant et à chaque démarrage.
+""",
+    """
+**Hint 1.** One line of `/etc/fstab`: section @@ref:mount@@ has an example and the table of options.
+""": """
+**Indice 1.** Une ligne de `/etc/fstab` : la section @@ref:mount@@ en donne un exemple, et le tableau des options.
+""",
+    """
+**Hint 2.**
+
+- Six fields: the source `server:/path`, the directory (to make first), the type `nfs`, the options without a blank, two zeros.
+- After a change: `systemctl daemon-reload`, then `mount /mnt/{share}`. `findmnt --verify` finds typing mistakes.
+- The options of a mount already there do not change with the file: `umount`, then `mount`.
+""": """
+**Indice 2.**
+
+- Six champs : la source `server:/chemin`, le répertoire (à créer d'abord), le type `nfs`, les options sans espace, deux zéros.
+- Après une modification : `systemctl daemon-reload`, puis `mount /mnt/{share}`. `findmnt --verify` trouve les fautes de frappe.
+- Les options d'un montage déjà en place ne changent pas avec le fichier : `umount`, puis `mount`.
+""",
+    """
+**Solution.**
+
+```
+mkdir -p /mnt/{share}
+echo '{line}' >> /etc/fstab
+systemctl daemon-reload
+mount /mnt/{share}
+```
+""": """
+**Solution.** Sur `pc1` :
+
+```
+mkdir -p /mnt/{share}
+echo '{line}' >> /etc/fstab
+systemctl daemon-reload
+mount /mnt/{share}
+```
+""",
+    "NFS 3, read only, in /etc/fstab and mounted": "NFS 3, en lecture seule, dans /etc/fstab et monté",
+    "On demand": "À la demande",
+    """
+Section @@ref:mount@@. `pc1` must start even when `nas` is off. Mount `/srv/{share}` of `nas` on `/mnt/{share}`:
+
+- in version **4.2**, with **{nconnect} connections** to the server;
+- **on demand**: mounted when somebody goes into the directory, unmounted after **{idle} seconds** without use;
+- set in `/etc/fstab`, for each boot, and working now.
+""": """
+Section @@ref:mount@@. `pc1` doit démarrer même quand `nas` est éteint. Montez `/srv/{share}` de `nas` sur `/mnt/{share}` :
+
+- en version **4.2**, avec **{nconnect} connexions** au serveur ;
+- **à la demande** : monté quand quelqu'un entre dans le répertoire, démonté après **{idle} secondes** sans utilisation ;
+- réglé dans `/etc/fstab`, pour chaque démarrage, et qui fonctionne dès maintenant.
+""",
+    """
+**Hint 1.** Three options of the table of section @@ref:mount@@; two of them are for systemd, which makes the mount.
+""": """
+**Indice 1.** Trois options du tableau de la section @@ref:mount@@ ; deux d'entre elles s'adressent à systemd, qui fait le montage.
+""",
+    """
+**Hint 2.**
+
+- `systemctl daemon-reload` reads the new line, `systemctl start mnt-{share}.automount` starts the watch. Then `ls /mnt/{share}` mounts.
+- `findmnt /mnt/{share}` shows a line `autofs` (the watch), and one `nfs4` while the share is used.
+- `nconnect` missing in `findmnt`, though it is in the file: another share of `nas` was already mounted in the same version. Unmount all those of `nas`, or
+  reboot.
+""": """
+**Indice 2.**
+
+- `systemctl daemon-reload` lit la nouvelle ligne, `systemctl start mnt-{share}.automount` démarre la surveillance. Ensuite `ls /mnt/{share}` monte le
+  partage.
+- `findmnt /mnt/{share}` montre une ligne `autofs` (la surveillance), et une ligne `nfs4` tant que le partage est utilisé.
+- `nconnect` manque dans `findmnt`, alors qu'il est dans le fichier : un autre partage de `nas` était déjà monté dans la même version. Démontez tous
+  ceux de `nas`, ou redémarrez.
+""",
+    """
+**Hint 3.** The options:
+
+```
+{options}
+```
+""": """
+**Indice 3.** Les options :
+
+```
+{options}
+```
+""",
+    """
+**Solution.**
+
+```
+mkdir -p /mnt/{share}
+echo '{line}' >> /etc/fstab
+systemctl daemon-reload
+systemctl start mnt-{share}.automount
+ls /mnt/{share}
+```
+
+`nconnect` is read in `/etc/fstab`: the first mount of a server decides of it for all.
+""": """
+**Solution.** Sur `pc1` :
+
+```
+mkdir -p /mnt/{share}
+echo '{line}' >> /etc/fstab
+systemctl daemon-reload
+systemctl start mnt-{share}.automount
+ls /mnt/{share}
+```
+
+`nconnect` est lu dans `/etc/fstab` : le premier montage d'un serveur en décide pour tous les autres.
+""",
+    "NFS 4.2 on demand, with its delay and its connections": "NFS 4.2 à la demande, avec son délai et ses connexions",
+    "Mounted by a user, and after a reboot": "Monté par un utilisateur, et après un redémarrage",
+    """
+Section @@ref:mount@@.
+
+1. `/srv/{share}` of `nas` is seldom used. It must **not** be mounted at boot, but `{user}`, an ordinary user of `pc1`, must be able to mount it on
+   `/mnt/{share}` and to unmount it, by `mount /mnt/{share}` and `umount /mnt/{share}`.
+2. Then `reboot` `pc1`, and check that the shares of the two questions before are there without any command.
+""": """
+Section @@ref:mount@@.
+
+1. `/srv/{share}` de `nas` sert rarement. Il ne doit **pas** être monté au démarrage, mais `{user}`, un utilisateur ordinaire de `pc1`, doit pouvoir le
+   monter sur `/mnt/{share}` et le démonter, avec `mount /mnt/{share}` et `umount /mnt/{share}`.
+2. Redémarrez ensuite `pc1` avec `reboot`, et vérifiez que les partages des deux questions précédentes sont là sans aucune commande.
+""",
+    """
+**Hint 1.** Two more options of the table of section @@ref:mount@@. An ordinary user may only mount what `/etc/fstab` allows.
+""": """
+**Indice 1.** Deux autres options du tableau de la section @@ref:mount@@. Un utilisateur ordinaire ne peut monter que ce que `/etc/fstab` permet.
+""",
+    """
+**Hint 2.** To try: `su - {user}`, then `mount /mnt/{share}`, `ls /mnt/{share}`, `umount /mnt/{share}`. *only root can do that*: the option is missing. After
+the reboot, `findmnt -t nfs,nfs4,autofs` shows the share in version 3 and the watch, not this one.
+""": """
+**Indice 2.** Pour essayer : `su - {user}`, puis `mount /mnt/{share}`, `ls /mnt/{share}`, `umount /mnt/{share}`. *only root can do that* : l'option
+manque. Après le redémarrage, `findmnt -t nfs,nfs4,autofs` montre le partage en version 3 et la surveillance, mais pas celui-ci.
+""",
+    """
+**Solution.**
+
+```
+mkdir -p /mnt/{share}
+echo '{line}' >> /etc/fstab
+systemctl daemon-reload
+reboot
+```
+
+`users` in place of `user` is accepted (any user may then unmount). The evaluation compares the identifier of the boot
+(`/proc/sys/kernel/random/boot_id`) with that of the beginning.
+""": """
+**Solution.** Sur `pc1` :
+
+```
+mkdir -p /mnt/{share}
+echo '{line}' >> /etc/fstab
+systemctl daemon-reload
+reboot
+```
+
+`users` à la place de `user` est accepté (n'importe quel utilisateur peut alors démonter). L'évaluation compare l'identifiant du démarrage
+(`/proc/sys/kernel/random/boot_id`) avec celui du début.
+""",
+    "a user mounts it, not the boot": "monté par un utilisateur, pas au démarrage",
+    "the two shares are there after a reboot": "les deux partages sont là après un redémarrage",
+    "Part 3 - Who is who": "Partie 3 - Qui est qui",
+    "The wrong person": "La mauvaise personne",
+    """
+Section @@ref:identity@@. `pc2` mounts `/srv/{studio}` of `nas` on `{top}`. There, `{moved}` and `{joined}` each have a directory, and the group `{team}` has one
+that its members share. The numbers of `nas` are the right ones.
+
+`{moved}` cannot open the directory `{moved}` of the share, but can open that of `{joined}`. On `pc2`:
+
+1. find the UID and the GID that `{moved}` should have (they are equal), and set them;
+2. **every** file of `pc2` that belonged to `{moved}` must still do, user **and** group: those of the home directory, and those elsewhere;
+3. the group `{team}` has the wrong GID as well: repair it.
+""": """
+Section @@ref:identity@@. `pc2` monte `/srv/{studio}` de `nas` sur `{top}`. `{moved}` et `{joined}` y ont chacun un répertoire, et le groupe `{team}` en a un
+que ses membres partagent. Les bons numéros sont ceux de `nas`.
+
+`{moved}` ne peut pas ouvrir le répertoire `{moved}` du partage, mais peut ouvrir celui de `{joined}`. Sur `pc2` :
+
+1. trouvez l'UID et le GID que `{moved}` devrait avoir (ils sont égaux), et donnez-les à ce compte ;
+2. **tous** les fichiers de `pc2` qui appartenaient à `{moved}` doivent toujours lui appartenir, utilisateur **et** groupe : ceux du répertoire
+   personnel, et ceux qui sont ailleurs ;
+3. le groupe `{team}` a lui aussi un mauvais GID : corrigez-le.
+""",
+    """
+**Hint 1.** Compare `ls -ln {top}` with `id {moved}` and `getent group {team}`. The commands that change numbers are in section @@ref:identity@@.
+""": """
+**Indice 1.** Comparez `ls -ln {top}` avec `id {moved}` et `getent group {team}`. Les commandes qui changent les numéros sont dans la section
+@@ref:identity@@.
+""",
+    """
+**Hint 2.**
+
+- `usermod: user {moved} is currently used by process ...`: a terminal is still open under that account, `exit`.
+- `groupmod` first, then `usermod -u`.
+- `usermod` changes the UID of the files of the home directory, and nothing else. `find / -xdev -uid OLD` and `find / -xdev -gid OLD` list the others. Do it **before** anybody
+  gets the old number.
+""": """
+**Indice 2.**
+
+- `usermod: user {moved} is currently used by process ...` : un terminal est encore ouvert sous ce compte, `exit`.
+- `groupmod` d'abord, puis `usermod -u`.
+- `usermod` change l'UID des fichiers du répertoire personnel, et rien d'autre. `find / -xdev -uid ANCIEN` et `find / -xdev -gid ANCIEN` donnent la liste
+  des autres. Faites-le **avant** que quelqu'un ne reçoive l'ancien numéro.
+""",
+    """
+**Hint 3.**
+
+```
+groupmod -g {right} {moved}
+usermod -u {right} {moved}
+find / -xdev -uid {wrong} -exec chown {moved} {{}} +
+find / -xdev -gid {wrong} -exec chgrp {moved} {{}} +
+groupmod -g {gid} {team}
+```
+""": """
+**Indice 3.**
+
+```
+groupmod -g {right} {moved}
+usermod -u {right} {moved}
+find / -xdev -uid {wrong} -exec chown {moved} {{}} +
+find / -xdev -gid {wrong} -exec chgrp {moved} {{}} +
+groupmod -g {gid} {team}
+```
+""",
+    """
+**Solution.** `ls -ln {top}` shows {right} for `{moved}`, {wrong} for `{joined}` and the group {gid} for `{team}`; on `pc2`, `{moved}` has {wrong}.
+
+```
+groupmod -g {right} {moved}
+usermod -u {right} {moved}
+find / -xdev -uid {wrong} -exec chown {moved} {{}} +
+find / -xdev -gid {wrong} -exec chgrp {moved} {{}} +
+groupmod -g {gid} {team}
+```
+
+The file outside the home directory is `/var/lib/{studio}/{moved}.db`.
+""": """
+**Solution.** `ls -ln {top}` montre {right} pour `{moved}`, {wrong} pour `{joined}` et le groupe {gid} pour `{team}` ; sur `pc2`, `{moved}` a {wrong}.
+
+```
+groupmod -g {right} {moved}
+usermod -u {right} {moved}
+find / -xdev -uid {wrong} -exec chown {moved} {{}} +
+find / -xdev -gid {wrong} -exec chgrp {moved} {{}} +
+groupmod -g {gid} {team}
+```
+
+Le fichier situé hors du répertoire personnel est `/var/lib/{studio}/{moved}.db`.
+""",
+    "the right numbers, and every file still with its owner": "les bons numéros, et chaque fichier toujours à son propriétaire",
+    "the right GID for the group, its member still in it": "le bon GID pour le groupe, son membre toujours dedans",
+    "A missing account": "Un compte manquant",
+    """
+Section @@ref:identity@@. `{joined}` also works on `pc2`, but has no account there. Make it, with a home directory, so that `{joined}` is at home in
+`{top}/{joined}` and writes in the directory `{team}` of the share.
+""": """
+Section @@ref:identity@@. `{joined}` travaille aussi sur `pc2`, mais n'y a pas de compte. Créez-le, avec un répertoire personnel, de sorte que `{joined}`
+dispose de `{top}/{joined}` et puisse écrire dans le répertoire `{team}` du partage.
+""",
+    """
+**Hint 1.** `useradd` chooses the next free number unless it is told. `ls -ln {top}` tells which one.
+""": """
+**Indice 1.** `useradd` prend le premier numéro libre si on ne lui en donne pas. `ls -ln {top}` dit lequel il faut.
+""",
+    """
+**Hint 2.**
+
+- `UID ... is not unique`: somebody on `pc2` has that number, see the question before.
+- `groupadd -g`, then `useradd -m -u ... -g ... -G ...`; `-G` for the group that is shared.
+- To try: `su - {joined}`, then `touch` in the directory of the group.
+""": """
+**Indice 2.**
+
+- `UID ... is not unique` : quelqu'un a déjà ce numéro sur `pc2`, voyez la question précédente.
+- `groupadd -g`, puis `useradd -m -u ... -g ... -G ...` ; `-G` pour le groupe commun.
+- Pour essayer : `su - {joined}`, puis `touch` dans le répertoire du groupe.
+""",
+    """
+**Hint 3.**
+
+```
+groupadd -g {number} {joined}
+useradd -m -s /bin/bash -u {number} -g {number} -G {team} {joined}
+```
+""": """
+**Indice 3.**
+
+```
+groupadd -g {number} {joined}
+useradd -m -s /bin/bash -u {number} -g {number} -G {team} {joined}
+```
+""",
+    """
+**Solution.** Once {number} is free (the question before):
+
+```
+groupadd -g {number} {joined}
+useradd -m -s /bin/bash -u {number} -g {number} -G {team} {joined}
+```
+
+The evaluation writes a file in the shared directory as `{joined}`: the GID of `{team}` must be right as well.
+""": """
+**Solution.** Une fois {number} libéré (la question précédente) :
+
+```
+groupadd -g {number} {joined}
+useradd -m -s /bin/bash -u {number} -g {number} -G {team} {joined}
+```
+
+L'évaluation écrit un fichier dans le répertoire commun en tant que `{joined}` : le GID de `{team}` doit être juste lui aussi.
+""",
+    "the account made, at home on the share": "le compte créé, chez lui sur le partage",
+    "What root cannot read": "Ce que root ne peut pas lire",
+    """
+Section @@ref:identity@@. `{top}/direction/code.txt` holds a code word. root of `pc2` is refused, and nobody has an account for its owner here. Read it all the
+same, from `pc2`, without anything on `nas`.
+
+This is why `sec=sys` trusts the administrators of the clients; part 6 does better.
+""": """
+Section @@ref:identity@@. `{top}/direction/code.txt` contient un mot de code. root de `pc2` se le voit refuser, et personne ici n'a de compte qui corresponde
+à son propriétaire. Lisez-le quand même, depuis `pc2`, sans rien faire sur `nas`.
+
+C'est la raison pour laquelle `sec=sys` suppose que l'on fait confiance aux administrateurs des clients ; la partie 6 fait mieux.
+""",
+    """
+**Hint 1.** `ls -ln {top}` shows the owner of `direction`. What does the server know of the person who asks (section @@ref:identity@@)?
+""": """
+**Indice 1.** `ls -ln {top}` montre le propriétaire de `direction`. Que sait le serveur de la personne qui demande (section @@ref:identity@@) ?
+""",
+    """
+**Hint 2.** root of `pc2` may become any number: with an account made for the occasion, or with `setpriv` (section @@ref:summary@@), which needs none.
+""": """
+**Indice 2.** root de `pc2` peut prendre n'importe quel numéro : avec un compte créé pour l'occasion, ou avec `setpriv` (section @@ref:summary@@), qui n'en a
+pas besoin.
+""",
+    """
+**Hint 3.**
+
+```
+setpriv --reuid {number} --clear-groups cat {top}/direction/code.txt
+```
+""": """
+**Indice 3.**
+
+```
+setpriv --reuid {number} --clear-groups cat {top}/direction/code.txt
+```
+""",
+    """
+**Solution.** `setpriv --reuid {number} --clear-groups cat {top}/direction/code.txt`, or `useradd -u {number} x` then `su x -c 'cat ...'`. The code word is
+`{word}`.
+""": """
+**Solution.** `setpriv --reuid {number} --clear-groups cat {top}/direction/code.txt`, ou `useradd -u {number} x` puis `su x -c 'cat ...'`. Le mot de code est
+`{word}`.
+""",
+    """
+Code word: @@{code}@@
+""": """
+Mot de code : @@{code}@@
+""",
+    "the code word": "le mot de code",
+    "Part 4 - NFSv4 and a firewall": "Partie 4 - NFSv4 et un pare-feu",
+    "One tree for the clients": "Une seule arborescence pour les clients",
+    """
+Section @@ref:v4@@. On `depot`, two directories are to be shared, read only, with `office` and `workshop`: `/data/{a}` and `/opt/{b}`. The clients of NFS 4 must
+see them **side by side at the root**: `depot:/{a}` and `depot:/{b}`, without knowing where they really are.
+
+Build that tree under `{tree}` (empty), without copying nor moving the files, and export it. All of it must come back at each boot.
+""": """
+Section @@ref:v4@@. Sur `depot`, deux répertoires sont à partager, en lecture seule, avec `office` et `workshop` : `/data/{a}` et `/opt/{b}`. Les clients
+NFS 4 doivent les voir **côte à côte à la racine** : `depot:/{a}` et `depot:/{b}`, sans savoir où ils se trouvent vraiment.
+
+Construisez cette arborescence sous `{tree}` (vide), sans copier ni déplacer les fichiers, et exportez-la. Le tout doit revenir à chaque démarrage.
+""",
+    """
+**Hint 1.** Section @@ref:v4@@: a bind mount per directory, an export per directory, and one more export for the root of the tree.
+""": """
+**Indice 1.** Section @@ref:v4@@ : un montage lié par répertoire, un export par répertoire, et un export de plus pour la racine de l'arborescence.
+""",
+    """
+**Hint 2.**
+
+- Three lines in `/etc/exports`, two in `/etc/fstab`; `mount -a` mounts what `/etc/fstab` says, `exportfs -ra` after it.
+- From `pc1` or `pc2`: `mount -t nfs depot:/ /mnt`, then `ls /mnt /mnt/{a}`. An empty `{a}`: its own export is missing, or the bind mount came after.
+- *No such file or directory* for `depot:/{a}`: no export has `fsid=0`.
+""": """
+**Indice 2.**
+
+- Trois lignes dans `/etc/exports`, deux dans `/etc/fstab` ; `mount -a` monte ce que dit `/etc/fstab`, `exportfs -ra` ensuite.
+- Depuis `pc1` ou `pc2` : `mount -t nfs depot:/ /mnt`, puis `ls /mnt /mnt/{a}`. Si `{a}` est vide : son propre export manque, ou le montage lié est venu
+  après.
+- *No such file or directory* pour `depot:/{a}` : aucun export n'a `fsid=0`.
+""",
+    """
+**Hint 3.** In `/etc/fstab`, and the same for `{b}`:
+
+```
+/data/{a} {tree}/{a} none bind 0 0
+```
+
+In `/etc/exports`, and the same as the second line for `{b}`:
+
+```
+{root}
+{first}
+```
+""": """
+**Indice 3.** Dans `/etc/fstab`, et de même pour `{b}` :
+
+```
+/data/{a} {tree}/{a} none bind 0 0
+```
+
+Dans `/etc/exports`, et une ligne comme la seconde pour `{b}` :
+
+```
+{root}
+{first}
+```
+""",
+    """
+**Solution.**
+
+```
+mkdir -p {tree}/{a} {tree}/{b}
+echo '/data/{a} {tree}/{a} none bind 0 0' >> /etc/fstab
+echo '/opt/{b} {tree}/{b} none bind 0 0' >> /etc/fstab
+systemctl daemon-reload
+mount -a
+```
+
+`/etc/exports`:
+
+```
+{exports}
+```
+
+then `systemctl enable --now nfs-server` and `exportfs -ra`.
+""": """
+**Solution.** Sur `depot` :
+
+```
+mkdir -p {tree}/{a} {tree}/{b}
+echo '/data/{a} {tree}/{a} none bind 0 0' >> /etc/fstab
+echo '/opt/{b} {tree}/{b} none bind 0 0' >> /etc/fstab
+systemctl daemon-reload
+mount -a
+```
+
+`/etc/exports` :
+
+```
+{exports}
+```
+
+puis `systemctl enable --now nfs-server` et `exportfs -ra`.
+""",
+    "both directories at the root of the tree, in NFS 4": "les deux répertoires à la racine de l'arborescence, en NFS 4",
+    "the tree comes back at each boot": "l'arborescence revient à chaque démarrage",
+    "Ports that stay": "Des ports qui ne changent pas",
+    """
+Section @@ref:firewall@@. Old clients of `office` use NFS 3, through a firewall. Give the services of `depot` these ports, for good:
+
+| service | port |
+|---|---|
+| `rpc.mountd` | {mountd} |
+| `rpc.statd` | {statd} |
+| `lockd` | {lockd}, TCP and UDP |
+""": """
+Section @@ref:firewall@@. De vieux clients d'`office` utilisent NFS 3, à travers un pare-feu. Donnez ces ports aux services de `depot`, pour de bon :
+
+| service | port |
+|---|---|
+| `rpc.mountd` | {mountd} |
+| `rpc.statd` | {statd} |
+| `lockd` | {lockd}, TCP et UDP |
+""",
+    """
+**Hint 1.** Section @@ref:firewall@@ has the three sections of the configuration file, with other numbers.
+""": """
+**Indice 1.** La section @@ref:firewall@@ donne les trois sections du fichier de configuration, avec d'autres numéros.
+""",
+    """
+**Hint 2.** `rpcinfo -p` must show the ports, but `lockd` only once `nfs-server` runs. Two services have to be restarted: `rpc.statd` does not belong to
+`nfs-server`. `lockd` has two keys, one for TCP and one for UDP.
+""": """
+**Indice 2.** `rpcinfo -p` doit montrer les ports, mais `lockd` seulement quand `nfs-server` tourne. Il faut redémarrer deux services : `rpc.statd` ne fait
+pas partie de `nfs-server`. `lockd` a deux clés, une pour TCP et une pour UDP.
+""",
+    """
+**Hint 3.** In `/etc/nfs.conf.d/ports.conf`:
+
+```
+{conf}```
+
+then `systemctl restart rpc-statd nfs-server`.
+""": """
+**Indice 3.** Dans `/etc/nfs.conf.d/ports.conf` :
+
+```
+{conf}```
+
+puis `systemctl restart rpc-statd nfs-server`.
+""",
+    """
+**Solution.** `/etc/nfs.conf.d/ports.conf` (or the same sections of `/etc/nfs.conf`):
+
+```
+{conf}```
+
+then `systemctl restart rpc-statd nfs-server` and `rpcinfo -p`.
+""": """
+**Solution.** `/etc/nfs.conf.d/ports.conf` (ou les mêmes sections de `/etc/nfs.conf`) :
+
+```
+{conf}```
+
+puis `systemctl restart rpc-statd nfs-server` et `rpcinfo -p`.
+""",
+    "the three services on their ports, for good": "les trois services sur leurs ports, pour de bon",
+    "The firewall": "Le pare-feu",
+    """
+Section @@ref:firewall@@. `gw` is the only way to `depot`, and forwards everything. With nftables, on `gw`, let through to `depot` ({depot}):
+
+- from `office`: what NFS 3 and NFS 4 need, that is `rpcbind`, NFS and the three services with the ports of the question before;
+- from `workshop`: NFS 4 only, **one port**;
+- nothing else, neither ssh nor `ping`; the answers, of course, go back.
+
+`gw` is an ordinary machine without a kernel of its own: the rules need not survive a restart.
+""": """
+Section @@ref:firewall@@. `gw` est le seul chemin vers `depot`, et laisse tout passer. Avec nftables, sur `gw`, laissez passer vers `depot` ({depot}) :
+
+- depuis `office` : ce dont NFS 3 et NFS 4 ont besoin, c'est-à-dire `rpcbind`, NFS et les trois services avec les ports de la question précédente ;
+- depuis `workshop` : NFS 4 seulement, **un seul port** ;
+- rien d'autre, ni ssh ni `ping` ; les réponses, bien sûr, repassent.
+
+`gw` est une machine ordinaire, sans noyau à elle : les règles n'ont pas à survivre à un redémarrage.
+""",
+    """
+**Hint 1.** Packets that go through a router: the chain `forward`. The example of section @@ref:firewall@@ needs other networks and ports, and one rule more.
+""": """
+**Indice 1.** Des paquets qui traversent un routeur : la chaîne `forward`. L'exemple de la section @@ref:firewall@@ est à reprendre avec d'autres réseaux et
+d'autres ports, et une règle de plus.
+""",
+    """
+**Hint 2.**
+
+- Load the file as often as you like: with `flush ruleset` as its first line, it replaces the rules before.
+- From `pc2`, `mount -t nfs depot:/{a} /mnt` must work at once, `mount -o vers=3 ...` must wait for nothing (Ctrl-C).
+- From `pc1`, with `vers=3`: if it waits, `nft list ruleset` and `rpcinfo -p` side by side. UDP is not required (`mount` tries TCP next, some seconds
+  later), but usual for `rpcbind`, `mountd`, `statd` and `lockd`.
+""": """
+**Indice 2.**
+
+- Chargez le fichier aussi souvent que vous voulez : avec `flush ruleset` en première ligne, il remplace les règles précédentes.
+- Depuis `pc2`, `mount -t nfs depot:/{a} /mnt` doit fonctionner tout de suite, `mount -o vers=3 ...` doit attendre en vain (Ctrl-C).
+- Depuis `pc1`, avec `vers=3` : si la commande attend, mettez `nft list ruleset` et `rpcinfo -p` côte à côte. UDP n'est pas exigé (`mount` essaie TCP
+  ensuite, quelques secondes plus tard), mais habituel pour `rpcbind`, `mountd`, `statd` et `lockd`.
+""",
+    """
+**Hint 3.** The rules of the chain, after its `policy drop`:
+
+```
+{rules}
+```
+""": """
+**Indice 3.** Les règles de la chaîne, après sa `policy drop` :
+
+```
+{rules}
+```
+""",
+    """
+**Solution.** `/etc/nftables.conf` on `gw`, then `nft -f /etc/nftables.conf`:
+
+```
+{rules}```
+
+The evaluation tries the ports of both sides, then mounts: NFS 3 and 4 from `office`, NFS 4 from `workshop`. The points of `office` need the first question
+(something to mount); those of `workshop` do not.
+""": """
+**Solution.** `/etc/nftables.conf` sur `gw`, puis `nft -f /etc/nftables.conf` :
+
+```
+{rules}```
+
+L'évaluation essaie les ports des deux côtés, puis monte : en NFS 3 et 4 depuis `office`, en NFS 4 depuis `workshop`. Les points d'`office` demandent la
+première question (il faut quelque chose à monter) ; pas ceux de `workshop`.
+""",
+    "office: NFS 3 goes through, ssh does not": "office : NFS 3 passe, ssh ne passe pas",
+    "workshop: port 2049 alone": "workshop : le port 2049 seul",
+    "Part 5 - Failures and locks": "Partie 5 - Pannes et verrous",
+    "A power cut": "Une coupure de courant",
+    """
+Section @@ref:failures@@. `ledger` exports `{books}`, a disk of its own, to `office` and `workshop`. `pc2` has mounted it on `{place}`.
+
+**See the fault first.** On `ledger`, type
+
+```
+power-cut {books}/test1
+```
+
+It puts on the disk what `ledger` has written so far (your changes are safe), waits for that file, then cuts the power of the machine, for real. On `pc2`:
+
+```
+seq 1000 > {place}/test1; sync; echo "status $?"
+```
+
+`pc2` was told that all is well. Once `ledger` is back (some ten seconds), look for `test1` there: `ls -l {books}`.
+
+**Then repair**, in `/etc/exports` of `ledger`:
+
+1. the server must answer only once the data is on the disk. Play the scene again with `test2`;
+2. the day the disk does not come up, `{books}` must **not be exported at all**, rather than the empty directory under it.
+
+Both networks still read and write.
+""": """
+Section @@ref:failures@@. `ledger` exporte `{books}`, un disque à part, à `office` et à `workshop`. `pc2` l'a monté sur `{place}`.
+
+**Voyez d'abord la panne.** Sur `ledger`, tapez
+
+```
+power-cut {books}/test1
+```
+
+La commande met sur le disque ce que `ledger` a écrit jusque-là (vos modifications sont à l'abri), attend ce fichier, puis coupe l'alimentation de la
+machine, pour de vrai. Sur `pc2` :
+
+```
+seq 1000 > {place}/test1; sync; echo "status $?"
+```
+
+`pc2` a reçu l'assurance que tout va bien. Quand `ledger` est revenu (une dizaine de secondes), cherchez-y `test1` : `ls -l {books}`.
+
+**Réparez ensuite**, dans `/etc/exports` de `ledger` :
+
+1. le serveur ne doit répondre qu'une fois les données sur le disque. Rejouez la scène avec `test2` ;
+2. le jour où le disque n'est pas là au démarrage, `{books}` ne doit **pas être exporté du tout**, plutôt que le répertoire vide qui est dessous.
+
+Les deux réseaux lisent et écrivent toujours.
+""",
+    """
+**Hint 1.** Two options, one per point: section @@ref:failures@@ explains both. `exportfs -s` shows those in use.
+""": """
+**Indice 1.** Deux options, une par point : la section @@ref:failures@@ explique les deux. `exportfs -s` montre celles qui sont en vigueur.
+""",
+    """
+**Hint 2.** The options are given **per client**: both networks need them. `exportfs -ra` after the change. To see the second one work: `systemctl stop nfs-server;
+umount {books}; systemctl start nfs-server`, then try a new mount from `pc1`; `mount {books}` and `exportfs -ra` to end.
+""": """
+**Indice 2.** Les options se donnent **par client** : les deux réseaux en ont besoin. `exportfs -ra` après la modification. Pour voir la seconde à l'œuvre :
+`systemctl stop nfs-server; umount {books}; systemctl start nfs-server`, puis essayez un nouveau montage depuis `pc1` ; `mount {books}` et
+`exportfs -ra` pour finir.
+""",
+    """
+**Hint 3.** For each network:
+
+```
+(rw,sync,mountpoint,no_subtree_check)
+```
+""": """
+**Indice 3.** Pour chaque réseau :
+
+```
+(rw,sync,mountpoint,no_subtree_check)
+```
+""",
+    """
+**Solution.**
+
+```
+{line}
+```
+
+then `exportfs -ra`. `sync` is the default: to take `async` away is enough. With `async`, `test1` is missing or empty after the cut.
+""": """
+**Solution.** Dans `/etc/exports` de `ledger` :
+
+```
+{line}
+```
+
+puis `exportfs -ra`. `sync` est la valeur par défaut : il suffit d'enlever `async`. Avec `async`, `test1` manque ou est vide après la coupure.
+""",
+    "the data is on the disk before the answer": "les données sont sur le disque avant la réponse",
+    "not exported without its disk": "pas exporté sans son disque",
+    "A client that does not wait for ever": "Un client qui n'attend pas indéfiniment",
+    """
+Section @@ref:failures@@. On `pc1`, a program reads `{books}` of `ledger` every minute to draw a chart. When `ledger` is down, it must get an error rather than be
+blocked, and each request must be given up after **{patience} seconds** exactly.
+
+Mount the share on `{place}`, in **NFS 3**, with the options for that, now and at each boot.
+""": """
+Section @@ref:failures@@. Sur `pc1`, un programme lit `{books}` de `ledger` toutes les minutes pour tracer un graphique. Quand `ledger` est en panne, il doit
+recevoir une erreur plutôt que rester bloqué, et chaque requête doit être abandonnée après **{patience} secondes** exactement.
+
+Montez le partage sur `{place}`, en **NFS 3**, avec les options qu'il faut pour cela, maintenant et à chaque démarrage.
+""",
+    """
+**Hint 1.** One word and two numbers: section @@ref:failures@@ gives the formula. Several pairs of numbers are right.
+""": """
+**Indice 1.** Un mot et deux nombres : la section @@ref:failures@@ donne la formule. Plusieurs couples de nombres sont justes.
+""",
+    """
+**Hint 2.**
+
+- `timeo` is in tenths of a second.
+- `findmnt {place}` shows the values in use: they do not change without `umount`.
+- To see it: `systemctl poweroff` on `ledger` (a new terminal, or an evaluation, starts it again), then `time cat {place}/about.txt` on `pc1`. `ls` takes longer: it makes
+  several requests.
+""": """
+**Indice 2.**
+
+- `timeo` est en dixièmes de seconde.
+- `findmnt {place}` montre les valeurs en vigueur : elles ne changent pas sans `umount`.
+- Pour le voir : `systemctl poweroff` sur `ledger` (un nouveau terminal, ou une évaluation, le redémarre), puis `time cat {place}/about.txt` sur `pc1`. `ls`
+  prend plus de temps : il fait plusieurs requêtes.
+""",
+    """
+**Hint 3.** With `retrans={retrans}`, a request is sent {tries} times: `timeo` = {patience} x 10 / {tries}.
+""": """
+**Indice 3.** Avec `retrans={retrans}`, une requête est envoyée {tries} fois : `timeo` = {patience} x 10 / {tries}.
+""",
+    """
+**Solution.** For instance
+
+```
+ledger:{books} {place} nfs {options} 0 0
+```
+
+in `/etc/fstab`, then `systemctl daemon-reload` and `mount {place}`. Any pair with `timeo` x (`retrans` + 1) = {tenths} is accepted.
+""": """
+**Solution.** Par exemple
+
+```
+ledger:{books} {place} nfs {options} 0 0
+```
+
+dans `/etc/fstab`, puis `systemctl daemon-reload` et `mount {place}`. Tout couple tel que `timeo` x (`retrans` + 1) = {tenths} est accepté.
+""",
+    "an error after the delay asked for": "une erreur après le délai demandé",
+    "Entries that disappear": "Des écritures qui disparaissent",
+    """
+Section @@ref:failures@@. `add-entries FILE N` adds 1 to the number in FILE, N times, each time under a lock. Run it **at the same time** on `pc1` (mount the
+share if you have not) and on `pc2`:
+
+```
+add-entries {place}/count 200
+```
+
+The file should say 400 in the end. It does not. The program is right (read it: `/usr/local/bin/add-entries`), and so is `ledger`. Find what is wrong on `pc2`, and
+repair it, now and for each boot. Remove `count` before trying again.
+""": """
+Section @@ref:failures@@. `add-entries FICHIER N` ajoute 1 au nombre contenu dans FICHIER, N fois, chaque fois sous un verrou. Lancez-le **en même temps** sur
+`pc1` (montez le partage si ce n'est pas fait) et sur `pc2` :
+
+```
+add-entries {place}/count 200
+```
+
+Le fichier devrait dire 400 à la fin. Ce n'est pas le cas. Le programme est juste (lisez-le : `/usr/local/bin/add-entries`), et `ledger` aussi. Trouvez ce
+qui ne va pas sur `pc2`, et réparez-le, maintenant et pour chaque démarrage. Supprimez `count` avant de recommencer.
+""",
+    """
+**Hint 1.** A lock that only one machine sees is no lock: last lines of section @@ref:failures@@. How did `pc2` mount the share?
+""": """
+**Indice 1.** Un verrou qu'une seule machine voit n'est pas un verrou : dernières lignes de la section @@ref:failures@@. Comment `pc2` a-t-il monté le
+partage ?
+""",
+    """
+**Hint 2.**
+
+- `findmnt {place}` shows an option about locks, `/etc/fstab` too.
+- `umount` first, or the mount keeps its options.
+- After a restart of `ledger`, `add-entries` may wait for a minute before the first entry: the grace period.
+""": """
+**Indice 2.**
+
+- `findmnt {place}` montre une option qui concerne les verrous, `/etc/fstab` aussi.
+- `umount` d'abord, sinon le montage garde ses options.
+- Après un redémarrage de `ledger`, `add-entries` peut attendre une minute avant la première écriture : le délai de grâce.
+""",
+    """
+**Hint 3.** In `/etc/fstab` of `pc2`, without `nolock`:
+
+```
+ledger:{books} {place} nfs vers=3 0 0
+```
+""": """
+**Indice 3.** Dans `/etc/fstab` de `pc2`, sans `nolock` :
+
+```
+ledger:{books} {place} nfs vers=3 0 0
+```
+""",
+    """
+**Solution.** `pc2` mounts with `nolock`: its locks stay on `pc2`. In `/etc/fstab`, take `nolock` away (or go to version 4.2, which has no such option), then
+
+```
+umount {place}
+systemctl daemon-reload
+mount {place}
+```
+""": """
+**Solution.** `pc2` monte avec `nolock` : ses verrous restent sur `pc2`. Dans `/etc/fstab`, enlevez `nolock` (ou passez à la version 4.2, qui n'a pas cette
+option), puis
+
+```
+umount {place}
+systemctl daemon-reload
+mount {place}
+```
+""",
+    "the locks of pc2 reach the server": "les verrous de pc2 atteignent le serveur",
+    "Part 6 - Kerberos": "Partie 6 - Kerberos",
+    "A server that asks for a proof": "Un serveur qui demande une preuve",
+    """
+Section @@ref:kerberos@@. `kdc` runs the realm `{realm}`; `/etc/krb5.conf` is ready on `vault` and on `pc2`.
+
+| principal | password |
+|---|---|
+| `admin/admin` | `{admin}` |
+| `{holder}` | `{holder_password}` |
+| `{snoop}` | `{snoop_password}` |
+
+On `vault`, export `{secret}` to `workshop`, read and write, **with Kerberos and encryption only**. In it, `{holder}` has a directory closed to the others. A client that
+comes with `sec=sys` must be refused.
+""": """
+Section @@ref:kerberos@@. `kdc` tient le royaume `{realm}` ; `/etc/krb5.conf` est prêt sur `vault` et sur `pc2`.
+
+| principal | mot de passe |
+|---|---|
+| `admin/admin` | `{admin}` |
+| `{holder}` | `{holder_password}` |
+| `{snoop}` | `{snoop_password}` |
+
+Sur `vault`, exportez `{secret}` à `workshop`, en lecture et écriture, **avec Kerberos et chiffrement uniquement**. `{holder}` y a un répertoire fermé aux
+autres. Un client qui se présente avec `sec=sys` doit être refusé.
+""",
+    """
+**Hint 1.** Two things, in this order: the key of the server, in its keytab, then the export. Section @@ref:kerberos@@ has the commands, and the word for `sec=` that
+encrypts.
+""": """
+**Indice 1.** Deux choses, dans cet ordre : la clé du serveur, dans son keytab, puis l'export. La section @@ref:kerberos@@ donne les commandes, et la valeur de
+`sec=` qui chiffre.
+""",
+    """
+**Hint 2.**
+
+- The principal is `nfs/` followed by the **full** name: `hostname -f`.
+- `klist -k` must show it on `vault`.
+- `nfs-server` has to be restarted after `ktadd`: its daemon for Kerberos does not start without a keytab.
+- Several values in `sec=krb5p:sys` accept both: here, one only.
+""": """
+**Indice 2.**
+
+- Le principal est `nfs/` suivi du nom **complet** : `hostname -f`.
+- `klist -k` doit le montrer sur `vault`.
+- Il faut redémarrer `nfs-server` après `ktadd` : son démon pour Kerberos ne démarre pas sans keytab.
+- Plusieurs valeurs dans `sec=krb5p:sys` acceptent les deux : ici, une seule.
+""",
+    """
+**Hint 3.**
+
+```
+kadmin -p admin/admin -w {admin} -q 'addprinc -randkey {service}'
+kadmin -p admin/admin -w {admin} -q 'ktadd {service}'
+```
+
+and in `/etc/exports`:
+
+```
+{line}
+```
+""": """
+**Indice 3.**
+
+```
+kadmin -p admin/admin -w {admin} -q 'addprinc -randkey {service}'
+kadmin -p admin/admin -w {admin} -q 'ktadd {service}'
+```
+
+et dans `/etc/exports` :
+
+```
+{line}
+```
+""",
+    """
+**Solution.** On `vault`:
+
+```
+kadmin -p admin/admin -w {admin} -q 'addprinc -randkey {service}'
+kadmin -p admin/admin -w {admin} -q 'ktadd {service}'
+echo '{line}' >> /etc/exports
+systemctl enable nfs-server
+systemctl restart nfs-server
+```
+
+The evaluation mounts the share with a key of its own, reads and writes as `{holder}` with a ticket, then tries without a ticket, with that of `{snoop}`, and with
+`sec=sys`.
+""": """
+**Solution.** Sur `vault` :
+
+```
+kadmin -p admin/admin -w {admin} -q 'addprinc -randkey {service}'
+kadmin -p admin/admin -w {admin} -q 'ktadd {service}'
+echo '{line}' >> /etc/exports
+systemctl enable nfs-server
+systemctl restart nfs-server
+```
+
+L'évaluation monte le partage avec une clé à elle, lit et écrit en tant que `{holder}` avec un ticket, puis essaie sans ticket, avec celui de `{snoop}`, et
+avec `sec=sys`.
+""",
+    "with a ticket, the user reads and writes": "avec un ticket, l'utilisateur lit et écrit",
+    "the right UID without a ticket is refused, another user too": "le bon UID sans ticket est refusé, un autre utilisateur aussi",
+    "sec=sys is refused, encryption is compulsory": "sec=sys est refusé, le chiffrement est obligatoire",
+    "A client with a key": "Un client avec une clé",
+    """
+Section @@ref:kerberos@@. On `pc2`, mount `{secret}` of `vault` on `{place}`, encrypted, now and at each boot.
+
+Then, on `pc2` still:
+
+1. as root, try to read the directory of `{holder}`, then again with the UID of `{holder}` (as in part 3, `setpriv`): what worked with `sec=sys` does not any more;
+2. as `{holder}` (`su - {holder}`), get a ticket and write a file `{signed}` in that directory.
+""": """
+Section @@ref:kerberos@@. Sur `pc2`, montez `{secret}` de `vault` sur `{place}`, chiffré, maintenant et à chaque démarrage.
+
+Ensuite, toujours sur `pc2` :
+
+1. en tant que root, essayez de lire le répertoire de `{holder}`, puis recommencez avec l'UID de `{holder}` (comme dans la partie 3, `setpriv`) : ce qui
+   fonctionnait avec `sec=sys` ne fonctionne plus ;
+2. en tant que `{holder}` (`su - {holder}`), obtenez un ticket et écrivez un fichier `{signed}` dans ce répertoire.
+""",
+    """
+**Hint 1.** The client needs a key as well, for its own name; and a service that `systemctl` must start at each boot. Section @@ref:kerberos@@, *on a client*.
+""": """
+**Indice 1.** Le client a lui aussi besoin d'une clé, à son propre nom ; et d'un service que `systemctl` doit démarrer à chaque démarrage. Section
+@@ref:kerberos@@, *sur un client*.
+""",
+    """
+**Hint 2.**
+
+- *an incorrect mount option was specified*: `rpc-gssd` does not run. It does not start without a keytab: `systemctl restart rpc-gssd` once `klist -k` shows the key.
+- *access denied* or *Operation not permitted*: `journalctl -u rpc-gssd` here, `journalctl -u nfs-server -u rpc-svcgssd` on `vault`.
+- `kinit` as the user, not as root; `klist` shows the ticket.
+- `{holder}` still reads after `kdestroy`? The kernel keeps what the ticket gave: `umount`, then `mount` again.
+""": """
+**Indice 2.**
+
+- *an incorrect mount option was specified* : `rpc-gssd` ne tourne pas. Il ne démarre pas sans keytab : `systemctl restart rpc-gssd` une fois que `klist -k`
+  montre la clé.
+- *access denied* ou *Operation not permitted* : `journalctl -u rpc-gssd` ici, `journalctl -u nfs-server -u rpc-svcgssd` sur `vault`.
+- `kinit` en tant que cet utilisateur, pas en tant que root ; `klist` montre le ticket.
+- `{holder}` lit encore après `kdestroy` ? Le noyau garde ce que le ticket a donné : `umount`, puis `mount` à nouveau.
+""",
+    """
+**Hint 3.** On `pc2`, once `{service}` is in its keytab:
+
+```
+systemctl enable --now nfs-client.target
+systemctl restart rpc-gssd
+```
+
+and in `/etc/fstab`:
+
+```
+vault:{secret} {place} nfs vers=4.2,sec=krb5p 0 0
+```
+""": """
+**Indice 3.** Sur `pc2`, une fois `{service}` dans son keytab :
+
+```
+systemctl enable --now nfs-client.target
+systemctl restart rpc-gssd
+```
+
+et dans `/etc/fstab` :
+
+```
+vault:{secret} {place} nfs vers=4.2,sec=krb5p 0 0
+```
+""",
+    """
+**Solution.** On `pc2`:
+
+```
+kadmin -p admin/admin -w {admin} -q 'addprinc -randkey {service}'
+kadmin -p admin/admin -w {admin} -q 'ktadd {service}'
+systemctl enable --now nfs-client.target
+systemctl restart rpc-gssd
+mkdir -p {place}
+echo 'vault:{secret} {place} nfs vers=4.2,sec=krb5p 0 0' >> /etc/fstab
+systemctl daemon-reload
+mount {place}
+su - {holder}
+kinit
+echo hello > {place}/{holder}/{signed}
+```
+""": """
+**Solution.** Sur `pc2` :
+
+```
+kadmin -p admin/admin -w {admin} -q 'addprinc -randkey {service}'
+kadmin -p admin/admin -w {admin} -q 'ktadd {service}'
+systemctl enable --now nfs-client.target
+systemctl restart rpc-gssd
+mkdir -p {place}
+echo 'vault:{secret} {place} nfs vers=4.2,sec=krb5p 0 0' >> /etc/fstab
+systemctl daemon-reload
+mount {place}
+su - {holder}
+kinit
+echo hello > {place}/{holder}/{signed}
+```
+""",
+    "pc2 mounts it encrypted, with a key of its own, at each boot": "pc2 le monte chiffré, avec sa propre clé, à chaque démarrage",
+    "a file written by the user with a ticket": "un fichier écrit par l'utilisateur avec un ticket",
+    "Part 7 - Repairs": "Partie 7 - Réparations",
+    "ticket {n}: repaired, for good": "ticket {n} : réparé, pour de bon",
+    """
+The points need the service enabled and `/etc/exports` equal to what is exported (`exportfs -s`).
+""": """
+Les points demandent le service activé et un `/etc/exports` identique à ce qui est exporté (`exportfs -s`).
+""",
+    """
+`attic` is a server that was in use before you. One thing is wrong for this share: repair it **on `attic`**, for good (it must still work after a reboot).
+Export nothing to anybody else, and do not change the permissions of the directory.
+""": """
+`attic` est un serveur qui était en service avant vous. Une seule chose ne va pas pour ce partage : réparez-la **sur `attic`**, pour de bon (le partage doit
+encore fonctionner après un redémarrage). N'exportez rien à personne d'autre, et ne changez pas les droits du répertoire.
+""",
+    "Ticket: nobody can write": "Ticket : personne ne peut écrire",
+    """
+Section @@ref:diagnosis@@. "The machines of `office` should write in `{path}`. On `pc1`, `mount -t nfs attic:{path} {place}` works, but every file is refused:
+*Read-only file system*. Yet `/etc/exports` says `rw`!"
+""": """
+Section @@ref:diagnosis@@. « Les machines d'`office` devraient pouvoir écrire dans `{path}`. Sur `pc1`, `mount -t nfs attic:{path} {place}` fonctionne, mais
+chaque fichier est refusé : *Read-only file system*. Pourtant, `/etc/exports` dit bien `rw` ! »
+""",
+    """
+**Hint 1.** What the file says is one thing, what the server understood another: `exportfs -s`. Then read again how a client and its options are written
+(section @@ref:server@@).
+""": """
+**Indice 1.** Ce que dit le fichier est une chose, ce que le serveur a compris en est une autre : `exportfs -s`. Relisez ensuite comment s'écrivent un client
+et ses options (section @@ref:server@@).
+""",
+    """
+**Hint 2.** `exportfs -s` shows **two** clients for `{path}` where you expected one: the network, with the default options, and `<world>` with those of the file. What separates them in
+`/etc/exports`?
+""": """
+**Indice 2.** `exportfs -s` montre **deux** clients pour `{path}` là où vous en attendiez un : le réseau, avec les options par défaut, et `<world>` avec celles du
+fichier. Qu'est-ce qui les sépare dans `/etc/exports` ?
+""",
+    """
+**Hint 3.**
+
+```
+{path} {office}(rw,no_subtree_check)
+```
+
+then `exportfs -ra`.
+""": """
+**Indice 3.**
+
+```
+{path} {office}(rw,no_subtree_check)
+```
+
+puis `exportfs -ra`.
+""",
+    """
+**Solution.** A blank before the parenthesis: the network has the default options (`ro`), and **anybody** has `rw`. Without it:
+
+```
+{path} {office}(rw,no_subtree_check)
+```
+
+then `exportfs -ra`.
+""": """
+**Solution.** Un espace avant la parenthèse : le réseau a les options par défaut (`ro`), et **n'importe qui** a `rw`. Sans cet espace :
+
+```
+{path} {office}(rw,no_subtree_check)
+```
+
+puis `exportfs -ra`.
+""",
+    "Ticket: a member of too many groups": "Ticket : membre de trop de groupes",
+    """
+Section @@ref:diagnosis@@. "`{member}` is in the group that owns `{path}`, on `attic` and on `pc1`: `id {member}` says so on both. On `attic` the files open. On `pc1`,
+after `mount -t nfs attic:{path} {place}`, `su {member} -c 'cat {place}/about.txt'` answers *Permission denied*. A colleague who is in that group alone has no trouble."
+""": """
+Section @@ref:diagnosis@@. « `{member}` est dans le groupe à qui appartient `{path}`, sur `attic` et sur `pc1` : `id {member}` le dit sur les deux. Sur `attic`,
+les fichiers s'ouvrent. Sur `pc1`, après `mount -t nfs attic:{path} {place}`, `su {member} -c 'cat {place}/about.txt'` répond *Permission denied*. Une
+autre personne, qui n'est que dans ce groupe-là, n'a aucun problème. »
+""",
+    """
+**Hint 1.** Count the groups of `id {member}`, then read the end of section @@ref:identity@@.
+""": """
+**Indice 1.** Comptez les groupes de `id {member}`, puis lisez la fin de la section @@ref:identity@@.
+""",
+    """
+**Hint 2.** `nfsconf --dump` shows the settings of the server, whatever the file they come from: `/etc/nfs.conf`, then `/etc/nfs.conf.d/*.conf`, which win. Restart `nfs-server` after
+the change.
+""": """
+**Indice 2.** `nfsconf --dump` montre les réglages du serveur, quel que soit le fichier d'où ils viennent : `/etc/nfs.conf`, puis `/etc/nfs.conf.d/*.conf`, qui
+l'emportent. Redémarrez `nfs-server` après la modification.
+""",
+    """
+**Hint 3.** In `/etc/nfs.conf.d/local.conf`:
+
+```
+[mountd]
+manage-gids=y
+```
+
+then `systemctl restart nfs-server`.
+""": """
+**Indice 3.** Dans `/etc/nfs.conf.d/local.conf` :
+
+```
+[mountd]
+manage-gids=y
+```
+
+puis `systemctl restart nfs-server`.
+""",
+    """
+**Solution.** `/etc/nfs.conf.d/local.conf` has `manage-gids=n`: the server uses the 16 GIDs that the client sends, and the one that matters, {gid}, is after them.
+
+```
+sed -i 's/manage-gids=n/manage-gids=y/' /etc/nfs.conf.d/local.conf
+systemctl restart nfs-server
+```
+""": """
+**Solution.** `/etc/nfs.conf.d/local.conf` contient `manage-gids=n` : le serveur utilise les 16 GID que le client envoie, et celui qui compte, {gid}, vient
+après eux.
+
+```
+sed -i 's/manage-gids=n/manage-gids=y/' /etc/nfs.conf.d/local.conf
+systemctl restart nfs-server
+```
+""",
+    "Ticket: the old scanner": "Ticket : le vieux scanner",
+    """
+Section @@ref:diagnosis@@. "The scanner of `office` puts its files in `{path}`. It only speaks NFS 3, and since the last change on `attic` it cannot any more. From `pc1`,
+`mount -t nfs attic:{path} {place}` works, `mount -t nfs -o vers=3 attic:{path} {place}` does not."
+""": """
+Section @@ref:diagnosis@@. « Le scanner d'`office` dépose ses fichiers dans `{path}`. Il ne parle que NFS 3, et depuis la dernière modification d'`attic` il n'y
+arrive plus. Depuis `pc1`, `mount -t nfs attic:{path} {place}` fonctionne, `mount -t nfs -o vers=3 attic:{path} {place}` non. »
+""",
+    """
+**Hint 1.** Read the message of `mount` in the table of section @@ref:diagnosis@@: it names a file of `/proc` and two places for the settings.
+""": """
+**Indice 1.** Cherchez le message de `mount` dans le tableau de la section @@ref:diagnosis@@ : il nomme un fichier de `/proc` et deux endroits pour les réglages.
+""",
+    """
+**Hint 2.** `cat /proc/fs/nfsd/versions` on `attic`: a `-` before a version says that it is off. `nfsconf --dump` shows the setting, `grep -r vers /etc/nfs.conf*` the file.
+""": """
+**Indice 2.** `cat /proc/fs/nfsd/versions` sur `attic` : un `-` devant une version signifie qu'elle est désactivée. `nfsconf --dump` montre le réglage,
+`grep -r vers /etc/nfs.conf*` le fichier.
+""",
+    """
+**Hint 3.** Take the line `vers3=n` out of `/etc/nfs.conf.d/local.conf`, then `systemctl restart nfs-server`.
+""": """
+**Indice 3.** Enlevez la ligne `vers3=n` de `/etc/nfs.conf.d/local.conf`, puis `systemctl restart nfs-server`.
+""",
+    """
+**Solution.** `/etc/nfs.conf.d/local.conf` has `vers3=n` in the section `[nfsd]`.
+
+```
+sed -i '/^vers3=n/d' /etc/nfs.conf.d/local.conf
+systemctl restart nfs-server
+```
+""": """
+**Solution.** `/etc/nfs.conf.d/local.conf` contient `vers3=n` dans la section `[nfsd]`.
+
+```
+sed -i '/^vers3=n/d' /etc/nfs.conf.d/local.conf
+systemctl restart nfs-server
+```
+""",
+    "Ticket: the files are gone": "Ticket : les fichiers ont disparu",
+    """
+Section @@ref:diagnosis@@. "Since `attic` was restarted, `{path}` is empty: on `pc1`, `mount -t nfs attic:{path} {place}` works and `ls {place}` shows nothing. The files were on a disk of
+their own, `/dev/ubdb`."
+""": """
+Section @@ref:diagnosis@@. « Depuis qu'`attic` a été redémarré, `{path}` est vide : sur `pc1`, `mount -t nfs attic:{path} {place}` fonctionne et `ls {place}` ne
+montre rien. Les fichiers étaient sur un disque à part, `/dev/ubdb`. »
+""",
+    """
+**Hint 1.** The third case of section @@ref:failures@@. On `attic`, compare `findmnt {path}` with `/etc/fstab`.
+""": """
+**Indice 1.** Le troisième cas de la section @@ref:failures@@. Sur `attic`, comparez `findmnt {path}` avec `/etc/fstab`.
+""",
+    """
+**Hint 2.** One option of the line in `/etc/fstab` keeps the disk away from the boot (section @@ref:mount@@). After mounting it: `systemctl daemon-reload` and `exportfs -ra`; a client that
+mounted the empty directory must unmount.
+""": """
+**Indice 2.** Une option de la ligne de `/etc/fstab` tient le disque à l'écart du démarrage (section @@ref:mount@@). Après l'avoir monté :
+`systemctl daemon-reload` et `exportfs -ra` ; un client qui a monté le répertoire vide doit le démonter.
+""",
+    """
+**Hint 3.**
+
+```
+/dev/ubdb {path} ext4 defaults 0 2
+```
+
+then `mount {path}` and `exportfs -ra`.
+""": """
+**Indice 3.**
+
+```
+/dev/ubdb {path} ext4 defaults 0 2
+```
+
+puis `mount {path}` et `exportfs -ra`.
+""",
+    """
+**Solution.** The line of `/etc/fstab` has `noauto`.
+
+```
+sed -i '/ubdb/s/noauto/defaults/' /etc/fstab
+systemctl daemon-reload
+mount {path}
+exportfs -ra
+```
+""": """
+**Solution.** La ligne de `/etc/fstab` contient `noauto`.
+
+```
+sed -i '/ubdb/s/noauto/defaults/' /etc/fstab
+systemctl daemon-reload
+mount {path}
+exportfs -ra
+```
+""",
+    "Ticket: pc1 is refused": "Ticket : pc1 est refusé",
+    """
+Section @@ref:diagnosis@@. "`{path}` is for `pc1` and nobody else. `pc1` has a new address since the summer, and is refused: on `pc1`, `mount -t nfs attic:{path} {place}` fails. Yet
+`/etc/exports` says `pc1`!"
+""": """
+Section @@ref:diagnosis@@. « `{path}` est pour `pc1` et personne d'autre. `pc1` a une nouvelle adresse depuis l'été, et se voit refuser l'accès : sur `pc1`,
+`mount -t nfs attic:{path} {place}` échoue. Pourtant, `/etc/exports` dit bien `pc1` ! »
+""",
+    """
+**Hint 1.** The server sees an address, the file has a name. Who makes the link on `attic`?
+""": """
+**Indice 1.** Le serveur voit une adresse, le fichier contient un nom. Qui fait le lien entre les deux sur `attic` ?
+""",
+    """
+**Hint 2.** On `attic`, `getent hosts pc1` against the address of `pc1` in the first question. `journalctl -u nfs-mountd` shows the address that was refused. `exportfs -ra` after the change.
+""": """
+**Indice 2.** Sur `attic`, comparez `getent hosts pc1` avec l'adresse de `pc1` donnée dans la première question. `journalctl -u nfs-mountd` montre l'adresse qui a
+été refusée. `exportfs -ra` après la modification.
+""",
+    """
+**Hint 3.** In `/etc/hosts` of `attic`:
+
+```
+{address} pc1.{domain} pc1
+```
+
+then `exportfs -ra`.
+""": """
+**Indice 3.** Dans `/etc/hosts` d'`attic` :
+
+```
+{address} pc1.{domain} pc1
+```
+
+puis `exportfs -ra`.
+""",
+    """
+**Solution.** `/etc/hosts` of `attic` has the old address of `pc1`; the right one is {address}. Correct the line, then `exportfs -ra`. The address in place of the name in `/etc/exports` is
+accepted as well.
+""": """
+**Solution.** `/etc/hosts` d'`attic` contient l'ancienne adresse de `pc1` ; la bonne est {address}. Corrigez la ligne, puis `exportfs -ra`. L'adresse à la place
+du nom dans `/etc/exports` est acceptée aussi.
+""",
+    "Bonus - NFS over TLS": "Bonus - NFS sur TLS",
+    "Bonus: encrypted without Kerberos": "Bonus : chiffré sans Kerberos",
+    """
+Section @@ref:further@@. Export `{path}` of `files` to `office`, read only, **over TLS only**: a client without TLS is refused. On `pc1`, mount it over TLS on `{place}`, now and at each
+boot.
+
+On `files`, `{ca}/ca.crt` and `{ca}/ca.key` are a certificate authority for this exercise. The other machines have its certificate, `{ca_file}`: they accept a certificate signed by it, in the
+name `{name}`.
+""": """
+Section @@ref:further@@. Exportez `{path}` de `files` à `office`, en lecture seule, **sur TLS uniquement** : un client sans TLS est refusé. Sur `pc1`, montez-le
+avec TLS sur `{place}`, maintenant et à chaque démarrage.
+
+Sur `files`, `{ca}/ca.crt` et `{ca}/ca.key` sont une autorité de certification pour cet exercice. Les autres machines ont son certificat, `{ca_file}` : elles
+acceptent un certificat signé par elle, au nom de `{name}`.
+""",
+    """
+**Hint 1.** Section @@ref:further@@, first part. On `files`: a key and a signed certificate, `tlshd`, the option of the export. On `pc1`: `tlshd` and the option of the mount.
+""": """
+**Indice 1.** Section @@ref:further@@, première partie. Sur `files` : une clé et un certificat signé, `tlshd`, l'option de l'export. Sur `pc1` : `tlshd` et l'option
+du montage.
+""",
+    """
+**Hint 2.**
+
+- `openssl x509 -in nfs.crt -noout -ext subjectAltName` must show the full name.
+- `tlshd` does not run by itself: `systemctl enable --now tlshd`, and `restart` after a change of `/etc/tlshd.conf`. `chmod 600` for the key.
+- Mount by the full name: `{name}:{path}`. Refused? `journalctl -u tlshd` on both sides.
+""": """
+**Indice 2.**
+
+- `openssl x509 -in nfs.crt -noout -ext subjectAltName` doit montrer le nom complet.
+- `tlshd` ne tourne pas tout seul : `systemctl enable --now tlshd`, et `restart` après une modification de `/etc/tlshd.conf`. `chmod 600` pour la clé.
+- Montez par le nom complet : `{name}:{path}`. Refusé ? `journalctl -u tlshd` des deux côtés.
+""",
+    """
+**Hint 3.** In `/etc/exports` of `files`, then in `/etc/tlshd.conf` of `pc1`, then in its `/etc/fstab`:
+
+```
+{export}
+```
+
+```
+[authenticate.client]
+x509.truststore= {ca_file}
+```
+
+```
+{name}:{path} {place} nfs ro,xprtsec=tls 0 0
+```
+""": """
+**Indice 3.** Dans `/etc/exports` de `files`, puis dans `/etc/tlshd.conf` de `pc1`, puis dans son `/etc/fstab` :
+
+```
+{export}
+```
+
+```
+[authenticate.client]
+x509.truststore= {ca_file}
+```
+
+```
+{name}:{path} {place} nfs ro,xprtsec=tls 0 0
+```
+""",
+    """
+**Solution.** On `files`:
+
+```
+cd /etc/ssl
+openssl req -newkey rsa:2048 -nodes -subj /CN={name} -addext subjectAltName=DNS:{name} -keyout private/nfs.key -out /tmp/nfs.csr
+openssl x509 -req -in /tmp/nfs.csr -CA {ca}/ca.crt -CAkey {ca}/ca.key -CAcreateserial -days 365 -copy_extensions copy -out certs/nfs.crt
+printf '[authenticate.server]\\nx509.certificate= /etc/ssl/certs/nfs.crt\\nx509.private_key= /etc/ssl/private/nfs.key\\n' > /etc/tlshd.conf
+systemctl enable --now tlshd
+echo '{path} {office}(ro,xprtsec=tls,no_subtree_check)' >> /etc/exports
+systemctl enable --now nfs-server
+exportfs -ra
+```
+
+On `pc1`:
+
+```
+printf '[authenticate.client]\\nx509.truststore= {ca_file}\\n' > /etc/tlshd.conf
+systemctl enable --now tlshd
+mkdir -p {place}
+echo '{name}:{path} {place} nfs ro,xprtsec=tls 0 0' >> /etc/fstab
+systemctl daemon-reload
+mount {place}
+```
+
+`xprtsec=mtls` (the client has a certificate too) does not work here: the kernel of these machines has no type of key for it.
+""": """
+**Solution.** Sur `files` :
+
+```
+cd /etc/ssl
+openssl req -newkey rsa:2048 -nodes -subj /CN={name} -addext subjectAltName=DNS:{name} -keyout private/nfs.key -out /tmp/nfs.csr
+openssl x509 -req -in /tmp/nfs.csr -CA {ca}/ca.crt -CAkey {ca}/ca.key -CAcreateserial -days 365 -copy_extensions copy -out certs/nfs.crt
+printf '[authenticate.server]\\nx509.certificate= /etc/ssl/certs/nfs.crt\\nx509.private_key= /etc/ssl/private/nfs.key\\n' > /etc/tlshd.conf
+systemctl enable --now tlshd
+echo '{path} {office}(ro,xprtsec=tls,no_subtree_check)' >> /etc/exports
+systemctl enable --now nfs-server
+exportfs -ra
+```
+
+Sur `pc1` :
+
+```
+printf '[authenticate.client]\\nx509.truststore= {ca_file}\\n' > /etc/tlshd.conf
+systemctl enable --now tlshd
+mkdir -p {place}
+echo '{name}:{path} {place} nfs ro,xprtsec=tls 0 0' >> /etc/fstab
+systemctl daemon-reload
+mount {place}
+```
+
+`xprtsec=mtls` (le client a lui aussi un certificat) ne fonctionne pas ici : le noyau de ces machines n'a pas de type de clé pour cela.
+""",
+    "the share over TLS, refused in clear": "le partage sur TLS, refusé en clair",
+    "pc1 mounts it over TLS": "pc1 le monte sur TLS",
+    "Bonus - Home directories on demand": "Bonus - Des répertoires personnels à la demande",
+    "Bonus: every home directory with one line": "Bonus : tous les répertoires personnels avec une seule ligne",
+    """
+Section @@ref:further@@. `nas` keeps the home directories of the site in `{homes}`, exported to `workshop`: `{homes}/{first}`, `{homes}/{second}`, and others, whose list changes every week.
+On `pc2`, with **autofs**, each must appear under `{auto}` when somebody asks for it (`{auto}/{first}`), without a line per person, and go after **{idle} seconds** without use. At each boot
+too.
+""": """
+Section @@ref:further@@. `nas` garde les répertoires personnels du site dans `{homes}`, exporté à `workshop` : `{homes}/{first}`, `{homes}/{second}`, et d'autres, dont
+la liste change toutes les semaines. Sur `pc2`, avec **autofs**, chacun doit apparaître sous `{auto}` quand quelqu'un le demande (`{auto}/{first}`), sans une
+ligne par personne, et disparaître après **{idle} secondes** sans utilisation. À chaque démarrage aussi.
+""",
+    """
+**Hint 1.** Section @@ref:further@@, second part: two files, a master map and a map, with a key that stands for any name.
+""": """
+**Indice 1.** Section @@ref:further@@, deuxième partie : deux fichiers, une table maîtresse et une table, avec une clé qui vaut pour n'importe quel nom.
+""",
+    """
+**Hint 2.** The name of the file in `/etc/auto.master.d` must end with `.autofs`. `ls {auto}` shows nothing until a name is asked for: `ls {auto}/{first}`. After a change:
+`systemctl restart autofs`; `automount -m` shows the maps as they are understood.
+""": """
+**Indice 2.** Dans `/etc/auto.master.d`, le nom du fichier doit se terminer par `.autofs`. `ls {auto}` ne montre rien tant qu'aucun nom n'est demandé :
+`ls {auto}/{first}`. Après une modification : `systemctl restart autofs` ; `automount -m` montre les tables telles qu'elles sont comprises.
+""",
+    """
+**Hint 3.** The line of the map:
+
+```
+* -fstype=nfs4 nas:{homes}/&
+```
+""": """
+**Indice 3.** La ligne de la table :
+
+```
+* -fstype=nfs4 nas:{homes}/&
+```
+""",
+    """
+**Solution.** On `pc2`:
+
+```
+echo '{auto} /etc/auto.homes --timeout={idle}' > /etc/auto.master.d/homes.autofs
+echo '* -fstype=nfs4 nas:{homes}/&' > /etc/auto.homes
+systemctl enable autofs
+systemctl restart autofs
+```
+
+The evaluation also asks for a home directory that the question does not name.
+""": """
+**Solution.** Sur `pc2` :
+
+```
+echo '{auto} /etc/auto.homes --timeout={idle}' > /etc/auto.master.d/homes.autofs
+echo '* -fstype=nfs4 nas:{homes}/&' > /etc/auto.homes
+systemctl enable autofs
+systemctl restart autofs
+```
+
+L'évaluation demande aussi un répertoire personnel que la question ne nomme pas.
+""",
+    "any home directory, on demand, at each boot": "n'importe quel répertoire personnel, à la demande, à chaque démarrage",
+    "unmounted after the delay asked for": "démonté après le délai demandé",
+    "Bonus - Quotas": "Bonus - Les quotas",
+    "Bonus: a limit that the clients can read": "Bonus : une limite que les clients peuvent lire",
+    """
+Section @@ref:further@@. `ledger` also exports `{share}`, the disk `/dev/ubdc`, to both networks. Limit `{user}` there to **{soft} MiB** (soft) and **{hard} MiB** (hard), without a limit
+on the number of files.
+
+`quota`, typed on a client that has mounted the share, must show these limits. All of it must hold after a reboot.
+""": """
+Section @@ref:further@@. `ledger` exporte aussi `{share}`, le disque `/dev/ubdc`, aux deux réseaux. Limitez-y `{user}` à **{soft} Mio** (limite souple) et
+**{hard} Mio** (limite stricte), sans limite sur le nombre de fichiers.
+
+`quota`, tapé sur un client qui a monté le partage, doit montrer ces limites. Le tout doit tenir après un redémarrage.
+""",
+    """
+**Hint 1.** Section @@ref:further@@, last part: the file system, `/etc/fstab`, the limits, and a service for the clients.
+""": """
+**Indice 1.** Section @@ref:further@@, dernière partie : le système de fichiers, `/etc/fstab`, les limites, et un service pour les clients.
+""",
+    """
+**Hint 2.**
+
+- `umount: target is busy`: the NFS server holds it, `systemctl stop nfs-server` first (and start it again).
+- `repquota -us {share}` shows what is set.
+- `quotarpc` says that it started even when it did nothing, without a quota option in `/etc/fstab`: `rpcinfo -p` must show `rquotad`.
+- From `pc1`, once the share is mounted: `setpriv --reuid {number} --clear-groups quota -s`.
+""": """
+**Indice 2.**
+
+- `umount: target is busy` : le serveur NFS l'occupe, `systemctl stop nfs-server` d'abord (et redémarrez-le ensuite).
+- `repquota -us {share}` montre ce qui est réglé.
+- `quotarpc` dit qu'il a démarré même quand il n'a rien fait, faute d'une option de quota dans `/etc/fstab` : `rpcinfo -p` doit montrer `rquotad`.
+- Depuis `pc1`, une fois le partage monté : `setpriv --reuid {number} --clear-groups quota -s`.
+""",
+    """
+**Hint 3.** In `/etc/fstab`, then the limits:
+
+```
+/dev/ubdc {share} ext4 defaults,usrquota 0 2
+```
+
+```
+setquota -u {user} {soft}M {hard}M 0 0 {share}
+```
+""": """
+**Indice 3.** Dans `/etc/fstab`, puis les limites :
+
+```
+/dev/ubdc {share} ext4 defaults,usrquota 0 2
+```
+
+```
+setquota -u {user} {soft}M {hard}M 0 0 {share}
+```
+""",
+    """
+**Solution.** On `ledger`:
+
+```
+systemctl stop nfs-server
+umount {share}
+tune2fs -O quota /dev/ubdc
+sed -i '/ubdc/s/defaults/defaults,usrquota/' /etc/fstab
+systemctl daemon-reload
+mount {share}
+systemctl start nfs-server
+setquota -u {user} {soft}M {hard}M 0 0 {share}
+systemctl enable quotarpc
+systemctl restart quotarpc
+```
+
+The files `aquota.user` of `quotacheck` in place of `tune2fs` are accepted.
+""": """
+**Solution.** Sur `ledger` :
+
+```
+systemctl stop nfs-server
+umount {share}
+tune2fs -O quota /dev/ubdc
+sed -i '/ubdc/s/defaults/defaults,usrquota/' /etc/fstab
+systemctl daemon-reload
+mount {share}
+systemctl start nfs-server
+setquota -u {user} {soft}M {hard}M 0 0 {share}
+systemctl enable quotarpc
+systemctl restart quotarpc
+```
+
+Les fichiers `aquota.user` de `quotacheck` à la place de `tune2fs` sont acceptés.
+""",
+    "the two limits, for good": "les deux limites, pour de bon",
+    "a client reads its limits": "un client lit ses limites",
+}}

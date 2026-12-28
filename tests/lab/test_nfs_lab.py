@@ -364,14 +364,15 @@ class TestGrade:
             hashes[fault], = [q.question_hash for q in questions if f"/srv/{d.ticket_shares[fault]}`" in q.description.resolve('en')]
         assert len(set(hashes.values())) == 5
 
-    def test_what_a_student_reads(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('language', ['en', 'fr'])
+    def test_what_a_student_reads(self, lab, data, tmp_pub_dir, language):
         """The solutions and the one typed answer are for the instructor, a hint is shown once it is taken, and no placeholder is
         left in a text."""
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(params, 'instructor_mode_marker_filename', lambda name: __file__)     # a project in instructor mode
             grade = _simulate(lab, data, _nothing, answers=None)
         set_instructor_context(False)
-        texts = {q.question_hash: q.description.resolve('en') for q in grade.get_questions_ordered()}
+        texts = {q.question_hash: q.description.resolve(language) for q in grade.get_questions_ordered()}
         assert [h for h, text in texts.items() if 'Solution.' not in text] == [next(iter(texts))]      # the first one presents the session
         assert data.code_word in ''.join(texts.values())
         for question, text in texts.items():
@@ -386,8 +387,23 @@ class TestGrade:
         text = _LAB_PATH.read_text()
         assert set(re.findall(r'@@ref:(\w+)@@', text)) <= set(re.findall(r'tag="(\w+)"', text))
 
-    def test_english_first(self, lab):
-        assert lab._TRANSLATIONS == {} and lab.default_language == 'en'
+    def test_the_languages(self, lab):
+        assert set(lab._TRANSLATIONS) == {'fr'} and lab.default_language == 'en'
+        assert lab.title.resolve('fr').startswith('NFS : exports, montages, ')
+
+    @pytest.mark.parametrize('language, quoted, again', [('en', 'on a client', 'Start {} again'), ('fr', 'sur un client', 'Recommencer avec {}')])
+    def test_what_the_questions_quote_has_the_same_name_where_it_is(self, lab, data, tmp_pub_dir, language, quoted, again):
+        """The paragraph of the course and the states that the questions name."""
+        def words(text):
+            return ' '.join(text.resolve(language).split())
+
+        questions = ' '.join(words(q.description) for q in _simulate(lab, data, _nothing, answers=None).get_questions_ordered())
+        course = words(lab.NetScheme(data=data, running_lab_name=_running_name()).informations)
+        assert f'*{quoted}*' in questions and f'**{quoted}**' in course
+        assert f"*{again.format('...')}*" in questions
+        for machine in ('pc1', 'pc2', 'nas', 'files', 'depot', 'ledger', 'vault', 'attic'):
+            state = getattr(lab.NetScheme, f'restart_{machine}')
+            assert words(state._sre_state_description).startswith(again.format(machine))
 
 
 class TestReplay:

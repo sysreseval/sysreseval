@@ -337,7 +337,8 @@
       "fr"
     ],
     "nfs.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "nsm-forensics.py": [
       "fr",
@@ -800,7 +801,8 @@
     "fr": "LDAP : annuaire OpenLDAP, comptes Unix centralisés, ACL, TLS et réplication"
   },
   "nfs.py": {
-    "en": "NFS: exports, mounts, identities, NFSv4, Kerberos, failures and repairs"
+    "en": "NFS: exports, mounts, identities, NFSv4, Kerberos, failures and repairs",
+    "fr": "NFS : exports, montages, identités, NFSv4, Kerberos, pannes et réparations"
   },
   "file-services.py": {
     "en": "File services: Samba, FTP and TFTP / PXE",
