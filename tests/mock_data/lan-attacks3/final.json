@@ -1,0 +1,98 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {}, \"nets\": {}, \"ips6\": {\"router1\": \"fd6c:f410:9e5a:c8bd::1/64\", \"victim2\": \"fd72:aac:d711:97cf::11/64\", \"server2\": \"fd72:aac:d711:97cf::1/64\", \"spy2\": \"fd72:aac:d711:97cf::13/64\", \"server3\": \"fd3e:d478:9e6f:b08e::1/64\", \"rogue3\": \"fd3e:d478:9e6f:b08e::66/64\", \"victim2_m\": \"fd97:cc29:9f5a:a462::1/64\", \"server2_m\": \"fd97:cc29:9f5a:a462::2/64\"}, \"nets6\": {\"net1\": \"fd6c:f410:9e5a:c8bd::/64\", \"net2\": \"fd72:aac:d711:97cf::/64\", \"net3\": \"fd3e:d478:9e6f:b08e::/64\", \"mnet2\": \"fd97:cc29:9f5a:a462::/64\"}, \"macs\": {\"server2\": \"02-53-52-E1-AB-C5\", \"spy2\": \"02-53-52-2E-FE-F6\", \"victim2\": \"02-53-52-21-FA-77\"}, \"__current_srelab_file\": \"/var/tmp/sre-stage-la/lab/sre/_DRAFT_misc/lan-attacks3.py\"}}",
+ "outputs": {
+  "client3 1": {
+   "python3 /usr/local/sbin/ipv6_probe.py eyJpbnRlcmZhY2UiOiJldGgwIiwicXVlcmllcyI6W3siZHVpZCI6IjAwOjAzOjAwOjAxOjAyOjAwOjAwOjAwOmMxOjEzIiwiaWFpZCI6MSwiaWQiOiJzMyIsInR5cGUiOiJzb2xpY2l0In1dLCJycyI6ZmFsc2UsIndhaXQiOjQuMH0=": [
+    "{\"dhcp6\": {\"s3\": [{\"addresses\": [{\"address\": \"fd3e:d478:9e6f:b08e::142\", \"preferred\": 120, \"valid\": 120}], \"client_duid\": \"00:03:00:01:02:00:00:00:c1:13\", \"delay\": 0.102, \"dns_servers\": [\"fd3e:d478:9e6f:b08e::1\"], \"domain_search\": [], \"ia_na\": [{\"addresses\": [{\"address\": \"fd3e:d478:9e6f:b08e::142\", \"preferred\": 120, \"valid\": 120}], \"iaid\": 1, \"status_code\": null, \"status_message\": null, \"t1\": 60, \"t2\": 105}], \"ia_pd\": [], \"msg_type\": \"ADVERTISE\", \"options\": [1, 2, 3, 13, 7, 23], \"preference\": 255, \"prefixes\": [], \"rapid_commit\": false, \"server_duid\": \"00:01:00:01:32:c6:70:db:00:00:00:00:00:00\", \"src\": \"fe80::d4d7:5aff:fea1:2b5\", \"status_code\": 0, \"status_message\": \"success\"}]}, \"errors\": [], \"link_local\": \"fe80::9cd1:1dff:fe80:ec3b\", \"ra\": []}\n",
+    0
+   ]
+  },
+  "probe1 1": {
+   "python3 /usr/local/sbin/ipv6_attack_probe.py eyJjb3VudCI6NCwiZHN0IjoiZmYwMjo6MSIsImlmYWNlIjoiZXRoMCIsImxpZmV0aW1lIjoxODAwLCJtb2RlIjoiZmFrZV9yYSIsInByZWZpeCI6IjIwMDE6ZGI4OmJhZDo6IiwicHJlZml4X2xlbiI6NjQsInJvdXRlcl9sbCI6ImZlODA6OmRlYWQ6MSIsInNyY19tYWMiOiIwMjowMDowMDowMDowYjphZCJ9": [
+    "{\"errors\": [], \"result\": {\"prefix\": \"2001:db8:bad::\", \"router_ll\": \"fe80::dead:1\", \"sent\": 4}}\n",
+    0
+   ]
+  },
+  "probe1 2": {
+   "ip -6 route show 2>/dev/null": [
+    "fd6c:f410:9e5a:c8bd::/64 dev eth1 proto kernel metric 256 expires 86394sec pref medium\nfe80::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev eth1 proto kernel metric 256 pref medium\ndefault via fe80::f83d:f8ff:fe75:5283 dev eth1 proto ra metric 1024 expires 24sec hoplimit 64 pref medium\n",
+    0
+   ]
+  },
+  "probe4 1": {
+   "python3 /usr/local/sbin/ipv6_attack_probe.py eyJiYXNlX3ByZWZpeCI6IjIwMDE6ZGI4OmYxMCIsImNvdW50Ijo0MCwiaWZhY2UiOiJldGgwIiwibW9kZSI6InJhX2Zsb29kIiwicHJlZml4X2xlbiI6NjR9": [
+    "{\"errors\": [], \"result\": {\"sent\": 40}}\n",
+    0
+   ]
+  },
+  "probe4 2": {
+   "ip -6 route show 2>/dev/null": [
+    "2001:db8:f10::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:1::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:2::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:3::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:4::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:a::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:14::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:1e::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\nfe80::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev eth1 proto kernel metric 256 pref medium\ndefault via fe80::de:ad:0 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:1 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:2 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:3 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:4 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:a dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:14 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:1e dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\n",
+    0
+   ]
+  },
+  "server2 1": {
+   "ip -o link show macsec0 2>/dev/null": [
+    "5: macsec0@eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1468 qdisc noqueue state UP mode DEFAULT group default qlen 1000\\    link/ether 02:53:52:e1:ab:c5 brd ff:ff:ff:ff:ff:ff\n",
+    0
+   ]
+  },
+  "spy2 2": {
+   "python3 /usr/local/sbin/ipv6_attack_probe.py eyJjb3VudCI6NCwiZHN0X2lwIjoiZmQ3MjphYWM6ZDcxMTo5N2NmOjoxMSIsImRzdF9tYWMiOiIwMi01My01Mi0yMS1GQS03NyIsImlmYWNlIjoiZXRoMCIsIm1vZGUiOiJmYWtlX25hIiwic3JjX2lwIjoiZmQ3MjphYWM6ZDcxMTo5N2NmOjoxMyIsInRhcmdldCI6ImZkNzI6YWFjOmQ3MTE6OTdjZjo6MSIsInRhcmdldF9tYWMiOiIwMi01My01Mi0yRS1GRS1GNiJ9": [
+    "{\"errors\": [], \"result\": {\"sent\": 4, \"target\": \"fd72:aac:d711:97cf::1\", \"target_mac\": \"02-53-52-2E-FE-F6\"}}\n",
+    0
+   ]
+  },
+  "sw1 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:32861\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:39156\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 32861 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 39156 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\ntable bridge raguard {\n\tchain forward {\n\t\ttype filter hook forward priority 0; policy accept;\n\t\tiifname != \"eth0\" icmpv6 type nd-router-advert drop\n\t}\n}\n",
+    0
+   ]
+  },
+  "sw2 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:45331\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:50836\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 45331 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 50836 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\ntable bridge ndinspect {\n\tchain forward {\n\t\ttype filter hook forward priority 0; policy accept;\n\t\ticmpv6 type nd-neighbor-advert iifname \"eth0\" @nh,384,128 0xfd720aacd71197cf0000000000000011 accept\n\t\ticmpv6 type nd-neighbor-advert iifname \"eth1\" @nh,384,128 0xfd720aacd71197cf0000000000000001 accept\n\t\ticmpv6 type nd-neighbor-advert iifname \"eth2\" @nh,384,128 0xfd720aacd71197cf0000000000000013 accept\n\t\ticmpv6 type nd-neighbor-advert drop\n\t}\n}\n",
+    0
+   ]
+  },
+  "sw3 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:37983\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:41151\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 37983 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 41151 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\ntable bridge dhcp6snoop {\n\tchain forward {\n\t\ttype filter hook forward priority 0; policy accept;\n\t\tiifname != \"eth0\" udp sport 547 drop\n\t}\n}\n",
+    0
+   ]
+  },
+  "sw4 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:38399\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:40409\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 38399 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 40409 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\ntable bridge ralimit {\n\tchain forward {\n\t\ttype filter hook forward priority 0; policy accept;\n\t\ticmpv6 type nd-router-advert limit rate 5/second burst 5 packets accept\n\t\ticmpv6 type nd-router-advert drop\n\t}\n}\n",
+    0
+   ]
+  },
+  "victim2 1": {
+   "ip -o link show macsec0 2>/dev/null": [
+    "5: macsec0@eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1468 qdisc noqueue state UP mode DEFAULT group default qlen 1000\\    link/ether 02:53:52:21:fa:77 brd ff:ff:ff:ff:ff:ff\n",
+    0
+   ],
+   "ping -6 -c 2 -w 3 fd72:aac:d711:97cf::1": [
+    "PING fd72:aac:d711:97cf::1 (fd72:aac:d711:97cf::1) 56 data bytes\n64 bytes from fd72:aac:d711:97cf::1: icmp_seq=1 ttl=64 time=0.239 ms\n64 bytes from fd72:aac:d711:97cf::1: icmp_seq=2 ttl=64 time=1.14 ms\n\n--- fd72:aac:d711:97cf::1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1001ms\nrtt min/avg/max/mdev = 0.239/0.690/1.142/0.451 ms\n",
+    0
+   ],
+   "ping -6 -c 2 -w 3 fd97:cc29:9f5a:a462::2": [
+    "PING fd97:cc29:9f5a:a462::2 (fd97:cc29:9f5a:a462::2) 56 data bytes\n64 bytes from fd97:cc29:9f5a:a462::2: icmp_seq=1 ttl=64 time=1.41 ms\n64 bytes from fd97:cc29:9f5a:a462::2: icmp_seq=2 ttl=64 time=1.22 ms\n\n--- fd97:cc29:9f5a:a462::2 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1002ms\nrtt min/avg/max/mdev = 1.223/1.318/1.414/0.095 ms\n",
+    0
+   ]
+  },
+  "victim2 3": {
+   "ip -j -6 neigh show 2>/dev/null": [
+    "[{\"dst\":\"fd97:cc29:9f5a:a462::2\",\"dev\":\"macsec0\",\"lladdr\":\"02:53:52:e1:ab:c5\",\"router\":null,\"state\":[\"REACHABLE\"]},{\"dst\":\"fd72:aac:d711:97cf::1\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:e1:ab:c5\",\"router\":null,\"state\":[\"REACHABLE\"]}]\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  70.0,
+  6.0
+ ]
+}

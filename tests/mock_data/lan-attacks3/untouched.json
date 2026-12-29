@@ -1,0 +1,98 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {}, \"nets\": {}, \"ips6\": {\"router1\": \"fd18:2c30:da83:94a1::1/64\", \"victim2\": \"fd47:c30b:6de7:cd5b::11/64\", \"server2\": \"fd47:c30b:6de7:cd5b::1/64\", \"spy2\": \"fd47:c30b:6de7:cd5b::13/64\", \"server3\": \"fdeb:d381:edf1:4c97::1/64\", \"rogue3\": \"fdeb:d381:edf1:4c97::66/64\", \"victim2_m\": \"fd6b:6170:19bb:ef72::1/64\", \"server2_m\": \"fd6b:6170:19bb:ef72::2/64\"}, \"nets6\": {\"net1\": \"fd18:2c30:da83:94a1::/64\", \"net2\": \"fd47:c30b:6de7:cd5b::/64\", \"net3\": \"fdeb:d381:edf1:4c97::/64\", \"mnet2\": \"fd6b:6170:19bb:ef72::/64\"}, \"macs\": {\"server2\": \"02-53-52-94-86-FA\", \"spy2\": \"02-53-52-94-3E-EB\", \"victim2\": \"02-53-52-66-C0-52\"}, \"__current_srelab_file\": \"/var/tmp/sre-stage-la/lab/sre/_DRAFT_misc/lan-attacks3.py\"}}",
+ "outputs": {
+  "client3 1": {
+   "python3 /usr/local/sbin/ipv6_probe.py eyJpbnRlcmZhY2UiOiJldGgwIiwicXVlcmllcyI6W3siZHVpZCI6IjAwOjAzOjAwOjAxOjAyOjAwOjAwOjAwOmMxOjEzIiwiaWFpZCI6MSwiaWQiOiJzMyIsInR5cGUiOiJzb2xpY2l0In1dLCJycyI6ZmFsc2UsIndhaXQiOjQuMH0=": [
+    "{\"dhcp6\": {\"s3\": [{\"addresses\": [{\"address\": \"fdeb:d381:edf1:4c97::20a\", \"preferred\": 120, \"valid\": 120}], \"client_duid\": \"00:03:00:01:02:00:00:00:c1:13\", \"delay\": 0.101, \"dns_servers\": [\"fdeb:d381:edf1:4c97::66\"], \"domain_search\": [], \"ia_na\": [{\"addresses\": [{\"address\": \"fdeb:d381:edf1:4c97::20a\", \"preferred\": 120, \"valid\": 120}], \"iaid\": 1, \"status_code\": null, \"status_message\": null, \"t1\": 60, \"t2\": 105}], \"ia_pd\": [], \"msg_type\": \"ADVERTISE\", \"options\": [1, 2, 3, 13, 7, 23], \"preference\": 255, \"prefixes\": [], \"rapid_commit\": false, \"server_duid\": \"00:01:00:01:32:c6:70:ce:00:00:00:00:00:00\", \"src\": \"fe80::4c3f:96ff:fe18:56e6\", \"status_code\": 0, \"status_message\": \"success\"}, {\"addresses\": [{\"address\": \"fdeb:d381:edf1:4c97::142\", \"preferred\": 120, \"valid\": 120}], \"client_duid\": \"00:03:00:01:02:00:00:00:c1:13\", \"delay\": 0.101, \"dns_servers\": [\"fdeb:d381:edf1:4c97::1\"], \"domain_search\": [], \"ia_na\": [{\"addresses\": [{\"address\": \"fdeb:d381:edf1:4c97::142\", \"preferred\": 120, \"valid\": 120}], \"iaid\": 1, \"status_code\": null, \"status_message\": null, \"t1\": 60, \"t2\": 105}], \"ia_pd\": [], \"msg_type\": \"ADVERTISE\", \"options\": [1, 2, 3, 13, 7, 23], \"preference\": 255, \"prefixes\": [], \"rapid_commit\": false, \"server_duid\": \"00:01:00:01:32:c6:70:ce:00:00:00:00:00:00\", \"src\": \"fe80::ac22:62ff:fecd:a0ae\", \"status_code\": 0, \"status_message\": \"success\"}]}, \"errors\": [], \"link_local\": \"fe80::78b8:a3ff:fe7c:a48\", \"ra\": []}\n",
+    0
+   ]
+  },
+  "probe1 1": {
+   "python3 /usr/local/sbin/ipv6_attack_probe.py eyJjb3VudCI6NCwiZHN0IjoiZmYwMjo6MSIsImlmYWNlIjoiZXRoMCIsImxpZmV0aW1lIjoxODAwLCJtb2RlIjoiZmFrZV9yYSIsInByZWZpeCI6IjIwMDE6ZGI4OmJhZDo6IiwicHJlZml4X2xlbiI6NjQsInJvdXRlcl9sbCI6ImZlODA6OmRlYWQ6MSIsInNyY19tYWMiOiIwMjowMDowMDowMDowYjphZCJ9": [
+    "{\"errors\": [], \"result\": {\"prefix\": \"2001:db8:bad::\", \"router_ll\": \"fe80::dead:1\", \"sent\": 4}}\n",
+    0
+   ]
+  },
+  "probe1 2": {
+   "ip -6 route show 2>/dev/null": [
+    "2001:db8:bad::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\nfd18:2c30:da83:94a1::/64 dev eth1 proto kernel metric 256 expires 86394sec pref medium\nfe80::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev eth1 proto kernel metric 256 pref medium\ndefault via fe80::bc01:13ff:fe28:69c8 dev eth1 proto ra metric 1024 expires 24sec hoplimit 64 pref medium\ndefault via fe80::dead:1 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\n",
+    0
+   ]
+  },
+  "probe4 1": {
+   "python3 /usr/local/sbin/ipv6_attack_probe.py eyJiYXNlX3ByZWZpeCI6IjIwMDE6ZGI4OmYxMCIsImNvdW50Ijo0MCwiaWZhY2UiOiJldGgwIiwibW9kZSI6InJhX2Zsb29kIiwicHJlZml4X2xlbiI6NjR9": [
+    "{\"errors\": [], \"result\": {\"sent\": 40}}\n",
+    0
+   ]
+  },
+  "probe4 2": {
+   "ip -6 route show 2>/dev/null": [
+    "2001:db8:f10::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:1::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:2::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:3::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:4::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:5::/64 dev eth1 proto kernel metric 256 expires 1795sec pref medium\n2001:db8:f10:6::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:7::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:8::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:9::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:a::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:b::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:c::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:d::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:e::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:f::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:10::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:11::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:12::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:13::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:14::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:15::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:16::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:17::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:18::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:19::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:1a::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:1b::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:1c::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:1d::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:1e::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:1f::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:20::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:21::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:22::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:23::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:24::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:25::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:26::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\n2001:db8:f10:27::/64 dev eth1 proto kernel metric 256 expires 1796sec pref medium\nfe80::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev eth1 proto kernel metric 256 pref medium\ndefault via fe80::de:ad:0 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:1 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:2 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:3 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:4 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:5 dev eth1 proto ra metric 1024 expires 1795sec hoplimit 64 pref medium\ndefault via fe80::de:ad:6 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:7 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:8 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:9 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:a dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:b dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:c dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:d dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:e dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:f dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:10 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:11 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:12 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:13 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:14 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:15 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:16 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:17 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:18 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:19 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:1a dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:1b dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:1c dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:1d dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:1e dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:1f dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:20 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:21 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:22 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:23 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:24 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:25 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:26 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\ndefault via fe80::de:ad:27 dev eth1 proto ra metric 1024 expires 1796sec hoplimit 64 pref medium\n",
+    0
+   ]
+  },
+  "server2 1": {
+   "ip -o link show macsec0 2>/dev/null": [
+    "",
+    1
+   ]
+  },
+  "spy2 2": {
+   "python3 /usr/local/sbin/ipv6_attack_probe.py eyJjb3VudCI6NCwiZHN0X2lwIjoiZmQ0NzpjMzBiOjZkZTc6Y2Q1Yjo6MTEiLCJkc3RfbWFjIjoiMDItNTMtNTItNjYtQzAtNTIiLCJpZmFjZSI6ImV0aDAiLCJtb2RlIjoiZmFrZV9uYSIsInNyY19pcCI6ImZkNDc6YzMwYjo2ZGU3OmNkNWI6OjEzIiwidGFyZ2V0IjoiZmQ0NzpjMzBiOjZkZTc6Y2Q1Yjo6MSIsInRhcmdldF9tYWMiOiIwMi01My01Mi05NC0zRS1FQiJ9": [
+    "{\"errors\": [], \"result\": {\"sent\": 4, \"target\": \"fd47:c30b:6de7:cd5b::1\", \"target_mac\": \"02-53-52-94-3E-EB\"}}\n",
+    0
+   ]
+  },
+  "sw1 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:45729\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:45341\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 45729 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 45341 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "sw2 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:44895\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:39473\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 44895 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 39473 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "sw3 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:34637\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:37937\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 34637 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 37937 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "sw4 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:44589\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:47629\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 44589 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 47629 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "victim2 1": {
+   "ip -o link show macsec0 2>/dev/null": [
+    "",
+    1
+   ],
+   "ping -6 -c 2 -w 3 fd47:c30b:6de7:cd5b::1": [
+    "PING fd47:c30b:6de7:cd5b::1 (fd47:c30b:6de7:cd5b::1) 56 data bytes\n64 bytes from fd47:c30b:6de7:cd5b::1: icmp_seq=1 ttl=64 time=0.241 ms\n64 bytes from fd47:c30b:6de7:cd5b::1: icmp_seq=2 ttl=64 time=0.984 ms\n\n--- fd47:c30b:6de7:cd5b::1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1004ms\nrtt min/avg/max/mdev = 0.241/0.612/0.984/0.371 ms\n",
+    0
+   ],
+   "ping -6 -c 2 -w 3 fd6b:6170:19bb:ef72::2": [
+    "",
+    2
+   ]
+  },
+  "victim2 3": {
+   "ip -j -6 neigh show 2>/dev/null": [
+    "[{\"dst\":\"fd47:c30b:6de7:cd5b::1\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:94:3e:eb\",\"state\":[\"STALE\"]}]\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}

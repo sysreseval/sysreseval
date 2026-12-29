@@ -1,0 +1,130 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"user_vlan_a\": 110, \"user_vlan_b\": 88, \"native_vlan\": 1070, \"secret\": \"FLAG-b55013a1\", \"ips\": {\"a1\": \"10.93.199.11/24\", \"h1\": \"10.93.199.12/24\", \"srv2\": \"172.30.90.1/24\", \"rogue2\": \"172.30.90.66/24\", \"victim5\": \"172.16.82.11/24\", \"a5\": \"172.16.82.12/24\", \"spy5\": \"172.16.82.13/24\", \"a6\": \"10.190.86.11/24\", \"h6\": \"10.190.86.12/24\", \"web7\": \"192.168.18.11/24\", \"mitm7\": \"192.168.18.12/24\", \"probe7\": \"192.168.18.13/24\", \"a1_m\": \"10.1.164.45/30\", \"h1_m\": \"10.1.164.46/30\", \"spoof6\": \"10.190.86.99/24\"}, \"nets\": {\"lan1\": \"10.93.199.0/24\", \"lan2\": \"172.30.90.0/24\", \"lan5\": \"172.16.82.0/24\", \"lan6\": \"10.190.86.0/24\", \"lan7\": \"192.168.18.0/24\", \"mlan1\": \"10.1.164.44/30\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {\"a1\": \"02-53-52-E5-1D-E3\", \"a5\": \"02-53-52-24-50-BA\", \"a6\": \"02-53-52-9A-C8-CA\", \"h1\": \"02-53-52-82-2F-4A\", \"h6\": \"02-53-52-1D-1E-BD\", \"spy5\": \"02-53-52-AB-AE-60\", \"victim5\": \"02-53-52-1F-45-DC\"}, \"__current_srelab_file\": \"/var/tmp/sre-stage-la/lab/sre/_DRAFT_misc/lan-attacks2.py\"}}",
+ "outputs": {
+  "a1 1": {
+   "ip -o link show macsec0 2>/dev/null": [
+    "",
+    1
+   ],
+   "ping -c 2 -w 3 10.1.164.46": [
+    "",
+    2
+   ],
+   "ping -c 2 -w 3 10.93.199.12": [
+    "PING 10.93.199.12 (10.93.199.12) 56(84) bytes of data.\n64 bytes from 10.93.199.12: icmp_seq=1 ttl=64 time=0.288 ms\n64 bytes from 10.93.199.12: icmp_seq=2 ttl=64 time=1.21 ms\n\n--- 10.93.199.12 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1019ms\nrtt min/avg/max/mdev = 0.288/0.751/1.214/0.463 ms\n",
+    0
+   ]
+  },
+  "a2 1": {
+   "python3 /usr/local/sbin/dhcp_probe.py eyJpbnRlcmZhY2VzIjp7ImV0aDAiOlt7ImNoYWRkciI6IjAyOjAwOjAwOjAwOjAyOjAyIiwiaWQiOiJkMiIsInR5cGUiOiJkaXNjb3ZlciJ9XX19": [
+    "{\"errors\": [], \"replies\": {\"eth0\": {\"d2\": [{\"bootfile_name\": null, \"broadcast\": \"172.30.90.255\", \"chaddr\": \"02:00:00:00:02:02\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 0.002, \"dns_servers\": [\"172.30.90.1\"], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": null, \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 120, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 58, 59, 1, 28, 6, 3], \"rebinding_time\": 105, \"renewal_time\": 60, \"routers\": [\"172.30.90.1\"], \"server_id\": \"172.30.90.1\", \"siaddr\": \"172.30.90.1\", \"sname\": null, \"src_ip\": \"172.30.90.1\", \"src_mac\": \"f6:9f:17:34:59:e1\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"172.30.90.121\"}, {\"bootfile_name\": null, \"broadcast\": \"172.30.90.255\", \"chaddr\": \"02:00:00:00:02:02\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 0.002, \"dns_servers\": [\"172.30.90.66\"], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": null, \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 120, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 58, 59, 1, 28, 6, 3], \"rebinding_time\": 105, \"renewal_time\": 60, \"routers\": [\"172.30.90.66\"], \"server_id\": \"172.30.90.66\", \"siaddr\": \"172.30.90.66\", \"sname\": null, \"src_ip\": \"172.30.90.66\", \"src_mac\": \"36:99:13:8d:79:26\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"172.30.90.207\"}]}}}\n",
+    0
+   ]
+  },
+  "h1 1": {
+   "ip -o link show macsec0 2>/dev/null": [
+    "",
+    1
+   ]
+  },
+  "probe3 1": {
+   "python3 /usr/local/sbin/switch_probe.py eyJjb3VudCI6NCwibWFya2VyIjoiU1JFLUhPUC0xM2ExIiwibW9kZSI6InZsYW5faG9wIiwic2VuZF9pZmFjZSI6ImV0aDAiLCJzbmlmZl9pZmFjZSI6ImV0aDEiLCJ0YWdzIjpbXSwid2FpdCI6My4wfQ==": [
+    "{\"errors\": [], \"result\": {\"arrived\": true, \"tags\": []}}\n",
+    0
+   ]
+  },
+  "probe4 1": {
+   "python3 /usr/local/sbin/switch_probe.py eyJjb3VudCI6NCwibW9kZSI6ImJwZHUiLCJyb290X21hYyI6IjAyOjAwOjAwOjAwOjAwOjAxIiwicm9vdF9wcmlvcml0eSI6MCwic2VuZF9pZmFjZSI6ImV0aDAifQ==": [
+    "{\"errors\": [], \"result\": {\"root_priority\": 0, \"sent\": 4}}\n",
+    0
+   ]
+  },
+  "probe6 1": {
+   "python3 /usr/local/sbin/switch_probe.py eyJjb3VudCI6NCwiZHN0X2lwIjoiMTAuMTkwLjg2LjEyIiwiZHN0X21hYyI6IjAyLTUzLTUyLTFELTFFLUJEIiwibGVnaXRfaXAiOiIxMC4xOTAuODYuMTEiLCJsZWdpdF9tYWMiOiIwMi01My01Mi05QS1DOC1DQSIsIm1hcmtlciI6IlNSRS1TUkMtMTNhMSIsIm1vZGUiOiJzb3VyY2Vfc3Bvb2YiLCJwb3J0Ijo5OTk5LCJzZW5kX2lmYWNlIjoiZXRoMCIsInNuaWZmX2lmYWNlIjoiZXRoMSIsInNwb29mX2lwIjoiMTAuMTkwLjg2Ljk5Iiwic3Bvb2ZfbWFjIjoiMDItNTMtNTItOUEtQzgtQ0EiLCJ3YWl0IjozLjB9": [
+    "{\"errors\": [], \"result\": {\"legit_arrived\": true, \"spoof_arrived\": true}}\n",
+    0
+   ]
+  },
+  "probe7 1": {
+   "curl -sS -D - -o /dev/null --cacert /usr/local/share/ca.crt --resolve web7.lab:443:192.168.18.11 https://web7.lab/ 2>&1": [
+    "curl: (7) Failed to connect to web7.lab port 443 after 0 ms: Could not connect to server\n",
+    7
+   ],
+   "curl -sS -o /dev/null -w '%{http_code}' --cacert /usr/local/share/ca.crt --resolve web7.lab:443:192.168.18.11 https://web7.lab/ 2>/dev/null": [
+    "000",
+    7
+   ],
+   "curl -sS -o /dev/null -w '%{http_code}' --resolve web7.lab:80:192.168.18.11 http://web7.lab/ 2>/dev/null": [
+    "200",
+    0
+   ]
+  },
+  "spy5 2": {
+   "python3 /usr/local/sbin/arp_probe.py eyJhc19tYWMiOiIwMi01My01Mi1BQi1BRS02MCIsImNsYWltX2lwIjoiMTcyLjE2LjgyLjEyIiwiY291bnQiOjMsImlmYWNlIjoiZXRoMCIsIm1vZGUiOiJzcG9vZiIsIm9wIjoicmVwbHkiLCJ0YXJnZXRfaXAiOiIxNzIuMTYuODIuMTEiLCJ0YXJnZXRfbWFjIjoiMDItNTMtNTItMUYtNDUtREMifQ==": [
+    "{\"errors\": [], \"result\": {\"as_mac\": \"02:53:52:ab:ae:60\", \"claim_ip\": \"172.16.82.12\", \"op\": \"reply\", \"sent\": 3, \"target_ip\": \"172.16.82.11\", \"target_mac\": \"02:53:52:1f:45:dc\"}}\n",
+    0
+   ]
+  },
+  "sw1 1": {
+   "bridge -d link show": [
+    "1021: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br0 state forwarding priority 32 cost 2 \n    hairpin off guard off root_block off fastleave off learning on flood on mcast_flood on bcast_flood on mcast_router 1 mcast_to_unicast off neigh_suppress off neigh_vlan_suppress off vlan_tunnel off isolated off locked off mab off mcast_n_groups 0 mcast_max_groups 0 \n1024: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br0 state forwarding priority 32 cost 2 \n    hairpin off guard off root_block off fastleave off learning on flood on mcast_flood on bcast_flood on mcast_router 1 mcast_to_unicast off neigh_suppress off neigh_vlan_suppress off vlan_tunnel off isolated off locked off mab off mcast_n_groups 0 mcast_max_groups 0 \n",
+    0
+   ]
+  },
+  "sw2 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:36653\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:45805\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 36653 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 45805 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "sw3 1": {
+   "bridge -j vlan show": [
+    "[{\"ifname\":\"eth0\",\"vlans\":[{\"vlan\":88},{\"vlan\":110,\"flags\":[\"PVID\",\"Egress Untagged\"]}]},{\"ifname\":\"eth1\",\"vlans\":[{\"vlan\":110,\"flags\":[\"PVID\",\"Egress Untagged\"]}]},{\"ifname\":\"br0\",\"vlans\":[{\"vlan\":1,\"flags\":[\"PVID\",\"Egress Untagged\"]}]}]\n",
+    0
+   ]
+  },
+  "sw4 1": {
+   "bridge -d link show": [
+    "1009: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br0 state listening priority 32 cost 2 \n    hairpin off guard off root_block off fastleave off learning on flood on mcast_flood on bcast_flood on mcast_router 1 mcast_to_unicast off neigh_suppress off neigh_vlan_suppress off vlan_tunnel off isolated off locked off mab off mcast_n_groups 0 mcast_max_groups 0 \n1016: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br0 state listening priority 32 cost 2 \n    hairpin off guard off root_block off fastleave off learning on flood on mcast_flood on bcast_flood on mcast_router 1 mcast_to_unicast off neigh_suppress off neigh_vlan_suppress off vlan_tunnel off isolated off locked off mab off mcast_n_groups 0 mcast_max_groups 0 \n",
+    0
+   ]
+  },
+  "sw4 2": {
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":2,\"link\":null,\"ifname\":\"gre0\",\"flags\":[\"NOARP\"],\"mtu\":1476,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"gre\",\"address\":\"0.0.0.0\",\"broadcast\":\"0.0.0.0\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"linkinfo\":{\"info_kind\":\"gre\",\"info_data\":{\"remote\":\"any\",\"local\":\"any\",\"ttl\":0,\"pmtudisc\":false}},\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":3,\"link\":null,\"ifname\":\"gretap0\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1462,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":0,\"linkinfo\":{\"info_kind\":\"gretap\",\"info_data\":{\"remote\":\"any\",\"local\":\"any\",\"ttl\":0,\"pmtudisc\":false}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":4,\"link\":null,\"ifname\":\"erspan0\",\"flags\":[\"BROADCAST\",\"MULTICAST\"],\"mtu\":1450,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":0,\"linkinfo\":{\"info_kind\":\"erspan\",\"info_data\":{\"remote\":\"any\",\"local\":\"any\",\"ttl\":0,\"pmtudisc\":false,\"okey\":\"0.0.0.0\",\"erspan_index\":0,\"erspan_ver\":1}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":5,\"ifname\":\"br0\",\"flags\":[\"NO-CARRIER\",\"BROADCAST\",\"MULTICAST\",\"UP\"],\"mtu\":1500,\"qdisc\":\"noqueue\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"0a:e2:1c:7e:e1:85\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65535,\"linkinfo\":{\"info_kind\":\"bridge\",\"info_data\":{\"forward_delay\":1500,\"hello_time\":200,\"max_age\":2000,\"ageing_time\":30000,\"stp_state\":1,\"priority\":32768,\"vlan_filtering\":0,\"vlan_protocol\":\"802.1Q\",\"bridge_id\":\"8000.a:e2:1c:7e:e1:85\",\"root_id\":\"0000.2:0:0:0:0:1\",\"root_port\":1,\"root_path_cost\":2,\"topology_change\":0,\"topology_change_detected\":0,\"hello_timer\":0.00,\"tcn_timer\":0.00,\"topology_change_timer\":0.00,\"gc_timer\":295.48,\"fdb_n_learned\":0,\"fdb_max_learned\":0,\"vlan_default_pvid\":1,\"vlan_stats_enabled\":0,\"vlan_stats_per_port\":0,\"group_fwd_mask\":\"0\",\"group_addr\":\"01:80:c2:00:00:00\",\"mcast_snooping\":1,\"no_linklocal_learn\":0,\"mcast_vlan_snooping\":0,\"mst_enabled\":0,\"mcast_router\":1,\"mcast_query_use_ifaddr\":0,\"mcast_querier\":0,\"mcast_hash_elasticity\":16,\"mcast_hash_max\":4096,\"mcast_last_member_cnt\":2,\"mcast_startup_query_cnt\":2,\"mcast_last_member_intvl\":100,\"mcast_membership_intvl\":26000,\"mcast_querier_intvl\":25500,\"mcast_query_intvl\":12500,\"mcast_query_response_intvl\":1000,\"mcast_startup_query_intvl\":3124,\"mcast_stats_enabled\":0,\"mcast_igmp_version\":2,\"mcast_mld_version\":1,\"nf_call_iptables\":0,\"nf_call_ip6tables\":0,\"nf_call_arptables\":0}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1009,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"master\":\"br0\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"0a:e2:1c:7e:e1:85\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":1,\"allmulti\":1,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"},\"info_slave_kind\":\"bridge\",\"info_slave_data\":{\"state\":\"listening\",\"priority\":32,\"cost\":2,\"hairpin\":false,\"guard\":false,\"root_block\":false,\"fastleave\":false,\"learning\":true,\"flood\":true,\"id\":\"0x8001\",\"no\":\"0x1\",\"designated_port\":32769,\"designated_cost\":0,\"bridge_id\":\"0000.62:4d:a4:de:bd:16\",\"root_id\":\"0000.2:0:0:0:0:1\",\"hold_timer\":0.00,\"message_age_timer\":18.24,\"forward_delay_timer\":10.38,\"topology_change_ack\":0,\"config_pending\":0,\"proxy_arp\":false,\"proxy_arp_wifi\":false,\"multicast_router\":1,\"mcast_flood\":true,\"bcast_flood\":true,\"mcast_to_unicast\":false,\"neigh_suppress\":false,\"neigh_vlan_suppress\":false,\"group_fwd_mask\":\"0\",\"group_fwd_mask_str\":\"0x0\",\"vlan_tunnel\":false,\"isolated\":false,\"locked\":false,\"mab\":false}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":1016,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"master\":\"br0\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"de:71:37:37:6c:f4\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":1,\"allmulti\":1,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true,\"user\":\"root\",\"group\":\"root\"},\"info_slave_kind\":\"bridge\",\"info_slave_data\":{\"state\":\"listening\",\"priority\":32,\"cost\":2,\"hairpin\":false,\"guard\":false,\"root_block\":false,\"fastleave\":false,\"learning\":true,\"flood\":true,\"id\":\"0x8002\",\"no\":\"0x2\",\"designated_port\":32770,\"designated_cost\":2,\"bridge_id\":\"8000.a:e2:1c:7e:e1:85\",\"root_id\":\"0000.2:0:0:0:0:1\",\"hold_timer\":0.06,\"message_age_timer\":0.00,\"forward_delay_timer\":10.38,\"topology_change_ack\":0,\"config_pending\":0,\"proxy_arp\":false,\"proxy_arp_wifi\":false,\"multicast_router\":1,\"mcast_flood\":true,\"bcast_flood\":true,\"mcast_to_unicast\":false,\"neigh_suppress\":false,\"neigh_vlan_suppress\":false,\"group_fwd_mask\":\"0\",\"group_fwd_mask_str\":\"0x0\",\"vlan_tunnel\":false,\"isolated\":false,\"locked\":false,\"mab\":false}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ]
+  },
+  "sw5 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:35101\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:56938\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 35101 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 56938 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "sw6 1": {
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:38967\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:35367\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 38967 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 35367 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    0
+   ]
+  },
+  "victim5 1": {
+   "ping -c 2 -w 3 172.16.82.12": [
+    "PING 172.16.82.12 (172.16.82.12) 56(84) bytes of data.\n64 bytes from 172.16.82.12: icmp_seq=1 ttl=64 time=0.332 ms\n64 bytes from 172.16.82.12: icmp_seq=2 ttl=64 time=1.14 ms\n\n--- 172.16.82.12 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1007ms\nrtt min/avg/max/mdev = 0.332/0.733/1.135/0.401 ms\n",
+    0
+   ]
+  },
+  "victim5 3": {
+   "ip -j neigh show": [
+    "[{\"dst\":\"172.16.82.12\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:ab:ae:60\",\"state\":[\"REACHABLE\"]}]\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}

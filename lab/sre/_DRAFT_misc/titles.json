@@ -35,6 +35,8 @@
     "kubernetes.py": 457,
     "lacp-lldp.py": 18,
     "lan-attacks.py": 7,
+    "lan-attacks2.py": 26,
+    "lan-attacks3.py": 16,
     "ldap.py": 25,
     "linux-backup.py": 6,
     "linux-packages.py": 6,
@@ -251,6 +253,12 @@
     ],
     "lan-attacks.py": [
       "fr",
+      "en"
+    ],
+    "lan-attacks2.py": [
+      "en"
+    ],
+    "lan-attacks3.py": [
       "en"
     ],
     "ldap.py": [
@@ -760,6 +768,8 @@
     "en": "LAN attacks: ARP, MITM, rogue DHCP, ICMP redirect and defences",
     "fr": "Attaques LAN : ARP, homme du milieu, DHCP pirate, redirect ICMP et parades"
   },
+  "lan-attacks2.py": "Switch attacks and defences",
+  "lan-attacks3.py": "IPv6 LAN attacks and defences",
   "scan-hardening.py": {
     "en": "Scanning and hardening: nmap, NSE scripts and attack surface reduction",
     "fr": "Scan et durcissement : nmap, scripts NSE et réduction de la surface d'attaque"
