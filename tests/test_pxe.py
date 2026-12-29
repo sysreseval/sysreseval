@@ -485,12 +485,12 @@ class Pages(http.server.BaseHTTPRequestHandler):
     pages = {}
 
     def do_GET(self):
+        self.server.agents.append(self.headers.get('User-Agent'))       # before the answer: the test reads it once it has the body
         body = self.pages.get(self.path)
         self.send_response(200 if body is not None else 404)
         self.send_header('Content-Length', str(len(body or b'')))
         self.end_headers()
         self.wfile.write(body or b'')
-        self.server.agents.append(self.headers.get('User-Agent'))
 
     def log_message(self, *args):
         pass
