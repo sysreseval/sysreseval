@@ -335,7 +335,8 @@
       "en"
     ],
     "network-automation.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "network-performance.py": [
       "en",
@@ -944,7 +945,8 @@
     "fr": "Ansible : automatisation de la configuration"
   },
   "network-automation.py": {
-    "en": "Network automation: routers read, configured and checked by programs (Python, Netmiko, Jinja2, FRR)"
+    "en": "Network automation: routers read, configured and checked by programs (Python, Netmiko, Jinja2, FRR)",
+    "fr": "Automatisation réseau : routeurs lus, configurés et vérifiés par des programmes (Python, Netmiko, Jinja2, FRR)"
   },
   "vagrant.py": {
     "en": "Vagrant: reproducible environments",

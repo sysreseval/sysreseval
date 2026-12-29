@@ -484,15 +484,41 @@ class TestHints:
 
 
 class TestTitles:
-    def test_written_in_english(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
+    def test_written_in_english_first_with_french(self, lab):
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
         assert _text(lab.title).startswith("Network automation:")
+        assert _text(lab.title, 'fr').startswith("Automatisation réseau : ")
+        state = lab.NetScheme.restart_fabric._sre_state_description
+        assert _text(state).startswith("spine1, spine2, leaf1 and leaf2 as at the start")
+        assert _text(state, 'fr').startswith("spine1, spine2, leaf1 et leaf2 comme au début")
+
+    def test_the_session_sheet_names_the_state_of_the_fabric(self, lab, data):
+        sheet = _questions(lab, data)[0].description
+        for lang in ('en', 'fr'):
+            state = _text(lab.NetScheme.restart_fabric._sre_state_description, lang).split(' (')[0]
+            assert f"*{state}*" in _text(sheet, lang)
+
+    def test_no_english_left_in_the_french(self, lab, data, ns):
+        texts = [ns.informations, *(q.description for q in _questions(lab, data, instructor=True))]
+        for text in texts:
+            prose = re.sub(r'```.*?```|`[^`]*`', '', _text(text, 'fr'), flags=re.S)
+            assert not re.findall(r'\b(?:the|and|with|which|that|is|of|when|from|router(?!-id)|status)\b', prose)
+
+    def test_the_french_hints_and_solutions_hold_the_same_code(self, lab, data):
+        for q in _questions(lab, data, instructor=True)[1:]:
+            english, french = _text(q.description), _text(q.description, 'fr')
+            assert hint_levels(french) == list(LEVELS) and '**Hint' not in french, _text(q.title)
+            assert [french.count(f"**Indice {n}.**") for n in LEVELS] == [1, 1, 1], _text(q.title)
+            assert french.count('**Solution.**') == 1, _text(q.title)
+            code = [re.findall(r'```.*?```', text[text.index(last):], re.S)
+                    for text, last in ((english, '**Hint 3.**'), (french, '**Indice 3.**'))]
+            assert code[0] and code[0] == code[1], _text(q.title)
 
     def test_the_entry_of_the_directory(self, lab, ns):
         titles = json.loads((_LAB_PATH.parent / 'titles.json').read_text(encoding='utf-8'))
-        assert titles[_LAB_PATH.name] == {'en': _text(lab.title)}
+        assert titles[_LAB_PATH.name] == {'en': _text(lab.title), 'fr': _text(lab.title, 'fr')}
         assert titles['@weights'][_LAB_PATH.name] == ns.get_weight()
-        assert titles['@languages'][_LAB_PATH.name] == ['en']
+        assert titles['@languages'][_LAB_PATH.name] == ['en', 'fr']
         assert titles['@save_restore'][_LAB_PATH.name] is True
 
 
