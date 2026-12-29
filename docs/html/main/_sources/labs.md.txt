@@ -28,11 +28,13 @@ the status says which directory that is:
 | Debian packages | `linux-packages.py` | dpkg queries and local packages, a signed APT repository, upgrades, holds and downgrades, clean removal. | Draft |
 | Archives and backups | `linux-backup.py` | tar and compression, selective restore and checksums, rsync mirrors, a backup over SSH, snapshots with hard links. | Draft |
 | Logical volumes | `lvm.py` | Volume groups and volumes, resizing, replacing a disk, snapshots, thin pools, mirrors and a failed disk, repairs; encryption, cache and RAID 5 as bonuses. | Draft |
+| Host performance | `host-performance.py` | Finding what slows a host down: processor, memory, disks, the limits of systemd, three days of `sar` records, repairs; pressure alerts, slices and compressed swap as bonuses. | Draft |
 | **Ethernet and local networks** | | | |
 | Network bridges | `bridge.py` | A Linux bridge between two switches: MAC table, layer-2 filtering with nftables, an address on the bridge, spanning tree. | Published |
 | VLANs | `vlan.py` | 802.1Q sub-interfaces, a router on a stick, VLANs extended by bridges, a VLAN-aware bridge, a brouter. | Published |
 | LACP and LLDP | `lacp-lldp.py` | Neighbour discovery with lldpd, active-backup and LACP bonds, aggregates in Linux switches. | Draft |
 | VRRP and keepalived | `vrrp.py` | A redundant gateway: virtual addresses, sync group, health checks, load sharing, VRRPv3 for IPv6. | Draft |
+| Wi-Fi | `wifi.py` | A first access point, WPA2 and WPA3, one account per user with 802.1X, a client that checks its server, several networks on one access point, roaming as a bonus. | Draft |
 | **IP, transport and quality of service** | | | |
 | Wireshark | `wireshark.py` | Capturing traffic and reading it: Ethernet, IP and TCP headers, an HTTP exchange, a DNS query, retransmissions. | Published |
 | MTU | `mtu.py` | IPv4 fragmentation, path MTU discovery, a black hole and its repair, the MTU of a GRE tunnel. | Published |
@@ -40,7 +42,7 @@ the status says which directory that is:
 | IPv6 | `ipv6.py` | Addressing, neighbour discovery and static routes, SLAAC, DHCPv6, path MTU, a 6in4 tunnel. | Draft |
 | IPv6 transition | `ipv6-transition.py` | Dual stack with a broken path, NAT64, DNS64, 464XLAT and DS-Lite. | Draft |
 | TCP | `tcp.py` | Connection set-up and close, options, the receive window, Nagle's algorithm, congestion control, Multipath TCP. | Draft |
-| QUIC and HTTP/3 | `quic.py` | Decrypting a QUIC capture, HTTP/3 with nginx, the fallback to TCP, connection migration, address validation, 0-RTT. | Draft |
+| QUIC and HTTP/3 | `quic.py` | Decrypting a QUIC capture, HTTP/3 with nginx, the DNS record that announces it, a firewall and the fallback to TCP, connection migration, address validation, 0-RTT in front of an application, three sites to repair; Caddy, version negotiation and UDP buffers as bonuses. | Draft |
 | Traffic control | `tc.py` | `tc` on Linux: netem, tbf, htb, fq_codel and cake, filters and marks, incoming traffic through ifb. | Draft |
 | Network performance | `network-performance.py` | Finding the bottleneck of a path, bandwidth-delay product and TCP buffers, CUBIC and BBR on a lossy link, bufferbloat. | Draft |
 | **Routing** | | | |
@@ -84,7 +86,10 @@ the status says which directory that is:
 | IPsec and IKEv2 | `ipsec.py` | ESP by hand, strongSwan tunnels with a shared key then certificates, a road warrior behind NAT, a gateway's firewall. | Draft |
 | **Security** | | | |
 | LAN attacks | `lan-attacks.py` | ARP poisoning, rogue DHCP server and ICMP redirect in a closed network, and the defence against each. | Draft |
+| Switch attacks | `lan-attacks2.py` | MAC flooding, a rogue DHCP server, the native VLAN of a trunk, spanning tree takeover, ARP and IP spoofing, and the defence of the switch against each; HTTPS against a man in the middle; MACsec as a bonus. | Draft |
+| IPv6 LAN attacks | `lan-attacks3.py` | Rogue router advertisements, NDP spoofing, a rogue DHCPv6 server, a flood of advertisements, and the defence of the switch against each; MACsec as a bonus. | Draft |
 | Scanning and hardening | `scan-hardening.py` | Auditing a network with nmap and its scripts, then reducing what four servers expose. | Draft |
+| Host security | `host-security.py` | A host that watches itself: audit rules, an AppArmor profile, a file integrity reference kept elsewhere, the findings of Lynis, the traces of an intrusion. | Draft |
 | Suricata and fail2ban | `suricata-fail2ban.py` | An intrusion detection sensor, signatures of one's own, false positives, inline prevention, banning repeated failed logins. | Draft |
 | Network security monitoring | `nsm-forensics.py` | A Zeek sensor and its scripts, the investigation of an incident in a capture, a Cowrie honeypot. | Draft |
 | Web security 1 | `web-attacks.py` | Injections, cross-site scripting and path traversal on a vulnerable shop, then a web application firewall in front of it. | Draft |
@@ -95,14 +100,15 @@ the status says which directory that is:
 | Single sign-on | `sso.py` | The OAuth 2 code flow and PKCE by hand, checking an ID token, an OpenID Connect provider and its Apache clients, single logout. | Draft |
 | TLS | `tls.py` | A certification authority with OpenSSL, HTTPS on nginx and Apache, client certificates, revocation, ACME with step-ca. | Draft |
 | **Network services** | | | |
-| DHCP | `dhcp.py` | A client, two servers with fixed addresses, a relay, a route handed out by option 121. | Published |
+| DHCP | `dhcp.py` | A client, two servers with fixed addresses, a relay, a route handed out by option 121, failover between the two servers. | Published |
 | DNS 1 | `dns1.py` | Querying a zone with `dig`, a caching resolver with unbound, a first authoritative zone with BIND. | Published |
 | DNS 2 | `dns2.py` | A resolver on a private root, a delegated zone and its reverse, secondaries, dynamic updates, views, troubleshooting. | Draft |
 | DNS 3 | `dns3.py` | DNSSEC: validation, signing a zone, NSEC3, DANE and SSHFP, troubleshooting. | Draft |
 | DNS 4 | `dns4.py` | Encrypted DNS: DoT and DoH servers and clients, forwarding over TLS, zone transfers over TLS, troubleshooting. | Draft |
 | NTP and chrony | `ntp.py` | Offset and delay by hand, public servers of which one lies, a time server for the offices, symmetric keys, NTS. | Draft |
 | LDAP | `ldap.py` | An OpenLDAP directory of Unix accounts, logins through it, access rules, TLS, replication as a bonus. | Draft |
-| NFS | `nfs.py` | Exports and access control, clients, user identities, NFSv4, permanent mounts, a server failure. | Draft |
+| NFS | `nfs.py` | Exports, permanent mounts, user identities, an NFSv4 tree behind a firewall, failures and locks, Kerberos, repairs; TLS, autofs and quotas as bonuses. | Draft |
+| iSCSI | `iscsi.py` | A target and its access list, a disk for a client, CHAP both ways, two paths with multipath, disks that grow in use, repairs; a reservation, a thin volume and an encrypted disk as bonuses. | Draft |
 | File services | `file-services.py` | A Samba server and its clients, FTP over TLS behind a firewall, network boot with DHCP, TFTP and iPXE, troubleshooting. | Draft |
 | Active Directory with Samba | `samba-ad.py` | A domain and its accounts, a Linux workstation and a file server as members, a second controller, troubleshooting. | Draft |
 | Mail 1 | `mail1.py` | SMTP by hand, a Postfix server, aliases, the queue, an authenticated relay, IMAP. | Draft |
@@ -116,6 +122,7 @@ the status says which directory that is:
 | Cluster with Pacemaker | `ha-cluster.py` | A three-node cluster, an address and a web server it owns, maintenance, fencing, a MariaDB primary that moves, troubleshooting. | Draft |
 | VoIP | `voip.py` | Asterisk and softphones: accounts, dialplan, RTP and codecs, voicemail and menus, a trunk between sites, NAT. | Draft |
 | ISP access network | `isp-access.py` | PPPoE sessions, RADIUS accounts, IPv6 prefix delegation, carrier-grade NAT, a rate per subscriber, troubleshooting. | Draft |
+| ISP access network (UML version) | `isp-access-uml.py` | The same lab with every container engine, Podman included: the machines that run `pppd` have a kernel of their own. | Draft |
 | MQTT | `mqtt.py` | Topics and retained messages, quality of service, a sensor as a service, access rules, TLS, a bridge to the cloud. | Draft |
 | RabbitMQ | `rabbitmq.py` | Exchanges and queues, a worker and a sender that lose nothing, policies, TLS, a cluster of three nodes, troubleshooting. | Draft |
 | **Monitoring and logging** | | | |
@@ -129,6 +136,7 @@ the status says which directory that is:
 | Git 1 | `git1.py` | Commits, searching the history, undoing mistakes, merging and conflicts, rewriting a branch. | Draft |
 | Git 2 | `git2.py` | Working with a remote, a server over SSH, hooks on both sides, signed commits and tags. | Draft |
 | Ansible | `ansible.py` | Inventory and ad hoc commands, playbooks, a role, templates, Vault, a router configured by Ansible. | Draft |
+| Network automation | `network-automation.py` | Python programs that read FRR routers with Netmiko, write their configurations from an inventory, apply a change and go back when a session is lost, find drift and roll out router by router; Git history, confirmed change and parallel reading as bonuses. | Draft |
 | Vagrant | `vagrant.py` | A first environment, provisioning by files, shell and Ansible, several machines, synced folders, networks. | Draft |
 | Docker | `docker.py` | Images and containers, a Dockerfile, volumes, networks and what they do in the kernel, a registry, limits and hardening. | Draft |
 | Docker Compose | `docker-compose.py` | Applications of several containers: networks, volumes, configuration and secrets, health checks, replicas. | Draft |

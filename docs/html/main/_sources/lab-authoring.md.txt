@@ -1829,7 +1829,7 @@ Facts worth knowing (Debian 13, measured live): losing all the nodes in a simula
 
 ### Machines with a kernel of their own (from `/opt/sre/lib/uml.py` and `/opt/sre/lib/uml_guest.py`)
 
-LVM, software RAID, device encryption and the NFS server belong to the kernel, and all the machines of a host share one kernel: the volume groups of two projects would meet, what a project leaves active would outlive it, the disks of the host would be in reach, and the rootless machines of the Podman engine have none of it. With the image `storage13` (amd64 only), a machine runs a small Debian 13, **the guest**, under a kernel that is an ordinary process (User Mode Linux). No KVM, no privileged machine, the same thing with the three engines; everything ends with the machine. The students work in the guest: *Connect* opens a terminal in it, and it may be rebooted.
+LVM, software RAID, device encryption, the NFS server, a CIFS mount, iSCSI and multipath, PPP and the loading of an eBPF program belong to the kernel, and all the machines of a host share one kernel: the volume groups of two projects would meet, what a project leaves active would outlive it, the disks of the host would be in reach, and the rootless machines of the Podman engine have none of it. With the image `storage13` (amd64 only), a machine runs a small Debian 13, **the guest**, under a kernel that is an ordinary process (User Mode Linux). No KVM, no privileged machine, the same thing with the three engines; everything ends with the machine. The students work in the guest: *Connect* opens a terminal in it, and it may be rebooted.
 
 ```python
 import uml
@@ -1850,10 +1850,12 @@ class Grade(Grade0):
 | Function | Use |
 |----------|-----|
 | `GUEST_MACHINE` | the keys of the specification of such a machine: `image`, `shell` (what *Connect* runs), `weight` (`GUEST_WEIGHT`: about 200 MiB once the guest has worked) |
-| `start_guest(net_scheme, machine, disks, absent=(), memory=192, step=1, fresh=False)` | writes the program of the machine and its configuration, starts the guest and waits for the end of its boot (5 to 10 s, more on a host where many start at once). `disks` = `{letter: MiB}`: the disks are `/dev/ubd<letter>`, from `b` on (`a` is the system), files with holes; `absent`: disks that exist but are not plugged in. `fresh=True` throws away the guest that was there, for a state that starts a part again |
+| `start_guest(net_scheme, machine, disks, absent=(), memory=192, step=1, fresh=False, nets=(), user="root", kernel=())` | writes the program of the machine and its configuration, starts the guest and waits for the end of its boot (5 to 10 s, more on a host where many start at once). `disks` = `{letter: MiB}`: the disks are `/dev/ubd<letter>`, from `b` on (`a` is the system), files with holes; `absent`: disks that exist but are not plugged in. `fresh=True` throws away the guest that was there, for a state that starts a part again. `nets=["eth0"]`: the interfaces of the machine on the networks of the lab that become those of the guest. `user="admin"`: the account whose session *Connect* opens (the lab makes the account; its commands and the evaluation stay those of root). `kernel=["security=apparmor"]`: more words for the command line of the kernel |
+| `network_script(addresses, routes, hosts)` | the lines of a script that give the guest its addresses (`{"eth0": ["192.0.2.7/24"]}`), its routes (`[("eth0", "0.0.0.0/0", "192.0.2.1")]`) and `/etc/hosts`, for good. An interface without address (`{"eth1": []}`: the line of a PPPoE session) is up and nothing more |
 | `guest_script(net_scheme, machine, script, step, timeout, allow_error)` | a bash script in the guest, during a state; it stops at the first command that fails |
 | `guest_cmd(command)`, `script_cmd(script)` | the command of the machine that runs a shell command, or a whole script, in its guest: for `test()` and `cmd()`. A guest that a student shut down is started again by it |
-| `write_file(path, content, mode, owner)` | the lines of a script that write a file of the guest |
+| `write_file(path, content, mode, owner)` | the lines of a script that write a file of the guest (text or bytes) |
+| `Inside(target, guests)` | the net scheme or the grade as the helpers of the other modules want it: what they do by `cmd()`, `file()`, `append_to_file()` and `test()` on a machine named in `guests` is done in its guest, and nothing changes for the other machines. `get_ppp_links(uml.Inside(self, GUESTS), "cpe1")` reads the interfaces of the guest of `cpe1` |
 | `tool(net_scheme, machine, "unplug", "e")` | an order to the program: `start`, `stop`, `cut` (a power cut), `reset`, `plug <letter> [MiB]`, `unplug <letter>` (a disk that fails: it must not be in use at that moment) |
 | `save_guest(net_scheme, machine)`, `restore_guest(net_scheme, machine)` | in the states `save()` and `restore()` of a lab with `allow_save_restore = True`: the disks go into one file that the save keeps. A restored guest **boots**: what the students had mounted or activated by hand is for the lab to bring back |
 
@@ -1861,7 +1863,16 @@ Things to know when writing such a lab:
 
 - a file written by `self.file()` goes on the machine, where the students never are: use `write_file()` in a script;
 - the evaluation goes through ssh inside the machine: one `test()` with every command (`marked_cmd()` of `sysadmin.py`) rather than twenty;
-- the machine has no network interface for the guest: these guests are for storage. The kernel has no `nf_tables`;
+- an interface given to the guest (`nets`) is no longer the machine's: no address is left there, and `tcpdump` belongs in the guest. The guest has a hardware address of its own, always the same for a machine and an interface;
+- root may load an eBPF program there (`quic_bpf on` of nginx, in `quic.py`), which a rootless machine refuses. nginx, the one of nginx.org, is installed and disabled at boot: the lab that wants it starts it;
+- the kernel is built with the image (`images/storage13/kernel/`): the source and the configuration of the User Mode Linux of Debian, the lines of `sre.config` over them, and the patches beside them (`lost-alarm.patch`: a guest that lost its timer signal, whose commands never ended and which took a whole processor). The lines of `sre.config` add what a guest needs to be a router: the families `ip`, `ip6`, `inet` and `netdev` of nftables, and address translation. `nft`, `iptables`, `tc`, `pppd` and `pppoe-server` work in a guest (`isp-access-uml.py`). A lab that needs one more module names it in `modules.required`: the build of the image fails when it is missing;
+- another image may have a guest of its own: `podman13` (Podman, `skopeo`, Docker's client; see [Podman helpers](#podman-helpers-from-optsrelibpodman_helperspy)) takes the recipe of the kernel and the files of the system from `images/storage13/` (`CONTEXTS_podman13` of `images/Makefile`: a build context of Docker per directory) and gives `build.sh` a directory with its own `modules.kept` and `modules.required`. The specification of a machine names it: `{**uml.GUEST_MACHINE, "image": sre_docker_image("podman13")}`. `ad13` (Samba as a domain controller, sssd, winbind) has one too, with that kernel as it is and the packages of a domain;
+- the machine enters its guest as root with a key that systemd writes at boot in `/root/.ssh/authorized_keys` when there is no such file. A lab whose students write that file needs what `podman13` has: the key read in a second file, `/etc/ssh/machine_keys/root`;
+- a command of a guest starts in `/root`. One that changes user (`runuser -u`) goes to another directory first;
+- `nftables.service` is disabled in the image: a lab that wants the rules of `/etc/nftables.conf` back after a reboot enables it;
+- a guest knows its own name by the line the lab gives in `/etc/hosts` (`hosts=` of `network_script()`), where a machine has the one of its engine: the RADIUS plugin of `pppd` refuses every subscriber without it;
+- the kernel has no asymmetric key type: no client certificate for NFS over TLS (`xprtsec=mtls`);
+- a guest is small, and nothing is swapped: a grader's program that starts ten interpreters at once in 128 MiB has them killed. `lib/nfs_probe.py` forks instead. A server whose memory grows slowly (a domain controller, for some minutes after its start) needs a swap disk: one more disk (`disks={"b": 512}`), then `mkswap`, `swapon` and a line of `/etc/fstab` in a script (`samba-ad.py`). Measure such a lab over ten minutes, not at its first evaluation;
 - the guest does not stop in emergency mode when a file system of `/etc/fstab` cannot be mounted: it goes on, and the unit is shown by `systemctl --failed`. A device that does not come is given up after 30 s;
 - the UUID of a disk, its label and its content are in the guest: `lsblk` of the machine shows those of the host.
 
@@ -1886,9 +1897,137 @@ st.mounted(docs, "/srv/docs", "ext4") and st.in_fstab(docs, "/srv/docs", "ext4")
 
 Facts worth knowing (LVM 2.03.31, measured): `dmeventd` extends a thin pool when it **fills up further**, not when `lvm.conf` changes; the extension leaves its command in `/etc/lvm/archive`; the merge of a snapshot whose origin is mounted waits for the next activation; a thin snapshot is not activated by itself (`-K`); a group with a missing disk is not activated at boot; the default LUKS format takes some ten seconds, and `cryptsetup` may warn about the memory and succeed.
 
+### Host performance helpers (from `/opt/sre/lib/host_perf.py`, `host_load.py` and `sar_record.py`)
+
+Helpers of the host performance lab (`lab/sre/_DRAFT_misc/host-performance.py`: which resource is short, and who takes it; the page cache, the swap and the process killed by the kernel; a service that waits for its disk; the limits of systemd; three days of `sar` records; three tickets; bonuses an alert on pressure, slices, compressed swap). A plain machine reads the `/proc` of its host: the machines of such a lab are guests with a kernel of their own (`uml.py`, above), whose load, memory and disks are theirs alone.
+
+```python
+import host_perf as perf
+
+script = perf.slow_disks_script({"attic": ("/dev/ubdb", 60), "depot": ("/dev/ubdc", 0)})       # /srv/attic: 60 ms per request
+script += perf.services_script(plan, units, settings, groups={"rush": ["renamer", "indexer"]})  # `load rush` for the students
+uml.guest_script(self, "disk", script)
+```
+
+- **What is given on a machine**, as lines for `uml.guest_script()`: `services_script()` writes services that are all one program, `host_load.py`, under names of their own (a unit, a file of settings, a kind of work: compute, hold memory, write small records, copy large blocks, start processes without end…), and the command `load NAME|stop|status`. A load ends by itself after ten minutes (`LOAD_MINUTES`), and no grade should need one;
+- `slow_disks_script(disks, mounts)` makes disks whose every request takes a fixed time, whatever the host is (the `delay` target of device-mapper), mounted at each boot with their options and their swap file. **50 ms at least**: below, the kernel polls and the processor looks busy;
+- `records_script(spec)` writes the records of sysstat for days that never were, in the format of `sar` (`sar_record.py`: a quiet day, a busy hour, a disk that is short at a given time);
+- **What the grader reads**: `unit_cmds(unit)` are commands for `marked_cmd()` of `sysadmin.py`, and `Unit.from_marked(found, unit)` gives `active`, `enabled`, and for each limit the pair *(in effect, after a reboot)*: `cpu_quota()`, `memory_max()`, `write_max()`, `oom_adjust()`. In effect is what the files of the kernel say; after a reboot is what the unit and its drop-ins say, those of `/run` left out. Also `parse_swaps()`, `parse_fstab()`, `last_sysctl()`, `timer_period()` (the minutes between two runs of a timer, whatever way it is written);
+- `alert_script()`, `alert_output()` and `alert_cases()`: a program that reads `/proc/pressure/*`, its reference and the hidden inputs of `program_check.py`.
+
+Facts worth knowing (Debian 13, systemd 257, sysstat 12.7, measured): after a drop-in and `systemctl daemon-reload`, `systemctl show` gives the new limit **while the kernel still applies the old one**, until the service is started again (`set-property` applies it at once); `systemctl enable sysstat-collect.timer` alone does not start the collection at the next boot, since the timer is wanted by `sysstat.service`: `systemctl enable --now sysstat` does both, and `ENABLED=` of `/etc/default/sysstat` changes nothing under systemd; `OnCalendar=` in a drop-in **adds** a time, unless an empty `OnCalendar=` comes first; a process that starts others without end takes the whole processor and no program of `top` shows it, `cs` of `vmstat` does.
+
+### NFS helpers (from `/opt/sre/lib/nfs.py` and `/opt/sre/lib/nfs_probe.py`)
+
+Helpers of the NFS lab (`lab/sre/_DRAFT_misc/nfs.py`: exports for two networks; permanent mounts of versions 3 and 4.2; users whose numbers differ; an NFSv4 tree, fixed ports and a firewall; a power cut, a client that gives up and locks; Kerberos; three repairs; bonuses NFS over TLS, home directories by autofs, quotas read by the clients). Its servers and its clients are guests with a kernel of their own (`uml.py`, above), so that the lab runs with every engine.
+
+**What the servers really give** is asked by a client the students do not see. `install_probe()` is the script that writes its program (`nfs-probe`, the standard library only) in a hidden guest, `probe_cmd(jobs)` the command that runs it, once per evaluation:
+
+```python
+import nfs, uml
+
+jobs = [nfs.job("docs_office", files_ip, "/srv/docs", "vers=3", nfs.read("read", "about.txt", 5123), nfs.write("root"), lane="files"),
+        nfs.job("secret", files_ip, "/srv/secret", "", lane="files"),
+        nfs.ports("open", [(files_ip, 2049), (files_ip, 22)], lane="files")]
+probe = nfs.Probe(self.test("probe", uml.guest_cmd(nfs.probe_cmd(jobs)), timeout=150)[0])
+probe.mounted("docs_office") and probe.sha256("docs_office", "read") == wanted      # the right export
+probe.owner("docs_office", "root") == (65534, 65534)                                # root is squashed
+probe.mounted("docs_office") and probe.refused("secret")                            # a refusal counts when the server works
+```
+
+- a job mounts one export in a mount namespace of its own and does its acts there: `read(name, file, uid, gid, groups, ticket)`, `write(name, uid, …, directory)`, `quota(name, uid)`; `ticket=(principal, password)` gets a Kerberos ticket for that act. `ports()` tries TCP ports;
+- the jobs of one `lane` are done one after another, the lanes at the same time. **Put all the addresses of one server in one lane**: a client of NFS 4.1 or later that reaches a server by a second address recognises it and goes on with its first connection, and the server then applies the rights of the first network;
+- nothing blocks: the mounts are `soft`, a job that takes too long is killed. An empty answer is a failure everywhere, never a refusal.
+
+The files and the state of the machines:
+
+- `parse_exports(text)` reads `/etc/exports` and the output of `exportfs -s` alike → `Export` (`path`, `client`, `options`, `writable`, `security`, `synchronous`); `lasting(running, written, path, *options)`: what is exported now is also in the files, so it comes back at the next boot;
+- `parse_mounts(text)` reads `/proc/mounts` and `/etc/fstab` alike → `Mount` (`version`, `security`, `soft`, `local_locks`, `patience`: the seconds after which a `soft` mount gives up); `mounted_on(mounts, directory, path)`. Never `stat` a mounted directory in a test: a server that is off would hold the evaluation;
+- `parse_rpcinfo()`, `parse_quota()`, `parse_klist_keytab()`; `keytab_script(principal, admin, password)`: the lines of a script that put a key of a service in the keytab of the machine, once;
+- `mount_here_cmd(server, path, options, command)`: mounts an export for the time of one command, on a machine of the students, without a trace.
+
+Facts worth knowing (Debian 13, nfs-utils 2.8, measured): the kernel keeps what a Kerberos ticket gave as long as the export stays mounted, after `kdestroy` too; `rpc-gssd` does not start without a keytab, and `mount` then says *an incorrect mount option was specified*; `rpc.rquotad` starts only when `/etc/fstab` has a quota option; Debian sets `manage-gids=y`, so the groups of a user are those **the server** knows; no lock is given for about 50 s after a start of the server with clients to wait for; a file written some seconds before a power cut is lost, the configuration of the students too: a program that cuts the power calls `sync` first. A server that starts again from nothing leaves its clients with stale mounts (`Stale file handle`), on which `find`, `mountpoint` and `mount` fail: a state that does it also takes them away on the clients (`umount -i -l`) and mounts again.
+
+### iSCSI helpers (from `/opt/sre/lib/iscsi.py` and `/opt/sre/lib/iscsi_probe.py`)
+
+Helpers of the iSCSI lab (`lab/sre/_DRAFT_misc/iscsi.py`: a target made from nothing with `targetcli`; a disk for a client, mounted at each boot; a target open to everybody that is closed, then CHAP both ways; one disk by two networks with multipath, and a network that fails; two disks in use that grow; three repairs; bonuses a persistent reservation, a thin volume that gets its blocks back, an encrypted disk). The target (LIO), the initiator (open-iscsi) and multipath belong to the kernel: the machines are guests with a kernel of their own (`uml.py`, above), so that the lab runs with every engine.
+
+```python
+import iscsi, uml
+from sysadmin import marked_cmd, parse_marked
+
+plans = iscsi.Disk("plans", "/dev/san/plans", uuid)                       # a volume of the server, and the number that its clients see
+target = iscsi.Target(iscsi.iqn("atlas.lan", "plans"), (plans,), (array_ip,), {iscsi.iqn("atlas.lan", "app"): iscsi.Access()})
+config = iscsi.render_config([target])                                    # for iscsi.SAVE_FILE, then iscsi.TARGET_UNIT is started again
+
+jobs = [iscsi.job("mine", array_ip, iscsi.iqn("atlas.lan", "app"), target.name),
+        iscsi.job("stranger", array_ip, "iqn.2026-01.org.example:{random}", target.name)]
+probe = iscsi.Probe(self.test("probe", iscsi.probe_cmd(jobs), timeout=60)[0])
+probe.login("mine") and probe.disk("mine", uuid)["size"] == size and probe.refused("stranger")
+```
+
+- **What a target really gives** is asked by a program of the grader, `iscsi-probe` (`install_probe()` writes it on a hidden machine, of any image with Python): an iSCSI initiator in user space, which takes any initiator name, with or without CHAP, and **writes nothing** on a disk. It tells the size, the serial number, the model and the write protection of each disk, what its first blocks look like, the keys and the holder of a reservation. `login()`, `refused()` (the target is there and says no: never true for a silence), `absent()` (the machine answers, nothing listens there), `proved()` (the second secret of mutual CHAP). Do not do this with open-iscsi: a second session under the name of a student's machine ends the first one;
+- the name of a stranger has `{random}` in it: a target that was open remembers the initiators that came in, and lets them in again once it is closed;
+- `Config(text)` reads `saveconfig.json` and the configuration that runs (`TARGET_CMDS`) alike; `lasting(running, saved, name)`: the next boot brings the same target back;
+- `Initiator(found)` reads the outputs of `INITIATOR_CMDS` (and of `MULTIPATH_CMDS`): `sessions_of(target)`, `node(target, address)` (a record of `iscsiadm` and its settings), `automatic()` (what it logs in to at boot), `map(wwid)` (the disk of multipath, its paths and its policy), `mounted(directory)`, `stands_on(directory, uuid)` (which disk is under a mount, through a partition, LUKS or multipath), `in_fstab(directory)` (with `_netdev` and a name that does not change);
+- `session_script()`: the lines of a script that make a record without a discovery, log in and wait for the disks; `wait_script()`: this wait alone; `wwid(uuid)`, `disk_path(uuid)` and `by_path(target, address, lun)`: the names of a disk on its clients.
+
+Facts worth knowing (Debian 13, targetcli 2.1.53, open-iscsi 2.1.11, multipath-tools 0.11.1, measured): the commands of `targetcli` typed on one line are not saved, `exit` and `saveconfig` do; a target whose volumes belong to LVM comes back empty after a boot when LVM is late (`VOLUMES_FIRST`: a drop-in of the unit); LIO keeps a reservation over a boot with `--param-aptpl`, in `/etc/rtslib-fb-target/pr`, a directory that the packages do not make: without it each registration answers *Device not ready*, and is done all the same; a record for an address where nothing listens makes a boot last some 40 s more; the disks come up to a second after the end of `iscsiadm --login`, and `udevadm settle` is not enough to wait for them (`udevadm wait` with their names is); a second discovery starts the records of this server again from their default values, unless it has `-o new`; multipath takes no disk by itself without `find_multipaths yes` (`strict` by default); it sets `recovery_tmo` of the sessions itself (5 s, or `fast_io_fail_tmo`), whatever the record of `iscsiadm` says; `no_path_retry` in `defaults` loses against what multipath knows of LIO, and wins in `multipaths`.
+
+### Wi-Fi helpers (from `/opt/sre/lib/wifi.py`, `/opt/sre/lib/wifi_air.py` and `/opt/sre/lib/wifi_probe.py`)
+
+Helpers of the Wi-Fi lab (`lab/sre/_DRAFT_misc/wifi.py`: a first access point and its client; an old WPA configuration brought up to date; WPA3 and a transition network; one account per user with RADIUS; a client that checks its server; several networks and VLANs on one access point; bonus a second access point with fast transition). The radios are simulated by the kernel (`mac80211_hwsim`); `hostapd`, `wpa_supplicant`, `iw` and `tcpdump` use them like a card. The machines run the image `wifi13` (amd64 only), whose guest has a kernel of its own (`uml.py`, above): the lab runs with every engine, and the radios of two projects never meet.
+
+**The air** is a network of the lab, drawn as a hub. In each guest a service, `sre-air`, carries the frames between its radios and that network; the radios on one air hear each other when they are on the same channel.
+
+```python
+import uml, wifi
+
+class NetScheme(NetScheme0):
+    _machine_specs = {"ap1": {**wifi.WIFI_MACHINE}, "laptop1": {**wifi.WIFI_MACHINE}}
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        uml.start_guest(self, "ap1", disks={}, memory=128, nets=["eth0"])
+        uml.guest_script(self, "ap1", wifi.air_script([wifi.radio("wlan0", "02:00:00:00:10:10", "eth0")])
+                         + wifi.network_file("wlan0", ["192.0.2.1/24"]) + wifi.NETWORK_RELOAD)
+```
+
+| Function | Use |
+|----------|-----|
+| `WIFI_MACHINE` | the keys of the specification of such a machine: `image`, `shell`, `weight` |
+| `radio(name, mac, air, power=None, hears=None)` | a radio: its interface, its address (`02:…`, in lower case), the interface of the machine on the air, the strength in dBm at which the others hear it; `hears={mac: dBm}`: the strength at which **it** hears some of them |
+| `air_script(radios)` | the lines of a script that give the guest its radios, also after a reboot |
+| `network_file(name, addresses, routes, bridge, vlans)`, `device_file(name, kind, vlan_id)` | the files of systemd-networkd for an interface, a bridge or a VLAN; `NETWORK_RELOAD` applies them |
+| `render_hostapd(interface, channel, networks, country, radio_settings)` | the file of an access point; each network is a list of `(key, value)`, the first one its `ssid` |
+| `render_supplicant(networks, country, settings)`, `render_network(network)` | the file of a client, or one `network={…}` block; the strings get their quotation marks |
+| `parse_hostapd(text)`, `network_named(networks, ssid)`, `key_management(network)`, `parse_supplicant(text)` | the files the students wrote, as the programs read them |
+| `associated(status, ssid, key_mgmt)` | `wpa_cli status`, read by `parse_key_values()` of `dot1x.py` |
+| `channel_frequency(channel)` | the frequency of a channel of the 2.4 GHz band, in MHz |
+| `trunk_cmd(interface)` | the command of the **machine**, before its guest starts, that lets 802.1Q tags reach the guest |
+
+In the guest, `sre-air power wlan0 -80` (or `auto`) changes the strength of a radio, and `sre-air hear wlan0 02:00:00:00:10:10 -72` how well it hears one transmitter: this is how a laptop "walks" from one access point to another.
+
+**What an access point really accepts** is tried by clients the students do not see. `probe_script()` installs the program (`wifi-probe`, the standard library only) in a hidden guest with one radio per client; `clients_cmd()` runs them all at once, once per evaluation:
+
+```python
+jobs = [wifi.client("modern", "wlan11", [("ssid", "campus"), ("key_mgmt", "SAE"), ("sae_password", secret), ("ieee80211w", 2)],
+                    ["192.0.2.50/24"], ping={"ap": "192.0.2.1"}),
+        wifi.client("old", "wlan12", [("ssid", "campus"), ("key_mgmt", "WPA-PSK"), ("psk", secret)])]
+out, _ = self.test("probe", uml.guest_cmd(wifi.clients_cmd(jobs)), timeout=wifi.PROBE_TIMEOUT, allow_error=True)
+seen = wifi.Clients(out)
+seen.got_in("modern", "SAE") and seen.reaches("modern", "ap") and seen.refused("old")
+```
+
+- `Clients`: `got_in(name, key_mgmt)`, `refused(name)` (the network was heard and did not let it in: an access point that is off refuses nobody), `status(name)`, `reaches(name, target)` / `silent(name, target)`, `announced(name, ssid)` (the flags of the scan: `WPA2-PSK-CCMP`, `WPS`…), `moved(name, fast)` for a client sent to another access point with `roam=`. Everything is false or empty on an empty output;
+- `profile_cmd(path, ssid, identity, password, servers)` hands one block of the student's own `wpa_supplicant` file to several authentication servers, on the loopback interface of the client: `Profile(out).accepts("real")`, `.refuses("stranger")`. No access point is needed, and the connection of the student is left alone;
+- a user's VLAN, written in `users`, reaches the access point only with `render_eap_module(…, tunneled_reply=True)` of `radius.py`.
+
+Facts worth knowing (hostapd and wpa_supplicant 2.10, measured): a client that knows WPA2 only is refused by a network of WPA3 only, and a transition network serves both; a client without `ca_cert` gives its password exchange to any server; a client whose signal stays correct does not look for another access point, `bgscan` decides when it does, and the change takes up to a minute; two bridges of the same name have the same address in two guests that have the same `machine-id`, and frames are then lost between them: the image leaves that file empty, and each guest makes its own.
+
 ### File services helpers (from `/opt/sre/lib/samba.py`, `/opt/sre/lib/ftp.py` and `/opt/sre/lib/pxe.py`)
 
-Helpers of the file services lab (`lab/sre/_DRAFT_misc/file-services.py`: a Samba server for a team with its accounts, a group share and a public share; `smbclient` and a permanent `mount.cifs` with a credentials file; vsftpd with explicit FTPS behind a stateful nftables firewall, the passive range and the FTP conntrack helper; a network boot server, tftpd-hpa + ISC DHCP + nginx, that answers BIOS, UEFI and iPXE clients differently; three services with one fault each to repair; bonus SMB 3 only, signed and encrypted; image `sysreseval/identity13` since 1.46: Samba 4.22, cifs-utils, vsftpd 3.0.5, lftp, tftpd-hpa, tftp-hpa, the iPXE boot programs). Every access is tried from a hidden client, and a refusal counts only once the matching access works: an untouched project scores 0. `container_engines = ("kathara", "kathara-kvm")`: `mount.cifs` needs a machine that is really root. Every grading command is one line (a command is cut at its newlines on its way to a machine).
+Helpers of the file services lab (`lab/sre/_DRAFT_misc/file-services.py`: a Samba server for a team with its accounts, a group share and a public share; `smbclient` and a permanent `mount.cifs` with a credentials file; vsftpd with explicit FTPS behind a stateful nftables firewall, the passive range and the FTP conntrack helper; a network boot server, tftpd-hpa + ISC DHCP + nginx, that answers BIOS, UEFI and iPXE clients differently; three services with one fault each to repair; bonus SMB 3 only, signed and encrypted; image `sysreseval/identity13` since 1.46: Samba 4.22, cifs-utils, vsftpd 3.0.5, lftp, tftpd-hpa, tftp-hpa, the iPXE boot programs; `ws1`, the client of the students, is a [machine with a kernel of its own](#machines-with-a-kernel-of-their-own-from-optsrelibumlpy-and-optsrelibuml_guestpy), image `sysreseval/storage13` since 1.60). Every access is tried from a hidden client, and a refusal counts only once the matching access works: an untouched project scores 0. `mount.cifs` needs the root of a kernel, which `ws1` has: the lab runs with every engine, and `restart_ws1` gives the students a new `ws1`. Every grading command is one line (a command is cut at its newlines on its way to a machine).
 
 **SMB (`samba.py`, and the probe `smb_probe.py` copied to a machine by `install_smb_probe()`):**
 
@@ -1904,7 +2043,7 @@ Helpers of the file services lab (`lab/sre/_DRAFT_misc/file-services.py`: a Samb
 - a firewall seen from outside: `tcp_from_port_cmd(dst_ip, port, source_port=20)` + `parse_tcp_verdict()` (`open`, `refused` or `dropped` for a connection made **from** a chosen source port: what tells a conntrack helper from a rule that accepts source port 20), `tcp_from_port()`;
 - `parse_vsftpd_conf()`, `vsftpd_enabled()`, `render_vsftpd_conf(options, base=VSFTPD_BASE)`.
 
-**Network boot (`pxe.py`, and the client `pxe_probe.py` copied by `install_pxe_probe(net_scheme, machine, command_iface=)`, which also installs the students' command `pxe-boot-test` when an interface is given):**
+**Network boot (`pxe.py`, and the client `pxe_probe.py` copied by `install_pxe_probe(net_scheme, machine, command_iface=)`, which also installs the students' command `pxe-boot-test` when an interface is given; `pxe_probe_files(command_iface=)` gives the same files, `(path, content, mode)`, to a lab that writes them in a guest with `uml.write_file()`):**
 
 - `pxe_boot_command(iface, clients=PXE_CLIENTS)` + `parse_pxe_boot()` → `{kind: PxeClient}` for `bios`, `uefi` (architecture 7), `uefi-bc` (9) and `ipxe` (user class `iPXE`): the DHCP offer (`offered`, `server`, `siaddr`, `filename`), the boot program fetched by TFTP and recognised by its SHA-256 among those of `/usr/lib/ipxe` (`program`, `program_family`), and for iPXE the script fetched by HTTP or TFTP, read (`script`, `script_shebang`, `kernel`, `kernel_args` / `argument_words`, `initrds`, `boot`, `problems`) with each file it names downloaded (`PxeDownload`: `ok`, size, SHA-256, error, HTTP status) and `loop` when iPXE is given a boot program again; `pxe_boot()` registers and parses. The client is standard library only: DHCP frames from `dhcp_probe.py` (its `build_request()` takes extra `options=` and `parameters=`, its replies carry `sname`, `file`, `tftp_server_name`, `bootfile_name`), TFTP with the `blksize` and `tsize` options, relative names of a script resolved against its URL;
 - stand-in boot files derived from a seed, never stored: `boot_file_bytes(seed, name, size)`, `boot_file_sha256()`, `boot_file_command(seed, name, size, path)` (writes the same bytes in a machine);
@@ -1922,7 +2061,7 @@ from samba_ad import (install_ad_probe, write_spec, connection, by_name, populat
                       parse_testjoin, parse_domain_id, short_name)
 ```
 
-Helpers of the Active Directory lab (`lab/sre/_DRAFT_misc/samba-ad.py`: a domain controller provisioned with `samba-tool`, its accounts and password policies, a Linux workstation joined with `realm` and served by sssd, a file server joined with `net ads` and served by winbind, a second controller with its replication, its sysvol and the roles, three tickets with one fault each; bonus a web page opened by a Kerberos ticket; image `sysreseval/ad13` since 1.50: Samba 4.22, winbind, sssd 2.10, realmd, adcli, mod_auth_gssapi, faketime). Every point is read in the directory or measured from a hidden client, and a refusal counts only once the access it protects works: an untouched project scores 0. `container_engines = ("kathara", "kathara-kvm")`: a domain controller writes the `security.*` attributes of its sysvol, which a rootless machine may not do.
+Helpers of the Active Directory lab (`lab/sre/_DRAFT_misc/samba-ad.py`: a domain controller provisioned with `samba-tool`, its accounts and password policies, a Linux workstation joined with `realm` and served by sssd, a file server joined with `net ads` and served by winbind, a second controller with its replication, its sysvol and the roles, three tickets with one fault each; bonus a web page opened by a Kerberos ticket; image `sysreseval/ad13` since 1.50: Samba 4.22, winbind, sssd 2.10, realmd, adcli, mod_auth_gssapi, faketime). Every point is read in the directory or measured from a hidden client, and a refusal counts only once the access it protects works: an untouched project scores 0. The controllers and the members of the domains have a kernel of their own ([Machines with a kernel of their own](#machines-with-a-kernel-of-their-own-from-optsrelibumlpy-and-optsrelibuml_guestpy), the guest of the image `ad13` since 1.67): a controller writes the `security.*` attributes of its sysvol and the accounts of a domain have numbers far above 65536, which a rootless machine cannot do. Every engine runs the lab, and the helpers below work in those guests through `uml.Inside`.
 
 **The directory (`ad_probe.py`, copied to a hidden machine by `install_ad_probe(net_scheme, machine)`; it uses the Samba Python library, so that machine needs the image `ad13` too):**
 
@@ -2030,7 +2169,7 @@ from isp_access import (render_pppoe_server_options, pppoe_server_cmd, render_se
                         render_dhcpd_option82, dhcrelay_option82_cmd)
 ```
 
-Helpers of the ISP access lab (`lab/sre/_DRAFT_misc/isp-access.py`: a PPPoE server and a subscriber's box, subscribers authenticated and accounted by RADIUS, a prefix delegated by Kea to a router that numbers its LAN from it, carrier-grade NAT with one block of ports per subscriber, a rate per subscriber read from a RADIUS attribute, four faults to find, and as a bonus one DHCP pool per line chosen by option 82). The image `identity13` ships ppp 2.5.2 with the files of its RADIUS client, rp-pppoe 4.0, Kea's DHCPv6 server and `wide-dhcpv6-client`. A machine that runs `pppd` must be `privileged`, and the lab declares `container_engines = ("kathara", "kathara-kvm")`: a rootless Podman machine has no `/dev/ppp`.
+Helpers of the ISP access lab (`lab/sre/_DRAFT_misc/isp-access.py`: a PPPoE server and a subscriber's box, subscribers authenticated and accounted by RADIUS, a prefix delegated by Kea to a router that numbers its LAN from it, carrier-grade NAT with one block of ports per subscriber, a rate per subscriber read from a RADIUS attribute, four faults to find, and as a bonus one DHCP pool per line chosen by option 82). The image `identity13` ships ppp 2.5.2 with the files of its RADIUS client, rp-pppoe 4.0, Kea's DHCPv6 server and `wide-dhcpv6-client`. A machine that runs `pppd` must be `privileged`, and the lab declares `container_engines = ("kathara", "kathara-kvm")`: a rootless Podman machine has no `/dev/ppp`. `lab/sre/_DRAFT_misc/isp-access-uml.py` is the same lab for every engine: the machines that run `pppd` have a kernel of their own ([Machines with a kernel of their own](#machines-with-a-kernel-of-their-own-from-optsrelibumlpy-and-optsrelibuml_guestpy)), and the same helpers work in them through `uml.Inside`.
 
 **A subscriber the grader dials (`pppoe_probe.py`, copied to a hidden privileged machine by `install_pppoe_probe(net_scheme, machine, dial_tool=False)`):**
 
@@ -2859,6 +2998,56 @@ the lab checks one file with `visudo -cf`, which works with both);
 nginx 1.30 (nginx.org) keeps its upstream connections open without a `keepalive` directive and each worker has its own
 round robin, restarting at the first server after a reload. Example: `lab/sre/_DRAFT_misc/ansible.py`.
 
+### Network automation helpers (from `/opt/sre/lib/netauto.py`, `/opt/sre/lib/netauto_probe.py` and `/opt/sre/lib/netauto_fleet.py`)
+
+Helpers of the network automation lab (`lab/sre/_DRAFT_misc/network-automation.py`): programs written by the students read
+and configure FRR routers. Every machine runs `sysreseval/netdev13` (1.66 and later: Netmiko, Jinja2 and PyYAML). A program
+is graded by **running it on real routers that the student never sees**, from another inventory: other names, addresses, AS
+numbers, and faults put there just before. How it is written does not matter.
+
+```python
+import netauto
+
+site = netauto.make_inventory(("spine1", "leaf1", "leaf2"), (("spine1", "leaf1"), ("spine1", "leaf2")), block, 65000)
+netauto.to_yaml(site, "The fabric")                          # the file given to the students
+netauto.render_router(site["routers"][0], site)              # the FRR configuration of a router
+
+plan = netauto.make_plan(block, asn, password, names, secrets, limits)       # in Data.generate(), a field of the Data
+
+# in grade()
+archive = netauto.programs_archive(self.test("ctl", netauto.PROGRAMS_CMD)[0])
+if archive:                                                  # known from the second step on
+    self.test("ctl_h", netauto.install_programs_cmd(archive), step=2)
+    out = self.test("ctl_h", netauto.PROBE_CMD, step=2, timeout=240)[0]
+report = netauto.Report(netauto.parse_probe(out), data.plan)
+report.change_lost()                                         # one method per thing graded
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `make_inventory(names, links, block, asn, first=1, link=0, keepalive=3, connect=2, settle=12)` | a site of eBGP routers, one AS each, as the dictionary that its YAML file gives. Two sites of one block with other `first` and `link` numbers share no address. `router_of(site, name)`, `neighbor_of(router, name)` |
+| `render_router(router, site, given=True, tidy=True, extra=())` | the configuration of a router; `tidy=False` writes the same one as a person would (comments, another order), so a program that compares texts is wrong |
+| `check_configuration(text, router, site)` | `{"base": …, "options": …}`: the **meaning** of a configuration against the inventory (names, addresses, neighbours, timers, networks; then the passwords and prefix limits) |
+| `accounts_cmd(password, public_key)`, `RESET_SCRIPT` | the two accounts of a router: `monitor` (password, the `show` commands of vtysh only) and `deploy` (key, `sudo`); the script that puts a hidden router back as it was |
+| `make_plan(…)` | the hidden routers, the inventories, the files and the faults of every run, as plain JSON data: an archive is evaluated again with its own plan |
+| `PROGRAMS_CMD`, `programs_archive(out)`, `install_programs_cmd(archive)` | the `*.py` files and the `templates/` of the student, taken from `ctl` to the hidden control machine |
+| `PROBE_CMD`, `parse_probe(out)`, `Report(document, plan)` | the tool run once, its JSON document of facts (what each program printed, how it ended, the routers before and after), and the verdicts: a missing fact is `False` |
+| `RELOAD_TEST_CMD`, `reload_is_empty(out, code)` | whether the running configuration and the file agree |
+| `session_and_route_cmd(peer, prefix)`, `announced_since(out, peer)`, `note_kept_cmd(…)` | whether a change **kept the BGP sessions**: how long the session had been up when the new prefix arrived; the note that a save leaves, since a restore starts every session again |
+
+`netauto_fleet.py` is the module `fleet.py` given to the students: open a session, run a command, copy a file, and nothing of
+what a part asks for. `netauto_probe.py` runs the programs of the three groups of hidden routers at the same time, each with a
+time limit; a skeleton that was not filled in runs once only.
+
+Facts worth knowing (FRR 10.3, Netmiko 4.5 on Debian 13, measured): `frr-reload.py --test` prints nothing on its standard
+output when there is nothing to change; a typing error makes it refuse the whole file, but a line that `bgpd` refuses is left
+out while **the rest is applied** (status 1); `--reload FILE` also writes `/etc/frr/frr.conf`; a running configuration given
+back as a file must first lose the header lines of `vtysh`; a new `network` keeps the sessions, a new router-id resets them
+all (back after about 2 s); a blackhole route to a neighbour loses the session only once the hold time has passed; FRR
+always shows the name of its machine, whatever `hostname` the file holds. Netmiko reads a router in 0.4 s with the device
+type `cisco_ios` and an account whose shell is `vtysh`; a router that does not answer costs it 3 s
+(`NetmikoTimeoutException`). An FRR router with `zebra` and `bgpd` takes about 30 MiB. An evaluation of the lab lasts 45 s.
+
 ### Vagrant helpers (from `/opt/sre/lib/vagrant_helpers.py`)
 
 ```python
@@ -2978,22 +3167,42 @@ container (`image_weights`), 400 to 500 MiB with the containers of a lab. Exampl
 
 ### Podman helpers (from `/opt/sre/lib/podman_helpers.py`)
 
-Since version 1.44 a machine of the image `sysreseval/devops13` is also a Podman host (Debian 13's podman 5.4,
-skopeo, podman-compose, netavark and aardvark-dns, passt, uidmap), rootful and rootless: give it `"privileged":
-True` and `"entrypoint": "/sbin/init"`. A rootless user of such a machine needs the standard subordinate ranges
-(65536 ids above 100000), which a machine of the Podman engine (65536 ids in all) cannot give: a lab with rootless
-users declares `container_engines = ("kathara", "kathara-kvm")`.
+A machine of the image `sysreseval/podman13` is a Podman host, rootful and rootless (Debian 13's podman 5.4, skopeo,
+podman-compose, netavark and aardvark-dns, passt, uidmap, and Docker's client with Compose, without a daemon). It is a
+[machine with a kernel of its own](#machines-with-a-kernel-of-their-own-from-optsrelibumlpy-and-optsrelibuml_guestpy):
+Podman runs in the guest, where a rootless user has the 65536 subordinate ids above 100000 that a machine of the Podman
+engine (65536 ids in all) cannot give. No privileged machine, every engine, and the students may reboot their host.
 
 ```python
-from podman_helpers import (prepare_host, load_images, as_user, add_user_cmd, linger_cmd, quadlet_reload_cmd,
-                            wait_http_cmd, snapshot_cmd, parse_snapshot, units_cmd, parse_units, unit_generated,
-                            files_cmd, parse_files, subid_entries, registry_cmd, parse_registry, scratch_pull_cmd,
-                            parse_scratch_pull, same_image)
+import uml
+from podman_helpers import (PODMAN_HOST, start_podman_host, host_test, load_images, as_user, add_user_cmd, linger_cmd,
+                            quadlet_reload_cmd, wait_http_cmd, snapshot_cmd, parse_snapshot, units_cmd, parse_units,
+                            unit_generated, files_cmd, parse_files, subid_entries, registry_cmd, parse_registry,
+                            scratch_pull_cmd, parse_scratch_pull, same_image)
+
+HOST_MEMORY = 320                                                                      # MiB
+
+class NetScheme(NetScheme0):
+    _machine_specs = {"host1": {**PODMAN_HOST, "color": "lightblue", "weight": HOST_MEMORY // 4}, "client": {}}
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        start_podman_host(self, "host1", self.data.ips.host1, gateway, memory=HOST_MEMORY)
+        inside = uml.Inside(self, ["host1"])            # what the helpers do on host1 is done in its guest
+        load_images(inside, "host1")
+        inside.file("host1", "/srv/www/index.html", "hello\n")
+
+class Grade(Grade0):
+    def grade(self):
+        host1 = parse_snapshot(host_test(self, "host1", snapshot_cmd()))
 ```
 
 | Function | Returns / does |
 |----------|----------------|
-| `prepare_host(ns, m, step)` | waits for systemd, makes `/` a shared mount (a Kathara machine's is private: every rootless command would warn) and sets `net.ipv4.ip_unprivileged_port_start` back to the kernel's 1024 (Docker gives its containers 0) |
+| `PODMAN_HOST` | the keys of the specification of such a machine; the lab adds its weight |
+| `start_podman_host(ns, m, address, gateway=None, hosts="", memory=384, step=1, fresh=False)` | starts the guest of a machine as a Podman host: its address on `eth0`, the default route, `/etc/hosts`, a name server that refuses at once, `/home` and `/var/lib/containers` on disks of their own. `fresh=True` throws away what was there: a state that gives the students their host back |
+| `host_test(grade, m, cmd, timeout=60, step=1)` | what a command prints in the guest, during an evaluation; it runs in `/` |
+| `prepare_host(ns, m, step)` | for a machine of `devops13` instead (below): waits for systemd, makes `/` a shared mount (a Kathara machine's is private: every rootless command would warn) and sets `net.ipv4.ip_unprivileged_port_start` back to the kernel's 1024 (Docker gives its containers 0) |
 | `load_images(ns, m, user=None, repositories=(), step)` | `sre-podman-load`: the Docker Hub tarballs of the image loaded into root's store or *user*'s, with the aliases of `sre-docker-load` (`docker.io/library/nginx:alpine`, `alpine:latest`...) |
 | `as_user(user, cmd)` | the command in a login session of *user* (`runuser -l`: pam_systemd gives it its runtime directory and user manager, as `su -l` does) |
 | `add_user_cmd(user, start, count=65536, password=None)`, `subid_range(start)`, `linger_cmd(user)` | a user with exactly one subordinate range (`useradd -K SUB_UID_COUNT=0` + `usermod --add-subuids/--add-subgids`), its linger and a wait for its manager |
@@ -3004,8 +3213,15 @@ from podman_helpers import (prepare_host, load_images, as_user, add_user_cmd, li
 | `registry_cmd(port, repositories, refs)` / `parse_registry(text)` | run on the registry's machine with skopeo: the tags of repositories, and per reference the manifest digest, the configuration digest (the image id) and the **raw** configuration (`skopeo inspect --config` alone converts to OCI and drops a `HEALTHCHECK`) → `RegistryView`: `image(ref)`, `config`, `labels`, `signed(ref)` (a sigstore attachment `sha256-<hex>.sig`) |
 | `scratch_pull_cmd(ref, open_policy=False, insecure=False)` / `parse_scratch_pull(text)`, `same_image(id, digest)` | a pull into an empty temporary store (vfs, removed afterwards) that proves what the machine's `registries.conf` (aliases, mirrors, insecure registries) and `policy.json` make of a reference without touching its stores; `open_policy` ignores the policy, `insecure` adds `--tls-verify=false` → `PullResult` (`ok`, `refused_unsigned`, `image_id`, `message`) |
 
-The image: the Podman layer is a RUN of its own of `images/devops13/Dockerfile`, after those of the earlier labs
-(`VERSION_devops13 := 1.44`; since 1.45 the layer of OpenTofu and OpenBao follows it); no Podman
+The image: `images/podman13/Dockerfile`, amd64 only, built by `make -C images podman13` with the kernel of `storage13` and
+the Docker Hub tarballs of `devops13` (`make docker-hub-images`); no Podman unit is enabled. The guest fills the memory it
+is given, whatever runs in it, and never gives it back: the weight of the machine is that memory divided by 4. 320 MiB are
+enough for a host with ten small containers, 192 for the registry of a lab. Measured (Podman and Kathara engines, 2026-12-29): a start of
+25 to 35 s for one to three guests, an evaluation of 4 to 12 s, a reboot of 10 s.
+
+Without a guest, a machine of the image `sysreseval/devops13` (1.44 and later) is a Podman host too, with `"privileged":
+True`, `"entrypoint": "/sbin/init"` and `prepare_host()`: a lab with rootless users then declares
+`container_engines = ("kathara", "kathara-kvm")`. Its Podman layer is a RUN of its own of `images/devops13/Dockerfile`; no Podman
 unit is enabled, netavark's DHCP proxy and firewalld reload links and `machines.target` are removed,
 `/etc/containers/containers.conf.d/sre-lab.conf` sets `apparmor_profile = "unconfined"` (the inner Podman never
 loads its profile into the host's kernel), `/var/lib/containers` is a `VOLUME` (rootful overlay on the host's
@@ -3430,6 +3646,30 @@ inetutils-telnetd leaves its `inetd.conf` line disabled (`#<off>#`, through `tcp
 names the service `telnet` without a product (the probes take about 45 s). Example:
 `lab/sre/_DRAFT_misc/scan-hardening.py`.
 
+### Host security helpers (from `/opt/sre/lib/audit_rules.py`, `host_security.py` and `host_security_app.py`)
+
+Helpers of the host security lab (`lab/sre/_DRAFT_misc/host-security.py`: the audit rules of a host and the log they give; an AppArmor profile for a web service with flaws; a reference of AIDE kept on another machine; the findings of Lynis; the evidence of an intrusion; a profile that refuses too much). The audit of the system calls and AppArmor belong to the kernel: the machines are guests of `uml.py`, started with `kernel=hs.APPARMOR` (`security=apparmor`, without which that kernel uses SELinux) and `user="admin"`, so that a terminal is the session of a person: its *login uid* is 1000, where the commands of the lab and of the grader have 0.
+
+```python
+import audit_rules, host_security as hs, uml
+from audit_rules import Event, parse_rules
+from sysadmin import marked_cmd, parse_marked
+
+uml.start_guest(self, "audit", disks={}, nets=["eth0"], user="admin", kernel=hs.APPARMOR)
+
+found = parse_marked(self.test("audit", uml.guest_cmd(marked_cmd(audit_rules.rules_cmds())), timeout=uml.TEST_TIMEOUT, allow_error=True)[0])
+rules = parse_rules(found.get("loaded", ("", None))[0])
+rules.keys(Event("openat", "/etc/app.conf", "w", auid=1003, uid=0))        # the keys under which this event is recorded: ("conf",)
+```
+
+- **Audit rules, graded by what they record**: `parse_rules(text, ids, merged=False)` reads the lines of `auditctl`, of a file of `rules.d` or of `auditctl -l`, and gives a `RuleSet`: `keys(event)` and `records(event)` say what the kernel would do with an `Event` (first rule that matches, `never` included), `enabled` is the value of `-e`. A question lists events that must be recorded and others that must not, and any way of writing the rules is right. `merged=True` is for the files of `rules.d` one after another: `augenrules` puts `-D` first wherever it is. `rules_cmds()` are the commands that read the rules in the kernel, those of the files, `auditd.conf` and its values in effect; `parse_status()`, `parse_auditd_conf()` read them.
+- **An audit log written by the lab**: `AuditLog(uids, rnd)` with `login()`, `failed_login()`, `run()`, `sudo()`, `logout()`, then `text()`: a log that `ausearch -if` and `aureport -if` read, with the identities, the sessions and the numbers of a real one.
+- **A given service and its profile**: `Service(name, port, helper, tools, notes)` and `install_service()` install a small web service whose three flaws read, write and run what they should not. `render_profile(service, faults, …)` is a profile that allows its work and nothing else, or one with the faults of `FAULTS`; `confine()` puts a profile in place for good.
+- **What the profile really does**: `service_cmds()` and `read_service()` use the service and its flaws at each evaluation: `works` (the functions that answer), `open` (the flaws that still give something), `confined`, `lasting` (loaded at each boot, in enforce mode). A profile is never compared with another text.
+- **AIDE and Lynis**: `aide_db_cmd()`, `parse_aide_db()`, `watched()` and `aide_hash()` read a reference; `render_aide_report()` writes the report of a check; `parse_skipped_tests()`, `parse_module_installs()`, `parse_words()` read the settings themselves. Lynis takes two to three minutes: an evaluation never runs it.
+
+Facts worth knowing (Debian 13, measured): `audit-rules.service` loads the rules at boot and must be enabled as well as `auditd`; after `-e 2` only a reboot changes the rules; `auditctl -l` prints `-1` for `unset`. `ausearch -m AVC` does not find the messages of AppArmor, which are in the same log (`grep apparmor=`), and what an explicit `deny` refuses is not logged at all. A shell script with a profile of its own must be allowed to **read** its interpreter (`/usr/bin/dash rix,`), else it ends with *Segmentation fault*. `UMASK 027` in `/etc/login.defs` gives 007 to an account whose group has its name (`pam_umask`, option `nousergroups`). `sudo journalctl` in a terminal waits in `less` (`--no-pager`). Do not harden the sshd of a guest: the lab and the grader come in through it. Example: `lab/sre/_DRAFT_misc/host-security.py`.
+
 ### Denial-of-service helpers (from `/opt/sre/lib/dos.py`)
 
 ```python
@@ -3777,14 +4017,28 @@ Return all parsed fields for a single frame from a pcap file (relative to the pr
 
 ### Files a re-evaluation needs
 
-`sre re-eval` and `sre check-eval` grade an archive without the project, whose shared directory is usually gone. These two functions then read the capture saved in the archive (found by its base name, with the same `max_length`), and look in the shared directory only for a capture the archive does not hold. So a lab graded on a capture must put it in its archives:
+`sre re-eval` and `sre check-eval` grade an archive without the project, whose shared directory is usually gone. These two functions then read the capture saved in the archive (found by its base name, with the same `max_length`), and look in the shared directory only for a capture the archive does not hold. So a lab graded on a capture must put it in its archives. For a capture made by the lab itself, in a state:
 
 1. copy it among the files of the project, in a state: `self.cp_to_host("h2", "/shared/capture1.pcap", "capture1.pcap", step=4)`, at a step where the capture is complete;
 2. name it in `files_to_save_in_archives = ["*.pcap"]`.
 
 Without the copy, a re-evaluation gives 0 to everything graded on the capture. A question whose text shows the path of the shared directory (`self.net_scheme.get_shared_dir()`) also needs a fixed `hash=`: that path is not the same once the project is closed, and the answers stored under a hash computed from the text would not be found (`sbin/pin-question-hashes` writes one).
 
-In the `grade()` of a lab, `self.archived_file(name)` gives the bytes of any file saved in the archive (`None` in an evaluation, or when the archive does not hold it).
+For a file the student makes, there is no state to copy it in: `grade()` hands over the bytes it has just graded.
+
+`self.save_in_archive(name, content)` saves *content* (`bytes`) in the archive of this evaluation, under the base name of `name`. It does nothing when an archive is graded again: an archive keeps the files of its evaluation. `load_pcap()` of `lib/tcp.py` does it for every capture it reads.
+
+`self.archived_file(name)` gives the bytes of any file saved in the archive (`None` in an evaluation, or when the archive does not hold it):
+
+```python
+data = self.archived_file("result.bin")
+if data is None:
+    data = read_result(self.net_scheme.get_shared_dir(), max_size=2 << 20)   # a function of the lab: bytes, or None
+    if data is not None:
+        self.save_in_archive("result.bin", data)
+```
+
+Every evaluation has its archive, so a file of 10 MB is saved again every few minutes: bound its size, and choose `eval_interval_without_exam_mode` accordingly. The files of one archive are limited to 48 MiB together (`params.archive_files_max_size`), so that the web site can read it (64 MiB once decompressed). Over this limit, the biggest files are left out and the system log of the host names them (`journalctl -t sre`).
 
 ### Which code graded an evaluation: `lab_version` and the sources
 
@@ -3805,13 +4059,22 @@ script = (LIB / f"{kind}_probe.py").read_text()                    # not found
 
 `sre check <lab>` prints the list (`ok  sources: 1a2b3c4d5e6f (lab file <id>, 9 file(s) of lib/: …)`): read it once for a new lab. A file listed that the lab does not really use does no harm, since each file has its own id. The files beside the `srelab.py` of a lab that is a directory, and anything in `lib/` that is not a Python file at its top, are not covered.
 
-**`lab_version`.** The ids tell exactly which content graded an evaluation, and `git log --find-object=<id>` finds the commit of a file from its id, but they say nothing to a reader. A lab may add a label of its own:
+**`lab_version`.** The ids tell exactly which content graded an evaluation, and `git log --find-object=<id>` finds the commit of a file from its id, but they say nothing to a reader. A lab adds a version of its own, written by hand after its title:
 
 ```python
-lab_version = 3              # or "2026-12 b"
+lab_version = "1.0"          # "<major>.<minor>", a text: the number 1.0 is refused by sre check
 ```
 
-It is recorded beside the ids and shown before the digest (`3 (1a2b3c4d5e6f)`). Change it when the grading changes in a way an instructor should know of (a question added, a tolerance widened); two evaluations with one `lab_version` and two digests were still graded by different contents, and `sre check-eval` names the files that differ. A `titles.json` may not set it.
+It is recorded beside the ids and shown before the digest (`1.0 (1a2b3c4d5e6f)`). The convention of the labs of this repository: `"1.0"` for a new lab, then one step for each change of the lab file (what makes one commit, not each edit), whose number answers one question: **can the archives of before still be re-evaluated with the new file**, with `sre re-eval`?
+
+| Step | When | Changes of this kind |
+|------|------|----------------------|
+| minor: `"1.0"` → `"1.1"`, `"1.9"` → `"1.10"` | they can, even if some grades move | a text of a question with a fixed `hash=`, the course, a solution, a hint, a translation, a state, the points, a question removed, a `Data` field added with a default that the grading accepts, the logic of `grade()` over the answers and outputs already stored |
+| major: `"1.4"` → `"2.0"` | they cannot: the re-evaluation fails, or no longer finds in the archive what the grading needs | a `Data` field renamed, removed, or added without a default; a question whose hash changes (its stored answers are no longer found); a new graded question; a graded test whose command or timeout is new or changed (no archive holds its output); another value expected for the same work |
+
+So the version of an archive tells whether the present file can re-evaluate it: it can when the major number is the same. In doubt, `sre check-eval -s <new lab> <archives of before>` shows it without writing anything. A change of a library alone does not touch the version of the labs that use it, even when it changes the commands their tests run: the ids of the library files tell it.
+
+The commands only record and show the version, none of them reads a meaning in its numbers: they accept any whole number or text of one line (`3`, `"2026-12 b"`). Two evaluations with one `lab_version` and two digests were still graded by different contents, and `sre check-eval` names the files that differ. A `titles.json` may not set it.
 
 **What the commands tell.** `sre cat --grades` prints the sources of an archive; `sre check-eval` adds a line under its verdict when the sources changed since the stored grade (`sources: 1a2b3c4d5e6f → 9f8e7d6c5b4a (lab file, lib/dhcp.py)`); `sre re-eval` counts on stderr the archives by the sources that had graded them, and writes its own in the new archive; `sre sheet` and the summary of `sre outline` have a `sources` column. See the [CLI Reference](cli.md#post-exam-management).
 
@@ -3886,7 +4149,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 |-----------|------|---------|-------------|
 | `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs`. An entry ending with `@@@day` (`"/net/archives/r306@@@day"`) gets one subdirectory per day, as in `params.py`; `@@@daystart` takes the day the project started, `@@@start` adds one subdirectory per running project (`"/net/archives/r306@@@daystart@@@start"`): see [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch) and the section after it |
 | `files_to_save_in_archives` | `list[str]` | `[]` | Name patterns (`"*"`, `"*.pcap"`) of the files copied into each evaluation archive (under the `files` key), among the files the project keeps on the host (`.private/files/`). A file of a machine or of the shared directory is not there by itself: a state copies it with `cp_to_host()`. See [Files a re-evaluation needs](#files-a-re-evaluation-needs) |
-| `lab_version` | `int` \| `str` | unset | A version of the lab written by hand (`lab_version = 3`, `lab_version = "2026-12 b"`: a whole number, or a text of one line and 64 characters at most), recorded in each project and each evaluation archive beside the ids of the lab file and of the libraries it uses, and shown before their digest in the spreadsheets of `sre sheet` and `sre outline`. A label for people: what tells two versions apart is the content of the files. See [Which code graded an evaluation](#which-code-graded-an-evaluation-lab_version-and-the-sources) |
+| `lab_version` | `int` \| `str` | unset | The version of the lab, written by hand: `"1.0"` for a new lab, the minor number raised by each change, the major one when the archives of before can no longer be re-evaluated with the new file (any whole number, or text of one line and 64 characters at most, is accepted). It is recorded in each project and each evaluation archive beside the ids of the lab file and of the libraries it uses, and shown before their digest in the spreadsheets of `sre sheet` and `sre outline`. A label for people: what tells two versions apart is the content of the files. See [Which code graded an evaluation](#which-code-graded-an-evaluation-lab_version-and-the-sources) |
 | `record_sessions` | `bool` | `False` | If `True`, the terminal sessions opened from the GUI are recorded (asciinema) outside an exam. During an exam this attribute is not read: the setting of the exam decides (`record_sessions` of [`exam.json`](exam-reference.md)) |
 | `save_record_interval_during_exams` | `int` | `params.default_save_record_interval_during_exams` (`60`) | Minimum delay in seconds between two automatic session-record saves for the same project during an exam; the `.tar.gz` files are written in the directories of the evaluation archives (`params.archive_dirs` and the `archive_dirs` of the lab). Set to `0` to disable automatic saving for this lab |
 
@@ -3903,7 +4166,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 | Attribute | Type | Default | Description |
 |-----------|------|---------|-------------|
 | `ipv6` | `bool` | `params.default_ipv6` (`None`: Kathara's own setting, off) | If `True`, IPv6 is enabled in every machine (`disable_ipv6=0`, forwarding and `accept_ra=0` set by Kathara); `Machine(ipv6=...)` overrides it per machine. The effective value is written to the `lab.conf` of `sre export`. See [IPv6 labs](#ipv6-labs) |
-| `container_engines` | tuple of names | every engine | The container engines the lab accepts, among `"kathara"` (Docker on the host), `"podman"` and `"kathara-kvm"` (Docker in a virtual machine of the host): `("kathara", "kathara-kvm")` for a lab that needs a machine whose root is root for a kernel (a kernel NFS server, an eBPF program), `("podman",)`, or any other choice. A project of the lab is started with the first engine of the host that is in the list, and refused on a host that allows none of them (see [Both engines on one host](installation.md#podman-engine-rootless-containers)). `sre check` refuses a value that is not a list of engines. Run `sre make-titles` on the directory afterwards: it stores the engines of the labs that restrict them under `"@engines"` of `titles.json`, which is what the web site places a project by. |
+| `container_engines` | tuple of names | every engine | The container engines the lab accepts, among `"kathara"` (Docker on the host), `"podman"` and `"kathara-kvm"` (Docker in a virtual machine of the host): `("kathara", "kathara-kvm")` for a lab that needs a machine whose root is root for a kernel (`pppd`, a CIFS mount; a [machine with a kernel of its own](#machines-with-a-kernel-of-their-own-from-optsrelibumlpy-and-optsrelibuml_guestpy) may do instead, and every engine runs it), `("podman",)`, or any other choice. A project of the lab is started with the first engine of the host that is in the list, and refused on a host that allows none of them (see [Both engines on one host](installation.md#podman-engine-rootless-containers)). `sre check` refuses a value that is not a list of engines. Run `sre make-titles` on the directory afterwards: it stores the engines of the labs that restrict them under `"@engines"` of `titles.json`, which is what the web site places a project by. |
 | `cables_required` | `bool` | `False` | If `True`, the lab is refused on a host whose engine cannot make the networks of mode `'cable'`, before anything is started. By default they are hubs there: the traffic is the same, but a machine does not see the interface at the other end go down. For a lab whose questions or grading need the link state. `sre check` refuses a value that is not a boolean. See [A cable between two machines](switches.md#a-cable-between-two-machines) |
 | `show_link_states` | `bool` | `True` | If `False`, the students do not get the *Link state* column of the Networks tab, and `sre links` refuses to tell them: for a troubleshooting lab whose answer is an interface that is down. Instructors on the web site and debug projects keep it. Without it, the state of a machine the students may not open is never told to them. `sre check` refuses a value that is not a boolean. See [The state of the links](switches.md#the-state-of-the-links) |
 | `disable_local_run` | `bool` | `False` | If `True`, students start the lab **from the web site only**: at a workstation `sre start` refuses it to a student (the lab is greyed in the *Open project* dialog of the GUI), and `sre restore` too. Instructors of the host, privileged callers, the web site and the labs of an exam are not concerned. See [A lab started from the web site only](#a-lab-started-from-the-web-site-only) |
@@ -3951,6 +4214,7 @@ from state_helpers import set_nat_gateway
 
 tr = make_tr('en')
 title = tr("Example: Router", fr="Exemple : Routeur")
+lab_version = "1.0"
 allow_self_grade = True
 delay_between_self_grade = 60
 eval_interval_without_exam_mode = 120
@@ -4066,7 +4330,7 @@ Every key starting with `@` is an option, never an entry. These are all of them;
 | `"@subtitle…"` | hand | A line of text above a group of entries: [Groups of a manual order](#groups-of-a-manual-order-subtitles) |
 | `"@flavors"`, `"@attributes"` | hand | The flavor the labs start with and the attributes the directory overwrites: [The flavor and the attributes of a lab in its directory](#the-flavor-and-the-attributes-of-a-lab-in-its-directory-flavors-attributes) |
 | `"@weights"` | `sre make-titles` | [The weight of a lab](#the-weight-of-a-lab) |
-| `"@engines"` | `sre make-titles` | The container engines of the labs that do not accept all of them, `{"nfs.py": ["kathara", "kathara-kvm"]}`: `container_engines` in [Module-level Attributes](#module-level-attributes) |
+| `"@engines"` | `sre make-titles` | The container engines of the labs that do not accept all of them, `{"isp-access.py": ["kathara", "kathara-kvm"]}`: `container_engines` in [Module-level Attributes](#module-level-attributes) |
 | `"@languages"`, `"@save_restore"` | `sre make-titles` | [The details of a lab](#the-details-of-a-lab-its-languages-save-and-restore) |
 | `"@disable_local_run"` | `sre make-titles` | [A lab started from the web site only](#a-lab-started-from-the-web-site-only) |
 
