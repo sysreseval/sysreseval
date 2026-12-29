@@ -1,0 +1,168 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"p1_logins\": [\"bandre\", \"clambert\"], \"p1_passwords\": [\"4hy944QPSL\", \"UG4vqtprxr\"], \"p2_secret\": \"Tpn2KzG5Kg\", \"p2_logins\": [\"klefebvre\", \"jfaure\"], \"p2_passwords\": [\"NBj7BVSmZB\", \"nFNk5bY27B\"], \"p2_parts\": [165, 188], \"p2_unknown\": \"nmartinez\", \"p3_duid\": \"00:03:00:01:02:8c:b3:67:5c:dc\", \"p3_probe_duid\": \"00:03:00:01:02:f2:50:a4:3c:7e\", \"p3_sla_id\": 84, \"p3_reserved\": 222, \"p4_block\": 128, \"p4_parts\": [40, 91, 85], \"p4_sessions\": [\"vthomas\", 39, 1788825716, 1788910920, \"drichard\", 48, 1788826362, 1788851501, \"fleroy\", 73, 1788826378, 1788910233, \"kmercier\", 18, 1788826894, 1788847910, \"rvincent\", 59, 1788826934, 1788909082, \"tbonnet\", 84, 1788827138, 1788857310, \"ndavid\", 66, 1788827915, 1788910864, \"emuller\", 94, 1788827969, 1788910096, \"lmorel\", 92, 1788828335, 1788909969, \"kdurand\", 43, 1788828517, 1788909044, \"mgirard\", 18, 1788848478, 1788885383, \"pfrancois\", 48, 1788852348, 1788886870, \"jperrin\", 84, 1788858028, 1788879324, \"nrobert\", 84, 1788879944, 1788911576, \"dguerin\", 18, 1788886130, 1788911218, \"gfournier\", 48, 1788887425, 1788911660], \"p4_ports\": [7155, 11757], \"p4_times\": [1788857834, 1788837311], \"p4_answers\": [\"pfrancois\", \"tbonnet\"], \"p5_secret\": \"HDs5AhMrXA\", \"p5_logins\": [\"knicolas\", \"bmichel\", \"fhenry\"], \"p5_passwords\": [\"tkC56Xy99L\", \"QhYd7bca7Z\", \"XgbL3TTqQE\"], \"p5_downs\": [12000, 8000, 16000], \"p5_ups\": [1000, 2000, 4000], \"p5_parts\": [109, 150, 123], \"p6_secret\": \"B4CePFmzFW\", \"p6_logins\": [\"groussel\", \"rroux\", \"vlaurent\"], \"p6_passwords\": [\"8nCsWurfvT\", \"KrSN5rnTTQ\", \"4f6TrjHzt5\"], \"p6_parts\": [218, 243, 115], \"p6_wrong_passwords\": [\"PXUtGM39Bq\", \"QwqBUYrKjq\"], \"p6_cpe_fault\": \"pap_only\", \"p6_radius_fault\": \"hashed_password\", \"p6_bng_fault\": \"policy_rule\", \"p6_mss_fault\": \"one_port\", \"p7_blocks\": [6, 3], \"ips\": {\"cgn4_public\": \"198.18.114.76/32\", \"www\": \"10.53.165.80/24\", \"bng1_core\": \"10.53.165.1/24\", \"bng2_core\": \"10.53.165.2/24\", \"bng3_core\": \"10.53.165.3/24\", \"cgn4_core\": \"10.53.165.4/24\", \"bng5_core\": \"10.53.165.5/24\", \"bng6_core\": \"10.53.165.6/24\", \"bng7_core\": \"10.53.165.7/24\", \"bng1_ppp\": \"192.168.56.1/24\", \"bng2_ppp\": \"192.168.131.1/24\", \"bng5_ppp\": \"10.183.149.1/24\", \"bng6_ppp\": \"172.31.138.1/24\", \"bng2_mgmt\": \"172.23.187.1/24\", \"radius2\": \"172.23.187.2/24\", \"bng5_mgmt\": \"10.124.136.1/24\", \"radius5\": \"10.124.136.2/24\", \"bng6_mgmt\": \"172.27.190.1/24\", \"radius6\": \"172.27.190.2/24\", \"cpe1_lan\": \"172.30.119.1/24\", \"pc1\": \"172.30.119.10/24\", \"cpe6_lan\": \"172.26.51.1/24\", \"pc6\": \"172.26.51.10/24\", \"cgn4_access\": \"100.89.208.254/24\", \"sub4a\": \"100.89.208.40/24\", \"sub4b\": \"100.89.208.91/24\", \"sub4c\": \"100.89.208.85/24\", \"bng7_up\": \"192.168.66.1/24\", \"an7_up\": \"192.168.66.2/24\", \"an7_gateway\": \"192.168.143.1/32\"}, \"nets\": {\"core\": \"10.53.165.0/24\", \"pool1\": \"192.168.56.0/24\", \"lan1\": \"172.30.119.0/24\", \"pool2\": \"192.168.131.0/24\", \"mgmt2\": \"172.23.187.0/24\", \"pool5\": \"10.183.149.0/24\", \"mgmt5\": \"10.124.136.0/24\", \"pool6\": \"172.31.138.0/24\", \"mgmt6\": \"172.27.190.0/24\", \"lan6\": \"172.26.51.0/24\", \"old6\": \"192.168.129.0/24\", \"up7\": \"192.168.66.0/24\", \"subs7\": \"192.168.143.0/24\", \"access4\": \"100.89.208.0/24\", \"line7a\": \"192.168.143.96/28\", \"line7b\": \"192.168.143.48/28\"}, \"ips6\": {\"www\": \"3848:2ee3:2d00::50/64\", \"bng3_core\": \"3848:2ee3:2d00::3/64\", \"bng3_line\": \"3848:2ee3:2d00:1::1/64\", \"cpe3_line\": \"3848:2ee3:2d00:1::2/64\"}, \"nets6\": {\"core\": \"3848:2ee3:2d00::/64\", \"line3\": \"3848:2ee3:2d00:1::/64\", \"pd_pool\": \"3848:2ee3:2d01::/48\", \"reserved\": \"3848:2ee3:2d01:de00::/56\", \"lan3\": \"3848:2ee3:2d01:de54::/64\"}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-ispuml-kathara/lab/sre/_DRAFT_misc/isp-access-uml.py\"}}",
+ "outputs": {
+  "bng3 1": {
+   "head -n 1 /var/lib/kea/kea-leases6.csv 2>/dev/null; tail -n 300 /var/lib/kea/kea-leases6.csv 2>/dev/null | grep -v '^address,'; true": [
+    "",
+    0
+   ]
+  },
+  "cpe1 1": {
+   "/usr/local/sbin/sre-guest run 'ip -j addr show'": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"127.0.0.1\",\"prefixlen\":8,\"scope\":\"host\",\"label\":\"lo\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"::1\",\"prefixlen\":128,\"scope\":\"host\",\"noprefixroute\":true,\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":2,\"ifname\":\"vec0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"pfifo_fast\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:45:00:02\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"altnames\":[\"enx025352450002\"],\"addr_info\":[{\"family\":\"inet\",\"local\":\"169.254.7.2\",\"prefixlen\":30,\"broadcast\":\"169.254.7.3\",\"scope\":\"link\",\"label\":\"vec0\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"pfifo_fast\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"ea:a8:00:6d:98:93\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"addr_info\":[]},{\"ifindex\":4,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"pfifo_fast\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"6e:32:a3:b5:da:f4\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"172.30.119.1\",\"prefixlen\":24,\"broadcast\":\"172.30.119.255\",\"scope\":\"global\",\"label\":\"eth1\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":5,\"ifname\":\"ppp0\",\"flags\":[\"POINTOPOINT\",\"MULTICAST\",\"NOARP\",\"UP\",\"LOWER_UP\"],\"mtu\":1492,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":3,\"link_type\":\"ppp\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"192.168.56.10\",\"address\":\"192.168.56.1\",\"prefixlen\":32,\"scope\":\"global\",\"label\":\"ppp0\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "/usr/local/sbin/sre-guest run 'ping -n -c 2 -W 2 10.53.165.80'": [
+    "PING 10.53.165.80 (10.53.165.80) 56(84) bytes of data.\n64 bytes from 10.53.165.80: icmp_seq=1 ttl=63 time=0.383 ms\n64 bytes from 10.53.165.80: icmp_seq=2 ttl=63 time=1.68 ms\n\n--- 10.53.165.80 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1000ms\nrtt min/avg/max/mdev = 0.383/1.030/1.677/0.647 ms\n",
+    0
+   ]
+  },
+  "cpe3 1": {
+   "ip -j -6 addr show dev eth1": [
+    "[{\"ifindex\":162,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet6\",\"local\":\"fe80::b0c8:caff:fe52:2d1c\",\"prefixlen\":64,\"scope\":\"link\",\"protocol\":\"kernel_ll\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ]
+  },
+  "cpe6 1": {
+   "/usr/local/sbin/sre-guest run 'ip -j addr show'": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"127.0.0.1\",\"prefixlen\":8,\"scope\":\"host\",\"label\":\"lo\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"::1\",\"prefixlen\":128,\"scope\":\"host\",\"noprefixroute\":true,\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":2,\"ifname\":\"vec0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"pfifo_fast\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:45:00:02\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"altnames\":[\"enx025352450002\"],\"addr_info\":[{\"family\":\"inet\",\"local\":\"169.254.7.2\",\"prefixlen\":30,\"broadcast\":\"169.254.7.3\",\"scope\":\"link\",\"label\":\"vec0\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"pfifo_fast\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"5a:fb:a5:5c:31:68\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"addr_info\":[]},{\"ifindex\":4,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"pfifo_fast\",\"operstate\":\"UNKNOWN\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"72:b7:41:83:be:57\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"addr_info\":[{\"family\":\"inet\",\"local\":\"172.26.51.1\",\"prefixlen\":24,\"broadcast\":\"172.26.51.255\",\"scope\":\"global\",\"label\":\"eth1\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]},{\"ifindex\":7,\"ifname\":\"ppp0\",\"flags\":[\"POINTOPOINT\",\"MULTICAST\",\"NOARP\"],\"mtu\":1500,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"group\":\"default\",\"txqlen\":3,\"link_type\":\"ppp\",\"addr_info\":[]}]\n",
+    0
+   ],
+   "/usr/local/sbin/sre-guest run 'ping -n -c 2 -W 2 10.53.165.80'": [
+    "",
+    2
+   ]
+  },
+  "home7 1": {
+   "ip -j -4 addr show dev eth0": [
+    "[]\n",
+    0
+   ],
+   "ping -n -c 2 -W 2 10.53.165.80": [
+    "",
+    2
+   ]
+  },
+  "pc1 1": {
+   "cat /sys/class/net/eth0/mtu; ip route show": [
+    "1500\ndefault via 172.30.119.1 dev eth0 \n172.30.119.0/24 dev eth0 proto kernel scope link src 172.30.119.10 \n",
+    0
+   ],
+   "curl -s -m 4 http://10.53.165.80:80/": [
+    "SERVER=www\nSERVER_IP=10.53.165.80\nSERVER_PORT=80\nCLIENT_IP=192.168.56.10\nCLIENT_PORT=34140\nTTL=62\n",
+    0
+   ],
+   "curl -s -m 8 -o /dev/null -w '%{size_download} %{http_code}' http://10.53.165.80:8000/big.bin": [
+    "400000 200",
+    0
+   ]
+  },
+  "pc3 1": {
+   "ip -j -6 addr show dev eth0": [
+    "[{\"ifindex\":150,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet6\",\"local\":\"fe80::788d:4aff:fe17:ce72\",\"prefixlen\":64,\"scope\":\"link\",\"protocol\":\"kernel_ll\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "ping -n -c 2 -W 2 3848:2ee3:2d00::50": [
+    "",
+    2
+   ]
+  },
+  "pc6 1": {
+   "cat /sys/class/net/eth0/mtu; ip route show": [
+    "1500\ndefault via 172.26.51.1 dev eth0 \n172.26.51.0/24 dev eth0 proto kernel scope link src 172.26.51.10 \n",
+    0
+   ],
+   "curl -s -m 8 -o /dev/null -w '%{size_download} %{http_code}' http://10.53.165.80:8000/big.bin": [
+    "0 000",
+    7
+   ],
+   "curl -s -m 8 -o /dev/null -w '%{size_download} %{http_code}' http://10.53.165.80:8001/big.bin": [
+    "0 000",
+    7
+   ]
+  },
+  "radius2 2": {
+   "cat /var/log/freeradius/radacct/*/detail-* 2>/dev/null | tail -n 600; echo \"===RC 0\"": [
+    "===RC 0\n",
+    0
+   ]
+  },
+  "sub1 1": {
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/pppoe_probe.py eyJkaWFscyI6IFt7ImF1dGgiOiAiY2hhcCIsICJjaGVja3MiOiBbXSwgImlkIjogImdvb2QiLCAicGFzc3dvcmQiOiAiVUc0dnF0cHJ4ciIsICJ1c2VyIjogImNsYW1iZXJ0In0sIHsiYXV0aCI6ICJjaGFwIiwgImNoZWNrcyI6IFtdLCAiaWQiOiAiYmFkcHciLCAicGFzc3dvcmQiOiAieFVHNHZxdHByeHIiLCAidXNlciI6ICJjbGFtYmVydCJ9LCB7ImF1dGgiOiAicGFwIiwgImNoZWNrcyI6IFtdLCAiaWQiOiAicGFwIiwgInBhc3N3b3JkIjogIlVHNHZxdHByeHIiLCAidXNlciI6ICJjbGFtYmVydCJ9XSwgImludGVyZmFjZSI6ICJldGgwIiwgInNldHRsZSI6IDEuNSwgInRpbWVvdXQiOiAxMn0='": [
+    "{\"dials\": {\"badpw\": {\"auth_failed\": true, \"checks\": {}, \"connected\": true, \"interface\": \"ppp41\", \"local\": null, \"log\": [\"Plugin pppoe.so loaded.\", \"PPP session is 3\", \"Connected to 02:92:1C:81:9F:42 via interface eth0\", \"Using interface ppp41\", \"Connect: ppp41 <--> eth0\", \"CHAP authentication failed: Access denied\", \"CHAP authentication failed\", \"Connection terminated.\", \"Sent PADT\"], \"mtu\": null, \"peer\": null, \"rc\": 19, \"up\": false}, \"good\": {\"auth_failed\": false, \"checks\": {}, \"connected\": true, \"interface\": \"ppp40\", \"local\": \"192.168.56.13\", \"log\": [\"Plugin pppoe.so loaded.\", \"PPP session is 4\", \"Connected to 02:92:1C:81:9F:42 via interface eth0\", \"Using interface ppp40\", \"Connect: ppp40 <--> eth0\", \"CHAP authentication succeeded: Access granted\", \"CHAP authentication succeeded\", \"peer from calling number 02:92:1C:81:9F:42 authorized\", \"local  IP address 192.168.56.13\", \"remote IP address 192.168.56.1\"], \"mtu\": 1492, \"peer\": \"192.168.56.1\", \"rc\": 0, \"up\": true}, \"pap\": {\"auth_failed\": false, \"checks\": {}, \"connected\": true, \"interface\": \"ppp42\", \"local\": null, \"log\": [\"Plugin pppoe.so loaded.\", \"PPP session is 2\", \"Connected to 02:92:1C:81:9F:42 via interface eth0\", \"Using interface ppp42\", \"Connect: ppp42 <--> eth0\", \"peer from calling number 02:92:1C:81:9F:42 authorized\", \"LCP terminated by peer (peer refused to authenticate)\", \"Modem hangup\", \"Connection terminated.\", \"Sent PADT\"], \"mtu\": null, \"peer\": null, \"rc\": 16, \"up\": false}}, \"ended\": 1798503659.11, \"errors\": [], \"started\": 1798503655.629}\n",
+    0
+   ]
+  },
+  "sub2 1": {
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/pppoe_probe.py eyJkaWFscyI6IFt7ImF1dGgiOiAiY2hhcCIsICJjaGVja3MiOiBbeyJob3N0IjogIjEwLjUzLjE2NS44MCIsICJpZCI6ICJlY2hvIiwgInBvcnQiOiA4MCwgInR5cGUiOiAiaHR0cF9lY2hvIn1dLCAiaWQiOiAiZmlyc3QiLCAicGFzc3dvcmQiOiAiTkJqN0JWU21aQiIsICJ1c2VyIjogImtsZWZlYnZyZSJ9LCB7ImF1dGgiOiAiY2hhcCIsICJjaGVja3MiOiBbeyJob3N0IjogIjEwLjUzLjE2NS44MCIsICJpZCI6ICJlY2hvIiwgInBvcnQiOiA4MCwgInR5cGUiOiAiaHR0cF9lY2hvIn1dLCAiaWQiOiAic2Vjb25kIiwgInBhc3N3b3JkIjogIm5GTms1YlkyN0IiLCAidXNlciI6ICJqZmF1cmUifSwgeyJhdXRoIjogImNoYXAiLCAiY2hlY2tzIjogW10sICJpZCI6ICJiYWRwdyIsICJwYXNzd29yZCI6ICJ4TkJqN0JWU21aQiIsICJ1c2VyIjogImtsZWZlYnZyZSJ9LCB7ImF1dGgiOiAiY2hhcCIsICJjaGVja3MiOiBbXSwgImlkIjogInVua25vd24iLCAicGFzc3dvcmQiOiAiTkJqN0JWU21aQiIsICJ1c2VyIjogIm5tYXJ0aW5leiJ9XSwgImludGVyZmFjZSI6ICJldGgwIiwgInNldHRsZSI6IDEuNSwgInRpbWVvdXQiOiAxMn0='": [
+    "{\"dials\": {\"badpw\": {\"auth_failed\": false, \"checks\": {}, \"connected\": false, \"interface\": \"ppp42\", \"local\": null, \"log\": [\"Plugin pppoe.so loaded.\", \"Timeout waiting for PADO packets\", \"Unable to complete PPPoE Discovery phase 1\"], \"mtu\": null, \"peer\": null, \"rc\": 8, \"up\": false}, \"first\": {\"auth_failed\": false, \"checks\": {}, \"connected\": false, \"interface\": \"ppp40\", \"local\": null, \"log\": [\"Plugin pppoe.so loaded.\", \"Timeout waiting for PADO packets\", \"Unable to complete PPPoE Discovery phase 1\"], \"mtu\": null, \"peer\": null, \"rc\": 8, \"up\": false}, \"second\": {\"auth_failed\": false, \"checks\": {}, \"connected\": false, \"interface\": \"ppp41\", \"local\": null, \"log\": [\"Plugin pppoe.so loaded.\", \"Timeout waiting for PADO packets\", \"Unable to complete PPPoE Discovery phase 1\"], \"mtu\": null, \"peer\": null, \"rc\": 8, \"up\": false}, \"unknown\": {\"auth_failed\": false, \"checks\": {}, \"connected\": false, \"interface\": \"ppp43\", \"local\": null, \"log\": [\"Plugin pppoe.so loaded.\", \"Timeout waiting for PADO packets\", \"Unable to complete PPPoE Discovery phase 1\"], \"mtu\": null, \"peer\": null, \"rc\": 8, \"up\": false}}, \"ended\": 1798503661.902, \"errors\": [], \"started\": 1798503655.605}\n",
+    0
+   ]
+  },
+  "sub3 1": {
+   "python3 /usr/local/sbin/ipv6_probe.py eyJpbnRlcmZhY2UiOiJldGgwIiwicXVlcmllcyI6W3siZHVpZCI6IjAwOjAzOjAwOjAxOjAyOmYyOjUwOmE0OjNjOjdlIiwiaWFfbmEiOmZhbHNlLCJpYV9wZCI6dHJ1ZSwiaWFpZCI6MSwiaWQiOiJwZCIsInR5cGUiOiJzb2xpY2l0In1dLCJycyI6ZmFsc2UsIndhaXQiOjQuMH0=": [
+    "{\"dhcp6\": {\"pd\": []}, \"errors\": [], \"link_local\": \"fe80::8c5c:caff:fe79:a7b9\", \"ra\": []}\n",
+    0
+   ]
+  },
+  "sub4a 1": {
+   "ping -n -c 2 -W 2 10.53.165.80": [
+    "PING 10.53.165.80 (10.53.165.80) 56(84) bytes of data.\n\n--- 10.53.165.80 ping statistics ---\n2 packets transmitted, 0 received, 100% packet loss, time 1027ms\n\n",
+    1
+   ],
+   "printf x | nc -u -w 2 10.53.165.80 530": [
+    "",
+    0
+   ],
+   "rm -rf /tmp/sre_echo_burst; mkdir -p /tmp/sre_echo_burst; for i in $(seq 12); do curl -s -m 3 \"http://10.53.165.80:80/?burst=$i\" > /tmp/sre_echo_burst/$i & done; wait; for i in $(seq 12); do cat /tmp/sre_echo_burst/$i; echo; echo ==SRE-ECHO==; done; rm -rf /tmp/sre_echo_burst": [
+    "\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n",
+    0
+   ]
+  },
+  "sub4b 1": {
+   "printf x | nc -u -w 2 10.53.165.80 530": [
+    "",
+    0
+   ],
+   "rm -rf /tmp/sre_echo_burst; mkdir -p /tmp/sre_echo_burst; for i in $(seq 12); do curl -s -m 3 \"http://10.53.165.80:80/?burst=$i\" > /tmp/sre_echo_burst/$i & done; wait; for i in $(seq 12); do cat /tmp/sre_echo_burst/$i; echo; echo ==SRE-ECHO==; done; rm -rf /tmp/sre_echo_burst": [
+    "\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n",
+    0
+   ]
+  },
+  "sub4c 1": {
+   "printf x | nc -u -w 2 10.53.165.80 530": [
+    "",
+    0
+   ],
+   "rm -rf /tmp/sre_echo_burst; mkdir -p /tmp/sre_echo_burst; for i in $(seq 12); do curl -s -m 3 \"http://10.53.165.80:80/?burst=$i\" > /tmp/sre_echo_burst/$i & done; wait; for i in $(seq 12); do cat /tmp/sre_echo_burst/$i; echo; echo ==SRE-ECHO==; done; rm -rf /tmp/sre_echo_burst": [
+    "\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n\n==SRE-ECHO==\n",
+    0
+   ]
+  },
+  "sub5 1": {
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/pppoe_probe.py eyJkaWFscyI6IFt7ImF1dGgiOiAiY2hhcCIsICJjaGVja3MiOiBbeyJob3N0IjogIjEwLjUzLjE2NS44MCIsICJpZCI6ICJkb3duIiwgImtiaXQiOiAwLCAib21pdCI6IDEsICJwb3J0IjogNTIwMiwgInJldmVyc2UiOiB0cnVlLCAic2Vjb25kcyI6IDMsICJ0eXBlIjogImlwZXJmMyIsICJ1ZHAiOiBmYWxzZX0sIHsiaG9zdCI6ICIxMC41My4xNjUuODAiLCAiaWQiOiAidXAiLCAia2JpdCI6IDYwMDAsICJvbWl0IjogMSwgInBvcnQiOiA1MjAyLCAicmV2ZXJzZSI6IGZhbHNlLCAic2Vjb25kcyI6IDMsICJ0eXBlIjogImlwZXJmMyIsICJ1ZHAiOiB0cnVlfV0sICJpZCI6ICJmaXJzdCIsICJwYXNzd29yZCI6ICJRaFlkN2JjYTdaIiwgInVzZXIiOiAiYm1pY2hlbCJ9LCB7ImF1dGgiOiAiY2hhcCIsICJjaGVja3MiOiBbeyJob3N0IjogIjEwLjUzLjE2NS44MCIsICJpZCI6ICJkb3duIiwgImtiaXQiOiAwLCAib21pdCI6IDEsICJwb3J0IjogNTIwMiwgInJldmVyc2UiOiB0cnVlLCAic2Vjb25kcyI6IDMsICJ0eXBlIjogImlwZXJmMyIsICJ1ZHAiOiBmYWxzZX0sIHsiaG9zdCI6ICIxMC41My4xNjUuODAiLCAiaWQiOiAidXAiLCAia2JpdCI6IDEyMDAwLCAib21pdCI6IDEsICJwb3J0IjogNTIwMiwgInJldmVyc2UiOiBmYWxzZSwgInNlY29uZHMiOiAzLCAidHlwZSI6ICJpcGVyZjMiLCAidWRwIjogdHJ1ZX1dLCAiaWQiOiAic2Vjb25kIiwgInBhc3N3b3JkIjogIlhnYkwzVFRxUUUiLCAidXNlciI6ICJmaGVucnkifV0sICJpbnRlcmZhY2UiOiAiZXRoMCIsICJzZXR0bGUiOiAxLjUsICJ0aW1lb3V0IjogMTJ9'": [
+    "{\"dials\": {\"first\": {\"auth_failed\": false, \"checks\": {}, \"connected\": false, \"interface\": \"ppp40\", \"local\": null, \"log\": [\"Plugin pppoe.so loaded.\", \"Timeout waiting for PADO packets\", \"Unable to complete PPPoE Discovery phase 1\"], \"mtu\": null, \"peer\": null, \"rc\": 8, \"up\": false}, \"second\": {\"auth_failed\": false, \"checks\": {}, \"connected\": false, \"interface\": \"ppp41\", \"local\": null, \"log\": [\"Plugin pppoe.so loaded.\", \"Timeout waiting for PADO packets\", \"Unable to complete PPPoE Discovery phase 1\"], \"mtu\": null, \"peer\": null, \"rc\": 8, \"up\": false}}, \"ended\": 1798503661.759, \"errors\": [], \"started\": 1798503655.561}\n",
+    0
+   ]
+  },
+  "sub6 1": {
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/pppoe_probe.py eyJkaWFscyI6IFt7ImF1dGgiOiAiY2hhcCIsICJjaGVja3MiOiBbXSwgImlkIjogIngiLCAicGFzc3dvcmQiOiAiS3JTTjVyblRUUSIsICJ1c2VyIjogInJyb3V4In0sIHsiYXV0aCI6ICJjaGFwIiwgImNoZWNrcyI6IFt7Imhvc3QiOiAiMTAuNTMuMTY1LjgwIiwgImlkIjogImVjaG8iLCAicG9ydCI6IDgwLCAidHlwZSI6ICJodHRwX2VjaG8ifV0sICJpZCI6ICJ5IiwgInBhc3N3b3JkIjogIjRmNlRyakh6dDUiLCAidXNlciI6ICJ2bGF1cmVudCJ9XSwgImludGVyZmFjZSI6ICJldGgwIiwgInNldHRsZSI6IDEuNSwgInRpbWVvdXQiOiAxMn0='": [
+    "{\"dials\": {\"x\": {\"auth_failed\": true, \"checks\": {}, \"connected\": true, \"interface\": \"ppp40\", \"local\": null, \"log\": [\"Plugin pppoe.so loaded.\", \"PPP session is 5\", \"Connected to CE:DB:6F:89:52:8B via interface eth0\", \"Using interface ppp40\", \"Connect: ppp40 <--> eth0\", \"CHAP authentication failed\", \"CHAP authentication failed\", \"Connection terminated.\", \"Sent PADT\"], \"mtu\": null, \"peer\": null, \"rc\": 19, \"up\": false}, \"y\": {\"auth_failed\": false, \"checks\": {\"echo\": {\"ok\": false}}, \"connected\": true, \"interface\": \"ppp41\", \"local\": \"172.31.138.115\", \"log\": [\"Plugin pppoe.so loaded.\", \"PPP session is 4\", \"Connected to CE:DB:6F:89:52:8B via interface eth0\", \"Using interface ppp41\", \"Connect: ppp41 <--> eth0\", \"CHAP authentication succeeded\", \"CHAP authentication succeeded\", \"peer from calling number CE:DB:6F:89:52:8B authorized\", \"local  IP address 172.31.138.115\", \"remote IP address 172.31.138.1\"], \"mtu\": 1492, \"peer\": \"172.31.138.1\", \"rc\": 0, \"up\": true}}, \"ended\": 1798503661.582, \"errors\": [], \"started\": 1798503655.564}\n",
+    0
+   ]
+  },
+  "sub7 1": {
+   "python3 /usr/local/sbin/dhcp_probe.py eyJpbnRlcmZhY2VzIjp7ImV0aDAiOlt7ImNoYWRkciI6IjAyOjUzOjUyOjA3OjAwOjAxIiwiaWQiOiJhIiwidHlwZSI6ImRpc2NvdmVyIn0seyJjaGFkZHIiOiIwMjo1Mzo1MjowNzowMDowMiIsImlkIjoiYTIiLCJ0eXBlIjoiZGlzY292ZXIifV0sImV0aDEiOlt7ImNoYWRkciI6IjAyOjUzOjUyOjA3OjAwOjAxIiwiaWQiOiJiIiwidHlwZSI6ImRpc2NvdmVyIn0seyJjaGFkZHIiOiIwMjo1Mzo1MjowNzowMDowMyIsImlkIjoiYjIiLCJ0eXBlIjoiZGlzY292ZXIifV19LCJsYXRlX3dhaXQiOjEuNSwid2FpdCI6Mi41fQ==": [
+    "{\"errors\": [], \"replies\": {\"eth0\": {\"a\": [], \"a2\": []}, \"eth1\": {\"b\": [], \"b2\": []}}}\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  18.0,
+  0.0
+ ]
+}

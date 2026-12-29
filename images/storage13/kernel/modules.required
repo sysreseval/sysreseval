@@ -1,0 +1,67 @@
+# What the labs ask of the kernel of the guests, one module per line: build.sh stops when one of them is neither among the
+# modules of the image nor in the kernel itself.
+
+# lvm.py
+dm-mod
+dm-snapshot
+dm-thin-pool
+dm-cache
+dm-cache-smq
+dm-crypt
+dm-raid
+dm-mirror
+raid1
+raid456
+encrypted-keys
+xfs
+ext4
+loop
+
+# nfs.py
+nfs
+nfsv3
+nfsv4
+nfsd
+lockd
+sunrpc
+auth_rpcgss
+rpcsec_gss_krb5
+autofs4
+tls
+quota_v2
+
+# file-services.py
+cifs
+nls_utf8
+cmac
+
+# quic.py, and tcpdump and ss everywhere
+af_packet
+udp_diag
+ipv6
+
+# isp-access-uml.py
+ppp_generic
+pppox
+pppoe
+sch_tbf
+sch_ingress
+cls_u32
+act_police
+nf_conntrack
+nf_conntrack_netlink
+nf_nat
+nf_tables
+nft_chain_nat
+nft_nat
+nft_masq
+nft_ct
+nft_log
+nft_limit
+nft_reject_inet
+nft_fib_inet
+nft_compat
+xt_TCPMSS
+xt_tcpudp
+xt_MASQUERADE
+iptable_nat

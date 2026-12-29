@@ -19,6 +19,7 @@ _REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / 'lib'))
 
 import uml  # noqa: E402
+from SRE import params  # noqa: E402
 
 
 @pytest.fixture()
@@ -88,6 +89,14 @@ class TestLibrary:
         lines = done.stdout.splitlines()
         assert 'networkctl reload' in lines and lines[-1] == 'waited --timeout=30 -i eth0 -i eth1'
 
+    def test_an_interface_without_address(self):
+        """The line of a PPPoE session: waiting for an address there would keep each boot 30 s."""
+        script = uml.network_script({'eth0': ['10.1.0.1/24'], 'eth1': []})
+        assert script.splitlines()[-1].endswith(' --timeout=30 -i eth0 -i eth1:carrier')
+        texts = [base64.b64decode(line.split()[1]).decode() for line in script.splitlines() if '20-eth' in line and line.startswith('echo ')]
+        assert len(texts) == 2 and 'RequiredForOnline' not in texts[0]
+        assert texts[1].startswith('[Match]\nName=eth1\n\n[Link]\nRequiredForOnline=carrier\n\n[Network]\n') and '\nAddress=' not in texts[1]
+
     @pytest.mark.parametrize('addresses, routes', [({'eth0\n': []}, []), ({'vec0': []}, []),
                                                    ({'eth0': ['10.0.0.1/24']}, [('eth1', '0.0.0.0/0', '10.0.0.2')])])
     def test_a_network_that_cannot_be(self, addresses, routes):
@@ -152,6 +161,115 @@ class TestLibrary:
         uml.save_guest(ns, 'm')
         uml.restore_guest(ns, 'm')
         assert [op[2] for op in ns.ops] == [f"{uml.TOOL_PATH} pack", f"{uml.TOOL_PATH} unpack"]
+
+
+class Grade:
+    data = 'the data'
+
+    def __init__(self):
+        self.tests = []
+
+    def test(self, machine, command, step=1, timeout=0, **options):
+        self.tests.append((machine, command, step, timeout, options))
+        return 'out', 3
+
+
+class TestInside:
+    """The helpers written for ordinary machines, on guests."""
+
+    def test_the_other_machines_are_untouched(self):
+        ns, plain = Scheme(), Scheme()
+        for target in (uml.Inside(ns, ['g']), plain):
+            target.cmd('m', 'id', step=2, timeout=7, allow_error=True)
+            target.file('m', '/a', 'x', permissions=0o600, owner='u:g', step=3)
+        assert ns.ops == plain.ops and len(ns.ops) == 2
+
+    def test_a_command(self):
+        ns = Scheme()
+        assert uml.Inside(ns, ['g']).cmd('g', "echo 'a b'", step=4, allow_error=True) == ('', 0)
+        assert ns.ops == [('cmd', 'g', uml.guest_cmd("echo 'a b'"), {'step': 4, 'timeout': params.default_state_cmd_timeout, 'allow_error': True})]
+
+    def run(self, tmp_path, command):
+        """*command* with a stand-in tool that runs what it is given as the shell of the guest does."""
+        fake = tmp_path / 'sre-guest'
+        fake.write_text('#!/bin/sh\n[ "$1" = run ] && shift && exec bash -c "$1"\n')
+        fake.chmod(0o755)
+        script = command.replace(uml.TOOL_PATH, str(fake))
+        return subprocess.run(['sh', '-c', script], capture_output=True, text=True)
+
+    @pytest.mark.parametrize('content', ["é\n$x `y`\n", b'\x00\xff\n'])
+    def test_files(self, tmp_path, content):
+        ns, path = Scheme(), tmp_path / 'a dir' / 'f'
+        view = uml.Inside(ns, 'g')                                    # one name alone
+        view.file('g', str(path), content, permissions=0o600, owner=f'{os.getuid()}:{os.getgid()}', step=2)
+        view.append_to_file('g', str(path), content)
+        assert [(op[0], op[1], op[3]['step']) for op in ns.ops] == [('cmd', 'g', 2), ('cmd', 'g', 1)]
+        for op in ns.ops:
+            done = self.run(tmp_path, op[2])
+            assert done.returncode == 0, done.stderr
+        raw = content.encode() if isinstance(content, str) else content
+        assert path.read_bytes() == raw * 2 and path.stat().st_mode & 0o777 == 0o600
+
+    def test_what_a_guest_cannot_have(self):
+        with pytest.raises(TypeError):
+            uml.Inside(Scheme(), ['g']).file('g', '/a', 'x', mtime=0)
+        with pytest.raises(TypeError):
+            uml.Inside(Scheme(), ['g']).append_to_file('g', '/a', 'x', permissions=0o600)
+
+    def test_a_test_waits_for_a_guest_that_was_off(self):
+        grade = Grade()
+        view = uml.Inside(grade, ['g'])
+        assert view.test('g', 'id', timeout=5, allow_error=True) == ('out', 3)
+        view.test('g', 'id', step=2, timeout=500)
+        view.test('m', 'id', timeout=5)
+        view.test('m', 'id')
+        assert grade.tests == [('g', uml.guest_cmd('id'), 1, uml.TEST_TIMEOUT, {'allow_error': True}), ('g', uml.guest_cmd('id'), 2, 500, {}),
+                               ('m', 'id', 1, 5, {}), ('m', 'id', 1, params.default_timeout, {})]
+
+    def test_the_rest_is_that_of_the_target(self):
+        assert uml.Inside(Grade(), ['g']).data == 'the data'
+        with pytest.raises(AttributeError):
+            uml.Inside(Grade(), ['g']).nothing
+
+
+class TestImage:
+    """images/storage13: what its build checks is what the labs need."""
+    KERNEL = _REPO / 'images' / 'storage13' / 'kernel'
+
+    def lines(self, name):
+        return [line for line in (self.KERNEL / name).read_text().splitlines() if line]
+
+    def test_nftables_has_the_families_of_ip(self):
+        config = self.lines('sre.config')
+        assert {f'CONFIG_NF_TABLES_{family}=y' for family in ('INET', 'IPV4', 'IPV6', 'NETDEV')} <= set(config)
+        assert 'CONFIG_NFT_NAT=m' in config and 'CONFIG_NFT_MASQ=m' in config
+
+    def test_every_line_of_the_fragment_is_one_the_build_can_check(self):
+        for line in self.lines('sre.config'):
+            assert re.fullmatch(r'CONFIG_[A-Z0-9_]+=\S+|# CONFIG_[A-Z0-9_]+ is not set|# (?!CONFIG_).*', line), line
+
+    def test_the_modules_of_the_labs(self):
+        names = [line for line in self.lines('modules.required') if not line.startswith('#')]
+        assert len(names) == len(set(names)) and all(re.fullmatch(r'[A-Za-z0-9_-]+', name) for name in names)
+        assert {'dm-thin-pool', 'dm-crypt', 'raid456', 'nfsd', 'rpcsec_gss_krb5', 'tls', 'pppoe', 'nft_nat', 'sch_tbf', 'act_police'} <= set(names)
+
+    def test_the_build_script(self):
+        assert subprocess.run(['bash', '-n', str(self.KERNEL / 'build.sh')]).returncode == 0
+        text = (self.KERNEL / 'build.sh').read_text()
+        assert 'set -euo pipefail' in text and 'sre.config' in text and 'modules.required' in text
+
+    def test_the_radius_client_is_that_of_identity13(self):
+        """pppd reads the same files on an ordinary machine and in a guest."""
+        ours, theirs = _REPO / 'images/storage13/guest/etc/radiusclient', _REPO / 'images/identity13/radiusclient'
+        names = {f.name for f in theirs.iterdir()} - {'README'}
+        assert {f.name for f in ours.iterdir()} == names and 'dictionary' in names
+        for name in names:
+            assert (ours / name).read_bytes() == (theirs / name).read_bytes(), name
+
+    def test_nothing_of_the_access_network_starts_by_itself(self):
+        text = (_REPO / 'images' / 'storage13' / 'Dockerfile').read_text()
+        disabled = re.search(r'systemctl disable ([^;]*);', text).group(1).split()
+        assert {'nftables', 'iperf3', 'nginx', 'nfs-server'} <= set(disabled)
 
 
 class TestTool:

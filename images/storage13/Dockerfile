@@ -4,27 +4,30 @@ ARG PARENT_VERSION=${VERSION}
 ARG NAMESPACE=sysreseval
 
 #
-# Storage image (the labs lvm.py, nfs.py, quic.py and file-services.py of lab/sre/_DRAFT_misc), on top of base13: a
-# small Linux system ("the guest") that a lab machine runs with a kernel of its own, User Mode Linux, as an ordinary
-# process.
+# Storage image (the labs lvm.py, nfs.py, quic.py, file-services.py and isp-access-uml.py of lab/sre/_DRAFT_misc), on top
+# of base13: a small Linux system ("the guest") that a lab machine runs with a kernel of its own, User Mode Linux, as an
+# ordinary process.
 #
-# Why: LVM, device-mapper, md, the NFS server and the mounts of a file server's shares belong to the kernel, which all
-# the machines of a host share: volume groups of the same name would meet, what a project leaves active would outlive
+# Why: LVM, device-mapper, md, the NFS server, the mounts of a file server's shares and PPP belong to the kernel, which
+# all the machines of a host share: volume groups of the same name would meet, what a project leaves active would outlive
 # it, the disks of the host would be in reach, and the rootless machines of the Podman engine have none of it.  A User
 # Mode Linux kernel is a program: no KVM, no privileged machine, the same thing with every engine.
 #
 # What the image adds to base13, in /usr/local/lib/sre-guest:
-#   - linux.uml: the kernel of Debian's package user-mode-linux;
+#   - linux.uml: a kernel compiled here from Debian's sources (kernel/build.sh), configured as Debian's own package
+#     user-mode-linux but for the lines of kernel/sre.config: the nftables of that package knows neither IPv4 nor IPv6.
+#     Beside it, its configuration (config) and where its sources are (SOURCE);
 #   - root.img: the system disk of the guest (ext4, read only for the machine: each guest writes in a copy-on-write
 #     file of its own): Debian 13 with systemd, lvm2 and thin-provisioning-tools, mdadm, cryptsetup, the tools of ext4
 #     and XFS, the NFS client and server with what goes with them (Kerberos client, autofs, tlshd, quotas), tcpdump,
 #     sshd, nginx (that of nginx.org, as in base13: its quic_bpf loads an eBPF program, which a rootless machine may
 #     not do), the clients of the file services (mount.cifs, which a rootless machine may not run either, smbclient,
-#     lftp, tftp, curl) with the iPXE boot programs, by which a test client recognises what a boot server gives, and
-#     the modules of that kernel this needs.
+#     lftp, tftp, curl) with the iPXE boot programs, by which a test client recognises what a boot server gives, pppd,
+#     pppoe-server and the files of its RADIUS client (/dev/ppp is closed to a rootless machine), nftables, iptables and
+#     iperf3, and the modules of that kernel this needs.
 # Nothing starts by itself: lib/uml.py writes the program that starts a guest (lib/uml_guest.py) on the machine.
 #
-# amd64 only: Debian builds user-mode-linux for no other architecture we use.
+# amd64 only: Debian configures user-mode-linux for no other architecture we use.
 #
 #   _machine_specs = {
 #        'disks1': {"image": sre_docker_image("storage13"), "shell": uml.GUEST_SHELL},
@@ -33,38 +36,14 @@ ARG NAMESPACE=sysreseval
 #
 
 # ----------------------------------------------------------------------------------------------------------------------
-# the kernel and its modules
+# the kernel and its modules, from Debian's sources (some minutes; the sources and the objects are gone at the end of the
+# step).  kernel/sre.config = what differs from Debian's configuration, kernel/modules.required = what the labs need: the
+# build stops when either is not in the result.
 # ----------------------------------------------------------------------------------------------------------------------
 FROM debian:13 AS kernel
 ARG DEBIAN_FRONTEND="noninteractive"
-# The modules kept: device-mapper and md, NFS, SMB (and the UTF-8 table of its file names), overlay and FUSE, the
-# ciphers and TLS, quotas, the packet sockets of tcpdump, the UDP sockets as ss reads them, IPv6, and every module one
-# of them needs (modules.dep: dm-crypt needs encrypted-keys, of security/keys); the other 100 MB (netfilter, SCSI,
-# cluster file systems...) are of no use to a guest whose only devices are its disks and its network interfaces.
-RUN set -e; arch=$(dpkg --print-architecture); \
-    if [ "$arch" != amd64 ]; then \
-        echo "storage13: amd64 only (Debian has no user-mode-linux on $arch)" >&2; exit 1; \
-    fi; \
-    apt-get update; apt-get install -y --no-install-recommends kmod; \
-    cd /tmp; apt-get download user-mode-linux; dpkg -x user-mode-linux_*.deb /tmp/uml; \
-    mkdir -p /out/kernel /out/modules; \
-    cp /tmp/uml/usr/bin/linux.uml /out/kernel/linux.uml; chmod 755 /out/kernel/linux.uml; \
-    cp /tmp/uml/usr/share/doc/user-mode-linux/copyright /out/kernel/copyright; \
-    release=$(ls /tmp/uml/usr/lib/uml/modules); from=/tmp/uml/usr/lib/uml/modules/$release; \
-    to=/out/modules/$release; mkdir -p "$to/kernel"; cp "$from"/modules.* "$to/"; \
-    cd "$from"; \
-    for d in arch crypto lib drivers/md fs/autofs fs/configfs fs/fuse fs/lockd fs/netfs fs/nfs fs/nfs_common fs/nfsd \
-             fs/nls/nls_utf8.ko fs/overlayfs fs/quota fs/smb \
-             net/ipv4/udp_diag.ko net/ipv6/ipv6.ko net/packet net/sunrpc net/tls \
-             drivers/block/loop.ko drivers/net/dummy.ko drivers/net/veth.ko; do \
-        if [ -e "kernel/$d" ]; then find "kernel/$d" -name '*.ko'; fi; \
-    done | sort -u > /tmp/wanted; \
-    awk 'NR == FNR { wanted[$1] = 1; next } { sub(/:$/, "", $1) } $1 in wanted { for (i = 1; i <= NF; i++) print $i }' \
-        /tmp/wanted modules.dep | sort -u > /tmp/kept; \
-    for m in encrypted-keys cifs nls_utf8; do grep -q "/$m\.ko" /tmp/kept; done; \
-    xargs cp --parents -t "$to" < /tmp/kept; \
-    mkdir -p /lib/modules; ln -s "$to" "/lib/modules/$release"; depmod -a "$release"; \
-    echo "$release" > /out/kernel/release; du -sh /out/*
+COPY kernel/ /kernel/
+RUN bash /kernel/build.sh
 
 # ----------------------------------------------------------------------------------------------------------------------
 # nginx of nginx.org (stable: HTTP/3 with OpenSSL 3.5), the package alone: the guest needs no curl nor gpg for it.  The
@@ -105,6 +84,7 @@ RUN set -e; \
         e2fsprogs xfsprogs parted fdisk \
         nfs-kernel-server nfs-common rpcbind krb5-user autofs ktls-utils openssl quota tcpdump \
         cifs-utils smbclient curl lftp tftp-hpa ipxe \
+        ppp pppoe nftables iptables conntrack iperf3 traceroute python3 \
         procps psmisc less nano vim-tiny bash-completion man-db file rsync /tmp/nginx/nginx_*.deb; \
     test -x /sbin/mount.cifs; test -f /usr/lib/ipxe/undionly.kpxe; test -f /usr/lib/ipxe/ipxe.efi; \
     nginx -V 2>&1 | grep -q -- --with-http_v3_module; rm -f /etc/nginx/conf.d/default.conf; \
@@ -114,11 +94,15 @@ COPY guest/ /
 # - the services of the network and of NFS wait for who needs them, the periodic jobs of a server are off;
 # - no login on the consoles: a student comes in through sshd, on the link of the guest with its machine;
 # - no foreign executables: that kernel has no binfmt_misc, and the two units would show as failed;
-# - the NFS server does not start by itself (a lab about it starts it), nor the automounter, tlshd, the quotas and nginx;
+# - the NFS server does not start by itself (a lab about it starts it), nor the automounter, tlshd, the quotas, nginx,
+#   nftables and iperf3;
+# - pppoe-server -k gives pppd the path /etc/ppp/plugins/rp-pppoe.so, which no Debian package provides: a link to pppd's
+#   own pppoe.so.  /etc/radiusclient (guest/etc/radiusclient, the files of identity13) is what its radius.so reads, and
+#   servers holds the shared secrets: for root alone;
 # - the boot waits for the network only in a lab that gives the guest one (uml.network_script()).
 RUN set -e; \
     systemctl enable systemd-networkd ssh; \
-    systemctl disable nfs-server rpcbind.service rpcbind.socket nfs-client.target autofs tlshd quota quotarpc nginx \
+    systemctl disable nfs-server rpcbind.service rpcbind.socket nfs-client.target autofs tlshd quota quotarpc nginx nftables iperf3 \
         systemd-networkd-wait-online.service mdmonitor-oneshot.timer \
         mdcheck_start.timer mdcheck_continue.timer apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer \
         fstrim.timer e2scrub_all.timer e2scrub_reap.service man-db.timer 2>/dev/null || true; \
@@ -127,6 +111,9 @@ RUN set -e; \
     systemctl set-default multi-user.target; \
     passwd -l root; rm -f /etc/motd /etc/update-motd.d/*; \
     printf 'LANG=C.UTF-8\n' > /etc/default/locale; \
+    mkdir -p /etc/ppp/plugins; ln -s "$(ls /usr/lib/pppd/*/pppoe.so | head -n 1)" /etc/ppp/plugins/rp-pppoe.so; \
+    test -f /etc/ppp/plugins/rp-pppoe.so; test -n "$(ls /usr/lib/pppd/*/radius.so)"; test -x /usr/sbin/pppoe-server; \
+    chmod 600 /etc/radiusclient/servers; \
     chmod 600 /etc/ssh/ssh_host_*_key; mandb -q || true
 
 # ----------------------------------------------------------------------------------------------------------------------

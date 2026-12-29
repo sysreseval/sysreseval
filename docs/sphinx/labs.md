@@ -116,6 +116,7 @@ the status says which directory that is:
 | Cluster with Pacemaker | `ha-cluster.py` | A three-node cluster, an address and a web server it owns, maintenance, fencing, a MariaDB primary that moves, troubleshooting. | Draft |
 | VoIP | `voip.py` | Asterisk and softphones: accounts, dialplan, RTP and codecs, voicemail and menus, a trunk between sites, NAT. | Draft |
 | ISP access network | `isp-access.py` | PPPoE sessions, RADIUS accounts, IPv6 prefix delegation, carrier-grade NAT, a rate per subscriber, troubleshooting. | Draft |
+| ISP access network (UML version) | `isp-access-uml.py` | The same lab with every container engine, Podman included: the machines that run `pppd` have a kernel of their own. | Draft |
 | MQTT | `mqtt.py` | Topics and retained messages, quality of service, a sensor as a service, access rules, TLS, a bridge to the cloud. | Draft |
 | RabbitMQ | `rabbitmq.py` | Exchanges and queues, a worker and a sender that lose nothing, policies, TLS, a cluster of three nodes, troubleshooting. | Draft |
 | **Monitoring and logging** | | | |
