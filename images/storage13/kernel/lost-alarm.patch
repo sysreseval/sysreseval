@@ -1,0 +1,27 @@
+um: a timer signal that came at the wrong moment was forgotten, and every timer of the guest with it
+
+unblock_signals() clears signals_pending, then signals_enabled, with nothing that keeps the compiler from
+writing them in the other order, which gcc 14 does.  A SIGALRM between the two writes is then noted in
+signals_pending and wiped at once.  The kernel still believes that its timer is armed: it never arms it again, a
+sleep never ends, and the idle loop, which finds no timer to wait for, takes a whole processor of the host.  Seen in
+one start in ten of a lab whose guests run Podman (Go programs sleep 20 microseconds at a time, hundreds of thousands
+of times), and within a minute with two threads that sleep so while two others read a disk.
+
+The versions of the kernel that have several processors in User Mode Linux have a barrier there (__block_signals()).
+
+--- a/arch/um/os-Linux/signal.c
++++ b/arch/um/os-Linux/signal.c
+@@ -332,7 +332,13 @@
+ 		 * expected to be enabling interrupts already, but any more
+ 		 * tracing that happens inside the handlers we call for the
+ 		 * pending signals will mess up the tracing state.
++		 *
++		 * signals_pending must be cleared before the signals are
++		 * disabled: a SIGALRM between the two writes in the other
++		 * order would be noted, then forgotten, and with it every
++		 * timer of this kernel.
+ 		 */
++		barrier();
+ 		signals_enabled = 0;
+ 		um_trace_signals_off();
+ 

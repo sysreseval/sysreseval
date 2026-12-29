@@ -63,6 +63,8 @@ START_TIMEOUT = 150                     # seconds: many guests may start at once
 COMMAND_TIMEOUT = 120
 TEST_TIMEOUT = 90                       # a test waits for the start of a guest that was off
 _LETTER = re.compile(r"[b-p]")
+_USER = re.compile(r"[a-z][a-z0-9_-]{0,30}")
+_KERNEL_WORD = re.compile(r"[A-Za-z0-9_.]+(=[A-Za-z0-9_.,:/+-]*)?")
 _INTERFACE = re.compile(r"eth[0-3]")    # those the image gives a name in the guest (guest/etc/systemd/network/05-eth*.link)
 
 
@@ -86,33 +88,41 @@ def _interfaces(names: Iterable[str]) -> list:
 
 
 def guest_configuration(name: str, disks: Dict[str, int], absent: Iterable[str] = (),
-                        memory: int = GUEST_MEMORY, nets: Iterable[str] = ()) -> str:
+                        memory: int = GUEST_MEMORY, nets: Iterable[str] = (), user: str = "root",
+                        kernel: Iterable[str] = ()) -> str:
     """The content of ``/etc/sre-guest.json``."""
     absent = [_disk(letter) for letter in absent]
     unknown = [letter for letter in absent if letter not in disks]
     if unknown:
         raise ValueError(f"absent disks without a size: {unknown}")
+    kernel = [kernel] if isinstance(kernel, str) else list(kernel)
+    if not _USER.fullmatch(user) or not all(_KERNEL_WORD.fullmatch(word) for word in kernel):
+        raise ValueError(f"bad user {user!r} or words for the kernel {kernel}")
+    more = {**({"user": user} if user != "root" else {}), **({"kernel": kernel} if kernel else {})}
     return json.dumps({"name": name, "mem": int(memory), "disks": {_disk(k): int(v) for k, v in disks.items()},
-                       "absent": absent, "nets": _interfaces(nets)}) + "\n"
+                       "absent": absent, "nets": _interfaces(nets), **more}) + "\n"
 
 
 def install_guest(net_scheme: NetScheme0, machine: str, disks: Dict[str, int], absent: Iterable[str] = (),
                   memory: int = GUEST_MEMORY, name: Optional[str] = None, step: int = 1,
-                  nets: Iterable[str] = ()) -> None:
+                  nets: Iterable[str] = (), user: str = "root", kernel: Iterable[str] = ()) -> None:
     """Write the program and the configuration of the guest, without starting it: *disks* gives the size in MiB of each
     disk by its letter (``{"b": 800}`` is ``/dev/ubdb``), *absent* those that are not plugged in at the start, *nets* the
-    interfaces of the machine that become those of the guest (``["eth0"]``; none by default: :func:`network_script`)."""
+    interfaces of the machine that become those of the guest (``["eth0"]``; none by default: :func:`network_script`), *user*
+    the account whose session *Connect* opens (root by default; the lab makes the account), *kernel* more words for the
+    command line of its kernel (``["security=apparmor"]``: AppArmor in place of SELinux, which that kernel starts with)."""
     net_scheme.file(machine, TOOL_PATH, tool_source(), permissions=0o755, step=step)
     net_scheme.file(machine, SHELL_PATH, f"#!/bin/sh\nexec {TOOL_PATH} shell\n", permissions=0o755, step=step)
-    net_scheme.file(machine, CONF_PATH, guest_configuration(name or machine, disks, absent, memory, nets), step=step)
+    net_scheme.file(machine, CONF_PATH, guest_configuration(name or machine, disks, absent, memory, nets, user, kernel),
+                    step=step)
 
 
 def start_guest(net_scheme: NetScheme0, machine: str, disks: Dict[str, int], absent: Iterable[str] = (),
                 memory: int = GUEST_MEMORY, name: Optional[str] = None, step: int = 1, fresh: bool = False,
-                nets: Iterable[str] = ()) -> None:
+                nets: Iterable[str] = (), user: str = "root", kernel: Iterable[str] = ()) -> None:
     """:func:`install_guest`, then the guest starts; the commands that follow find its system up.  With *fresh*, what the
     guest was before is thrown away first: a state that lets a student start an exercise again."""
-    install_guest(net_scheme, machine, disks, absent, memory, name, step, nets)
+    install_guest(net_scheme, machine, disks, absent, memory, name, step, nets, user, kernel)
     if fresh:
         net_scheme.cmd(machine, f"{TOOL_PATH} reset", timeout=COMMAND_TIMEOUT, step=step)
     net_scheme.cmd(machine, f"{TOOL_PATH} start", timeout=START_TIMEOUT, step=step)

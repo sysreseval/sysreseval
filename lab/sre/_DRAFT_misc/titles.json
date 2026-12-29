@@ -22,6 +22,8 @@
     "git1.py": 5,
     "git2.py": 7,
     "ha-cluster.py": 711,
+    "host-performance.py": 300,
+    "host-security.py": 350,
     "icmp-tunnel.py": 13,
     "ipsec.py": 53,
     "ipv6-transition.py": 45,
@@ -95,6 +97,7 @@
     "web-attacks.py": 98,
     "web-attacks2.py": 120,
     "web-hosting.py": 132,
+    "wifi.py": 515,
     "wireguard.py": 42
   },
   "@engines": {
@@ -206,6 +209,12 @@
     "ha-cluster.py": [
       "en",
       "fr"
+    ],
+    "host-performance.py": [
+      "en"
+    ],
+    "host-security.py": [
+      "en"
     ],
     "icmp-tunnel.py": [
       "en",
@@ -503,6 +512,9 @@
       "en",
       "fr"
     ],
+    "wifi.py": [
+      "en"
+    ],
     "wireguard.py": [
       "fr",
       "en"
@@ -510,9 +522,12 @@
   },
   "@save_restore": {
     "anycast.py": true,
+    "host-performance.py": true,
+    "host-security.py": true,
     "lvm.py": true,
     "nfs.py": true,
-    "quic.py": true
+    "quic.py": true,
+    "wifi.py": true
   },
   "@subtitle linux-admin": {
     "en": "Linux system administration",
@@ -574,6 +589,9 @@
     "en": "Logical volumes with LVM: resizing, snapshots, thin pools, RAID and repairs",
     "fr": "Volumes logiques avec LVM : redimensionnement, instantanés, volumes fins, RAID et réparations"
   },
+  "host-performance.py": {
+    "en": "Why is this host slow? Processor, memory, disks, limits and history"
+  },
   "@subtitle lan": {
     "en": "Ethernet and local networks",
     "fr": "Ethernet et réseaux locaux"
@@ -585,6 +603,9 @@
   "vrrp.py": {
     "en": "VRRP and keepalived: gateway redundancy",
     "fr": "VRRP et keepalived : redondance de la passerelle"
+  },
+  "wifi.py": {
+    "en": "Wi-Fi: access points, WPA2, WPA3, 802.1X, several networks"
   },
   "@subtitle ip-transport": {
     "en": "IP, transport and quality of service",
@@ -737,6 +758,9 @@
   "scan-hardening.py": {
     "en": "Scanning and hardening: nmap, NSE scripts and attack surface reduction",
     "fr": "Scan et durcissement : nmap, scripts NSE et réduction de la surface d'attaque"
+  },
+  "host-security.py": {
+    "en": "A host that watches itself: audit, AppArmor, file integrity"
   },
   "suricata-fail2ban.py": {
     "en": "Suricata and fail2ban: intrusion detection and prevention",

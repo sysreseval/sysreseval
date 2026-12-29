@@ -65,3 +65,7 @@ xt_TCPMSS
 xt_tcpudp
 xt_MASQUERADE
 iptable_nat
+
+# host-performance.py: the slow disk, and a swap area kept compressed in memory
+dm-delay
+zram

@@ -115,6 +115,24 @@ RUN set -e; \
     test -f /etc/ppp/plugins/rp-pppoe.so; test -n "$(ls /usr/lib/pppd/*/radius.so)"; test -x /usr/sbin/pppoe-server; \
     chmod 600 /etc/radiusclient/servers; \
     chmod 600 /etc/ssh/ssh_host_*_key; mandb -q || true
+# the tools that measure a host (lab host-performance.py): iostat, pidstat, mpstat, sar and iotop.  No record is taken until
+# a student turns the collection on: neither the timers nor the cron jobs of sysstat.  Not iotop-c: it shows 0 for every process
+# here (this kernel puts a padding attribute before the figures of a process, which that program does not skip)
+RUN set -e; \
+    apt-get update; apt-get install -y --no-install-recommends sysstat iotop; \
+    systemctl disable sysstat.service sysstat-collect.timer sysstat-rotate.timer sysstat-summary.timer; \
+    test -x /usr/bin/sar; test -x /usr/bin/pidstat; test -x /usr/libexec/sysstat/sadc; test -x /usr/sbin/iotop; \
+    rm -f /var/log/sysstat/*; \
+    apt-get clean; rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/cache/debconf/*-old /var/log/*.log /var/log/apt
+# What a host watches itself with (lab host-security.py): auditd and its plugins, AppArmor and its tools, AIDE, Lynis, sudo.
+# Nothing of it starts by itself, and AppArmor needs a kernel started with security=apparmor (uml.start_guest(kernel=...)):
+# the other labs see no difference.
+RUN set -e; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends auditd audispd-plugins apparmor apparmor-utils aide lynis sudo; \
+    systemctl disable auditd audit-rules apparmor lynis.timer 2>/dev/null || true; \
+    test -x /usr/sbin/audisp-remote; test -x /usr/sbin/aa-logprof; test -x /usr/bin/aide; test -x /usr/sbin/lynis; \
+    apt-get clean; rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/cache/debconf/*-old /var/log/*.log /var/log/apt; mandb -q || true
 
 # ----------------------------------------------------------------------------------------------------------------------
 # its disk: the smallest file that leaves the guest some room (a file of a Docker layer keeps no hole)
@@ -142,3 +160,5 @@ RUN echo "${SRE_VERSION}" >/etc/sre_version
 LABEL version="${SRE_VERSION}"
 COPY --from=kernel /out/kernel/ /usr/local/lib/sre-guest/
 COPY --from=disk /root.img /usr/local/lib/sre-guest/root.img
+# host-security.py: the audit of the system calls and AppArmor are in the kernel itself, no module says so
+RUN grep -qx CONFIG_AUDITSYSCALL=y /usr/local/lib/sre-guest/config && grep -qx CONFIG_SECURITY_APPARMOR=y /usr/local/lib/sre-guest/config

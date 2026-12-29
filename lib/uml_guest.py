@@ -8,7 +8,9 @@ This program is written on the machine by lib/uml.py (standard library only).  I
 ``name`` is the host name of the guest, ``mem`` its memory in MiB, ``disks`` its disks (the letter of /dev/ubd<letter> and
 the size in MiB: files with holes, which take the room of what is written in them), ``absent`` the disks that are not
 plugged in, ``nets`` the interfaces of the machine that the guest takes over: the guest has them under the same names
-(eth0, eth1...), with its own addresses, and the machine keeps none there.
+(eth0, eth1...), with its own addresses, and the machine keeps none there.  Two more keys, for the labs that want them:
+``user``, the account whose session a terminal opens (root when it is not given; the lab makes the account), and ``kernel``,
+more words for the command line of the kernel (``["security=apparmor"]``).
 
     sre-guest start             starts the guest and waits until its system is up (nothing to do when it runs)
     sre-guest run COMMAND       runs a shell command in the guest: its output, its standard input, its exit status
@@ -86,6 +88,8 @@ def configuration():
     conf.setdefault("disks", {})
     conf.setdefault("absent", [])
     conf.setdefault("nets", [])
+    conf.setdefault("user", "root")
+    conf.setdefault("kernel", [])
     return conf
 
 
@@ -227,7 +231,7 @@ def start_kernel(conf):
     args = [KERNEL, f"mem={conf['mem']}M", "umid=guest", f"uml_dir={RUN}", f"ubda={WORK}/root.cow,{ROOT_IMAGE}", *disks,
             "root=/dev/ubda", "rw", *interfaces(conf), "con=null", "con0=null,fd:1", "ssl=null", "quiet",
             "systemd.show_status=0", f"systemd.hostname={conf['name']}",
-            f"systemd.set_credential_binary=ssh.authorized_keys.root:{key}"]
+            f"systemd.set_credential_binary=ssh.authorized_keys.root:{key}", *conf["kernel"]]
     with open(CONSOLE, "wb") as console:
         subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=console, stderr=console, start_new_session=True,
                          env={**os.environ, "TMPDIR": MEMORY}, cwd="/")
@@ -297,7 +301,7 @@ def reset():
 # -- commands and terminals ----------------------------------------------------------------------------------------------
 
 
-def ssh(command=None, terminal=False):
+def ssh(command=None, terminal=False, user="root"):
     """The ssh command line of the guest; the commands share one connection (20 ms each), a terminal has its own."""
     args = ["ssh", "-q", "-i", KEY, "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=no",
             "-o", "UserKnownHostsFile=/dev/null", "-o", "GlobalKnownHostsFile=/dev/null", "-o", "ConnectTimeout=5",
@@ -306,7 +310,7 @@ def ssh(command=None, terminal=False):
         args += ["-tt", "-o", "ControlPath=none"]
     else:
         args += ["-o", "ControlMaster=auto", "-o", f"ControlPath={CONTROL}", "-o", "ControlPersist=yes"]
-    args.append(f"root@{GUEST_ADDRESS}")
+    args.append(f"{user}@{GUEST_ADDRESS}")
     if command is not None:
         args.append(command)
     return args
@@ -328,11 +332,27 @@ def run(command):
     os.execvp("ssh", ssh(command))
 
 
+def welcome(user):
+    """The key of the machine opens the account *user* of the guest too, when it does not yet: its terminals are then
+    sessions of that account, as for somebody who logs in (the kernel remembers who: /proc/self/loginuid)."""
+    with open(KEY + ".pub") as f:
+        key = f.read().strip()
+    script = (f"h=$(getent passwd {user} | cut -d: -f6); [ -d \"$h\" ] || exit 1; k=$h/.ssh/authorized_keys; "
+              f"grep -qxF '{key}' $k 2>/dev/null && exit 0; g=$(id -g {user}); install -d -m 700 -o {user} -g $g $h/.ssh && "
+              f"echo '{key}' >> $k && chown {user}:$g $k && chmod 600 $k")
+    if subprocess.run(ssh(script), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                      stderr=subprocess.DEVNULL).returncode:
+        raise GuestError(f"no account {user} to log in to on this machine")
+
+
 def shell():
     """A terminal in the guest: opened again after a reboot, and a machine that was shut down can be started."""
+    user = configuration()["user"]
     start(quiet=False)
     while True:
-        status = subprocess.run(ssh(terminal=True)).returncode
+        if user != "root":
+            welcome(user)
+        status = subprocess.run(ssh(terminal=True, user=user)).returncode
         if status != 255:           # the student left the shell; 255 = the connection was lost
             return status
         time.sleep(1)

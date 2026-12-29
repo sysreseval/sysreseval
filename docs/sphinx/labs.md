@@ -28,11 +28,13 @@ the status says which directory that is:
 | Debian packages | `linux-packages.py` | dpkg queries and local packages, a signed APT repository, upgrades, holds and downgrades, clean removal. | Draft |
 | Archives and backups | `linux-backup.py` | tar and compression, selective restore and checksums, rsync mirrors, a backup over SSH, snapshots with hard links. | Draft |
 | Logical volumes | `lvm.py` | Volume groups and volumes, resizing, replacing a disk, snapshots, thin pools, mirrors and a failed disk, repairs; encryption, cache and RAID 5 as bonuses. | Draft |
+| Host performance | `host-performance.py` | Finding what slows a host down: processor, memory, disks, the limits of systemd, three days of `sar` records, repairs; pressure alerts, slices and compressed swap as bonuses. | Draft |
 | **Ethernet and local networks** | | | |
 | Network bridges | `bridge.py` | A Linux bridge between two switches: MAC table, layer-2 filtering with nftables, an address on the bridge, spanning tree. | Published |
 | VLANs | `vlan.py` | 802.1Q sub-interfaces, a router on a stick, VLANs extended by bridges, a VLAN-aware bridge, a brouter. | Published |
 | LACP and LLDP | `lacp-lldp.py` | Neighbour discovery with lldpd, active-backup and LACP bonds, aggregates in Linux switches. | Draft |
 | VRRP and keepalived | `vrrp.py` | A redundant gateway: virtual addresses, sync group, health checks, load sharing, VRRPv3 for IPv6. | Draft |
+| Wi-Fi | `wifi.py` | A first access point, WPA2 and WPA3, one account per user with 802.1X, a client that checks its server, several networks on one access point, roaming as a bonus. | Draft |
 | **IP, transport and quality of service** | | | |
 | Wireshark | `wireshark.py` | Capturing traffic and reading it: Ethernet, IP and TCP headers, an HTTP exchange, a DNS query, retransmissions. | Published |
 | MTU | `mtu.py` | IPv4 fragmentation, path MTU discovery, a black hole and its repair, the MTU of a GRE tunnel. | Published |
@@ -85,6 +87,7 @@ the status says which directory that is:
 | **Security** | | | |
 | LAN attacks | `lan-attacks.py` | ARP poisoning, rogue DHCP server and ICMP redirect in a closed network, and the defence against each. | Draft |
 | Scanning and hardening | `scan-hardening.py` | Auditing a network with nmap and its scripts, then reducing what four servers expose. | Draft |
+| Host security | `host-security.py` | A host that watches itself: audit rules, an AppArmor profile, a file integrity reference kept elsewhere, the findings of Lynis, the traces of an intrusion. | Draft |
 | Suricata and fail2ban | `suricata-fail2ban.py` | An intrusion detection sensor, signatures of one's own, false positives, inline prevention, banning repeated failed logins. | Draft |
 | Network security monitoring | `nsm-forensics.py` | A Zeek sensor and its scripts, the investigation of an incident in a capture, a Cowrie honeypot. | Draft |
 | Web security 1 | `web-attacks.py` | Injections, cross-site scripting and path traversal on a vulnerable shop, then a web application firewall in front of it. | Draft |

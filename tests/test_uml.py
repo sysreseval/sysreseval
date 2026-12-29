@@ -74,6 +74,20 @@ class TestLibrary:
         with pytest.raises(ValueError):
             uml.guest_configuration('m', {}, nets=nets)
 
+    def test_whose_terminals_and_what_the_kernel_is_told(self):
+        assert not {'user', 'kernel'} & set(json.loads(uml.guest_configuration('m', {})))      # as before for the other labs
+        ns = Scheme()
+        uml.start_guest(ns, 'm', {}, user='admin', kernel=['security=apparmor', 'audit=1'])
+        conf = json.loads(next(op[3] for op in ns.ops if op[2] == uml.CONF_PATH))
+        assert conf['user'] == 'admin' and conf['kernel'] == ['security=apparmor', 'audit=1']
+        assert json.loads(uml.guest_configuration('m', {}, kernel='audit=1'))['kernel'] == ['audit=1']
+
+    @pytest.mark.parametrize('options', [{'user': 'a b'}, {'user': 'a;id'}, {'user': ''}, {'user': '-x'}, {'user': 'admin\n'},
+                                         {'kernel': ['a b']}, {'kernel': ['init=/bin/sh;id']}, {'kernel': ['']}, {'kernel': ["x='"]}])
+    def test_an_account_or_a_word_that_cannot_be(self, options):
+        with pytest.raises(ValueError):
+            uml.guest_configuration('m', {}, **options)
+
     def test_the_network_of_a_guest(self, tmp_path):
         script = uml.network_script({'eth0': ['10.1.0.11/24', '10.1.0.12/24'], 'eth1': ['10.2.0.11/24']},
                                     [('eth0', '0.0.0.0/0', '10.1.0.1')], hosts='10.1.0.10 files\n')
@@ -244,6 +258,11 @@ class TestImage:
         assert {f'CONFIG_NF_TABLES_{family}=y' for family in ('INET', 'IPV4', 'IPV6', 'NETDEV')} <= set(config)
         assert 'CONFIG_NFT_NAT=m' in config and 'CONFIG_NFT_MASQ=m' in config
 
+    def test_what_the_performance_lab_measures(self):
+        assert {'CONFIG_PSI=y', '# CONFIG_PSI_DEFAULT_DISABLED is not set'} <= set(self.lines('sre.config'))
+        text = (_REPO / 'images' / 'storage13' / 'Dockerfile').read_text()
+        assert 'sysstat iotop;' in text and 'systemctl disable sysstat.service sysstat-collect.timer' in text
+
     def test_every_line_of_the_fragment_is_one_the_build_can_check(self):
         for line in self.lines('sre.config'):
             assert re.fullmatch(r'CONFIG_[A-Z0-9_]+=\S+|# CONFIG_[A-Z0-9_]+ is not set|# (?!CONFIG_).*', line), line
@@ -251,12 +270,22 @@ class TestImage:
     def test_the_modules_of_the_labs(self):
         names = [line for line in self.lines('modules.required') if not line.startswith('#')]
         assert len(names) == len(set(names)) and all(re.fullmatch(r'[A-Za-z0-9_-]+', name) for name in names)
-        assert {'dm-thin-pool', 'dm-crypt', 'raid456', 'nfsd', 'rpcsec_gss_krb5', 'tls', 'pppoe', 'nft_nat', 'sch_tbf', 'act_police'} <= set(names)
+        assert {'dm-thin-pool', 'dm-crypt', 'raid456', 'nfsd', 'rpcsec_gss_krb5', 'tls', 'pppoe', 'nft_nat', 'sch_tbf', 'act_police',
+                'dm-delay', 'zram'} <= set(names)
 
     def test_the_build_script(self):
         assert subprocess.run(['bash', '-n', str(self.KERNEL / 'build.sh')]).returncode == 0
         text = (self.KERNEL / 'build.sh').read_text()
         assert 'set -euo pipefail' in text and 'sre.config' in text and 'modules.required' in text
+
+    def test_the_timer_signal_that_was_forgotten(self):
+        """gcc writes the two variables in the other order without the barrier: a guest whose timers are all dead."""
+        added = re.findall(r'^\+(?!\+\+)(.*)$', (self.KERNEL / 'lost-alarm.patch').read_text(), re.M)
+        assert added[-1] == '\t\tbarrier();'
+        lines = (self.KERNEL / 'build.sh').read_text().splitlines()
+        assert lines.index('for file in "$here"/*.patch; do') < next(i for i, line in enumerate(lines) if line.startswith('make -s -j'))
+        assert any(line.startswith('    patch -p1 --fuzz=0 ') for line in lines)      # an error of it ends the build
+        assert any(re.search(r'\bpatch$', line) for line in lines if line.startswith('    xz-utils '))
 
     def test_the_radius_client_is_that_of_identity13(self):
         """pppd reads the same files on an ordinary machine and in a guest."""
@@ -266,10 +295,32 @@ class TestImage:
         for name in names:
             assert (ours / name).read_bytes() == (theirs / name).read_bytes(), name
 
+    def test_what_watches_a_host_waits_for_the_lab_that_wants_it(self):
+        """auditd, AppArmor: they would slow the start of the guests of the other labs."""
+        text = (_REPO / 'images' / 'storage13' / 'Dockerfile').read_text()
+        layer = next(part for part in text.split('\nRUN ') if 'install -y --no-install-recommends auditd' in part)
+        assert {'auditd', 'audit-rules', 'apparmor', 'lynis.timer'} <= set(re.search(r'systemctl disable ([^;|]*)', layer).group(1).split())
+        assert 'grep -qx CONFIG_AUDITSYSCALL=y' in text and 'grep -qx CONFIG_SECURITY_APPARMOR=y' in text
+
     def test_nothing_of_the_access_network_starts_by_itself(self):
         text = (_REPO / 'images' / 'storage13' / 'Dockerfile').read_text()
         disabled = re.search(r'systemctl disable ([^;]*);', text).group(1).split()
         assert {'nftables', 'iperf3', 'nginx', 'nfs-server'} <= set(disabled)
+
+    def test_another_image_adds_its_modules(self, tmp_path):
+        """`build.sh DIRECTORY`: its lists, without their comments; the files that are not there add nothing."""
+        text = (self.KERNEL / 'build.sh').read_text()
+        functions = '\n'.join(line for line in text.splitlines() if re.match(r'(more|list)(\(\)|=)', line))
+        assert functions.count('\n') == 2
+        (tmp_path / 'modules.kept').write_text('# tun: pasta\ndrivers/net/tun.ko\n\nnet/bridge  # all of it\n')
+
+        def lists(*args):
+            script = f'set -euo pipefail\n{functions}\nmore modules.kept; more modules.required; echo end'
+            return subprocess.run(['bash', '-c', script, 'build.sh', *args], capture_output=True, text=True, check=True).stdout.split()
+
+        assert lists(str(tmp_path)) == ['drivers/net/tun.ko', 'net/bridge', 'end']
+        assert lists() == ['end']
+        assert text.count('more modules.kept') == text.count('more modules.required') == 1
 
 
 class TestTool:
@@ -362,6 +413,58 @@ class TestTool:
         del conf['nets']
         Path(tool.CONF).write_text(json.dumps(conf))
         assert tool.configuration()['nets'] == []
+
+    def test_a_configuration_written_before_there_were_accounts(self, tool):
+        assert (tool.configuration()['user'], tool.configuration()['kernel']) == ('root', [])
+
+    def test_the_words_for_the_kernel_come_last(self, tool, monkeypatch):
+        """The last `security=` of a command line is the one that counts."""
+        started = []
+
+        class Started(Exception):
+            pass
+
+        def popen(args, **options):
+            started.extend(args)
+            raise Started
+
+        for path in (tool.KEY, f"{tool.KEY}.pub"):
+            Path(path).write_text('ssh-ed25519 AAAA guest\n')
+        monkeypatch.setattr(tool.subprocess, 'Popen', popen)
+        for name in ('must', 'link'):                                 # the memory of the guest, its line to the machine
+            monkeypatch.setattr(tool, name, lambda *args: None)
+        monkeypatch.setattr(tool, 'interfaces', lambda conf: [])
+        for name in ('MEMORY', 'FILTER', 'CONSOLE', 'CONTROL'):       # nothing is written out of the directory of the test
+            monkeypatch.setattr(tool, name, f"{tool.WORK}/{name.lower()}")
+        with pytest.raises(Started):
+            tool.start_kernel({**tool.configuration(), 'disks': {}, 'kernel': ['security=apparmor']})
+        assert started[0] == tool.KERNEL and started[-1] == 'security=apparmor'
+
+    @pytest.mark.parametrize('user', ['root', 'admin'])
+    def test_a_terminal_is_a_session_of_the_account(self, tool, monkeypatch, user):
+        conf = {**json.loads(Path(tool.CONF).read_text()), 'user': user}
+        Path(tool.CONF).write_text(json.dumps(conf))
+        Path(f"{tool.KEY}.pub").write_text('ssh-ed25519 AAAA guest\n')
+        runs = []
+
+        def run(args, **options):
+            runs.append(args)
+            return subprocess.CompletedProcess(args, 0)
+
+        monkeypatch.setattr(tool, 'start', lambda quiet=True: None)
+        monkeypatch.setattr(tool.subprocess, 'run', run)
+        assert tool.shell() == 0
+        assert runs[-1][-1] == f'{user}@{tool.GUEST_ADDRESS}' and '-tt' in runs[-1]
+        # the commands of the lab and of the evaluation stay those of root
+        assert len(runs) == (1 if user == 'root' else 2) and tool.ssh('id')[-2:] == [f'root@{tool.GUEST_ADDRESS}', 'id']
+        if user != 'root':
+            assert runs[0][-2] == f'root@{tool.GUEST_ADDRESS}' and 'ssh-ed25519 AAAA guest' in runs[0][-1]
+
+    def test_no_such_account(self, tool, monkeypatch):
+        Path(f"{tool.KEY}.pub").write_text('ssh-ed25519 AAAA guest\n')
+        monkeypatch.setattr(tool.subprocess, 'run', lambda args, **options: subprocess.CompletedProcess(args, 1))
+        with pytest.raises(tool.GuestError):
+            tool.welcome('nobody-here')
 
     def test_only_the_standard_library(self):
         """The program is alone on its machine."""

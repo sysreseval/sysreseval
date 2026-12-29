@@ -18,7 +18,8 @@ NAMESPACE ?= sysreseval
 VERSION_base12 := 1.38
 VERSION_init12 := 1.38
 VERSION_mongo13 := 1.56
-VERSION_storage13 := 1.61
+VERSION_storage13 := 1.64
+VERSION_wifi13 := 1.64
 # What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
@@ -58,8 +59,14 @@ VERSION_storage13 := 1.61
 # (lab/sre/_DRAFT_misc/file-services.py: mount.cifs)
 # storage13 1.61: a kernel of our own (Debian's sources and configuration, with nftables for IPv4 and IPv6), ppp, pppoe, nftables,
 # iptables and iperf3 in the guest, for the UML version of the ISP access lab (lab/sre/_DRAFT_misc/isp-access-uml.py)
+# storage13 1.62: sysstat and iotop in the guest, /proc/pressure, the modules dm-delay and zram, for the host performance lab
+# (lab/sre/_DRAFT_misc/host-performance.py)
+# storage13 1.64: auditd, AppArmor, AIDE, Lynis and sudo in the guest, for the host security lab
+# (lab/sre/_DRAFT_misc/host-security.py); 1.63 is podman13
+# wifi13 1.64: a new image, a guest as that of storage13 with the simulated radios of Linux, hostapd and wpa_supplicant, for the
+# Wi-Fi lab (lab/sre/_DRAFT_misc/wifi.py), FROM base13; amd64 only; nothing is built FROM wifi13
 
-IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 storage13 base12 init12
+IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 storage13 wifi13 base12 init12
 
 .PHONY: all $(IMAGES) push $(addprefix push-,$(IMAGES)) help docker-hub-images
 
@@ -70,10 +77,12 @@ version = $(or $(VERSION_$(1)),$(VERSION))
 
 # The recipe of a rule `<image>: <parent>`: the image is built at its version, FROM its parent at
 # the version of the parent (PARENT_VERSION; base13 and base12 have no parent image of ours).
+# CONTEXTS_<image> names the other directories of images/ whose files its Dockerfile copies (COPY --from=<directory>).
 # NAMESPACE names the image built and the one it is built FROM (a test build under another
 # namespace never takes a parent from, nor replaces an image of, the published one).
 BUILD = docker build --build-arg VERSION=$(call version,$@) --build-arg NAMESPACE=$(NAMESPACE) \
-	$(if $<,--build-arg PARENT_VERSION=$(call version,$<)) -t $(NAMESPACE)/$@:$(call version,$@) $@
+	$(if $<,--build-arg PARENT_VERSION=$(call version,$<)) \
+	$(foreach directory,$(CONTEXTS_$@),--build-context $(directory)=$(directory)) -t $(NAMESPACE)/$@:$(call version,$@) $@
 
 # Debian 13 (trixie) images, those of the labs: base13 on debian:13 (kathara/base is still
 # Debian 12), init13 = base13 + a genuine systemd.
@@ -165,6 +174,12 @@ mongo13: init13
 storage13: base13
 	$(BUILD)
 
+# The Wi-Fi lab (wifi.py): a guest as that of storage13 (the recipe of its kernel is taken there) whose kernel also has the wireless
+# stack and its simulated radios, with hostapd, wpa_supplicant and iw.  amd64 only.
+CONTEXTS_wifi13 := storage13
+wifi13: base13
+	$(BUILD)
+
 # The Docker Hub images shipped in the devops13 image: one `docker save` per tag into devops13/cache/
 # (<repository>_<tag>.tar), pulled through the build host's own Docker daemon (its registry mirror
 # and proxy apply), for the architecture of that daemon.  A tarball already there is kept.  The
@@ -204,8 +219,8 @@ $(PUSH_TARGETS): push-%:
 
 help:
 	@echo "Targets:"
-	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + mongo13 + storage13 + base12 + init12"
-	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | mongo13 | storage13 | base12 | init12  build one image (deps included)"
+	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + mongo13 + storage13 + wifi13 + base12 + init12"
+	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | mongo13 | storage13 | wifi13 | base12 | init12  build one image (deps included)"
 	@echo "  docker-hub-images the Docker Hub tarballs of the devops13 image (devops13/cache/)"
 	@echo "  push              push all images"
 	@echo "  push-<name>       push one image"

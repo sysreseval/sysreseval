@@ -138,7 +138,7 @@ Full step-by-step setup, manual install, post-install steps and the choice of th
 
 ## Documentation
 
-- **Current labs:** [the 114 labs, by subject](https://sysreseval.github.io/sysreseval/html/main/labs.html): **20 published labs** and **94 draft labs**
+- **Current labs:** [the 118 labs, by subject](https://sysreseval.github.io/sysreseval/html/main/labs.html): **20 published labs** and **98 draft labs**
 - **Using it:** [Overview](https://sysreseval.github.io/sysreseval/html/main/overview.html) · [Web portal](https://sysreseval.github.io/sysreseval/html/main/web.html) · [Desktop GUI](https://sysreseval.github.io/sysreseval/html/main/gui.html)
 - **Exams:** [on the portal](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html#exams) · [on the workstations](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [exam reference](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
 - **Authoring labs:** [Authoring labs](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [hubs, switches and VLANs](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [translations](https://sysreseval.github.io/sysreseval/html/main/translations.html)

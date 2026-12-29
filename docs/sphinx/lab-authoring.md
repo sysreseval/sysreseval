@@ -1850,7 +1850,7 @@ class Grade(Grade0):
 | Function | Use |
 |----------|-----|
 | `GUEST_MACHINE` | the keys of the specification of such a machine: `image`, `shell` (what *Connect* runs), `weight` (`GUEST_WEIGHT`: about 200 MiB once the guest has worked) |
-| `start_guest(net_scheme, machine, disks, absent=(), memory=192, step=1, fresh=False, nets=())` | writes the program of the machine and its configuration, starts the guest and waits for the end of its boot (5 to 10 s, more on a host where many start at once). `disks` = `{letter: MiB}`: the disks are `/dev/ubd<letter>`, from `b` on (`a` is the system), files with holes; `absent`: disks that exist but are not plugged in. `fresh=True` throws away the guest that was there, for a state that starts a part again. `nets=["eth0"]`: the interfaces of the machine on the networks of the lab that become those of the guest |
+| `start_guest(net_scheme, machine, disks, absent=(), memory=192, step=1, fresh=False, nets=(), user="root", kernel=())` | writes the program of the machine and its configuration, starts the guest and waits for the end of its boot (5 to 10 s, more on a host where many start at once). `disks` = `{letter: MiB}`: the disks are `/dev/ubd<letter>`, from `b` on (`a` is the system), files with holes; `absent`: disks that exist but are not plugged in. `fresh=True` throws away the guest that was there, for a state that starts a part again. `nets=["eth0"]`: the interfaces of the machine on the networks of the lab that become those of the guest. `user="admin"`: the account whose session *Connect* opens (the lab makes the account; its commands and the evaluation stay those of root). `kernel=["security=apparmor"]`: more words for the command line of the kernel |
 | `network_script(addresses, routes, hosts)` | the lines of a script that give the guest its addresses (`{"eth0": ["192.0.2.7/24"]}`), its routes (`[("eth0", "0.0.0.0/0", "192.0.2.1")]`) and `/etc/hosts`, for good. An interface without address (`{"eth1": []}`: the line of a PPPoE session) is up and nothing more |
 | `guest_script(net_scheme, machine, script, step, timeout, allow_error)` | a bash script in the guest, during a state; it stops at the first command that fails |
 | `guest_cmd(command)`, `script_cmd(script)` | the command of the machine that runs a shell command, or a whole script, in its guest: for `test()` and `cmd()`. A guest that a student shut down is started again by it |
@@ -1894,6 +1894,26 @@ st.mounted(docs, "/srv/docs", "ext4") and st.in_fstab(docs, "/srv/docs", "ext4")
 
 Facts worth knowing (LVM 2.03.31, measured): `dmeventd` extends a thin pool when it **fills up further**, not when `lvm.conf` changes; the extension leaves its command in `/etc/lvm/archive`; the merge of a snapshot whose origin is mounted waits for the next activation; a thin snapshot is not activated by itself (`-K`); a group with a missing disk is not activated at boot; the default LUKS format takes some ten seconds, and `cryptsetup` may warn about the memory and succeed.
 
+### Host performance helpers (from `/opt/sre/lib/host_perf.py`, `host_load.py` and `sar_record.py`)
+
+Helpers of the host performance lab (`lab/sre/_DRAFT_misc/host-performance.py`: which resource is short, and who takes it; the page cache, the swap and the process killed by the kernel; a service that waits for its disk; the limits of systemd; three days of `sar` records; three tickets; bonuses an alert on pressure, slices, compressed swap). A plain machine reads the `/proc` of its host: the machines of such a lab are guests with a kernel of their own (`uml.py`, above), whose load, memory and disks are theirs alone.
+
+```python
+import host_perf as perf
+
+script = perf.slow_disks_script({"attic": ("/dev/ubdb", 60), "depot": ("/dev/ubdc", 0)})       # /srv/attic: 60 ms per request
+script += perf.services_script(plan, units, settings, groups={"rush": ["renamer", "indexer"]})  # `load rush` for the students
+uml.guest_script(self, "disk", script)
+```
+
+- **What is given on a machine**, as lines for `uml.guest_script()`: `services_script()` writes services that are all one program, `host_load.py`, under names of their own (a unit, a file of settings, a kind of work: compute, hold memory, write small records, copy large blocks, start processes without end…), and the command `load NAME|stop|status`. A load ends by itself after ten minutes (`LOAD_MINUTES`), and no grade should need one;
+- `slow_disks_script(disks, mounts)` makes disks whose every request takes a fixed time, whatever the host is (the `delay` target of device-mapper), mounted at each boot with their options and their swap file. **50 ms at least**: below, the kernel polls and the processor looks busy;
+- `records_script(spec)` writes the records of sysstat for days that never were, in the format of `sar` (`sar_record.py`: a quiet day, a busy hour, a disk that is short at a given time);
+- **What the grader reads**: `unit_cmds(unit)` are commands for `marked_cmd()` of `sysadmin.py`, and `Unit.from_marked(found, unit)` gives `active`, `enabled`, and for each limit the pair *(in effect, after a reboot)*: `cpu_quota()`, `memory_max()`, `write_max()`, `oom_adjust()`. In effect is what the files of the kernel say; after a reboot is what the unit and its drop-ins say, those of `/run` left out. Also `parse_swaps()`, `parse_fstab()`, `last_sysctl()`, `timer_period()` (the minutes between two runs of a timer, whatever way it is written);
+- `alert_script()`, `alert_output()` and `alert_cases()`: a program that reads `/proc/pressure/*`, its reference and the hidden inputs of `program_check.py`.
+
+Facts worth knowing (Debian 13, systemd 257, sysstat 12.7, measured): after a drop-in and `systemctl daemon-reload`, `systemctl show` gives the new limit **while the kernel still applies the old one**, until the service is started again (`set-property` applies it at once); `systemctl enable sysstat-collect.timer` alone does not start the collection at the next boot, since the timer is wanted by `sysstat.service`: `systemctl enable --now sysstat` does both, and `ENABLED=` of `/etc/default/sysstat` changes nothing under systemd; `OnCalendar=` in a drop-in **adds** a time, unless an empty `OnCalendar=` comes first; a process that starts others without end takes the whole processor and no program of `top` shows it, `cs` of `vmstat` does.
+
 ### NFS helpers (from `/opt/sre/lib/nfs.py` and `/opt/sre/lib/nfs_probe.py`)
 
 Helpers of the NFS lab (`lab/sre/_DRAFT_misc/nfs.py`: exports for two networks; permanent mounts of versions 3 and 4.2; users whose numbers differ; an NFSv4 tree, fixed ports and a firewall; a power cut, a client that gives up and locks; Kerberos; three repairs; bonuses NFS over TLS, home directories by autofs, quotas read by the clients). Its servers and its clients are guests with a kernel of their own (`uml.py`, above), so that the lab runs with every engine.
@@ -1924,6 +1944,57 @@ The files and the state of the machines:
 - `mount_here_cmd(server, path, options, command)`: mounts an export for the time of one command, on a machine of the students, without a trace.
 
 Facts worth knowing (Debian 13, nfs-utils 2.8, measured): the kernel keeps what a Kerberos ticket gave as long as the export stays mounted, after `kdestroy` too; `rpc-gssd` does not start without a keytab, and `mount` then says *an incorrect mount option was specified*; `rpc.rquotad` starts only when `/etc/fstab` has a quota option; Debian sets `manage-gids=y`, so the groups of a user are those **the server** knows; no lock is given for about 50 s after a start of the server with clients to wait for; a file written some seconds before a power cut is lost, the configuration of the students too: a program that cuts the power calls `sync` first. A server that starts again from nothing leaves its clients with stale mounts (`Stale file handle`), on which `find`, `mountpoint` and `mount` fail: a state that does it also takes them away on the clients (`umount -i -l`) and mounts again.
+
+### Wi-Fi helpers (from `/opt/sre/lib/wifi.py`, `/opt/sre/lib/wifi_air.py` and `/opt/sre/lib/wifi_probe.py`)
+
+Helpers of the Wi-Fi lab (`lab/sre/_DRAFT_misc/wifi.py`: a first access point and its client; an old WPA configuration brought up to date; WPA3 and a transition network; one account per user with RADIUS; a client that checks its server; several networks and VLANs on one access point; bonus a second access point with fast transition). The radios are simulated by the kernel (`mac80211_hwsim`); `hostapd`, `wpa_supplicant`, `iw` and `tcpdump` use them like a card. The machines run the image `wifi13` (amd64 only), whose guest has a kernel of its own (`uml.py`, above): the lab runs with every engine, and the radios of two projects never meet.
+
+**The air** is a network of the lab, drawn as a hub. In each guest a service, `sre-air`, carries the frames between its radios and that network; the radios on one air hear each other when they are on the same channel.
+
+```python
+import uml, wifi
+
+class NetScheme(NetScheme0):
+    _machine_specs = {"ap1": {**wifi.WIFI_MACHINE}, "laptop1": {**wifi.WIFI_MACHINE}}
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        uml.start_guest(self, "ap1", disks={}, memory=128, nets=["eth0"])
+        uml.guest_script(self, "ap1", wifi.air_script([wifi.radio("wlan0", "02:00:00:00:10:10", "eth0")])
+                         + wifi.network_file("wlan0", ["192.0.2.1/24"]) + wifi.NETWORK_RELOAD)
+```
+
+| Function | Use |
+|----------|-----|
+| `WIFI_MACHINE` | the keys of the specification of such a machine: `image`, `shell`, `weight` |
+| `radio(name, mac, air, power=None, hears=None)` | a radio: its interface, its address (`02:…`, in lower case), the interface of the machine on the air, the strength in dBm at which the others hear it; `hears={mac: dBm}`: the strength at which **it** hears some of them |
+| `air_script(radios)` | the lines of a script that give the guest its radios, also after a reboot |
+| `network_file(name, addresses, routes, bridge, vlans)`, `device_file(name, kind, vlan_id)` | the files of systemd-networkd for an interface, a bridge or a VLAN; `NETWORK_RELOAD` applies them |
+| `render_hostapd(interface, channel, networks, country, radio_settings)` | the file of an access point; each network is a list of `(key, value)`, the first one its `ssid` |
+| `render_supplicant(networks, country, settings)`, `render_network(network)` | the file of a client, or one `network={…}` block; the strings get their quotation marks |
+| `parse_hostapd(text)`, `network_named(networks, ssid)`, `key_management(network)`, `parse_supplicant(text)` | the files the students wrote, as the programs read them |
+| `associated(status, ssid, key_mgmt)` | `wpa_cli status`, read by `parse_key_values()` of `dot1x.py` |
+| `channel_frequency(channel)` | the frequency of a channel of the 2.4 GHz band, in MHz |
+| `trunk_cmd(interface)` | the command of the **machine**, before its guest starts, that lets 802.1Q tags reach the guest |
+
+In the guest, `sre-air power wlan0 -80` (or `auto`) changes the strength of a radio, and `sre-air hear wlan0 02:00:00:00:10:10 -72` how well it hears one transmitter: this is how a laptop "walks" from one access point to another.
+
+**What an access point really accepts** is tried by clients the students do not see. `probe_script()` installs the program (`wifi-probe`, the standard library only) in a hidden guest with one radio per client; `clients_cmd()` runs them all at once, once per evaluation:
+
+```python
+jobs = [wifi.client("modern", "wlan11", [("ssid", "campus"), ("key_mgmt", "SAE"), ("sae_password", secret), ("ieee80211w", 2)],
+                    ["192.0.2.50/24"], ping={"ap": "192.0.2.1"}),
+        wifi.client("old", "wlan12", [("ssid", "campus"), ("key_mgmt", "WPA-PSK"), ("psk", secret)])]
+out, _ = self.test("probe", uml.guest_cmd(wifi.clients_cmd(jobs)), timeout=wifi.PROBE_TIMEOUT, allow_error=True)
+seen = wifi.Clients(out)
+seen.got_in("modern", "SAE") and seen.reaches("modern", "ap") and seen.refused("old")
+```
+
+- `Clients`: `got_in(name, key_mgmt)`, `refused(name)` (the network was heard and did not let it in: an access point that is off refuses nobody), `status(name)`, `reaches(name, target)` / `silent(name, target)`, `announced(name, ssid)` (the flags of the scan: `WPA2-PSK-CCMP`, `WPS`…), `moved(name, fast)` for a client sent to another access point with `roam=`. Everything is false or empty on an empty output;
+- `profile_cmd(path, ssid, identity, password, servers)` hands one block of the student's own `wpa_supplicant` file to several authentication servers, on the loopback interface of the client: `Profile(out).accepts("real")`, `.refuses("stranger")`. No access point is needed, and the connection of the student is left alone;
+- a user's VLAN, written in `users`, reaches the access point only with `render_eap_module(…, tunneled_reply=True)` of `radius.py`.
+
+Facts worth knowing (hostapd and wpa_supplicant 2.10, measured): a client that knows WPA2 only is refused by a network of WPA3 only, and a transition network serves both; a client without `ca_cert` gives its password exchange to any server; a client whose signal stays correct does not look for another access point, `bgscan` decides when it does, and the change takes up to a minute; two bridges of the same name have the same address in two guests that have the same `machine-id`, and frames are then lost between them: the image leaves that file empty, and each guest makes its own.
 
 ### File services helpers (from `/opt/sre/lib/samba.py`, `/opt/sre/lib/ftp.py` and `/opt/sre/lib/pxe.py`)
 
@@ -3468,6 +3539,30 @@ MACs; vsftpd needs `seccomp_sandbox=NO`, `isolate=NO`, `isolate_network=NO` in a
 inetutils-telnetd leaves its `inetd.conf` line disabled (`#<off>#`, through `tcpd`, not installed) and `-sV`
 names the service `telnet` without a product (the probes take about 45 s). Example:
 `lab/sre/_DRAFT_misc/scan-hardening.py`.
+
+### Host security helpers (from `/opt/sre/lib/audit_rules.py`, `host_security.py` and `host_security_app.py`)
+
+Helpers of the host security lab (`lab/sre/_DRAFT_misc/host-security.py`: the audit rules of a host and the log they give; an AppArmor profile for a web service with flaws; a reference of AIDE kept on another machine; the findings of Lynis; the evidence of an intrusion; a profile that refuses too much). The audit of the system calls and AppArmor belong to the kernel: the machines are guests of `uml.py`, started with `kernel=hs.APPARMOR` (`security=apparmor`, without which that kernel uses SELinux) and `user="admin"`, so that a terminal is the session of a person: its *login uid* is 1000, where the commands of the lab and of the grader have 0.
+
+```python
+import audit_rules, host_security as hs, uml
+from audit_rules import Event, parse_rules
+from sysadmin import marked_cmd, parse_marked
+
+uml.start_guest(self, "audit", disks={}, nets=["eth0"], user="admin", kernel=hs.APPARMOR)
+
+found = parse_marked(self.test("audit", uml.guest_cmd(marked_cmd(audit_rules.rules_cmds())), timeout=uml.TEST_TIMEOUT, allow_error=True)[0])
+rules = parse_rules(found.get("loaded", ("", None))[0])
+rules.keys(Event("openat", "/etc/app.conf", "w", auid=1003, uid=0))        # the keys under which this event is recorded: ("conf",)
+```
+
+- **Audit rules, graded by what they record**: `parse_rules(text, ids, merged=False)` reads the lines of `auditctl`, of a file of `rules.d` or of `auditctl -l`, and gives a `RuleSet`: `keys(event)` and `records(event)` say what the kernel would do with an `Event` (first rule that matches, `never` included), `enabled` is the value of `-e`. A question lists events that must be recorded and others that must not, and any way of writing the rules is right. `merged=True` is for the files of `rules.d` one after another: `augenrules` puts `-D` first wherever it is. `rules_cmds()` are the commands that read the rules in the kernel, those of the files, `auditd.conf` and its values in effect; `parse_status()`, `parse_auditd_conf()` read them.
+- **An audit log written by the lab**: `AuditLog(uids, rnd)` with `login()`, `failed_login()`, `run()`, `sudo()`, `logout()`, then `text()`: a log that `ausearch -if` and `aureport -if` read, with the identities, the sessions and the numbers of a real one.
+- **A given service and its profile**: `Service(name, port, helper, tools, notes)` and `install_service()` install a small web service whose three flaws read, write and run what they should not. `render_profile(service, faults, …)` is a profile that allows its work and nothing else, or one with the faults of `FAULTS`; `confine()` puts a profile in place for good.
+- **What the profile really does**: `service_cmds()` and `read_service()` use the service and its flaws at each evaluation: `works` (the functions that answer), `open` (the flaws that still give something), `confined`, `lasting` (loaded at each boot, in enforce mode). A profile is never compared with another text.
+- **AIDE and Lynis**: `aide_db_cmd()`, `parse_aide_db()`, `watched()` and `aide_hash()` read a reference; `render_aide_report()` writes the report of a check; `parse_skipped_tests()`, `parse_module_installs()`, `parse_words()` read the settings themselves. Lynis takes two to three minutes: an evaluation never runs it.
+
+Facts worth knowing (Debian 13, measured): `audit-rules.service` loads the rules at boot and must be enabled as well as `auditd`; after `-e 2` only a reboot changes the rules; `auditctl -l` prints `-1` for `unset`. `ausearch -m AVC` does not find the messages of AppArmor, which are in the same log (`grep apparmor=`), and what an explicit `deny` refuses is not logged at all. A shell script with a profile of its own must be allowed to **read** its interpreter (`/usr/bin/dash rix,`), else it ends with *Segmentation fault*. `UMASK 027` in `/etc/login.defs` gives 007 to an account whose group has its name (`pam_umask`, option `nousergroups`). `sudo journalctl` in a terminal waits in `less` (`--no-pager`). Do not harden the sshd of a guest: the lab and the grader come in through it. Example: `lab/sre/_DRAFT_misc/host-security.py`.
 
 ### Denial-of-service helpers (from `/opt/sre/lib/dos.py`)
 
