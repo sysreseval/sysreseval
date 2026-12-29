@@ -633,8 +633,8 @@ systemd-cgtop                                   # the same figures per service
   nothing but wait for the others.
 - **Kilobytes per second are not the load of a disk.** A disk does one request after another: ten small writes, each one waited
   for, may hold it longer than one large copy.
-- A process that lives for some milliseconds is never in a list taken every second. `ps`, run several times, shows its parent;
-  so does the number of the last process: `cat /proc/loadavg` twice (the last figure).
+- A process that lives for some milliseconds is never in a list taken every second. `ps`, run several times, shows its parent.
+  The number of the last process created gives these starts away too: `cat /proc/loadavg` twice (the last figure).
 
 On a host of the real world there are finer tools (`perf`, `bpftrace`); they are not on these machines.
 """)
@@ -1606,7 +1606,7 @@ one line when a job starts and one when it finishes.
             + hint(tr("""
 **Hint 2.**
 
-- `sar -q -f /var/log/sysstat/saDD -s 08:00:00 -e 18:00:00`: the last column, `blocked`, is at 0 all day but once.
+- `sar -q -f /var/log/sysstat/saDD -s 08:00:00 -e 18:00:00`: the last column, `blocked`, is at 0 all day, except for a while.
 - A high `runq-sz` with `blocked` at 0 is a calculation, not the slowdown the users speak of.
 - A line speaks of the ten minutes **before** its time.
 - `sar -d` shows each disk; another disk works hard every night, when nobody complains.
@@ -2301,8 +2301,8 @@ systemd-cgtop                                   # the same figures per service
   nothing but wait for the others.
 - **Kilobytes per second are not the load of a disk.** A disk does one request after another: ten small writes, each one waited
   for, may hold it longer than one large copy.
-- A process that lives for some milliseconds is never in a list taken every second. `ps`, run several times, shows its parent;
-  so does the number of the last process: `cat /proc/loadavg` twice (the last figure).
+- A process that lives for some milliseconds is never in a list taken every second. `ps`, run several times, shows its parent.
+  The number of the last process created gives these starts away too: `cat /proc/loadavg` twice (the last figure).
 
 On a host of the real world there are finer tools (`perf`, `bpftrace`); they are not on these machines.
 """: """
@@ -3632,7 +3632,7 @@ a une ligne quand une tâche démarre et une quand elle se termine.
     """
 **Hint 2.**
 
-- `sar -q -f /var/log/sysstat/saDD -s 08:00:00 -e 18:00:00`: the last column, `blocked`, is at 0 all day but once.
+- `sar -q -f /var/log/sysstat/saDD -s 08:00:00 -e 18:00:00`: the last column, `blocked`, is at 0 all day, except for a while.
 - A high `runq-sz` with `blocked` at 0 is a calculation, not the slowdown the users speak of.
 - A line speaks of the ten minutes **before** its time.
 - `sar -d` shows each disk; another disk works hard every night, when nobody complains.
