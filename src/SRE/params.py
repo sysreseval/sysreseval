@@ -1182,6 +1182,10 @@ cheat_file_max_size = 1_000_000  # bytes: a bigger answers/cheat.json is refused
 # decompressed bytes of an evaluation archive the web agent reads at most (archive_summary.read_archive: the
 # archive directories may be a site or NFS directory; a zstd bomb there must not exhaust the agent)
 archive_max_size = 64 << 20
+# bytes of the files saved in one evaluation archive at most (its `files`: Grade0.save_in_archive() and the lab
+# attribute files_to_save_in_archives); the rest of archive_max_size is for the outputs of the commands. The
+# biggest files are the ones left out: an archive over archive_max_size would not be read by the web site at all
+archive_files_max_size = 48 << 20
 
 hostname_keyword = "hostname"
 login_keyword = "login"

@@ -1925,6 +1925,8 @@ class Grade0:
         self._start_sources = None
         # the files saved in the archive being graded again ({name: bytes}); None in an evaluation
         self._archived_files = None
+        # the files the last grade() gave for the archive of this evaluation (save_in_archive())
+        self._files_for_archive = {}
         self._default_language = 'en'
         self.auto_eval_count = 0
         self._exam_json = None
@@ -1976,6 +1978,7 @@ class Grade0:
         self._questions_order = dict()  # order -> [Question1, Question2, ...]
         self._questions_current_order = 100
         self._cheat_answers = {}  # state->(question_hash->answer)
+        self._files_for_archive = {}  # file name -> bytes
         self._grade_list = []
         self._grades = dict()  # title -> GradeElement
         self._grade_parts = []
@@ -2113,6 +2116,50 @@ class Grade0:
         if self._archived_files is None:
             return None
         return self._archived_files.get(Path(filename).name)
+
+    def save_in_archive(self, filename, content: bytes):
+        """Save *content*, a file this evaluation is graded on, in its archive, under the base name
+        of *filename*: :meth:`archived_file` gives it back when the archive is graded again.
+
+        To be called in :meth:`grade` with the very bytes that are graded.  Nothing is saved when
+        an archive is graded again: it keeps the files of the evaluation.  The files of an archive
+        are bounded together (``params.archive_files_max_size``).
+        """
+        if self._archived_files is None:
+            self._files_for_archive[Path(filename).name] = bytes(content)
+
+    def _files_to_archive(self) -> dict:
+        """``{name: bytes}``: the files of the archive of this evaluation, those of the project
+        the lab names (``files_to_save_in_archives``) then those of :meth:`save_in_archive`, which
+        win.  Over ``params.archive_files_max_size`` bytes together, the biggest are left out."""
+        limit = params.archive_files_max_size
+        files = {}
+        if self.files_to_save_in_archives:
+            fdir = Path(params.files_dir(self.get_running_lab_name()))
+            if fdir.is_dir():
+                for pattern in self.files_to_save_in_archives:
+                    for fpath in fdir.iterdir():
+                        if fpath.is_file() and fnmatch.fnmatch(fpath.name, pattern):
+                            try:
+                                with open(fpath, 'rb') as f:
+                                    files[fpath.name] = f.read(limit + 1)
+                            except Exception:
+                                pass
+        files.update(self._files_for_archive)
+        kept, total = set(), 0
+        for name in sorted(files, key=lambda n: (len(files[n]), n)):
+            if total + len(files[name]) > limit:
+                break
+            kept.add(name)
+            total += len(files[name])
+        left_out = sorted(set(files) - kept)
+        if left_out:
+            message = (f"not saved in the archive, more than {limit >> 20} MiB of files: "
+                       f"{', '.join(left_out)}")
+            log_error(message)
+            # in user mode the caller, a student, is told nothing: the host is
+            log_to_host(f"{message} (evaluation of {self.get_running_lab_name()})")
+        return {name: content for name, content in files.items() if name in kept}
 
     def increment_section_counter(self, level: int):
         if len(self._section_counter) < level + 1:
@@ -3284,20 +3331,11 @@ class Grade0:
             os.chmod(directory, 0o700)
 
     def save_tests_on_file(self, filename: str):
-        files_content = {}
         if self._archived_files is not None:
             # graded again: the files of the evaluation, not those its project may still have
             files_content = dict(self._archived_files)
-        elif self.files_to_save_in_archives:
-            fdir = Path(params.files_dir(self.get_running_lab_name()))
-            if fdir.is_dir():
-                for pattern in self.files_to_save_in_archives:
-                    for fpath in fdir.iterdir():
-                        if fpath.is_file() and fnmatch.fnmatch(fpath.name, pattern):
-                            try:
-                                files_content[fpath.name] = fpath.read_bytes()
-                            except Exception:
-                                pass
+        else:
+            files_content = self._files_to_archive()
         archive = {
             params.running_lab_name_keyword: self.get_running_lab_name(),
             params.eval_date_keyword: self._eval_date,

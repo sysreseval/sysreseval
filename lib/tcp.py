@@ -19,7 +19,7 @@ from openvpn import Frame, frames_matching, parse_tcpdump, tcpdump_capture_cmd, 
 from pcap_gen import (  # noqa: F401
     TCP_ACK, TCP_FIN, TCP_RST, TCP_SYN, MPTCP_ADD_ADDR, MPTCP_CAPABLE, MPTCP_JOIN, find_first_fin, find_handshake,
     find_keepalives, find_mptcp, find_retransmissions, find_sack_frames, find_zero_window, find_zero_window_probes,
-    frame_by_number, frame_intervals, frames_to, handshake_frames_ok, is_zero_window_probe, load_frames, pcap_format,
+    frame_by_number, frame_intervals, frames_to, handshake_frames_ok, frames_of, is_zero_window_probe, pcap_format,
 )
 import tc
 
@@ -566,6 +566,7 @@ class PcapFile:
     size: int
     fmt: str
     frames: List[dict] = field(default_factory=list)
+    data: bytes = field(default=b'', repr=False)        # the bytes the frames were read from
 
     def frame(self, number) -> Optional[dict]:
         return frame_by_number(self.frames, number)
@@ -590,6 +591,19 @@ def pcap_status(host_path: str, max_kib: int) -> str:
     return 'ok' if pcap_format(head) else 'bad_format'
 
 
+def _bytes_status(data: bytes, max_kib: int) -> str:
+    """:func:`pcap_status` of a capture held in memory."""
+    if len(data) > max_kib * 1024:
+        return 'too_big'
+    return 'ok' if pcap_format(data) else 'bad_format'
+
+
+def _parsed(path: str, data: bytes, max_kib: int) -> Optional[PcapFile]:
+    if _bytes_status(data, max_kib) != 'ok':
+        return None
+    return PcapFile(path=path, size=len(data), fmt=pcap_format(data) or '', frames=frames_of(data) or [], data=data)
+
+
 def load_pcap_file(host_path: str, max_kib: int) -> Optional[PcapFile]:
     """The parsed capture at *host_path* (``None`` unless :func:`pcap_status` is ``'ok'``);
     parsed once per (path, mtime, size)."""
@@ -599,16 +613,18 @@ def load_pcap_file(host_path: str, max_kib: int) -> Optional[PcapFile]:
         return None
     key = (host_path, st.st_mtime_ns, st.st_size)
     cached = _PCAP_CACHE.get(key)
-    if cached is not None:
+    if cached is not None and cached.size <= max_kib * 1024:
         return cached
     if pcap_status(host_path, max_kib) != 'ok':
         return None
-    frames = load_frames(host_path, max_kib)
-    if frames is None:
+    try:
+        with open(host_path, 'rb') as f:
+            data = f.read(max_kib * 1024 + 1)
+    except OSError:
         return None
-    with open(host_path, 'rb') as f:
-        fmt = pcap_format(f.read(4)) or ''
-    result = PcapFile(path=host_path, size=st.st_size, fmt=fmt, frames=frames)
+    result = _parsed(host_path, data, max_kib)
+    if result is None:
+        return None
     _PCAP_CACHE.clear()         # one project at a time: keep the cache small
     _PCAP_CACHE[key] = result
     return result
@@ -620,11 +636,26 @@ def shared_path(grade: Grade0, filename: str) -> str:
 
 def load_pcap(grade: Grade0, filename: str, max_kib: int) -> Optional[PcapFile]:
     """The capture *filename* of the project's shared directory (``None`` when missing,
-    unreadable, bigger than *max_kib* KiB or not a pcap / pcapng file)."""
-    return load_pcap_file(shared_path(grade, filename), max_kib)
+    unreadable, bigger than *max_kib* KiB or not a pcap / pcapng file).
+
+    The bytes read are saved in the archive of the evaluation.  When that archive is graded again
+    (``sre re-eval``, ``sre check-eval``) they are the ones read: the project is usually gone, and
+    its file may have changed.  A capture the archive does not hold (an older archive) is
+    looked for in the shared directory."""
+    archived = grade.archived_file(filename)
+    if isinstance(archived, bytes):
+        return _parsed(filename, archived, max_kib)
+    pcap = load_pcap_file(shared_path(grade, filename), max_kib)
+    if pcap is not None:
+        grade.save_in_archive(filename, pcap.data)
+    return pcap
 
 
 def capture_status(grade: Grade0, filename: str, max_kib: int) -> str:
+    """:func:`pcap_status` of the capture :func:`load_pcap` reads."""
+    archived = grade.archived_file(filename)
+    if isinstance(archived, bytes):
+        return _bytes_status(archived, max_kib)
     return pcap_status(shared_path(grade, filename), max_kib)
 
 

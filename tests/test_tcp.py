@@ -42,6 +42,7 @@ def make_grade(responses: dict):
 
     grade.test.side_effect = _test
     grade.net_scheme.get_shared_dir.return_value = str(MOCK)
+    grade.archived_file.return_value = None         # an evaluation, not an archive graded again
     return grade
 
 
@@ -257,6 +258,49 @@ def test_pcap_status_and_cache(tmp_path):
     assert tcp.load_pcap(grade, 'cwnd.csv', 100) is None
     assert tcp.capture_status(grade, 'absent.pcap', 100) == 'missing'
     assert pcap.frame(2)['flags'] & tcp.TCP_SYN and pcap.frame(99) is None
+
+
+def test_an_evaluation_saves_the_capture_it_reads():
+    grade = make_grade({})
+    data = (MOCK / 'connexion.pcap').read_bytes()
+    assert tcp.load_pcap(grade, 'connexion.pcap', 100).data == data
+    assert tcp.load_pcap(grade, 'connexion.pcap', 100)              # the second one from the cache
+    assert [c.args for c in grade.save_in_archive.call_args_list] == [('connexion.pcap', data)] * 2
+
+
+@pytest.mark.parametrize('name,max_kib', [('absent.pcap', 100), ('cwnd.csv', 100), ('connexion.pcap', 0)])
+def test_a_capture_that_cannot_be_used_is_not_saved(name, max_kib):
+    grade = make_grade({})
+    assert tcp.load_pcap(grade, name, max_kib) is None
+    grade.save_in_archive.assert_not_called()
+
+
+def archived_grade(files: dict, shared):
+    """Grade mock of an archive graded again, which holds *files*."""
+    grade = make_grade({})
+    grade.archived_file.side_effect = files.get
+    grade.net_scheme.get_shared_dir.return_value = str(shared)
+    return grade
+
+
+def test_an_archive_graded_again_reads_its_own_captures(tmp_path):
+    data = (MOCK / 'connexion.pcap').read_bytes()
+    grade = archived_grade({'connexion.pcap': data, 'notes.pcap': b'not a capture'}, tmp_path / 'gone')
+    pcap = tcp.load_pcap(grade, 'connexion.pcap', 100)
+    assert pcap.frames == tcp.load_pcap(make_grade({}), 'connexion.pcap', 100).frames
+    assert (pcap.size, pcap.fmt) == (984, 'pcap')
+    for name, max_kib, status in (('connexion.pcap', 100, 'ok'), ('connexion.pcap', 0, 'too_big'),
+                                  ('notes.pcap', 100, 'bad_format'), ('fenetre.pcap', 100, 'missing')):
+        assert tcp.capture_status(grade, name, max_kib) == status
+        assert (tcp.load_pcap(grade, name, max_kib) is not None) == (status == 'ok')
+
+
+def test_the_archive_wins_over_a_file_changed_since(tmp_path):
+    (tmp_path / 'connexion.pcap').write_bytes((MOCK / 'keepalive.pcap').read_bytes())
+    data = (MOCK / 'connexion.pcap').read_bytes()
+    assert tcp.load_pcap(archived_grade({'connexion.pcap': data}, tmp_path), 'connexion.pcap', 100).data == data
+    # an archive that does not hold it: the project, when it is still there
+    assert tcp.load_pcap(archived_grade({}, tmp_path), 'connexion.pcap', 100).data != data
 
 
 def test_connexion_capture():

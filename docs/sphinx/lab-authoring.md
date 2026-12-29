@@ -4017,14 +4017,28 @@ Return all parsed fields for a single frame from a pcap file (relative to the pr
 
 ### Files a re-evaluation needs
 
-`sre re-eval` and `sre check-eval` grade an archive without the project, whose shared directory is usually gone. These two functions then read the capture saved in the archive (found by its base name, with the same `max_length`), and look in the shared directory only for a capture the archive does not hold. So a lab graded on a capture must put it in its archives:
+`sre re-eval` and `sre check-eval` grade an archive without the project, whose shared directory is usually gone. These two functions then read the capture saved in the archive (found by its base name, with the same `max_length`), and look in the shared directory only for a capture the archive does not hold. So a lab graded on a capture must put it in its archives. For a capture made by the lab itself, in a state:
 
 1. copy it among the files of the project, in a state: `self.cp_to_host("h2", "/shared/capture1.pcap", "capture1.pcap", step=4)`, at a step where the capture is complete;
 2. name it in `files_to_save_in_archives = ["*.pcap"]`.
 
 Without the copy, a re-evaluation gives 0 to everything graded on the capture. A question whose text shows the path of the shared directory (`self.net_scheme.get_shared_dir()`) also needs a fixed `hash=`: that path is not the same once the project is closed, and the answers stored under a hash computed from the text would not be found (`sbin/pin-question-hashes` writes one).
 
-In the `grade()` of a lab, `self.archived_file(name)` gives the bytes of any file saved in the archive (`None` in an evaluation, or when the archive does not hold it).
+For a file the student makes, there is no state to copy it in: `grade()` hands over the bytes it has just graded.
+
+`self.save_in_archive(name, content)` saves *content* (`bytes`) in the archive of this evaluation, under the base name of `name`. It does nothing when an archive is graded again: an archive keeps the files of its evaluation. `load_pcap()` of `lib/tcp.py` does it for every capture it reads.
+
+`self.archived_file(name)` gives the bytes of any file saved in the archive (`None` in an evaluation, or when the archive does not hold it):
+
+```python
+data = self.archived_file("result.bin")
+if data is None:
+    data = read_result(self.net_scheme.get_shared_dir(), max_size=2 << 20)   # a function of the lab: bytes, or None
+    if data is not None:
+        self.save_in_archive("result.bin", data)
+```
+
+Every evaluation has its archive, so a file of 10 MB is saved again every few minutes: bound its size, and choose `eval_interval_without_exam_mode` accordingly. The files of one archive are limited to 48 MiB together (`params.archive_files_max_size`), so that the web site can read it (64 MiB once decompressed). Over this limit, the biggest files are left out and the system log of the host names them (`journalctl -t sre`).
 
 ### Which code graded an evaluation: `lab_version` and the sources
 

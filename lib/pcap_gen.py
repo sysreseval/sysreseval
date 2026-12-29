@@ -626,7 +626,9 @@ def _read_capture(grade: Grade0, filename: str, max_length: int):
     return _read_pcap_file(os.path.join(grade.net_scheme.get_shared_dir(), filename), max_length)
 
 
-def _frames_of(pcap_bytes) -> list[dict] | None:
+def frames_of(pcap_bytes) -> list[dict] | None:
+    """The TCP frames of a capture held in memory; ``None`` when there is none or when it is not a
+    pcap / pcapng file."""
     if pcap_bytes is None or pcap_format(pcap_bytes) is None:
         return None
     return _parse_all_tcp_frames(pcap_bytes)
@@ -636,7 +638,7 @@ def load_frames(host_path: str, max_length: int) -> list[dict] | None:
     """The TCP frames (see _parse_all_tcp_frames()) of the capture at *host_path*, or
     ``None`` when the file is missing, unreadable, larger than *max_length* KiB or not a
     pcap / pcapng file."""
-    return _frames_of(_read_pcap_file(host_path, max_length))
+    return frames_of(_read_pcap_file(host_path, max_length))
 
 
 def is_zero_window_probe(frames: list[dict], packet_number: int) -> bool:
@@ -700,7 +702,7 @@ def check_zero_window_probe(grade: Grade0, file: str, max_length: int, packet_nu
     Returns True when the file exists, is a valid pcap / pcapng within max_length KiB and
     is_zero_window_probe() holds for the target packet.
     """
-    frames = _frames_of(_read_capture(grade, file, max_length))
+    frames = frames_of(_read_capture(grade, file, max_length))
     if not frames:
         return False
     return is_zero_window_probe(frames, packet_number)
