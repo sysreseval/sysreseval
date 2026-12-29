@@ -86,6 +86,8 @@ the status says which directory that is:
 | IPsec and IKEv2 | `ipsec.py` | ESP by hand, strongSwan tunnels with a shared key then certificates, a road warrior behind NAT, a gateway's firewall. | Draft |
 | **Security** | | | |
 | LAN attacks | `lan-attacks.py` | ARP poisoning, rogue DHCP server and ICMP redirect in a closed network, and the defence against each. | Draft |
+| Switch attacks | `lan-attacks2.py` | MAC flooding, a rogue DHCP server, the native VLAN of a trunk, spanning tree takeover, ARP and IP spoofing, and the defence of the switch against each; HTTPS against a man in the middle; MACsec as a bonus. | Draft |
+| IPv6 LAN attacks | `lan-attacks3.py` | Rogue router advertisements, NDP spoofing, a rogue DHCPv6 server, a flood of advertisements, and the defence of the switch against each; MACsec as a bonus. | Draft |
 | Scanning and hardening | `scan-hardening.py` | Auditing a network with nmap and its scripts, then reducing what four servers expose. | Draft |
 | Host security | `host-security.py` | A host that watches itself: audit rules, an AppArmor profile, a file integrity reference kept elsewhere, the findings of Lynis, the traces of an intrusion. | Draft |
 | Suricata and fail2ban | `suricata-fail2ban.py` | An intrusion detection sensor, signatures of one's own, false positives, inline prevention, banning repeated failed logins. | Draft |
@@ -98,7 +100,7 @@ the status says which directory that is:
 | Single sign-on | `sso.py` | The OAuth 2 code flow and PKCE by hand, checking an ID token, an OpenID Connect provider and its Apache clients, single logout. | Draft |
 | TLS | `tls.py` | A certification authority with OpenSSL, HTTPS on nginx and Apache, client certificates, revocation, ACME with step-ca. | Draft |
 | **Network services** | | | |
-| DHCP | `dhcp.py` | A client, two servers with fixed addresses, a relay, a route handed out by option 121. | Published |
+| DHCP | `dhcp.py` | A client, two servers with fixed addresses, a relay, a route handed out by option 121, failover between the two servers. | Published |
 | DNS 1 | `dns1.py` | Querying a zone with `dig`, a caching resolver with unbound, a first authoritative zone with BIND. | Published |
 | DNS 2 | `dns2.py` | A resolver on a private root, a delegated zone and its reverse, secondaries, dynamic updates, views, troubleshooting. | Draft |
 | DNS 3 | `dns3.py` | DNSSEC: validation, signing a zone, NSEC3, DANE and SSHFP, troubleshooting. | Draft |
