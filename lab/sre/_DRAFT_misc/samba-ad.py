@@ -13,20 +13,25 @@ Machines (image ``ad13``), all on the network ``lan``:
 ==========  ===========================================================  =======================
 machine     role                                                         kind
 ==========  ===========================================================  =======================
-``dc1``     part 1: the controller the student provisions                systemd
-``dc2``     part 2 and bonus: a controller that is given, to administer  systemd
-``hq``      parts 3, 4 and 6: the controller of the company (given)      systemd, no terminal
-``ws3``     part 3: a workstation, sssd                                  systemd
-``fs4``     part 4: a file server, Samba and winbind                     systemd
-``dc5a``    part 5: the first controller of a domain (given)             systemd, no terminal
-``dc5b``    part 5: the second controller the student adds               systemd
-``ws6a``    part 6: a member whose name resolution is broken             systemd
-``ws6b``    part 6: a member whose machine account is broken             systemd
+``dc1``     part 1: the controller the student provisions                guest
+``dc2``     part 2 and bonus: a controller that is given, to administer  guest
+``hq``      parts 3, 4 and 6: the controller of the company (given)      guest, no terminal
+``ws3``     part 3: a workstation, sssd                                  guest
+``fs4``     part 4: a file server, Samba and winbind                     guest
+``dc5a``    part 5: the first controller of a domain (given)             guest, no terminal
+``dc5b``    part 5: the second controller the student adds               guest
+``ws6a``    part 6: a member whose name resolution is broken             guest
+``ws6b``    part 6: a member whose machine account is broken             guest
 ``web7``    bonus: Apache                                                systemd
 ``admin``   the students' test client                                    plain
 ``ns``      the resolver of the site (given)                             plain, no terminal
 ``probe``   the grader's client                                          plain, hidden
 ==========  ===========================================================  =======================
+
+A guest is a small Debian 13 with a **kernel of its own** (User Mode Linux, ``lib/uml.py``). A controller writes the
+``security.*`` attributes of its sysvol and the accounts of a domain have numbers far above 65536: a rootless machine
+(Podman) may not do the first and does not have the second. The root of a guest has both, with every engine, and the
+students may reboot these machines.
 
 Four domains: one each for part 1, part 2 (and the bonus) and part 5, and the company's, that parts 3, 4 and 6 share
 without sharing an account: no part depends on another. ``hq`` and ``dc5a`` have no terminal, their configuration
@@ -48,15 +53,15 @@ winbind; the name only the forwarder knows, the logon script, the web name and i
 
 States: ``initial`` (the three given domains and their accounts, the two members of part 6 and their faults, the test
 tools); ``solve_part1`` … ``solve_part6`` and ``solve_bonus`` (one part each, not for students); ``final`` (all of
-them: 100 + 6).
+them: 100 + 6); ``restart_…`` (dc1, dc2, ws3, fs4, dc5b, ws6), the only ones for the students: the machines of a part as
+they were at the beginning, and in the given domain what the part had changed there.
 
 Grading: behavioural. ``probe`` reads each directory with the Samba library (lib/ad_probe.py), measures the password
 policy of ``dc2`` with an account of its own, writes on each controller of part 5 and reads on the other, asks tickets
 from a named controller, opens SMB sessions with a ticket and nothing else; a login is a real ``su`` in a terminal
 (lib/login_probe.py). A refusal only counts with the access it protects, so an untouched project has 0 point.
 
-Measured on the image (Samba 4.22, sssd 2.10, realmd 0.17): the sysvol needs the ``security.*`` attributes, which a
-rootless machine cannot write, hence ``container_engines``. The other facts are in the notes of lib/samba_ad.py.
+Measured on the image: Samba 4.22, sssd 2.10, realmd 0.17; the facts are in the notes of lib/samba_ad.py.
 """
 import hashlib
 import random
@@ -72,6 +77,7 @@ import kerberos
 import openldap
 import samba
 import samba_ad
+import uml
 from ips import random_ipv4networks
 from net_config import set_net_config_entry
 from ssh import generate_ed25519_keypair
@@ -90,20 +96,23 @@ no_mark_on_self_grade = True
 delay_between_self_grade = 30
 eval_interval_without_exam_mode = 180
 eval_before_exit = True
+allow_user_states = True              # only "Start ... again" (restart_...)
 # The Kathara export would reveal the grader's hidden machine.
 export_kathara_project = False
-# The sysvol of a controller needs the security.* extended attributes: not in a rootless machine.
-container_engines = ("kathara", "kathara-kvm")
 
 IMAGE = sre_docker_image("ad13")
-# What a machine holds once it is configured and evaluated, measured on a real project at 3.9 MiB a unit of weight.
-# dc5a and dc5b hold more: once a second controller has joined, each process of Samba loads the schema for itself.
-WEIGHTS = {"dc1": 67, "dc2": 60, "hq": 63, "dc5a": 100, "dc5b": 137, "ws3": 26, "ws6a": 26, "ws6b": 27, "fs4": 18,
+# The machines with a kernel of their own: their memory in MiB, beside a swap disk (/dev/ubdb, a file with holes).  dc5a and
+# dc5b need more: once a second controller has joined, each process of Samba loads the schema for itself at its first request.
+# dc5b so grows for some minutes: without the swap disk it is killed at the fourth evaluation, not at the first.
+MEMORY = {"dc1": 384, "dc2": 384, "hq": 384, "ws3": 160, "fs4": 160, "dc5a": 448, "dc5b": 640, "ws6a": 160, "ws6b": 160}
+SWAP = 512
+SWAP_ON = 'mkswap -q /dev/ubdb\nswapon /dev/ubdb\necho "/dev/ubdb none swap sw 0 0" >> /etc/fstab\n'
+# At 3.9 MiB a unit of weight, measured: a guest ends up holding all the memory it was given.
+WEIGHTS = {"dc1": 95, "dc2": 95, "hq": 95, "dc5a": 111, "dc5b": 161, "ws3": 38, "fs4": 38, "ws6a": 38, "ws6b": 38,
            "web7": 11}
-SERVER = {"image": IMAGE, "privileged": True, "entrypoint": "/sbin/init"}
+GUEST = {"image": IMAGE, "shell": uml.GUEST_SHELL}
 PLAIN = {"image": IMAGE, "weight": 1}
-SERVERS = ("dc1", "dc2", "hq", "ws3", "fs4", "dc5a", "dc5b", "ws6a", "ws6b", "web7")
-HOSTS = SERVERS + ("admin", "ns", "probe")
+HOSTS = tuple(MEMORY) + ("web7", "admin", "ns", "probe")
 
 COMPANIES = ("harbor", "meridian", "northwind", "bluepeak", "silvermoor", "redcliff", "oakfield", "stormgate",
              "larkspur", "ironwood")
@@ -132,6 +141,9 @@ NAME_FAULTS = ("resolver", "hosts", "ad_server", "discovery")
 MACHINE_FAULTS = ("password", "disabled", "deleted", "keytab")
 USER_FAULTS = ("disabled", "expired", "must_change", "group")
 
+# the given controllers and the domain of each (Data.domains)
+GIVEN = {"dc2": "lab", "hq": "hq", "dc5a": "pair"}
+
 NO_RESOLVER = "# no DNS server is configured on this machine yet\n"
 SERVER_TRUST_ACCOUNT = 0x2000
 HTTP_KEYTAB = "/etc/apache2/http.keytab"
@@ -139,7 +151,6 @@ WEB_ROOT = "/var/www/html"
 GSSAPI_CONF = "/etc/apache2/conf-available/kerberos-page.conf"
 SCRIPT_SHARE = "netlogon"
 ENABLE_QUIETLY = "systemctl enable {units} >/dev/null 2>&1; systemctl restart {units}"
-MOVE_LOGINUID = "sed -i 's/^session\\s\\+required\\s\\+pam_loginuid.so/session optional pam_loginuid.so/' /etc/pam.d/sshd /etc/pam.d/login"
 
 
 class Domain(namedtuple("Domain", "name netbios password")):
@@ -548,19 +559,21 @@ def probe_specs(d) -> dict:
 
 
 def given_accounts(d) -> dict:
-    """Units, accounts and groups that ``initial`` makes in the three given domains."""
+    """Units, accounts and groups that ``initial`` makes in the three given domains; ``part6``: those of the company that
+    part 6 alone uses."""
     def users(*names):
         return [{"name": name, "password": d.passwords[name], "given": name.capitalize()} for name in names]
 
+    part6 = {"users": users(d.kiosk_user, d.kiosk_other, d.blocked_user, d.former_user),
+             "groups": {d.kiosk_group: [d.kiosk_user, d.former_user]
+                        + ([] if d.user_fault == "group" else [d.blocked_user])}}
     return {
         "lab": {"users": users(d.web_user)},
         "pair": {"users": users(d.pair_user)},
         "hq": {"units": [f"OU={d.ws_unit}", f"OU={d.kiosk_unit}"],
-               "users": users(d.ws_user, d.ws_other, d.writer, d.reader, d.outsider, d.kiosk_user, d.kiosk_other,
-                              d.blocked_user, d.former_user),
-               "groups": {d.ws_group: [d.ws_user], d.writers: [d.writer], d.readers: [d.reader],
-                          d.kiosk_group: [d.kiosk_user, d.former_user]
-                          + ([] if d.user_fault == "group" else [d.blocked_user])}},
+               "users": users(d.ws_user, d.ws_other, d.writer, d.reader, d.outsider) + part6["users"],
+               "groups": {d.ws_group: [d.ws_user], d.writers: [d.writer], d.readers: [d.reader], **part6["groups"]}},
+        "part6": part6,
     }
 
 
@@ -1087,17 +1100,17 @@ empty*).
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "dc1": {**SERVER, "weight": WEIGHTS["dc1"], "color": "lightyellow"},
-        "dc2": {**SERVER, "weight": WEIGHTS["dc2"], "color": "lightyellow"},
+        "dc1": {**GUEST, "weight": WEIGHTS["dc1"], "color": "lightyellow"},
+        "dc2": {**GUEST, "weight": WEIGHTS["dc2"], "color": "lightyellow"},
         # given: its configuration would be the answer of part 1
-        "hq": {**SERVER, "weight": WEIGHTS["hq"], "color": "lightgrey", "allow_connection": False},
-        "ws3": {**SERVER, "weight": WEIGHTS["ws3"], "color": "lightyellow"},
-        "fs4": {**SERVER, "weight": WEIGHTS["fs4"], "color": "lightyellow"},
-        "dc5a": {**SERVER, "weight": WEIGHTS["dc5a"], "color": "lightgrey", "allow_connection": False},
-        "dc5b": {**SERVER, "weight": WEIGHTS["dc5b"], "color": "lightyellow"},
-        "ws6a": {**SERVER, "weight": WEIGHTS["ws6a"], "color": "lightcyan"},
-        "ws6b": {**SERVER, "weight": WEIGHTS["ws6b"], "color": "lightcyan"},
-        "web7": {**SERVER, "weight": WEIGHTS["web7"], "color": "plum"},
+        "hq": {**GUEST, "weight": WEIGHTS["hq"], "color": "lightgrey", "allow_connection": False},
+        "ws3": {**GUEST, "weight": WEIGHTS["ws3"], "color": "lightyellow"},
+        "fs4": {**GUEST, "weight": WEIGHTS["fs4"], "color": "lightyellow"},
+        "dc5a": {**GUEST, "weight": WEIGHTS["dc5a"], "color": "lightgrey", "allow_connection": False},
+        "dc5b": {**GUEST, "weight": WEIGHTS["dc5b"], "color": "lightyellow"},
+        "ws6a": {**GUEST, "weight": WEIGHTS["ws6a"], "color": "lightcyan"},
+        "ws6b": {**GUEST, "weight": WEIGHTS["ws6b"], "color": "lightcyan"},
+        "web7": {"image": IMAGE, "privileged": True, "entrypoint": "/sbin/init", "weight": WEIGHTS["web7"], "color": "plum"},
         "admin": {**PLAIN, "color": "lightgreen"},
         "ns": {**PLAIN, "color": "lightgrey", "allow_connection": False},
         "probe": {**PLAIN, "hidden": True, "allow_connection": False},          # the grader's client
@@ -1108,29 +1121,33 @@ class NetScheme(NetScheme0):
     def __init__(self, data, running_lab_name):
         super().__init__(data=data, running_lab_name=running_lab_name)
         self.informations = _course()
+        self.inside = uml.Inside(self, MEMORY)          # what a state does on a guest, it does in its system
 
     def _cmds(self, machine, commands, **kwargs):
         for command in commands:
-            self.cmd(machine, command, **kwargs)
+            self.inside.cmd(machine, command, **kwargs)
 
     # ---- initial: addresses, the three given domains, the two members and their faults, the test tools ----
 
     @sre_state(user_allowed=False)
     def initial(self):
         d = self.data
-        for name in HOSTS:
+        for name in MEMORY:
+            self._start(name)
+        for name in ("web7", "admin", "ns", "probe"):
             set_net_config_entry(self, name, [([getattr(d.ips, name)], [])])
-        for name in SERVERS:
-            self.cmd(name, WAIT_FOR_SYSTEMD_CMD, timeout=40)
         self._initial_clients()
-        for machine, key in (("dc2", "lab"), ("hq", "hq"), ("dc5a", "pair")):
-            self._initial_controller(machine, key)
-        self._initial_students_machines()
-        # step 2: the two members of part 6 join, once hq works; steps 3 and 4: the faults
-        for name in ("ws6a", "ws6b"):
-            self._cmds(name, [realm_join_with_password(d, d.kiosk_unit),
-                              realm_permit(d, d.kiosk_group)], step=2, timeout=90)
-        self._initial_faults()
+        self._initial_web7()
+        for name in ("dc2", "hq", "dc5a"):
+            self._initial_controller(name)
+        for name in ("dc1", "ws3", "fs4", "dc5b"):
+            self._initial_machine(name)
+        self._initial_part6()
+
+    def _start(self, machine, fresh=False):
+        """The guest of a machine, on the network and with its swap disk; *fresh*: without anything of what it was."""
+        uml.start_guest(self, machine, disks={"b": SWAP}, memory=MEMORY[machine], nets=["eth0"], fresh=fresh)
+        uml.guest_script(self, machine, SWAP_ON + uml.network_script({"eth0": [str(getattr(self.data.ips, machine))]}))
 
     def _initial_clients(self):
         d = self.data
@@ -1154,104 +1171,182 @@ class NetScheme(NetScheme0):
 
     def _start_controller(self, machine, key, resolver, step=1):
         """After the provisioning or the join: Kerberos, the resolver, the unit, and wait until it answers."""
-        d = self.data
-        self.cmd(machine, f"cp {samba_ad.DC_KRB5_CONF} {samba_ad.KRB5_CONF}", step=step)
-        self.file(machine, "/etc/resolv.conf", resolver_file(d, key, *resolver), step=step)
-        self.cmd(machine, ENABLE_QUIETLY.format(units=samba_ad.DC_UNIT), step=step)
-        self.cmd(machine, samba_ad.dc_ready_cmd(domain(d, key).password), step=step, timeout=90)
+        d, inside = self.data, self.inside
+        inside.cmd(machine, f"cp {samba_ad.DC_KRB5_CONF} {samba_ad.KRB5_CONF}", step=step)
+        inside.file(machine, "/etc/resolv.conf", resolver_file(d, key, *resolver), step=step)
+        inside.cmd(machine, ENABLE_QUIETLY.format(units=samba_ad.DC_UNIT), step=step)
+        inside.cmd(machine, samba_ad.dc_ready_cmd(domain(d, key).password), step=step, timeout=90)
 
-    def _initial_controller(self, machine, key):
-        d, of = self.data, domain(self.data, key)
-        self.file(machine, "/etc/hosts", hosts_file(d, machine, key))
-        self.cmd(machine, f"rm -f {samba_ad.SMB_CONF}")
-        self.cmd(machine, samba_ad.provision_command(of.name, of.netbios, of.password, ip(d, "ns"))
-                 + " >/dev/null 2>&1", timeout=90)
-        self.cmd(machine, samba_ad.one_worker_cmd())
+    def _populate(self, machine, accounts):
+        """Make these accounts (one of :func:`given_accounts`) in the domain of a given controller."""
+        of = domain(self.data, GIVEN[machine])
+        samba_ad.populate(self.inside, machine, {**samba_ad.connection("127.0.0.1", of.name, of.netbios, of.password),
+                                                 **given_accounts(self.data)[accounts]})
+
+    def _initial_controller(self, machine):
+        d, inside, key = self.data, self.inside, GIVEN[machine]
+        of = domain(d, key)
+        inside.file(machine, "/etc/hosts", hosts_file(d, machine, key))
+        inside.cmd(machine, f"rm -f {samba_ad.SMB_CONF}")
+        inside.cmd(machine, samba_ad.provision_command(of.name, of.netbios, of.password, ip(d, "ns"))
+                   + " >/dev/null 2>&1", timeout=90)
+        inside.cmd(machine, samba_ad.one_worker_cmd())
         self._start_controller(machine, key, (machine,))
-        samba_ad.populate(self, machine, {**samba_ad.connection("127.0.0.1", of.name, of.netbios, of.password),
-                                          **given_accounts(d)[key]})
+        self._populate(machine, key)
         if machine == "dc5a":       # the logon script to find on the second controller
             script = f"{samba_ad.SYSVOL}/{of.name}/scripts/{d.script_name}"
-            self.file(machine, script, f"@echo {d.script_token}\n")
-            self.cmd(machine, "samba-tool ntacl sysvolreset >/dev/null 2>&1")
-        if machine == "dc2":        # the name of web7
-            self.cmd(machine, f"samba-tool dns add 127.0.0.1 {of.name} {d.web_name} A {ip(d, 'web7')} "
-                              f"{of.administrator} >/dev/null")
+            inside.file(machine, script, f"@echo {d.script_token}\n")
+            inside.cmd(machine, "samba-tool ntacl sysvolreset >/dev/null 2>&1")
+        if machine == "dc2":        # the name of web7, and the way to copy a file there
+            inside.cmd(machine, f"samba-tool dns add 127.0.0.1 {of.name} {d.web_name} A {ip(d, 'web7')} "
+                                f"{of.administrator} >/dev/null")
+            inside.file(machine, "/root/.ssh/id_ed25519", d.copy_key, permissions=0o600)
+            inside.file(machine, "/root/.ssh/config",
+                        "Host *\n    StrictHostKeyChecking accept-new\n    LogLevel ERROR\n", permissions=0o600)
+            inside.cmd(machine, "chmod 700 /root/.ssh")
 
-    def _initial_students_machines(self):
+    def _initial_machine(self, machine):
+        """A machine of the students (parts 1, 3, 4 and 5): its packages, and nothing configured."""
+        d, inside = self.data, self.inside
+        inside.file(machine, "/etc/hosts", hosts_file(d, machine))
+        inside.file(machine, "/etc/resolv.conf",
+                    samba_ad.render_resolv_conf([ip(d, "ns")]) if machine == "dc1" else NO_RESOLVER)
+        if machine == "ws3":
+            self._sssd_packages(machine)
+        if machine == "fs4":
+            inside.cmd(machine, samba_ad.nsswitch_cmd("winbind"))
+
+    def _sssd_packages(self, machine):
+        """What the packages of sssd do when they are installed on a machine of its own; the test tool of the logins."""
+        self.inside.cmd(machine, samba_ad.nsswitch_cmd("sss"))
+        self.inside.cmd(machine, "pam-auth-update --package --enable sss >/dev/null 2>&1")
+        openldap.install_login_probe(self.inside, machine)
+
+    def _initial_web7(self):
+        """Bonus: a page open to everybody, and the way to copy a file from dc2."""
         d = self.data
-        self.file("dc1", "/etc/hosts", hosts_file(d, "dc1"))
-        self.file("dc1", "/etc/resolv.conf", samba_ad.render_resolv_conf([ip(d, "ns")]))
-        for name in ("ws3", "fs4", "dc5b"):
-            self.file(name, "/etc/hosts", hosts_file(d, name))
-            self.file(name, "/etc/resolv.conf", NO_RESOLVER)
-        # what the packages do when they are installed on a machine of its own
-        for name in ("ws3", "ws6a", "ws6b"):
-            self.cmd(name, samba_ad.nsswitch_cmd("sss"))
-            self.cmd(name, "pam-auth-update --package --enable sss >/dev/null 2>&1")
-            self.cmd(name, MOVE_LOGINUID)
-            openldap.install_login_probe(self, name)
-        self.cmd("fs4", samba_ad.nsswitch_cmd("winbind"))
-        for name in ("ws6a", "ws6b"):
-            self.file(name, "/etc/hosts", hosts_file(d, name, "hq"))
-            self.file(name, "/etc/resolv.conf", resolver_file(d, "hq", "hq"))
-            self.cmd(name, "pam-auth-update --package --enable mkhomedir >/dev/null 2>&1")
-        # bonus: a page open to everybody, and the way to copy a file from dc2
+        self.cmd("web7", WAIT_FOR_SYSTEMD_CMD, timeout=40)
         self.file("web7", f"{WEB_ROOT}/{d.web_path}/index.html",
                   f"<!DOCTYPE html>\n<title>{d.web_path}</title>\n<p>Reference {d.web_token}</p>\n")
         self.cmd("web7", ENABLE_QUIETLY.format(units="apache2"))
         self.file("web7", "/root/.ssh/authorized_keys", d.copy_key_pub + "\n", permissions=0o600)
         self.cmd("web7", "chmod 700 /root/.ssh; systemctl start ssh")
-        self.file("dc2", "/root/.ssh/id_ed25519", d.copy_key, permissions=0o600)
-        self.file("dc2", "/root/.ssh/config", "Host *\n    StrictHostKeyChecking accept-new\n    LogLevel ERROR\n",
-                  permissions=0o600)
-        self.cmd("dc2", "chmod 700 /root/.ssh")
+
+    def _initial_part6(self):
+        """The two members join once hq works (step 2), then the three faults (steps 3 and 4)."""
+        d, inside = self.data, self.inside
+        for name in ("ws6a", "ws6b"):
+            self._sssd_packages(name)
+            inside.file(name, "/etc/hosts", hosts_file(d, name, "hq"))
+            inside.file(name, "/etc/resolv.conf", resolver_file(d, "hq", "hq"))
+            inside.cmd(name, "pam-auth-update --package --enable mkhomedir >/dev/null 2>&1")
+            self._cmds(name, [realm_join_with_password(d, d.kiosk_unit), realm_permit(d, d.kiosk_group)],
+                       step=2, timeout=90)
+        self._initial_faults()
 
     def _initial_faults(self):
-        d = self.data
+        d, inside = self.data, self.inside
         hq, user = domain(d, "hq"), d.blocked_user
         # an account closed on purpose, and the third ticket (the fault "group": given_accounts)
-        self.cmd("hq", f"samba-tool user disable {d.former_user} >/dev/null", step=3)
+        inside.cmd("hq", f"samba-tool user disable {d.former_user} >/dev/null", step=3)
         if d.user_fault == "disabled":
-            self.cmd("hq", f"samba-tool user disable {user} >/dev/null", step=3)
+            inside.cmd("hq", f"samba-tool user disable {user} >/dev/null", step=3)
         if d.user_fault == "expired":
-            self.cmd("hq", f"samba-tool user setexpiry {user} --days=-2 >/dev/null", step=3)
+            inside.cmd("hq", f"samba-tool user setexpiry {user} --days=-2 >/dev/null", step=3)
         if d.user_fault == "must_change":
-            self.cmd("hq", f"samba-tool user setpassword {user} --newpassword={d.passwords[user]} "
-                           "--must-change-at-next-login >/dev/null", step=3)
+            inside.cmd("hq", f"samba-tool user setpassword {user} --newpassword={d.passwords[user]} "
+                             "--must-change-at-next-login >/dev/null", step=3)
         # ws6b: the account of the machine
         if d.machine_fault == "password":
-            self.cmd("hq", f"samba-tool user setpassword 'WS6B$' --newpassword={nonce(d, 'machine')}-Aa1 >/dev/null",
-                     step=3)
+            inside.cmd("hq", f"samba-tool user setpassword 'WS6B$' --newpassword={nonce(d, 'machine')}-Aa1 >/dev/null",
+                       step=3)
         if d.machine_fault == "disabled":
-            self.cmd("hq", "samba-tool user disable 'WS6B$' >/dev/null", step=3)
+            inside.cmd("hq", "samba-tool user disable 'WS6B$' >/dev/null", step=3)
         if d.machine_fault == "deleted":
-            self.cmd("hq", "samba-tool computer delete WS6B >/dev/null", step=3)
+            inside.cmd("hq", "samba-tool computer delete WS6B >/dev/null", step=3)
         if d.machine_fault == "keytab":
-            self.cmd("ws6b", f"rm -f {samba_ad.KEYTAB}", step=3)
+            inside.cmd("ws6b", f"rm -f {samba_ad.KEYTAB}", step=3)
         # ws6a: how the machine finds the controller
         if d.name_fault == "resolver":
-            self.file("ws6a", "/etc/resolv.conf", resolver_file(d, "hq", "retired"), step=3)
+            inside.file("ws6a", "/etc/resolv.conf", resolver_file(d, "hq", "retired"), step=3)
         if d.name_fault == "hosts":
-            self.file("ws6a", "/etc/hosts",
-                      hosts_file(d, "ws6a", "hq", [(ip(d, "retired"), f"{hq.host('hq')} hq")]), step=3)
+            inside.file("ws6a", "/etc/hosts",
+                        hosts_file(d, "ws6a", "hq", [(ip(d, "retired"), f"{hq.host('hq')} hq")]), step=3)
         if d.name_fault == "ad_server":
-            self.cmd("ws6a", sssd_line(f"ad_server = {hq.host(d.retired_controller)}"), step=3)
+            inside.cmd("ws6a", sssd_line(f"ad_server = {hq.host(d.retired_controller)}"), step=3)
         if d.name_fault == "discovery":
-            self.cmd("ws6a", sssd_line(f"dns_discovery_domain = {d.retired_domain}"), step=3)
+            inside.cmd("ws6a", sssd_line(f"dns_discovery_domain = {d.retired_domain}"), step=3)
         for name in ("ws6a", "ws6b"):
-            self.cmd(name, samba_ad.sssd_restart_cmd(), step=4, timeout=60)
+            inside.cmd(name, samba_ad.sssd_restart_cmd(), step=4, timeout=60)
+
+    # ---- the machines of a part as they were at the beginning, for the students ----
+
+    def _forget(self, *computers):
+        """The domain of the company without these members."""
+        self._cmds("hq", [f"samba-tool computer delete {name.upper()} >/dev/null 2>&1; true" for name in computers],
+                   timeout=60)
+
+    @sre_state(user_allowed=True, description=tr("Start dc1 again as at the beginning (part 1 is lost).",
+                                                 fr="Recommencer avec dc1 comme au début (la partie 1 est perdue)."))
+    def restart_dc1(self):
+        self._start("dc1", fresh=True)
+        self._initial_machine("dc1")
+
+    @sre_state(user_allowed=True,
+               description=tr("Start dc2 again as at the beginning (part 2 and your work on dc2 for the bonus are lost).",
+                              fr="Recommencer avec dc2 comme au début (la partie 2 et votre travail sur dc2 pour le bonus sont perdus)."))
+    def restart_dc2(self):
+        self._start("dc2", fresh=True)
+        self._initial_controller("dc2")
+
+    @sre_state(user_allowed=True, description=tr("Start ws3 again as at the beginning (part 3 is lost).",
+                                                 fr="Recommencer avec ws3 comme au début (la partie 3 est perdue)."))
+    def restart_ws3(self):
+        self._forget("ws3")
+        self._start("ws3", fresh=True)
+        self._initial_machine("ws3")
+
+    @sre_state(user_allowed=True, description=tr("Start fs4 again as at the beginning (part 4 is lost).",
+                                                 fr="Recommencer avec fs4 comme au début (la partie 4 est perdue)."))
+    def restart_fs4(self):
+        self._forget("fs4")
+        self._start("fs4", fresh=True)
+        self._initial_machine("fs4")
+
+    @sre_state(user_allowed=True,
+               description=tr("Start dc5b again as at the beginning, and dc5a with it (part 5 is lost).",
+                              fr="Recommencer avec dc5b comme au début, et dc5a avec lui (la partie 5 est perdue)."))
+    def restart_dc5b(self):
+        """Both: the first controller may have given its roles away, and it knows the second one."""
+        for name in ("dc5a", "dc5b"):
+            self._start(name, fresh=True)
+        self._initial_controller("dc5a")
+        self._initial_machine("dc5b")
+
+    @sre_state(user_allowed=True,
+               description=tr("Start ws6a and ws6b again as at the beginning, with the three faults (part 6 is lost).",
+                              fr="Recommencer avec ws6a et ws6b comme au début, avec les trois pannes (la partie 6 est perdue)."))
+    def restart_ws6(self):
+        d = self.data
+        self._forget("ws6a", "ws6b")
+        self._cmds("hq", [f"samba-tool user delete {user} >/dev/null 2>&1; true"
+                          for user in (d.kiosk_user, d.kiosk_other, d.blocked_user, d.former_user)]
+                   + [f"samba-tool group delete {d.kiosk_group} >/dev/null 2>&1; true"], timeout=60)
+        self._populate("hq", "part6")
+        for name in ("ws6a", "ws6b"):
+            self._start(name, fresh=True)
+        self._initial_part6()
 
     # ---- one helper per part, used by its solve_ state and by final ----
 
     def _solve_part1(self):
         d = self.data
         new = domain(d, "new")
-        self.file("dc1", "/etc/hosts", hosts_file(d, "dc1", "new"))
-        self.cmd("dc1", f"systemctl stop {samba_ad.DC_UNIT} 2>/dev/null; rm -f {samba_ad.SMB_CONF}")
-        self.cmd("dc1", dc1_provision(d) + " >/dev/null 2>&1", timeout=90)
+        self.inside.file("dc1", "/etc/hosts", hosts_file(d, "dc1", "new"))
+        self.inside.cmd("dc1", f"systemctl stop {samba_ad.DC_UNIT} 2>/dev/null; rm -f {samba_ad.SMB_CONF}")
+        self.inside.cmd("dc1", dc1_provision(d) + " >/dev/null 2>&1", timeout=90)
         self._start_controller("dc1", "new", ("dc1",))
-        self.cmd("dc1", f"samba-tool dns zonedelete 127.0.0.1 {reverse_zone(d)} {new.administrator} >/dev/null 2>&1; true")
+        self.inside.cmd("dc1", f"samba-tool dns zonedelete 127.0.0.1 {reverse_zone(d)} {new.administrator} >/dev/null 2>&1; true")
         self._cmds("dc1", [f"{command} >/dev/null" for command in dc1_dns_commands(d)])
 
     def _solve_part2(self):
@@ -1261,51 +1356,51 @@ class NetScheme(NetScheme0):
 
     def _solve_part3(self):
         d = self.data
-        self.file("ws3", "/etc/resolv.conf", resolver_file(d, "hq", "hq"))
-        self.cmd("ws3", "realm leave >/dev/null 2>&1; true", timeout=60)
-        self.cmd("ws3", realm_join_with_password(d, d.ws_unit), timeout=90)
+        self.inside.file("ws3", "/etc/resolv.conf", resolver_file(d, "hq", "hq"))
+        self.inside.cmd("ws3", "realm leave >/dev/null 2>&1; true", timeout=60)
+        self.inside.cmd("ws3", realm_join_with_password(d, d.ws_unit), timeout=90)
         self._cmds("ws3", ws3_commands(d)[:-1])
-        self.cmd("ws3", samba_ad.sssd_restart_cmd(), timeout=60)
+        self.inside.cmd("ws3", samba_ad.sssd_restart_cmd(), timeout=60)
 
     def _solve_part4(self):
         d, hq = self.data, domain(self.data, "hq")
-        self.file("fs4", "/etc/resolv.conf", resolver_file(d, "hq", "hq"))
-        self.cmd("fs4", "systemctl stop smbd winbind 2>/dev/null; true")
-        self.file("fs4", samba_ad.SMB_CONF, fs4_conf(d))
-        self.cmd("fs4", f"net ads join -U Administrator%{hq.password} >/dev/null", timeout=60)
-        self.cmd("fs4", ENABLE_QUIETLY.format(units="winbind smbd"), timeout=60)
-        self.cmd("fs4", f"for i in $(seq 40); do getent group {d.writers} >/dev/null && break; sleep 0.5; done", timeout=60)
+        self.inside.file("fs4", "/etc/resolv.conf", resolver_file(d, "hq", "hq"))
+        self.inside.cmd("fs4", "systemctl stop smbd winbind 2>/dev/null; true")
+        self.inside.file("fs4", samba_ad.SMB_CONF, fs4_conf(d))
+        self.inside.cmd("fs4", f"net ads join -U Administrator%{hq.password} >/dev/null", timeout=60)
+        self.inside.cmd("fs4", ENABLE_QUIETLY.format(units="winbind smbd"), timeout=60)
+        self.inside.cmd("fs4", f"for i in $(seq 40); do getent group {d.writers} >/dev/null && break; sleep 0.5; done", timeout=60)
         self._cmds("fs4", fs4_directory_commands(d))
 
     def _solve_part5(self):
         d = self.data
-        self.file("dc5b", "/etc/hosts", hosts_file(d, "dc5b", "pair"))
-        self.cmd("dc5b", f"systemctl stop {samba_ad.DC_UNIT} 2>/dev/null; rm -f {samba_ad.SMB_CONF}")
-        self.file("dc5b", "/etc/resolv.conf", resolver_file(d, "pair", "dc5a"))
-        self.cmd("dc5b", dc5b_join(d) + " >/dev/null 2>&1", timeout=90)
+        self.inside.file("dc5b", "/etc/hosts", hosts_file(d, "dc5b", "pair"))
+        self.inside.cmd("dc5b", f"systemctl stop {samba_ad.DC_UNIT} 2>/dev/null; rm -f {samba_ad.SMB_CONF}")
+        self.inside.file("dc5b", "/etc/resolv.conf", resolver_file(d, "pair", "dc5a"))
+        self.inside.cmd("dc5b", dc5b_join(d) + " >/dev/null 2>&1", timeout=90)
         self._start_controller("dc5b", "pair", ("dc5b", "dc5a"))
         self._cmds("dc5b", [f"{command} >/dev/null 2>&1" for command in dc5b_sysvol_commands(d)], timeout=60)
-        self.cmd("dc5b", dc5b_roles(d) + " >/dev/null", timeout=60)
+        self.inside.cmd("dc5b", dc5b_roles(d) + " >/dev/null", timeout=60)
 
     def _solve_part6(self):
         """The two members and the account put back as they should be, whatever their fault was."""
         d = self.data
         self._cmds("hq", ["samba-tool computer delete WS6B >/dev/null 2>&1; true"]
                    + [f"samba-tool {command} >/dev/null 2>&1; true" for command in user_repair(d).values()])
-        self.file("ws6a", "/etc/hosts", hosts_file(d, "ws6a", "hq"))
-        self.file("ws6a", "/etc/resolv.conf", resolver_file(d, "hq", "hq"))
-        self.cmd("ws6a", f"sed -i -E '/^(ad_server|dns_discovery_domain) /d' {samba_ad.SSSD_CONF}")
-        self.cmd("ws6a", samba_ad.sssd_restart_cmd(), timeout=60)
-        self.cmd("ws6b", "realm leave >/dev/null 2>&1; true", step=2, timeout=60)
-        self.cmd("ws6b", realm_join_with_password(d, d.kiosk_unit), step=2, timeout=90)
-        self.cmd("ws6b", realm_permit(d, d.kiosk_group), step=2)
-        self.cmd("ws6b", samba_ad.sssd_restart_cmd(), step=2, timeout=60)
+        self.inside.file("ws6a", "/etc/hosts", hosts_file(d, "ws6a", "hq"))
+        self.inside.file("ws6a", "/etc/resolv.conf", resolver_file(d, "hq", "hq"))
+        self.inside.cmd("ws6a", f"sed -i -E '/^(ad_server|dns_discovery_domain) /d' {samba_ad.SSSD_CONF}")
+        self.inside.cmd("ws6a", samba_ad.sssd_restart_cmd(), timeout=60)
+        self.inside.cmd("ws6b", "realm leave >/dev/null 2>&1; true", step=2, timeout=60)
+        self.inside.cmd("ws6b", realm_join_with_password(d, d.kiosk_unit), step=2, timeout=90)
+        self.inside.cmd("ws6b", realm_permit(d, d.kiosk_group), step=2)
+        self.inside.cmd("ws6b", samba_ad.sssd_restart_cmd(), step=2, timeout=60)
 
     def _solve_bonus(self):
         d = self.data
-        self.cmd("dc2", "rm -f /root/http.keytab")
+        self.inside.cmd("dc2", "rm -f /root/http.keytab")
         self._cmds("dc2", [f"{command} >/dev/null 2>&1; true" for command in dc2_keytab_commands(d)])
-        self.file("web7", GSSAPI_CONF, gssapi_conf(d), step=2)
+        self.inside.file("web7", GSSAPI_CONF, gssapi_conf(d), step=2)
         self._cmds("web7", [f"{command} >/dev/null" for command in WEB7_RIGHTS + WEB7_ENABLE], step=2)
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (the domain controller dc1)",
@@ -1577,8 +1672,10 @@ class Grade(Grade0):
         new, lab, hq, pair = (domain(d, key) for key in ("new", "lab", "hq", "pair"))
         dc1, dc2, dc5b = ip(d, "dc1"), ip(d, "dc2"), ip(d, "dc5b")
 
+        inside = uml.Inside(self, MEMORY)           # a test of a guest runs in its system
+
         def run(machine, command, step=1, timeout=20):
-            return self.test(machine, command, step=step, timeout=timeout, allow_error=True)[0]
+            return inside.test(machine, command, step=step, timeout=timeout, allow_error=True)[0]
 
         # ------------------------------------------------------------------
         # every test is registered here, on every pass (no short-circuit)
@@ -1592,7 +1689,7 @@ class Grade(Grade0):
         new_address = dns.dig_query(self, "probe", dc1, f"{new.host('dc1')} A")
         forwarded = dns.dig_query(self, "probe", dc1, f"{d.forwarded_name} A", timeout=3)
         pointer = dns.dig_query(self, "probe", dc1, f"-x {dc1}", timeout=3)
-        dc1_ticket = kerberos.kinit_test(self, "dc1", "Administrator", new.password, "/tmp/.sre-cc-self")
+        dc1_ticket = kerberos.kinit_test(inside, "dc1", "Administrator", new.password, "/tmp/.sre-cc-self")
         dc1_units = run("dc1", units_cmd([samba_ad.DC_UNIT]))
 
         # ---- part 2: dc2 ----
@@ -1608,8 +1705,8 @@ class Grade(Grade0):
         ws3_dns = dns.parse_dig(run("ws3", f"dig +time=3 +tries=1 SRV _ldap._tcp.{hq.name} 2>&1"))
         ws3_join = samba_ad.parse_testjoin(run("ws3", samba_ad.testjoin_cmd(hq.name)))
         ws3_id = samba_ad.parse_domain_id(run("ws3", f"id {d.ws_user} 2>&1"))
-        ws3_login = openldap.login_probe(self, "ws3", "su", d.ws_user, pw[d.ws_user], timeout=20, klist=True)
-        ws3_refused = openldap.login_probe(self, "ws3", "su", d.ws_other, pw[d.ws_other], timeout=20)
+        ws3_login = openldap.login_probe(inside, "ws3", "su", d.ws_user, pw[d.ws_user], timeout=20, klist=True)
+        ws3_refused = openldap.login_probe(inside, "ws3", "su", d.ws_other, pw[d.ws_other], timeout=20)
 
         # ---- part 4: fs4 ----
         server = hq.host("fs4")
@@ -1641,9 +1738,9 @@ class Grade(Grade0):
         replication = samba_ad.ad_replication(self, "probe", "replication")
 
         # ---- part 6: ws6a, ws6b and the third account ----
-        kiosk_logins = {name: openldap.login_probe(self, name, "su", kiosk_login(d, d.kiosk_user), pw[d.kiosk_user],
+        kiosk_logins = {name: openldap.login_probe(inside, name, "su", kiosk_login(d, d.kiosk_user), pw[d.kiosk_user],
                                                    timeout=20) for name in ("ws6a", "ws6b")}
-        kiosk_refused = {name: openldap.login_probe(self, name, "su", kiosk_login(d, d.kiosk_other), pw[d.kiosk_other],
+        kiosk_refused = {name: openldap.login_probe(inside, name, "su", kiosk_login(d, d.kiosk_other), pw[d.kiosk_other],
                                                     timeout=20) for name in ("ws6a", "ws6b")}
         ws6b_join = samba_ad.parse_testjoin(run("ws6b", samba_ad.testjoin_cmd(hq.name)))
         blocked_ticket = samba_ad.ticket(self, "probe", d.blocked_user, hq.name, pw[d.blocked_user], "blocked")
@@ -1699,7 +1796,11 @@ The domains, and the password of the account `Administrator` of each:
   measures the policies from a client of its own. A refusal only counts together with the access it
   protects. The accounts and files named `sre-check-...` are those of the evaluation, which removes
   them.
+- `web7`, `admin` and `ns` are ordinary machines; the others are small Debian systems with a **kernel of
+  their own**: you may `reboot` them. The terminal comes back by itself after some ten seconds, a domain
+  controller answers a few seconds later.
 - A service must still be there after a reboot: enable it.
+- If a machine is beyond repair, a state *Start ... again as at the beginning* gives you a new one.
 """).format(lan=d.nets.lan, new=new.name, lab=lab.name, company=hq.name, pair=pair.name, new_nb=new.netbios,
             lab_nb=lab.netbios, company_nb=hq.netbios, pair_nb=pair.netbios, new_pw=new.password, lab_pw=lab.password,
             company_pw=hq.password, pair_pw=pair.password, **{name: ip(d, name) for name in HOSTS})
@@ -1710,7 +1811,9 @@ library (`lib/ad_probe.py`), measures the password policy of `dc2` with a tempor
 each controller of part 5 and reads on the other one, asks tickets from a named controller (so without
 the DNS) and opens SMB sessions with a ticket alone. The logins are real ones (`su` from an ordinary
 account). `hq` and `dc5a` have no terminal because their configuration would be the answer of part 1.
-The lab needs a Kathara engine: a rootless machine cannot write the access rights of the `sysvol`.
+Nine machines are guests of a User Mode Linux kernel (`lib/uml.py`): a rootless machine can neither write
+the access rights of the `sysvol` nor hold the numbers of the accounts of a domain, and the lab runs with
+every engine. The states `restart_...` are the only ones the students may apply.
 """)),
         )
 
@@ -3462,6 +3565,18 @@ Avec curl, `--negotiate -u :` utilise le ticket de `kinit` :
 `curl --negotiate -u : http://www.ad.example.org/reports/`. Si une page répond encore `401` malgré un ticket, regardez
 `/var/log/apache2/error.log` (un keytab qu'Apache ne peut pas lire est dit *nonexistent or empty*).
 """,
+    "Start dc1 again as at the beginning (part 1 is lost).":
+        "Recommencer avec dc1 comme au début (la partie 1 est perdue).",
+    "Start dc2 again as at the beginning (part 2 and your work on dc2 for the bonus are lost).":
+        "Recommencer avec dc2 comme au début (la partie 2 et votre travail sur dc2 pour le bonus sont perdus).",
+    "Start ws3 again as at the beginning (part 3 is lost).":
+        "Recommencer avec ws3 comme au début (la partie 3 est perdue).",
+    "Start fs4 again as at the beginning (part 4 is lost).":
+        "Recommencer avec fs4 comme au début (la partie 4 est perdue).",
+    "Start dc5b again as at the beginning, and dc5a with it (part 5 is lost).":
+        "Recommencer avec dc5b comme au début, et dc5a avec lui (la partie 5 est perdue).",
+    "Start ws6a and ws6b again as at the beginning, with the three faults (part 6 is lost).":
+        "Recommencer avec ws6a et ws6b comme au début, avec les trois pannes (la partie 6 est perdue).",
     "Part 1: solution (the domain controller dc1)": "Partie 1 : solution (le contrôleur de domaine dc1)",
     "Part 2: solution (the accounts and the policies of dc2)": "Partie 2 : solution (les comptes et les politiques de dc2)",
     "Part 3: solution (the workstation ws3 in the domain)": "Partie 3 : solution (le poste de travail ws3 dans le domaine)",
@@ -3724,7 +3839,11 @@ The domains, and the password of the account `Administrator` of each:
   measures the policies from a client of its own. A refusal only counts together with the access it
   protects. The accounts and files named `sre-check-...` are those of the evaluation, which removes
   them.
+- `web7`, `admin` and `ns` are ordinary machines; the others are small Debian systems with a **kernel of
+  their own**: you may `reboot` them. The terminal comes back by itself after some ten seconds, a domain
+  controller answers a few seconds later.
 - A service must still be there after a reboot: enable it.
+- If a machine is beyond repair, a state *Start ... again as at the beginning* gives you a new one.
 """: """
 Lisez l'onglet **Informations** pour la théorie : chaque partie nomme les sections dont elle a besoin. Toutes les
 machines sont sur le réseau {lan} :
@@ -3761,7 +3880,11 @@ Les domaines, et le mot de passe du compte `Administrator` de chacun :
 - Rien ne se tape dans cet onglet : l'évaluation demande des tickets, ouvre des sessions, lit les annuaires et
   mesure les politiques depuis un client à elle. Un refus ne compte qu'avec l'accès qu'il protège. Les comptes et
   les fichiers nommés `sre-check-...` sont ceux de l'évaluation, qui les supprime.
+- `web7`, `admin` et `ns` sont des machines ordinaires ; les autres sont de petits systèmes Debian avec un
+  **noyau à eux** : vous pouvez les redémarrer (`reboot`). Le terminal revient tout seul après une dizaine de
+  secondes, un contrôleur de domaine répond quelques secondes plus tard.
 - Un service doit encore être là après un redémarrage de la machine : activez-le.
+- Si une machine n'est plus réparable, un état *Recommencer avec ... comme au début* vous en donne une neuve.
 """,
     """
 **For the instructor.** The states `solve_part1` ... `solve_part6`, `solve_bonus` and `final` apply the
@@ -3770,15 +3893,19 @@ library (`lib/ad_probe.py`), measures the password policy of `dc2` with a tempor
 each controller of part 5 and reads on the other one, asks tickets from a named controller (so without
 the DNS) and opens SMB sessions with a ticket alone. The logins are real ones (`su` from an ordinary
 account). `hq` and `dc5a` have no terminal because their configuration would be the answer of part 1.
-The lab needs a Kathara engine: a rootless machine cannot write the access rights of the `sysvol`.
+Nine machines are guests of a User Mode Linux kernel (`lib/uml.py`): a rootless machine can neither write
+the access rights of the `sysvol` nor hold the numbers of the accounts of a domain, and the lab runs with
+every engine. The states `restart_...` are the only ones the students may apply.
 """: """
 **Pour l'enseignant.** Les états `solve_part1` ... `solve_part6`, `solve_bonus` et `final` appliquent les
 solutions. Une machine cachée, `probe`, joue les clients : elle lit les annuaires avec la bibliothèque Python de
 Samba (`lib/ad_probe.py`), mesure la politique de mots de passe de `dc2` avec un compte temporaire, écrit sur
 chaque contrôleur de la partie 5 et lit sur l'autre, demande des tickets à un contrôleur désigné (donc sans le DNS)
 et ouvre des sessions SMB avec un ticket seul. Les ouvertures de session sont réelles (`su` depuis un compte
-ordinaire). `hq` et `dc5a` n'ont pas de terminal parce que leur configuration serait la réponse de la partie 1. Le
-TP a besoin d'un moteur Kathara : une machine *rootless* ne peut pas écrire les droits d'accès du `sysvol`.
+ordinaire). `hq` et `dc5a` n'ont pas de terminal parce que leur configuration serait la réponse de la partie 1.
+Neuf machines sont des invités d'un noyau User Mode Linux (`lib/uml.py`) : une machine *rootless* ne peut ni
+écrire les droits d'accès du `sysvol`, ni avoir les numéros des comptes d'un domaine, et le TP fonctionne avec
+tous les moteurs. Les états `restart_...` sont les seuls que les étudiants peuvent appliquer.
 """,
     "Part 1 - A domain controller from nothing": "Partie 1 - Un contrôleur de domaine à partir de rien",
     "Creating a domain": "Créer un domaine",

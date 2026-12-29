@@ -295,8 +295,8 @@ image_weights = {
     "mobile13": 15,                 # systemd and one function of a 5G network (an AMF, an SMF, a UPF, a UERANSIM gNB
                                     # or UE: 45 to 70 MiB); a whole Open5GS core with its MongoDB weighs 290 MiB: the
                                     # 5G core lab gives each machine its own weight
-    "ad13": 40,                     # systemd and a domain controller or sssd: the Active Directory lab gives each
-                                    # machine its own weight
+    "ad13": 40,                     # a member of a domain, in a guest of 160 MiB; a controller holds 370 to 630 MiB: the
+                                    # Active Directory lab gives each machine its own weight
     "mongo13": 45,                  # systemd and one mongod: 160 to 190 MiB; the MongoDB lab gives each machine its own
                                     # weight
     "storage13": 50,                # a guest system under a kernel of its own (lib/uml.py): 115 to 185 MiB measured in
@@ -481,7 +481,7 @@ default_docker_image_version = "1.55"
 # Version of the images that have their own, e.g. {"identity13": "1.35"}; the others take
 # default_docker_image_version.  Both lines are written by `make images` from images/Makefile
 # (VERSION and its VERSION_<image> lines): keep this one on a single line.
-docker_image_versions = {"base12": "1.38", "init12": "1.38", "mongo13": "1.56", "storage13": "1.65", "podman13": "1.63", "wifi13": "1.64", "netdev13": "1.66", "security13": "1.66"}
+docker_image_versions = {"base12": "1.38", "init12": "1.38", "mongo13": "1.56", "storage13": "1.65", "podman13": "1.63", "wifi13": "1.64", "netdev13": "1.66", "security13": "1.66", "ad13": "1.67"}
 # The last version of the images renamed since: base → base12 and init → init12 (2026-11-18), frr →
 # routing-frr, and the images built on base13 / init13 took a 13 suffix (monitoring → monitoring13...,
 # 2026-11-25), some of them merged the same day (routing-frr, sdn, ntp → netdev13; ldap-mail, aaa →

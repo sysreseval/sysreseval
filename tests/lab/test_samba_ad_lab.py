@@ -3,7 +3,8 @@ what `initial` gives and what it leaves to do, the twelve faults of part 6, its 
 solutions), and the real outputs of nine evaluations replayed through the multi-pass grade() like run_tests() does
 (tests/mock_data/samba_ad/: an untouched project, `final`, and each solve state alone on a project of its own), then
 changed one at a time: an account that should be refused and is not, a policy one character too short, a controller
-that receives and does not send.
+that receives and does not send.  Nine machines are guests of lib/uml.py: what a state does there is read by
+tests/lab/guest_helpers.py as if it were done on the machine itself.
 """
 import copy
 import datetime
@@ -18,6 +19,7 @@ import pytest
 from SRE import params
 from SRE.informations import resolve_informations, resolve_text
 from SRE.instructor_text import HINT_CLASS, hint_levels, keep_fragments, markdown_to_html, strip_instructor
+from guest_helpers import done, plain
 from hint_helpers import has_solution
 
 _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
@@ -26,6 +28,8 @@ sys.path.insert(0, str(_REPO / 'lib'))
 import kerberos  # noqa: E402
 import samba  # noqa: E402
 import samba_ad  # noqa: E402
+import uml  # noqa: E402
+from state_helpers import WAIT_FOR_SYSTEMD_CMD  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'samba-ad.py'
 MOCK = _REPO / 'tests' / 'mock_data' / 'samba_ad'
@@ -50,7 +54,10 @@ STATE_MACHINES = {'solve_part1': {'dc1'}, 'solve_part2': {'dc2'}, 'solve_part3':
 STATE_PART = {state: state.removeprefix('solve_') for state in STATE_MACHINES}
 QUESTION_HASHES = ['79835d857be79b27', 'f7c94b42af2fe34c', '9ec534a6982cb564', 'f266f09e67f1c226', '094ad5019fb4a46d',
                    '2f5e9d4896305731', 'becbc833e933b14c', '5ea53b17a8acf4c9']
-SERVERS = ('dc1', 'dc2', 'hq', 'ws3', 'fs4', 'dc5a', 'dc5b', 'ws6a', 'ws6b', 'web7')
+# the machines a student may start again, and those each of these states works on
+RESTARTS = {'restart_dc1': {'dc1'}, 'restart_dc2': {'dc2'}, 'restart_ws3': {'hq', 'ws3'}, 'restart_fs4': {'hq', 'fs4'},
+            'restart_dc5b': {'dc5a', 'dc5b'}, 'restart_ws6': {'hq', 'ws6a', 'ws6b'}}
+GUESTS = ('dc1', 'dc2', 'hq', 'ws3', 'fs4', 'dc5a', 'dc5b', 'ws6a', 'ws6b')
 CLOSED = ('hq', 'dc5a', 'ns', 'probe')                # no terminal
 # accounts and groups that a drawn name must never be: those of the image and those of every domain
 TAKEN = {'root', 'student', 'etudiant', 'admin', 'administrator', 'guest', 'krbtgt', 'users', 'sudo', 'staff', 'games'}
@@ -114,14 +121,14 @@ def _machines(ops):
 
 
 def _cmds(ops, machine):
-    """The commands of *machine*, step after step."""
-    return [str(op) for (name, step) in sorted(ops) if name == machine for op in ops[(name, step)] if isinstance(op, str)]
+    """The commands of *machine* (those of its guest when it has one), step after step."""
+    return done([op for (name, step) in sorted(ops) if name == machine for op in ops[(name, step)]])[0]
 
 
 def _files(ops, machine):
-    """{file: its last content} written on *machine*."""
-    return {op.filename: op.content.decode() for (name, step) in sorted(ops) if name == machine
-            for op in ops[(name, step)] if hasattr(op, 'filename')}
+    """{file: its last content} written on *machine* or in its guest."""
+    files = done([op for (name, step) in sorted(ops) if name == machine for op in ops[(name, step)]])[1]
+    return {path: content for path, (content, _, _) in files.items()}
 
 
 def _simulate(lab, data, outputs):
@@ -200,12 +207,14 @@ class TestModule:
         assert _fr(lab.title) == 'Active Directory avec Samba : un domaine, ses membres, un second contrôleur'
 
     def test_engines(self, lab):
-        """The sysvol needs the security.* attributes: a rootless machine cannot write them."""
-        assert lab.container_engines == ('kathara', 'kathara-kvm')
+        """Every engine: what a rootless machine cannot do is done by the root of a guest."""
+        assert not hasattr(lab, 'container_engines')
+        titles = json.loads((_LAB_PATH.parent / 'titles.json').read_text())
+        assert _LAB_PATH.name not in titles.get('@engines', {})
 
     def test_attributes(self, lab):
         assert lab.allow_self_grade and lab.no_mark_on_self_grade and lab.eval_before_exit
-        assert not lab.shared_path and not lab.export_kathara_project
+        assert lab.allow_user_states and not lab.shared_path and not lab.export_kathara_project
         assert not getattr(lab, 'allow_save_restore', False) and not hasattr(lab, 'hint_penalties')
         assert not hasattr(lab, 'Flavor')
 
@@ -306,16 +315,21 @@ class TestData:
 class TestScheme:
     def test_machines_and_network(self, lab):
         specs = lab.NetScheme._machine_specs
-        assert set(specs) == set(SERVERS) | {'admin', 'ns', 'probe'} == set(lab.HOSTS) and lab.SERVERS == SERVERS
+        assert set(specs) == {*GUESTS, 'web7', 'admin', 'ns', 'probe'} == set(lab.HOSTS)
+        assert tuple(lab.MEMORY) == GUESTS and len(lab.HOSTS) == 13
         assert lab.NetScheme._topology == {'lan': {name: 0 for name in lab.HOSTS}}
         assert all(spec['image'] == lab.IMAGE for spec in specs.values())
         assert params.docker_image_short_name(lab.IMAGE) == 'ad13'
 
-    def test_who_runs_systemd(self, lab):
+    def test_who_has_a_kernel_of_its_own(self, lab):
+        """The nine guests ask nothing of the engine; the web server alone is a systemd machine."""
         specs = lab.NetScheme._machine_specs
-        for name in SERVERS:
-            assert specs[name]['privileged'] and specs[name]['entrypoint'] == '/sbin/init', name
-        assert not any(specs[name].get('privileged') for name in ('admin', 'ns', 'probe'))
+        for name in GUESTS:
+            assert specs[name]['shell'] == uml.GUEST_SHELL and not {'privileged', 'entrypoint'} & set(specs[name]), name
+        assert specs['web7']['privileged'] and specs['web7']['entrypoint'] == '/sbin/init'
+        assert 'shell' not in specs['web7']
+        for name in ('admin', 'ns', 'probe'):
+            assert not {'privileged', 'entrypoint', 'shell'} & set(specs[name]), name
 
     def test_what_a_student_cannot_open(self, lab):
         """The configuration of a given controller is the answer of part 1."""
@@ -325,8 +339,10 @@ class TestScheme:
 
     def test_weight(self, lab, ns):
         specs = lab.NetScheme._machine_specs
-        assert set(lab.WEIGHTS) == set(SERVERS)
+        assert set(lab.WEIGHTS) == {*GUESTS, 'web7'}
         assert all(specs[name]['weight'] == weight for name, weight in lab.WEIGHTS.items())
+        for name, memory in lab.MEMORY.items():                 # a guest holds what it was given, or nearly
+            assert 0.85 * memory < 3.9 * lab.WEIGHTS[name] < 1.05 * memory, name
         assert ns.get_weight() == sum(lab.WEIGHTS.values()) + 3
         titles = json.loads((_LAB_PATH.parent / 'titles.json').read_text())
         assert titles['@weights'][_LAB_PATH.name] == ns.get_weight()
@@ -368,8 +384,8 @@ def _given(ops, machine):
 class TestStates:
     def test_names_and_who_may_apply_them(self, lab):
         mine = set(lab.NetScheme.get_state_methods()) - set(params.lifecycle_state_names)
-        assert mine == set(STATE_MACHINES) | {'final'}
-        assert not lab.NetScheme.get_user_allowed_states()
+        assert mine == set(STATE_MACHINES) | set(RESTARTS) | {'final'}
+        assert set(lab.NetScheme.get_user_allowed_states()) == set(RESTARTS)
         for state in sorted(mine):
             assert _en(getattr(lab.NetScheme, state)._sre_state_description), state
 
@@ -377,9 +393,10 @@ class TestStates:
         description = lab.NetScheme.solve_part6._sre_state_description
         assert _en(description) == 'Part 6: solution (the three tickets)'
         assert _fr(description) == "Partie 6 : solution (les trois demandes d'assistance)"
-        for state in sorted(STATE_MACHINES) + ['final']:
+        for state in sorted(STATE_MACHINES) + sorted(RESTARTS) + ['final']:
             description = getattr(lab.NetScheme, state)._sre_state_description
             assert _fr(description) != _en(description) and not _english_left(_fr(description)), state
+            assert lab._TRANSLATIONS['fr'][_en(description)] == _fr(description), state
 
     @pytest.mark.parametrize('state', sorted(STATE_MACHINES))
     def test_a_solve_state_works_on_its_own_machines(self, ns, state):
@@ -405,12 +422,88 @@ class TestStates:
                 for machine in _machines(ops):
                     assert not [c for c in _cmds(ops, machine) if '\n' in c], (state, machine)
 
+    def test_what_is_done_on_a_guest_is_done_in_its_system(self, lab, data, tmp_pub_dir):
+        """A command or a file left on the machine itself would change nothing that a student or the grader sees."""
+        for d in _faults(lab, data):
+            ns = _scheme(lab, d)
+            for state in lab.NetScheme.get_state_methods():
+                for (machine, _), ops in _state_ops(ns, state).items():
+                    for op in ops:
+                        if machine not in GUESTS:
+                            assert uml.TOOL_PATH not in getattr(op, 'filename', op), (state, machine)
+                        elif hasattr(op, 'filename'):
+                            assert op.filename in (uml.TOOL_PATH, uml.SHELL_PATH, uml.CONF_PATH), (state, machine, op.filename)
+                        else:
+                            assert re.match(rf'(?:echo \S+ \| )?{re.escape(uml.TOOL_PATH)} ', op), (state, machine, op)
+
+    def test_the_web_server_is_awaited(self, ns):
+        """web7 alone runs systemd as its first process: its commands wait for it."""
+        assert _state_ops(ns, 'initial')[('web7', 1)][:3].count(WAIT_FOR_SYSTEMD_CMD) == 1
+
+    @pytest.mark.parametrize('machine', GUESTS)
+    def test_a_guest_starts_with_its_memory_its_swap_and_its_address(self, lab, data, ns, machine):
+        ops = _state_ops(ns, 'initial')
+        files, commands = _files(ops, machine), _cmds(ops, machine)
+        assert json.loads(files[uml.CONF_PATH]) == {'name': machine, 'mem': lab.MEMORY[machine], 'disks': {'b': 512},
+                                                    'absent': [], 'nets': ['eth0']}
+        assert f'Address={getattr(data.ips, machine)}\n' in files['/etc/systemd/network/20-eth0.network']
+        started = commands.index(f'{uml.TOOL_PATH} start')
+        assert commands[started + 1:started + 4] == [
+            'mkswap -q /dev/ubdb', 'swapon /dev/ubdb', 'echo "/dev/ubdb none swap sw 0 0" >> /etc/fstab']
+        assert not any('reset' in c.split() for c in commands[:started])
+        # the engine gives the address to the ordinary machines only
+        assert not any(c.startswith('ip ') for c in commands)
+
+    @pytest.mark.parametrize('state', sorted(RESTARTS))
+    def test_a_machine_starts_again_as_at_the_beginning(self, lab, data, tmp_pub_dir, state):
+        """The same commands and the same files as `initial`, on a guest that keeps nothing of what it was."""
+        for d in _faults(lab, data):
+            ns = _scheme(lab, d)
+            first, again = _state_ops(ns, 'initial'), _state_ops(ns, state)
+            assert _machines(again) == RESTARTS[state]
+            for machine in RESTARTS[state] - {'hq'}:
+                commands = _cmds(again, machine)
+                assert commands.pop(0) == f'{uml.TOOL_PATH} reset'
+                assert commands == _cmds(first, machine) and _files(again, machine) == _files(first, machine), machine
+
+    @pytest.mark.parametrize('state, members', [('restart_ws3', ['WS3']), ('restart_fs4', ['FS4']),
+                                                ('restart_ws6', ['WS6A', 'WS6B'])])
+    def test_the_domain_forgets_the_members_of_the_part(self, ns, state, members):
+        """hq is never started again: three parts share its domain."""
+        ops = _state_ops(ns, state)
+        commands = _cmds(ops, 'hq')
+        assert commands[:len(members)] == [f'samba-tool computer delete {name} >/dev/null 2>&1; true' for name in members]
+        assert not any(uml.TOOL_PATH in c or 'provision' in c for c in commands)
+        assert state == 'restart_ws6' or len(commands) == 1
+        assert ('hq', 1) in ops
+
+    def test_the_accounts_of_the_tickets_are_made_again(self, lab, data, tmp_pub_dir):
+        """Those of part 6, deleted then made as `initial` made them, with the same faults; nobody else is touched."""
+        for d in _faults(lab, data):
+            ns = _scheme(lab, d)
+            first, again = _state_ops(ns, 'initial'), _state_ops(ns, 'restart_ws6')
+            before, now = _given(first, 'hq'), _given(again, 'hq')
+            mine = [d.kiosk_user, d.kiosk_other, d.blocked_user, d.former_user]
+            assert sorted(user['name'] for user in now['users']) == sorted(mine) and set(now['groups']) == {d.kiosk_group}
+            assert all(user in before['users'] for user in now['users'])
+            assert now['groups'][d.kiosk_group] == before['groups'][d.kiosk_group] and not now.get('units')
+            commands = _cmds(again, 'hq')
+            deleted = [re.match(r'samba-tool (user|group) delete (\S+) ', c) for c in commands]
+            assert {(m[1], m[2]) for m in deleted if m} == {('user', name) for name in mine} | {('group', d.kiosk_group)}
+            filled = next(i for i, c in enumerate(commands) if samba_ad.PROBE_PATH in c)
+            assert max(i for i, m in enumerate(deleted) if m) < filled
+            others = [d.ws_user, d.ws_other, d.writer, d.reader, d.outsider, d.ws_group, d.writers, d.readers]
+            assert not any(_word(name, c) for name in others for c in commands)
+            assert again[('hq', 3)] == first[('hq', 3)]
+            # the restart deletes WS6B whatever the fault is
+            assert _marks_present(lab, d, again) - {'deleted'} == _marks_present(lab, d, first) - {'deleted'}
+
     def test_initial_leaves_each_part_to_do(self, lab, data, ns):
         """What is given never solves a part: the machine of a part starts without its configuration."""
         ops = _state_ops(ns, 'initial')
         for machine in ('dc1', 'dc5b', 'fs4', 'ws3'):
             assert not {samba_ad.SMB_CONF, samba_ad.KRB5_CONF, samba_ad.SSSD_CONF} & set(_files(ops, machine)), machine
-            commands = ' ; '.join(_cmds(ops, machine))
+            commands = ' ; '.join(c for c in _cmds(ops, machine) if 'systemd-networkd-wait-online' not in c)
             for word in ('provision', ' join ', 'systemctl enable', 'realm ', 'mkhomedir'):
                 assert word not in commands, (machine, word)
             assert '127.0.1.1 ' + machine in _files(ops, machine)['/etc/hosts']
@@ -432,10 +525,10 @@ class TestStates:
             assert commands.index('rm -f /etc/samba/smb.conf') < provision[0] < commands.index(samba_ad.one_worker_cmd())
             # its own resolver before its first start, and nothing after it before it answers
             assert _files(ops, machine)['/etc/resolv.conf'] == f'search {of.name}\nnameserver {lab.ip(data, machine)}\n'
-            order = [op for op in ops[(machine, 1)]]
-            resolver = next(i for i, op in enumerate(order) if getattr(op, 'filename', '') == '/etc/resolv.conf')
-            start = next(i for i, op in enumerate(order) if isinstance(op, str) and 'systemctl restart samba-ad-dc' in op)
-            assert resolver < start and order[start + 1] == samba_ad.dc_ready_cmd(of.password)
+            order = [done([op]) for op in ops[(machine, 1)]]
+            resolver = next(i for i, (_, files) in enumerate(order) if '/etc/resolv.conf' in files)
+            start = next(i for i, (ran, _) in enumerate(order) if any('systemctl restart samba-ad-dc' in c for c in ran))
+            assert resolver < start and order[start + 1][0] == [samba_ad.dc_ready_cmd(of.password)]
 
     def test_what_the_company_knows(self, lab, data, tmp_pub_dir):
         for d in _faults(lab, data):
@@ -510,9 +603,9 @@ class TestStates:
     def test_the_two_members_join_before_their_faults(self, lab, data, ns):
         ops = _state_ops(ns, 'initial')
         for machine in ('ws6a', 'ws6b'):
-            join, permit = ops[(machine, 2)]
+            join, permit = map(plain, ops[(machine, 2)])
             assert join == lab.realm_join_with_password(data, data.kiosk_unit) and permit == lab.realm_permit(data, data.kiosk_group)
-            assert ops[(machine, 4)] == [samba_ad.sssd_restart_cmd()]
+            assert list(map(plain, ops[(machine, 4)])) == [samba_ad.sssd_restart_cmd()]
         assert max(step for _, step in ops) == 4
 
     def test_the_solutions_written_are_what_the_states_do(self, lab, data, ns):
@@ -901,7 +994,7 @@ class TestOneThingChanged:
 
         def outputs(m, command, step):
             out, code = self.output(m, command, step)
-            if m == machine and needle in command:
+            if m == machine and needle in plain(command):
                 met.add(command)
                 changed = change(out)
                 assert changed != out, f'nothing changed in {out!r}'

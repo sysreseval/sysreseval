@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import re
+import shutil
 import socket
 import struct
 import subprocess
@@ -388,6 +389,57 @@ class TestPodmanImage:
         text = (self.IMAGE / 'Dockerfile').read_text()
         disabled = re.search(r'systemctl disable ([^;]*?)2>', text).group(1).replace('\\\n', ' ').split()
         assert {'podman.socket', 'podman-restart.service', 'podman-auto-update.timer'} <= set(disabled)
+
+
+class TestDomainImage:
+    """images/ad13: a guest as that of storage13 with the packages of a domain, for the controllers and the members."""
+    IMAGE = _REPO / 'images' / 'ad13'
+
+    def stages(self):
+        """{name of the stage, '' for the image itself: its text}."""
+        parts = re.split(r'^FROM (\S+)(?: AS (\w+))?\n', (self.IMAGE / 'Dockerfile').read_text(), flags=re.M)
+        return {parts[i + 1] or '': parts[i + 2] for i in range(1, len(parts), 3)}
+
+    def test_what_it_copies_from_storage13_is_there(self):
+        text = (self.IMAGE / 'Dockerfile').read_text()
+        copied = re.findall(r'^COPY --from=storage13 (\S+) ', text, re.M)
+        assert {'kernel/', 'guest/etc/systemd/', 'guest/etc/ssh/', 'guest/etc/fstab'} <= set(copied)
+        for path in copied:
+            assert (_REPO / 'images' / 'storage13' / path).exists(), path
+        makefile = (_REPO / 'images' / 'Makefile').read_text()
+        assert re.search(r'^CONTEXTS_ad13 := storage13$', makefile, re.M) and re.search(r'^ad13: init13$', makefile, re.M)
+
+    def test_the_same_packages_in_the_guest_and_on_the_machine(self):
+        """The web module is for the machine alone; the script belongs to the build and stays in neither."""
+        stages = self.stages()
+        run = '--mount=type=bind,source=domain.sh,target=/domain.sh SRE_IMAGE_BUILD=1 bash /domain.sh'
+        assert run in stages['guest'] and f'{run} libapache2-mod-auth-gssapi' in stages['']
+        assert sum(run in text for text in stages.values()) == 2 and 'COPY domain.sh' not in ''.join(stages.values())
+        assert 'a2dismod -f auth_gssapi' in stages[''] and 'gssapi' not in stages['guest']
+
+    def test_the_script_runs_in_a_build_only(self, tmp_path):
+        """It changes PAM and nsswitch.conf: without the word of the Dockerfile it stops before anything."""
+        # an empty PATH: even without its guard the script would find no command to run
+        done = subprocess.run([shutil.which('bash'), str(self.IMAGE / 'domain.sh')], capture_output=True, text=True,
+                              cwd=tmp_path, env={'PATH': str(tmp_path)})
+        assert done.returncode == 1 and 'for the build of an image only' in done.stderr and not done.stdout
+
+    def test_no_service_of_a_domain_starts_by_itself(self):
+        text = (self.IMAGE / 'domain.sh').read_text()
+        units = re.search(r'^for unit in (.*); do$', text, re.M).group(1).split()
+        assert set(units) == {'smbd', 'nmbd', 'winbind', 'samba-ad-dc', 'sssd'}
+        for unit in units:
+            assert f'/etc/systemd/system/multi-user.target.wants/{unit}.service' in text, unit
+
+    def test_each_guest_makes_its_own_machine_id(self):
+        """systemd takes the id of D-Bus when /etc/machine-id is empty: one id, hence one identity, for every guest."""
+        assert ': > etc/machine-id; rm -f var/lib/dbus/machine-id;' in self.stages()['disk']
+
+    def test_the_file_system_of_a_sysvol(self):
+        """security.NTACL and the ACLs: ext4 is built in, no list of modules tells it."""
+        assert 'CONFIG_EXT4_FS_SECURITY=y' in self.stages()[''] and 'CONFIG_EXT4_FS_POSIX_ACL=y' in self.stages()['']
+        config = (_REPO / 'images' / 'storage13' / 'kernel' / 'sre.config').read_text()
+        assert not re.search(r'EXT4_FS_(SECURITY|POSIX_ACL) is not set', config)
 
 
 class TestTool:

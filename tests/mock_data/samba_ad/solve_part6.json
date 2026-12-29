@@ -2,65 +2,65 @@
  "answers": {
   "auto_eval_count": 0
  },
- "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"seed\": 1784130743, \"domains\": {\"new\": [\"int.silvermoor.test\", \"SILVERMOOR\", \"Walnut-Falcon-3830\"], \"lab\": [\"ad.northwind.test\", \"NORTHWIND\", \"Falcon-Willow-4172\"], \"hq\": [\"ad.stormgate.test\", \"STORMGATE\", \"Cedar-Copper-9327\"], \"pair\": [\"corp.redcliff.test\", \"REDCLIFF\", \"Ember-Falcon-5881\"]}, \"passwords\": {\"quentin\": \"Falcon-Meadow-9142\", \"bruno\": \"Copper-Maple-8874\", \"karim\": \"Quartz-Copper-2928\", \"rosa\": \"Falcon-Lagoon-3294\", \"priya\": \"Ember-Meadow-7203\", \"ines\": \"Copper-Walnut-1966\", \"nadia\": \"Copper-Quartz-2280\", \"alice\": \"Cedar-Walnut-8405\", \"xenia\": \"Lagoon-Quartz-7662\", \"marco\": \"Lagoon-Ember-1591\", \"walid\": \"Falcon-Cedar-3547\", \"samir\": \"Willow-Meadow-8356\", \"oscar\": \"Lagoon-Copper-8390\", \"ulrich\": \"Meadow-Falcon-9234\"}, \"forwarded_name\": \"depot-533.meridian.test\", \"forwarded_address\": \"203.0.113.74\", \"site_unit\": \"Oslo\", \"department_unit\": \"Logistics\", \"staff\": [[\"quentin\", \"Quentin\", \"Holt\"], [\"bruno\", \"Bruno\", \"Ivanov\"], [\"karim\", \"Karim\", \"Evans\"]], \"inner_group\": \"auditors\", \"outer_group\": \"curators\", \"min_length\": 11, \"lock_threshold\": 6, \"lock_minutes\": 45, \"group_policy\": \"auditors-policy\", \"group_length\": 14, \"ws_unit\": \"Stations\", \"ws_group\": \"buyers\", \"ws_user\": \"rosa\", \"ws_other\": \"priya\", \"share\": \"surveys\", \"writers\": \"testers\", \"readers\": \"editors\", \"writer\": \"ines\", \"reader\": \"nadia\", \"outsider\": \"alice\", \"id_low\": 230000, \"id_high\": 279999, \"pair_user\": \"xenia\", \"script_name\": \"logon-9fe9.cmd\", \"script_token\": \"6aec076efd15\", \"name_fault\": \"hosts\", \"machine_fault\": \"disabled\", \"user_fault\": \"group\", \"kiosk_unit\": \"Displays\", \"kiosk_group\": \"brokers\", \"kiosk_user\": \"marco\", \"kiosk_other\": \"walid\", \"blocked_user\": \"samir\", \"former_user\": \"oscar\", \"retired_controller\": \"winsrv3\", \"retired_domain\": \"dir.harbor.test\", \"web_name\": \"wiki\", \"web_path\": \"notes\", \"web_token\": \"2a6175d74250\", \"web_user\": \"ulrich\", \"copy_key\": \"-----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz\\nc2gtZWQyNTUxOQAAACB6Fz9kjTdtIr6QQRL6Zz/YWlERFuj+/ViDCYgLYWTrUwAA\\nAIj/unb8/7p2/AAAAAtzc2gtZWQyNTUxOQAAACB6Fz9kjTdtIr6QQRL6Zz/YWlER\\nFuj+/ViDCYgLYWTrUwAAAEC0tsn1PtaQXds4r77t/FtFLIveCha+kDS9cyphkMdu\\n+HoXP2SNN20ivpBBEvpnP9haUREW6P79WIMJiAthZOtTAAAAAAECAwQF\\n-----END OPENSSH PRIVATE KEY-----\\n\", \"copy_key_pub\": \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHoXP2SNN20ivpBBEvpnP9haUREW6P79WIMJiAthZOtT root@dc2\", \"ips\": {\"dc1\": \"192.168.197.117/24\", \"dc2\": \"192.168.197.79/24\", \"hq\": \"192.168.197.75/24\", \"ws3\": \"192.168.197.120/24\", \"fs4\": \"192.168.197.53/24\", \"dc5a\": \"192.168.197.237/24\", \"dc5b\": \"192.168.197.26/24\", \"ws6a\": \"192.168.197.4/24\", \"ws6b\": \"192.168.197.245/24\", \"web7\": \"192.168.197.234/24\", \"admin\": \"192.168.197.31/24\", \"ns\": \"192.168.197.68/24\", \"probe\": \"192.168.197.45/24\", \"retired\": \"192.168.197.9/24\"}, \"nets\": {\"lan\": \"192.168.197.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-samba-ad/lab/sre/_DRAFT_misc/samba-ad.py\"}}",
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"seed\": 743583741, \"domains\": {\"new\": [\"dir.harbor.test\", \"HARBOR\", \"Cedar-Copper-1745\"], \"lab\": [\"dir.ironwood.test\", \"IRONWOOD\", \"Meadow-Cedar-7778\"], \"hq\": [\"dir.redcliff.test\", \"REDCLIFF\", \"Walnut-Lagoon-5818\"], \"pair\": [\"int.oakfield.test\", \"OAKFIELD\", \"Falcon-Ember-6168\"]}, \"passwords\": {\"alice\": \"Cedar-Maple-3860\", \"quentin\": \"Meadow-Maple-1096\", \"lea\": \"Lagoon-Copper-1498\", \"walid\": \"Walnut-Cedar-2905\", \"oscar\": \"Maple-Meadow-7366\", \"ulrich\": \"Willow-Cedar-1286\", \"nadia\": \"Meadow-Willow-4511\", \"rosa\": \"Meadow-Cedar-6896\", \"farid\": \"Walnut-Meadow-1520\", \"priya\": \"Willow-Cedar-4555\", \"xenia\": \"Lagoon-Ember-4046\", \"greta\": \"Falcon-Willow-1828\", \"samir\": \"Copper-Meadow-9806\", \"vera\": \"Cedar-Quartz-1835\"}, \"forwarded_name\": \"scanner-bcf.meridian.test\", \"forwarded_address\": \"203.0.113.66\", \"site_unit\": \"Lisbon\", \"department_unit\": \"Support\", \"staff\": [[\"alice\", \"Alice\", \"Holt\"], [\"quentin\", \"Quentin\", \"Dupin\"], [\"lea\", \"Lea\", \"Evans\"]], \"inner_group\": \"editors\", \"outer_group\": \"drivers\", \"min_length\": 9, \"lock_threshold\": 4, \"lock_minutes\": 10, \"group_policy\": \"editors-policy\", \"group_length\": 16, \"ws_unit\": \"Desktops\", \"ws_group\": \"trainers\", \"ws_user\": \"walid\", \"ws_other\": \"oscar\", \"share\": \"surveys\", \"writers\": \"curators\", \"readers\": \"planners\", \"writer\": \"ulrich\", \"reader\": \"nadia\", \"outsider\": \"rosa\", \"id_low\": 150000, \"id_high\": 199999, \"pair_user\": \"farid\", \"script_name\": \"logon-64b0.cmd\", \"script_token\": \"a817c15df2a1\", \"name_fault\": \"hosts\", \"machine_fault\": \"deleted\", \"user_fault\": \"disabled\", \"kiosk_unit\": \"Counters\", \"kiosk_group\": \"designers\", \"kiosk_user\": \"priya\", \"kiosk_other\": \"xenia\", \"blocked_user\": \"greta\", \"former_user\": \"samir\", \"retired_controller\": \"dc-old\", \"retired_domain\": \"dir.silvermoor.test\", \"web_name\": \"timesheets\", \"web_path\": \"docs\", \"web_token\": \"1eb1cfa4f48d\", \"web_user\": \"vera\", \"copy_key\": \"-----BEGIN OPENSSH PRIVATE KEY-----\\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtz\\nc2gtZWQyNTUxOQAAACBSTK5AEXFOz+2bEHhMzYNnkQL5cIaoqqJ33fklWqhWWgAA\\nAIjuirzr7oq86wAAAAtzc2gtZWQyNTUxOQAAACBSTK5AEXFOz+2bEHhMzYNnkQL5\\ncIaoqqJ33fklWqhWWgAAAEA8xQEx3XlAPkTcqz4KrOPBcT1HP+dzrqT5W0gruuWn\\nbFJMrkARcU7P7ZsQeEzNg2eRAvlwhqiqonfd+SVaqFZaAAAAAAECAwQF\\n-----END OPENSSH PRIVATE KEY-----\\n\", \"copy_key_pub\": \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFJMrkARcU7P7ZsQeEzNg2eRAvlwhqiqonfd+SVaqFZa root@dc2\", \"ips\": {\"dc1\": \"172.31.26.156/24\", \"dc2\": \"172.31.26.139/24\", \"hq\": \"172.31.26.159/24\", \"ws3\": \"172.31.26.205/24\", \"fs4\": \"172.31.26.143/24\", \"dc5a\": \"172.31.26.112/24\", \"dc5b\": \"172.31.26.130/24\", \"ws6a\": \"172.31.26.131/24\", \"ws6b\": \"172.31.26.210/24\", \"web7\": \"172.31.26.67/24\", \"admin\": \"172.31.26.49/24\", \"ns\": \"172.31.26.40/24\", \"probe\": \"172.31.26.91/24\", \"retired\": \"172.31.26.13/24\"}, \"nets\": {\"lan\": \"172.31.26.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-adtrial-kathara/lab/sre/_DRAFT_misc/samba-ad-uml.py\"}}",
  "outputs": {
   "dc1 1": {
-   "for u in samba-ad-dc; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+   "/usr/local/sbin/sre-guest run 'for u in samba-ad-dc; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done'": [
     "UNIT samba-ad-dc inactive disabled\n",
     0
    ],
-   "rm -f /tmp/.sre-cc-self; printf '%s\\n' Walnut-Falcon-3830 | KRB5CCNAME=FILE:/tmp/.sre-cc-self kinit Administrator 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-self": [
+   "/usr/local/sbin/sre-guest run 'rm -f /tmp/.sre-cc-self; printf '\"'\"'%s\\n'\"'\"' Cedar-Copper-1745 | KRB5CCNAME=FILE:/tmp/.sre-cc-self kinit Administrator 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-self'": [
     "kinit: Configuration file does not specify default realm when parsing name Administrator\n===RC 1\n",
     0
    ]
   },
   "dc5b 1": {
-   "for u in samba-ad-dc; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+   "/usr/local/sbin/sre-guest run 'for u in samba-ad-dc; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done'": [
     "UNIT samba-ad-dc inactive disabled\n",
     0
    ],
-   "test -d /var/lib/samba/sysvol/corp.redcliff.test/Policies && samba-tool ntacl sysvolcheck >/dev/null 2>&1; echo \"SYSVOL $?\"": [
+   "/usr/local/sbin/sre-guest run 'test -d /var/lib/samba/sysvol/int.oakfield.test/Policies && samba-tool ntacl sysvolcheck >/dev/null 2>&1; echo \"SYSVOL $?\"'": [
     "SYSVOL 1\n",
     0
    ]
   },
   "fs4 1": {
-   "for u in smbd winbind; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done": [
+   "/usr/local/sbin/sre-guest run 'for u in smbd winbind; do a=$(systemctl is-active \"$u\" 2>/dev/null); e=$(systemctl is-enabled \"$u\" 2>/dev/null); echo \"UNIT $u ${a:-unknown} ${e:-unknown}\"; done'": [
     "UNIT smbd inactive disabled\nUNIT winbind inactive disabled\n",
     0
    ],
-   "id 'STORMGATE\\ines' 2>&1": [
-    "id: ‘STORMGATE\\\\ines’: no such user\n",
+   "/usr/local/sbin/sre-guest run 'id '\"'\"'REDCLIFF\\nadia'\"'\"' 2>&1'": [
+    "id: ‘REDCLIFF\\\\nadia’: no such user\n",
     1
    ],
-   "id 'STORMGATE\\nadia' 2>&1": [
-    "id: ‘STORMGATE\\\\nadia’: no such user\n",
+   "/usr/local/sbin/sre-guest run 'id '\"'\"'REDCLIFF\\ulrich'\"'\"' 2>&1'": [
+    "id: ‘REDCLIFF\\\\ulrich’: no such user\n",
     1
    ],
-   "timeout 15 net ads testjoin 2>&1": [
+   "/usr/local/sbin/sre-guest run 'timeout 15 net ads testjoin 2>&1'": [
     "net_ads_join_ok: Failed to get machine credentials\nJoin to domain is not valid: {Access Denied} A process has requested access to an object but has not been granted those access rights.\n",
     255
    ]
   },
   "fs4 2": {
-   "d=$(testparm -s --section-name=surveys --parameter-name=path 2>/dev/null | tail -n 1); echo \"STAT $(stat -c \"%U %G %a\" \"$d\"/sre-check-31bba67f.txt 2>/dev/null)\"": [
+   "/usr/local/sbin/sre-guest run 'd=$(testparm -s --section-name=surveys --parameter-name=path 2>/dev/null | tail -n 1); echo \"STAT $(stat -c \"%U %G %a\" \"$d\"/sre-check-b313e70c.txt 2>/dev/null)\"'": [
     "STAT \n",
     0
    ]
   },
   "fs4 3": {
-   "d=$(testparm -s --section-name=surveys --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && rm -rf \"$d\"/sre-check-31bba67f.txt \"$d\"/sre-check-45ee5fb6.txt; true": [
+   "/usr/local/sbin/sre-guest run 'd=$(testparm -s --section-name=surveys --parameter-name=path 2>/dev/null | tail -n 1); [ -n \"$d\" ] && rm -rf \"$d\"/sre-check-b313e70c.txt \"$d\"/sre-check-25c881c7.txt; true'": [
     "",
     0
    ]
   },
   "probe 1": {
    "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/accounts.json 2>/dev/null": [
-    "{\"connected\": true, \"error\": \"\", \"netbios\": \"NORTHWIND\", \"objects\": {\"department\": [], \"inner\": [], \"outer\": [], \"site\": [], \"user0\": [], \"user1\": [], \"user2\": []}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC2\", \"forestdns\": \"DC2\", \"infrastructure\": \"DC2\", \"naming\": \"DC2\", \"pdc\": \"DC2\", \"rid\": \"DC2\", \"schema\": \"DC2\"}, \"root\": {\"defaultNamingContext\": \"DC=ad,DC=northwind,DC=test\", \"dnsHostName\": \"dc2.ad.northwind.test\"}}\n",
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"IRONWOOD\", \"objects\": {\"department\": [], \"inner\": [], \"outer\": [], \"site\": [], \"user0\": [], \"user1\": [], \"user2\": []}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC2\", \"forestdns\": \"DC2\", \"infrastructure\": \"DC2\", \"naming\": \"DC2\", \"pdc\": \"DC2\", \"rid\": \"DC2\", \"schema\": \"DC2\"}, \"root\": {\"defaultNamingContext\": \"DC=dir,DC=ironwood,DC=test\", \"dnsHostName\": \"dc2.dir.ironwood.test\"}}\n",
     0
    ],
    "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/company.json 2>/dev/null": [
-    "{\"connected\": true, \"error\": \"\", \"netbios\": \"STORMGATE\", \"objects\": {\"blocked\": [{\"dn\": \"CN=samir,CN=Users,DC=ad,DC=stormgate,DC=test\", \"memberOf\": [\"CN=brokers,CN=Users,DC=ad,DC=stormgate,DC=test\"], \"userAccountControl\": [\"512\"]}], \"former\": [{\"dn\": \"CN=oscar,CN=Users,DC=ad,DC=stormgate,DC=test\", \"userAccountControl\": [\"514\"]}], \"fs4\": [], \"kiosk_group\": [{\"dn\": \"CN=brokers,CN=Users,DC=ad,DC=stormgate,DC=test\", \"name\": [\"brokers\"]}], \"other\": [{\"dn\": \"CN=walid,CN=Users,DC=ad,DC=stormgate,DC=test\"}], \"ws3\": [], \"ws6b\": [{\"dn\": \"CN=WS6B,OU=Displays,DC=ad,DC=stormgate,DC=test\", \"userAccountControl\": [\"69632\"]}]}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"HQ\", \"forestdns\": \"HQ\", \"infrastructure\": \"HQ\", \"naming\": \"HQ\", \"pdc\": \"HQ\", \"rid\": \"HQ\", \"schema\": \"HQ\"}, \"root\": {\"defaultNamingContext\": \"DC=ad,DC=stormgate,DC=test\", \"dnsHostName\": \"hq.ad.stormgate.test\"}}\n",
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"REDCLIFF\", \"objects\": {\"blocked\": [{\"dn\": \"CN=greta,CN=Users,DC=dir,DC=redcliff,DC=test\", \"memberOf\": [\"CN=designers,CN=Users,DC=dir,DC=redcliff,DC=test\"], \"userAccountControl\": [\"512\"]}], \"former\": [{\"dn\": \"CN=samir,CN=Users,DC=dir,DC=redcliff,DC=test\", \"userAccountControl\": [\"514\"]}], \"fs4\": [], \"kiosk_group\": [{\"dn\": \"CN=designers,CN=Users,DC=dir,DC=redcliff,DC=test\", \"name\": [\"designers\"]}], \"other\": [{\"dn\": \"CN=xenia,CN=Users,DC=dir,DC=redcliff,DC=test\"}], \"ws3\": [], \"ws6b\": [{\"dn\": \"CN=WS6B,OU=Counters,DC=dir,DC=redcliff,DC=test\", \"userAccountControl\": [\"69632\"]}]}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"HQ\", \"forestdns\": \"HQ\", \"infrastructure\": \"HQ\", \"naming\": \"HQ\", \"pdc\": \"HQ\", \"rid\": \"HQ\", \"schema\": \"HQ\"}, \"root\": {\"defaultNamingContext\": \"DC=dir,DC=redcliff,DC=test\", \"dnsHostName\": \"hq.dir.redcliff.test\"}}\n",
     0
    ],
    "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/new.json 2>/dev/null": [
@@ -72,91 +72,91 @@
     0
    ],
    "/usr/local/sbin/sre-ad-probe directory /etc/sre-ad/service.json 2>/dev/null": [
-    "{\"connected\": true, \"error\": \"\", \"netbios\": \"NORTHWIND\", \"objects\": {\"service\": []}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC2\", \"forestdns\": \"DC2\", \"infrastructure\": \"DC2\", \"naming\": \"DC2\", \"pdc\": \"DC2\", \"rid\": \"DC2\", \"schema\": \"DC2\"}, \"root\": {\"defaultNamingContext\": \"DC=ad,DC=northwind,DC=test\", \"dnsHostName\": \"dc2.ad.northwind.test\"}}\n",
+    "{\"connected\": true, \"error\": \"\", \"netbios\": \"IRONWOOD\", \"objects\": {\"service\": []}, \"policy\": {\"lockOutObservationWindow\": -18000000000, \"lockoutDuration\": -18000000000, \"lockoutThreshold\": 0, \"maxPwdAge\": -36288000000000, \"minPwdLength\": 7, \"pwdProperties\": 1}, \"roles\": {\"domaindns\": \"DC2\", \"forestdns\": \"DC2\", \"infrastructure\": \"DC2\", \"naming\": \"DC2\", \"pdc\": \"DC2\", \"rid\": \"DC2\", \"schema\": \"DC2\"}, \"root\": {\"defaultNamingContext\": \"DC=dir,DC=ironwood,DC=test\", \"dnsHostName\": \"dc2.dir.ironwood.test\"}}\n",
     0
    ],
    "/usr/local/sbin/sre-ad-probe policy /etc/sre-ad/policy.json 2>/dev/null": [
-    "{\"connected\": true, \"error\": \"\", \"group_lengths\": {}, \"group_policy\": \"\", \"lengths\": {\"10\": \"accepted\", \"11\": \"accepted\"}, \"locked_after\": null}\n",
+    "{\"connected\": true, \"error\": \"\", \"group_lengths\": {}, \"group_policy\": \"\", \"lengths\": {\"8\": \"accepted\", \"9\": \"accepted\"}, \"locked_after\": null}\n",
     0
    ],
    "/usr/local/sbin/sre-ad-probe replication /etc/sre-ad/replication.json 2>/dev/null": [
     "{\"connected\": false, \"controllers\": {\"first\": true, \"second\": false}, \"error\": \"LdbError: (1, 'LDAP client internal error: NT_STATUS_CONNECTION_REFUSED')\", \"first_to_second\": {\"pulled\": false, \"read\": false, \"written\": false}, \"second_to_first\": {\"pulled\": false, \"read\": false, \"written\": false}}\n",
     0
    ],
-   "curl -s -m 5 -i -w '\\n===HTTP %{http_code}\\n' http://wiki.ad.northwind.test/notes/ 2>&1; echo \"===RC $?\"": [
-    "HTTP/1.1 200 OK\r\nDate: Sat, 26 Dec 2026 21:35:46 GMT\r\nServer: Apache/2.4.71 (Debian)\r\nLast-Modified: Sat, 26 Dec 2026 21:35:27 GMT\r\nETag: \"43-66390380bc5c0\"\r\nAccept-Ranges: bytes\r\nContent-Length: 67\r\nContent-Type: text/html\r\n\r\n<!DOCTYPE html>\n<title>notes</title>\n<p>Reference 2a6175d74250</p>\n\n===HTTP 200\n===RC 0\n",
+   "curl -s -m 5 -i -w '\\n===HTTP %{http_code}\\n' http://timesheets.dir.ironwood.test/docs/ 2>&1; echo \"===RC $?\"": [
+    "HTTP/1.1 200 OK\r\nDate: Tue, 29 Dec 2026 11:42:24 GMT\r\nServer: Apache/2.4.72 (Debian)\r\nLast-Modified: Tue, 29 Dec 2026 11:41:31 GMT\r\nETag: \"42-663c4457fb0c0\"\r\nAccept-Ranges: bytes\r\nContent-Length: 66\r\nContent-Type: text/html\r\n\r\n<!DOCTYPE html>\n<title>docs</title>\n<p>Reference 1eb1cfa4f48d</p>\n\n===HTTP 200\n===RC 0\n",
     0
    ],
-   "dig +time=1 +tries=1 @192.168.197.117 _kerberos._udp.int.silvermoor.test SRV 2>&1": [
-    ";; communications error to 192.168.197.117#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.197.117 _kerberos._udp.int.silvermoor.test SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+   "dig +time=1 +tries=1 @172.31.26.130 _kerberos._udp.int.oakfield.test SRV 2>&1": [
+    ";; communications error to 172.31.26.130#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.31.26.130 _kerberos._udp.int.oakfield.test SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
     9
    ],
-   "dig +time=1 +tries=1 @192.168.197.117 _ldap._tcp.int.silvermoor.test SRV 2>&1": [
-    ";; communications error to 192.168.197.117#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.197.117 _ldap._tcp.int.silvermoor.test SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+   "dig +time=1 +tries=1 @172.31.26.130 dc5b.int.oakfield.test A 2>&1": [
+    ";; communications error to 172.31.26.130#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.31.26.130 dc5b.int.oakfield.test A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
     9
    ],
-   "dig +time=1 +tries=1 @192.168.197.117 dc1.int.silvermoor.test A 2>&1": [
-    ";; communications error to 192.168.197.117#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.197.117 dc1.int.silvermoor.test A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+   "dig +time=1 +tries=1 @172.31.26.156 _kerberos._udp.dir.harbor.test SRV 2>&1": [
+    ";; communications error to 172.31.26.156#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.31.26.156 _kerberos._udp.dir.harbor.test SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
     9
    ],
-   "dig +time=1 +tries=1 @192.168.197.26 _kerberos._udp.corp.redcliff.test SRV 2>&1": [
-    ";; communications error to 192.168.197.26#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.197.26 _kerberos._udp.corp.redcliff.test SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+   "dig +time=1 +tries=1 @172.31.26.156 _ldap._tcp.dir.harbor.test SRV 2>&1": [
+    ";; communications error to 172.31.26.156#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.31.26.156 _ldap._tcp.dir.harbor.test SRV\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
     9
    ],
-   "dig +time=1 +tries=1 @192.168.197.26 dc5b.corp.redcliff.test A 2>&1": [
-    ";; communications error to 192.168.197.26#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @192.168.197.26 dc5b.corp.redcliff.test A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+   "dig +time=1 +tries=1 @172.31.26.156 dc1.dir.harbor.test A 2>&1": [
+    ";; communications error to 172.31.26.156#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=1 +tries=1 @172.31.26.156 dc1.dir.harbor.test A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
     9
    ],
-   "dig +time=3 +tries=1 @192.168.197.117 -x 192.168.197.117 2>&1": [
-    ";; communications error to 192.168.197.117#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @192.168.197.117 -x 192.168.197.117\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+   "dig +time=3 +tries=1 @172.31.26.156 -x 172.31.26.156 2>&1": [
+    ";; communications error to 172.31.26.156#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.31.26.156 -x 172.31.26.156\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
     9
    ],
-   "dig +time=3 +tries=1 @192.168.197.117 depot-533.meridian.test A 2>&1": [
-    ";; communications error to 192.168.197.117#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @192.168.197.117 depot-533.meridian.test A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
+   "dig +time=3 +tries=1 @172.31.26.156 scanner-bcf.meridian.test A 2>&1": [
+    ";; communications error to 172.31.26.156#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 @172.31.26.156 scanner-bcf.meridian.test A\n; (1 server found)\n;; global options: +cmd\n;; no servers could be reached\n",
     9
    ],
-   "rm -f /tmp/.sre-cc-blocked; printf '%s\\n' Willow-Meadow-8356 | KRB5CCNAME=FILE:/tmp/.sre-cc-blocked kinit samir@AD.STORMGATE.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-blocked": [
-    "Password for samir@AD.STORMGATE.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:41 2027\n===RC 0\n",
+   "rm -f /tmp/.sre-cc-blocked; printf '%s\\n' Falcon-Willow-1828 | KRB5CCNAME=FILE:/tmp/.sre-cc-blocked kinit greta@DIR.REDCLIFF.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-blocked": [
+    "Password for greta@DIR.REDCLIFF.TEST: \nWarning: Your password will expire in 41 days on Tue Feb  9 11:42:12 2027\n===RC 0\n",
     0
    ],
-   "rm -f /tmp/.sre-cc-new; printf '%s\\n' Walnut-Falcon-3830 | KRB5CCNAME=FILE:/tmp/.sre-cc-new kinit Administrator@INT.SILVERMOOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-new": [
-    "kinit: Cannot contact any KDC for realm 'INT.SILVERMOOR.TEST' while getting initial credentials\n===RC 1\n",
+   "rm -f /tmp/.sre-cc-new; printf '%s\\n' Cedar-Copper-1745 | KRB5CCNAME=FILE:/tmp/.sre-cc-new kinit Administrator@DIR.HARBOR.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-new": [
+    "kinit: Cannot contact any KDC for realm 'DIR.HARBOR.TEST' while getting initial credentials\n===RC 1\n",
     0
    ],
-   "rm -f /tmp/.sre-cc-pair; printf '%s\\n' Lagoon-Quartz-7662 | KRB5CCNAME=FILE:/tmp/.sre-cc-pair kinit xenia@CORP.REDCLIFF.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-pair": [
-    "kinit: Cannot contact any KDC for realm 'CORP.REDCLIFF.TEST' while getting initial credentials\n===RC 1\n",
+   "rm -f /tmp/.sre-cc-pair; printf '%s\\n' Walnut-Meadow-1520 | KRB5CCNAME=FILE:/tmp/.sre-cc-pair kinit farid@INT.OAKFIELD.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-pair": [
+    "kinit: Cannot contact any KDC for realm 'INT.OAKFIELD.TEST' while getting initial credentials\n===RC 1\n",
     0
    ],
-   "rm -f /tmp/.sre-cc-staff0; printf '%s\\n' Falcon-Meadow-9142 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff0 kinit quentin@AD.NORTHWIND.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff0": [
-    "kinit: Client 'quentin@AD.NORTHWIND.TEST' not found in Kerberos database while getting initial credentials\n===RC 1\n",
+   "rm -f /tmp/.sre-cc-staff0; printf '%s\\n' Cedar-Maple-3860 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff0 kinit alice@DIR.IRONWOOD.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff0": [
+    "kinit: Client 'alice@DIR.IRONWOOD.TEST' not found in Kerberos database while getting initial credentials\n===RC 1\n",
     0
    ],
-   "rm -f /tmp/.sre-cc-staff1; printf '%s\\n' Copper-Maple-8874 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff1 kinit bruno@AD.NORTHWIND.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff1": [
-    "kinit: Client 'bruno@AD.NORTHWIND.TEST' not found in Kerberos database while getting initial credentials\n===RC 1\n",
+   "rm -f /tmp/.sre-cc-staff1; printf '%s\\n' Meadow-Maple-1096 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff1 kinit quentin@DIR.IRONWOOD.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff1": [
+    "kinit: Client 'quentin@DIR.IRONWOOD.TEST' not found in Kerberos database while getting initial credentials\n===RC 1\n",
     0
    ],
-   "rm -f /tmp/.sre-cc-staff2; printf '%s\\n' Quartz-Copper-2928 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff2 kinit karim@AD.NORTHWIND.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff2": [
-    "kinit: Client 'karim@AD.NORTHWIND.TEST' not found in Kerberos database while getting initial credentials\n===RC 1\n",
+   "rm -f /tmp/.sre-cc-staff2; printf '%s\\n' Lagoon-Copper-1498 | KRB5CCNAME=FILE:/tmp/.sre-cc-staff2 kinit lea@DIR.IRONWOOD.TEST 2>&1; rc=$?; echo \"===RC $rc\"; rm -f /tmp/.sre-cc-staff2": [
+    "kinit: Client 'lea@DIR.IRONWOOD.TEST' not found in Kerberos database while getting initial credentials\n===RC 1\n",
     0
    ],
-   "rm -f /tmp/.sre-cc-web; printf '%s\\n' Meadow-Falcon-9234 | KRB5CCNAME=FILE:/tmp/.sre-cc-web kinit ulrich@AD.NORTHWIND.TEST 2>&1; rc=$?; echo \"===RC $rc\"; if [ $rc -eq 0 ]; then KRB5CCNAME=FILE:/tmp/.sre-cc-web curl -s -m 5 --negotiate -u : -w '\\n===HTTP %{http_code}\\n' http://wiki.ad.northwind.test/notes/ 2>&1; echo \"===RC $?\"; else echo \"===RC none\"; fi; rm -f /tmp/.sre-cc-web": [
-    "Password for ulrich@AD.NORTHWIND.TEST: \nWarning: Your password will expire in 41 days on Sat Feb  6 21:35:34 2027\n===RC 0\n<!DOCTYPE html>\n<title>notes</title>\n<p>Reference 2a6175d74250</p>\n\n===HTTP 200\n===RC 0\n",
+   "rm -f /tmp/.sre-cc-web; printf '%s\\n' Cedar-Quartz-1835 | KRB5CCNAME=FILE:/tmp/.sre-cc-web kinit vera@DIR.IRONWOOD.TEST 2>&1; rc=$?; echo \"===RC $rc\"; if [ $rc -eq 0 ]; then KRB5CCNAME=FILE:/tmp/.sre-cc-web curl -s -m 5 --negotiate -u : -w '\\n===HTTP %{http_code}\\n' http://timesheets.dir.ironwood.test/docs/ 2>&1; echo \"===RC $?\"; else echo \"===RC none\"; fi; rm -f /tmp/.sre-cc-web": [
+    "Password for vera@DIR.IRONWOOD.TEST: \nWarning: Your password will expire in 41 days on Tue Feb  9 11:42:00 2027\n===RC 0\n<!DOCTYPE html>\n<title>docs</title>\n<p>Reference 1eb1cfa4f48d</p>\n\n===HTTP 200\n===RC 0\n",
     0
    ],
-   "rm -f /tmp/.sre-down; timeout 10 smbclient //192.168.197.26/netlogon -U 'REDCLIFF\\xenia%Lagoon-Quartz-7662' -c 'get logon-9fe9.cmd /tmp/.sre-down' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null": [
-    "do_connect: Connection to 192.168.197.26 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
+   "rm -f /tmp/.sre-down; timeout 10 smbclient //172.31.26.130/netlogon -U 'OAKFIELD\\farid%Walnut-Meadow-1520' -c 'get logon-64b0.cmd /tmp/.sre-down' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null": [
+    "do_connect: Connection to 172.31.26.130 failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
     1
    ],
-   "rm -f /tmp/.sre-smb; printf '%s\\n' Cedar-Walnut-8405 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit alice@AD.STORMGATE.TEST >/dev/null 2>&1; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.ad.stormgate.test/surveys --use-kerberos=required -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; rm -f /tmp/.sre-smb": [
-    "do_connect: Connection to fs4.ad.stormgate.test failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+   "rm -f /tmp/.sre-smb; printf '%s\\n' Meadow-Cedar-6896 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit rosa@DIR.REDCLIFF.TEST >/dev/null 2>&1; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.dir.redcliff.test/surveys --use-kerberos=required -c ls 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; rm -f /tmp/.sre-smb": [
+    "do_connect: Connection to fs4.dir.redcliff.test failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
     0
    ],
-   "rm -f /tmp/.sre-smb; printf '%s\\n' Copper-Quartz-2280 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit nadia@AD.STORMGATE.TEST >/dev/null 2>&1; printf \"%s\\n\" 45ee5fb6d50f6dd2 > /tmp/.sre-up; rm -f /tmp/.sre-down; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.ad.stormgate.test/surveys --use-kerberos=required -c 'get sre-check-31bba67f.txt /tmp/.sre-down; put /tmp/.sre-up sre-check-45ee5fb6.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null; rm -f /tmp/.sre-smb": [
-    "do_connect: Connection to fs4.ad.stormgate.test failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
+   "rm -f /tmp/.sre-smb; printf '%s\\n' Meadow-Willow-4511 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit nadia@DIR.REDCLIFF.TEST >/dev/null 2>&1; printf \"%s\\n\" 25c881c78464b4dd > /tmp/.sre-up; rm -f /tmp/.sre-down; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.dir.redcliff.test/surveys --use-kerberos=required -c 'get sre-check-b313e70c.txt /tmp/.sre-down; put /tmp/.sre-up sre-check-25c881c7.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; echo \"@@SRE-SMB-FILE@@\"; cat /tmp/.sre-down 2>/dev/null; rm -f /tmp/.sre-smb": [
+    "do_connect: Connection to fs4.dir.redcliff.test failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n@@SRE-SMB-FILE@@\n",
     0
    ],
-   "rm -f /tmp/.sre-smb; printf '%s\\n' Copper-Walnut-1966 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit ines@AD.STORMGATE.TEST >/dev/null 2>&1; printf \"%s\\n\" 31bba67fb34d24e8 > /tmp/.sre-up; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.ad.stormgate.test/surveys --use-kerberos=required -c 'put /tmp/.sre-up sre-check-31bba67f.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; rm -f /tmp/.sre-smb": [
-    "do_connect: Connection to fs4.ad.stormgate.test failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
+   "rm -f /tmp/.sre-smb; printf '%s\\n' Willow-Cedar-1286 | KRB5CCNAME=FILE:/tmp/.sre-smb kinit ulrich@DIR.REDCLIFF.TEST >/dev/null 2>&1; printf \"%s\\n\" b313e70c7cd68443 > /tmp/.sre-up; KRB5CCNAME=FILE:/tmp/.sre-smb timeout 10 smbclient //fs4.dir.redcliff.test/surveys --use-kerberos=required -c 'put /tmp/.sre-up sre-check-b313e70c.txt' 2>&1; echo \"@@SRE-SMB-EXIT@@ $?\"; rm -f /tmp/.sre-smb": [
+    "do_connect: Connection to fs4.dir.redcliff.test failed (Error NT_STATUS_CONNECTION_REFUSED)\n@@SRE-SMB-EXIT@@ 1\n",
     0
    ]
   },
@@ -171,48 +171,48 @@
    ]
   },
   "ws3 1": {
-   "dig +time=3 +tries=1 SRV _ldap._tcp.ad.stormgate.test 2>&1": [
-    ";; UDP setup with ::1#53(::1) for _ldap._tcp.ad.stormgate.test failed: address not available.\n;; communications error to 127.0.0.1#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 SRV _ldap._tcp.ad.stormgate.test\n;; global options: +cmd\n;; no servers could be reached\n",
+   "/usr/local/sbin/sre-guest run 'dig +time=3 +tries=1 SRV _ldap._tcp.dir.redcliff.test 2>&1'": [
+    ";; communications error to ::1#53: connection refused\n;; communications error to 127.0.0.1#53: connection refused\n\n; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> +time=3 +tries=1 SRV _ldap._tcp.dir.redcliff.test\n;; global options: +cmd\n;; no servers could be reached\n",
     9
    ],
-   "id rosa 2>&1": [
-    "id: ‘rosa’: no such user\n",
+   "/usr/local/sbin/sre-guest run 'id walid 2>&1'": [
+    "id: ‘walid’: no such user\n",
     1
    ],
-   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su priya Ember-Meadow-7203 2>&1": [
-    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": false, \"exit\": 1, \"timeout\": false, \"output\": \"su: user priya does not exist or the user entry does not contain all the required fields\\r\\n\"}\n",
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su oscar Maple-Meadow-7366 2>&1'": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": false, \"exit\": 1, \"timeout\": false, \"output\": \"su: user oscar does not exist or the user entry does not contain all the required fields\\r\\n\"}\n",
     1
    ],
-   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --klist --as student su rosa Falcon-Lagoon-3294 2>&1": [
-    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": false, \"exit\": 1, \"timeout\": false, \"output\": \"su: user rosa does not exist or the user entry does not contain all the required fields\\r\\n\", \"tgt\": null}\n",
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --klist --as student su walid Walnut-Cedar-2905 2>&1'": [
+    "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": false, \"exit\": 1, \"timeout\": false, \"output\": \"su: user walid does not exist or the user entry does not contain all the required fields\\r\\n\", \"tgt\": null}\n",
     1
    ],
-   "timeout 15 adcli testjoin -D ad.stormgate.test 2>&1": [
-    "adcli: couldn't connect to ad.stormgate.test domain: Couldn't find usable domain controller to connect to\n",
+   "/usr/local/sbin/sre-guest run 'timeout 15 adcli testjoin -D dir.redcliff.test 2>&1'": [
+    "adcli: couldn't connect to dir.redcliff.test domain: Couldn't find usable domain controller to connect to\n",
     5
    ]
   },
   "ws6a 1": {
-   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su marco@ad.stormgate.test Lagoon-Ember-1591 2>&1": [
-    "{\"ok\": true, \"login\": \"marco@ad.stormgate.test\", \"home\": \"/home/marco@ad.stormgate.test\", \"home_exists\": true, \"prompted\": true, \"exit\": 0, \"timeout\": false, \"output\": \"Password: \\r\\nSRE_LOGIN_OK\\r\\nLOGIN=marco@ad.stormgate.test\\r\\nHOME=/home/marco@ad.stormgate.test\\r\\nHOME_EXISTS=1\\r\\n\"}\n",
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su priya@dir.redcliff.test Willow-Cedar-4555 2>&1'": [
+    "{\"ok\": true, \"login\": \"priya@dir.redcliff.test\", \"home\": \"/home/priya@dir.redcliff.test\", \"home_exists\": true, \"prompted\": true, \"exit\": 0, \"timeout\": false, \"output\": \"Password: \\r\\nSRE_LOGIN_OK\\r\\nLOGIN=priya@dir.redcliff.test\\r\\nHOME=/home/priya@dir.redcliff.test\\r\\nHOME_EXISTS=1\\r\\n\"}\n",
     0
    ],
-   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su walid@ad.stormgate.test Falcon-Cedar-3547 2>&1": [
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su xenia@dir.redcliff.test Lagoon-Ember-4046 2>&1'": [
     "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": true, \"exit\": 1, \"timeout\": false, \"output\": \"Password: \\r\\nsu: Permission denied\\r\\n\"}\n",
     1
    ]
   },
   "ws6b 1": {
-   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su marco@ad.stormgate.test Lagoon-Ember-1591 2>&1": [
-    "{\"ok\": true, \"login\": \"marco@ad.stormgate.test\", \"home\": \"/home/marco@ad.stormgate.test\", \"home_exists\": true, \"prompted\": true, \"exit\": 0, \"timeout\": false, \"output\": \"Password: \\r\\nSRE_LOGIN_OK\\r\\nLOGIN=marco@ad.stormgate.test\\r\\nHOME=/home/marco@ad.stormgate.test\\r\\nHOME_EXISTS=1\\r\\n\"}\n",
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su priya@dir.redcliff.test Willow-Cedar-4555 2>&1'": [
+    "{\"ok\": true, \"login\": \"priya@dir.redcliff.test\", \"home\": \"/home/priya@dir.redcliff.test\", \"home_exists\": true, \"prompted\": true, \"exit\": 0, \"timeout\": false, \"output\": \"Password: \\r\\nSRE_LOGIN_OK\\r\\nLOGIN=priya@dir.redcliff.test\\r\\nHOME=/home/priya@dir.redcliff.test\\r\\nHOME_EXISTS=1\\r\\n\"}\n",
     0
    ],
-   "python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su walid@ad.stormgate.test Falcon-Cedar-3547 2>&1": [
+   "/usr/local/sbin/sre-guest run 'python3 /usr/local/sbin/sre_login_probe.py --timeout 20 --as student su xenia@dir.redcliff.test Lagoon-Ember-4046 2>&1'": [
     "{\"ok\": false, \"login\": \"\", \"home\": \"\", \"home_exists\": null, \"prompted\": true, \"exit\": 1, \"timeout\": false, \"output\": \"Password: \\r\\nsu: Permission denied\\r\\n\"}\n",
     1
    ],
-   "timeout 15 adcli testjoin -D ad.stormgate.test 2>&1": [
-    "Sucessfully validated join to domain ad.stormgate.test\n",
+   "/usr/local/sbin/sre-guest run 'timeout 15 adcli testjoin -D dir.redcliff.test 2>&1'": [
+    "Sucessfully validated join to domain dir.redcliff.test\n",
     0
    ]
   }

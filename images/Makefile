@@ -23,6 +23,7 @@ VERSION_wifi13 := 1.64
 VERSION_podman13 := 1.63
 VERSION_netdev13 := 1.66
 VERSION_security13 := 1.66
+VERSION_ad13 := 1.67
 # What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
@@ -52,6 +53,8 @@ VERSION_security13 := 1.66
 # ad13 1.50: a new image, Samba as an Active Directory domain controller, winbind, sssd, realmd and
 # mod_auth_gssapi for the Active Directory lab (lab/sre/_DRAFT_misc/samba-ad.py), FROM init13; nothing is
 # built FROM ad13
+# 1.67: the same packages also in a small Debian 13 under a User Mode Linux kernel (the recipe of storage13), so that the lab
+# runs with every engine; amd64 only since then
 # mongo13 1.56: a new image, MongoDB (mongod, mongos, mongosh, the database tools) and python3-pymongo for the
 # MongoDB lab (lab/sre/_DRAFT_misc/mongodb.py), FROM init13; amd64 only; nothing is built FROM mongo13
 # storage13 1.57: a new image, a small Debian 13 under a User Mode Linux kernel, with the LVM, RAID, encryption and
@@ -166,7 +169,10 @@ mobile13: init13
 
 # The Active Directory lab (samba-ad.py): Samba as a domain controller, winbind and sssd with realmd for the
 # members, the Kerberos clients and Apache's mod_auth_gssapi, on init13; nothing autostarts.  Not in
-# identity13: samba-ad-dc and winbind come with changes of PAM and nsswitch that its other labs would feel.
+# identity13: samba-ad-dc and winbind come with changes of PAM and nsswitch that its other labs would feel.  The controllers
+# and the members of a domain are guests as that of storage13 (the recipe of the kernel and the files of the system are taken
+# there): a sysvol wants the security.* attributes, and the accounts of a domain numbers above 65536.  amd64 only.
+CONTEXTS_ad13 := storage13
 ad13: init13
 	$(BUILD)
 

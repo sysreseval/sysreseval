@@ -78,7 +78,7 @@
     "redistribution.py": 164,
     "reverse-proxy.py": 45,
     "rsyslog.py": 43,
-    "samba-ad.py": 538,
+    "samba-ad.py": 723,
     "scan-hardening.py": 61,
     "sdn1.py": 28,
     "sdn2.py": 22,
@@ -106,10 +106,6 @@
   },
   "@engines": {
     "isp-access.py": [
-      "kathara",
-      "kathara-kvm"
-    ],
-    "samba-ad.py": [
       "kathara",
       "kathara-kvm"
     ]

@@ -667,8 +667,8 @@ class TestShippedEngines:
 
     @pytest.mark.parametrize('name, sentence, numbers', [
         ('README.md', r'for the (\w+) labs? Podman cannot run today', ('one', 'two', 'three', 'four', 'five')),
-        ('README.fr.md', r'pour les (\w+) TP que Podman ne sait pas', ('un', 'deux', 'trois', 'quatre', 'cinq')),
-        ('README.de.md', r'für die (\w+) Labore, die Podman heute nicht', ('ein', 'zwei', 'drei', 'vier', 'fünf')),
+        ('README.fr.md', r'pour les? (\w+) TP que Podman ne sait pas', ('seul', 'deux', 'trois', 'quatre', 'cinq')),
+        ('README.de.md', r'für (?:das|die) (\w+) Labore?, (?:das|die) Podman heute nicht', ('eine', 'zwei', 'drei', 'vier', 'fünf')),
     ])
     def test_the_number_in_the_readmes(self, name, sentence, numbers):
         files = sorted(SHIPPED_LABS.rglob(params.titles_file_name)) if SHIPPED_LABS.is_dir() else []

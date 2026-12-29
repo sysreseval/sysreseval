@@ -2,108 +2,101 @@ ARG VERSION=latest
 # version of the parent image: its own when it has one (images/Makefile), else the same as this image
 ARG PARENT_VERSION=${VERSION}
 ARG NAMESPACE=sysreseval
-FROM ${NAMESPACE}/init13:${PARENT_VERSION}
-ARG VERSION
-LABEL org.opencontainers.image.authors="SysResEval"
 
 #
-# Active Directory image (the lab lab/sre/_DRAFT_misc/samba-ad.py): a domain controller, and what a
-# Linux machine needs to become a member of the domain.  Debian 13's packages, about 120 MB on top
-# of init13:
+# Active Directory image (the lab samba-ad.py of lab/sre/_DRAFT_misc), on top of init13: a domain controller, and what a Linux
+# machine needs to become a member of the domain (the packages: domain.sh), twice:
 #
-#   - samba-ad-dc + samba-ad-provision (the domain controller of Samba 4.22: LDAP, Kerberos, DNS, the
-#     schema and the templates `samba-tool domain provision` needs), ldb-tools;
-#   - samba + winbind + libnss-winbind + libpam-winbind (a file server that is a member);
-#   - sssd-ad + sssd-tools + realmd + adcli (a Linux workstation that is a member);
-#   - krb5-user, smbclient, ldap-utils + libsasl2-modules-gssapi-mit (the clients, with a ticket);
-#   - libapache2-mod-auth-gssapi (a web page opened with a ticket);
-#   - faketime (a command that runs with another clock), python3-setproctitle (samba-tool hides the
-#     password given on its command line).
+#   - on the machine itself, for the clients of the lab and its web server (libapache2-mod-auth-gssapi: a web page opened with a
+#     ticket), which are ordinary machines;
+#   - in a small Debian 13 ("the guest") that a machine runs with a kernel of its own, User Mode Linux, as storage13 does: a
+#     controller writes the security.NTACL attributes of its sysvol, and the accounts of a domain have numbers far above 65536
+#     (3000000 and more on a controller, those of sssd on a workstation).  The root of a rootless machine may not do the first
+#     and has no such number; the root of a guest is the root of its kernel, the same with every engine.
 #
-# A machine that runs any of these services needs systemd, and a domain controller also needs to
-# write the security.NTACL attributes of sysvol, which the root of a rootless container may not do:
+# In /usr/local/lib/sre-guest: linux.uml, config, SOURCE and root.img, as in storage13, whose recipe of the kernel and files of
+# the guest are used here (the build context "storage13", given by images/Makefile; by hand, in images/:
+#   docker build --build-context storage13=storage13 ... ad13).
+# Nothing starts by itself: the lab starts the guests (lib/uml.py) and the services.
+#
+# amd64 only, as storage13.
 #
 #   _machine_specs = {
-#        'dc1': {"privileged": True,
-#                "entrypoint": "/sbin/init",
-#                "image": sre_docker_image("ad13")},
+#        'dc1': {"image": sre_docker_image("ad13"), "shell": uml.GUEST_SHELL},          # with uml.start_guest() in initial()
+#        'web7': {"image": sre_docker_image("ad13"), "privileged": True, "entrypoint": "/sbin/init"},
 #       .....
 #   }
 #
 
+# ----------------------------------------------------------------------------------------------------------------------
+# the kernel and its modules (some minutes): the recipe of storage13 as it is
+# ----------------------------------------------------------------------------------------------------------------------
+FROM debian:13 AS kernel
+ARG DEBIAN_FRONTEND="noninteractive"
+COPY --from=storage13 kernel/ /kernel/
+RUN bash /kernel/build.sh
+
+# ----------------------------------------------------------------------------------------------------------------------
+# the system of the guest: the packages of the domain, and the tools base13 gives the ordinary machines
+# ----------------------------------------------------------------------------------------------------------------------
+FROM debian:13 AS guest
+ARG DEBIAN_FRONTEND="noninteractive"
+RUN --mount=type=bind,source=domain.sh,target=/domain.sh SRE_IMAGE_BUILD=1 bash /domain.sh \
+        systemd-sysv systemd-resolved- udev dbus polkitd kmod iproute2 iputils-ping openssh-server e2fsprogs \
+        tcpdump curl bind9-dnsutils ca-certificates openssl python3 sudo rsync cron \
+        procps psmisc less nano vim-tiny bash-completion man-db file \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/cache/debconf/*-old /var/log/*.log /var/log/apt
+COPY --from=kernel /out/modules /usr/lib/modules
+COPY --from=storage13 guest/etc/fstab /etc/fstab
+COPY --from=storage13 guest/etc/profile.d/ /etc/profile.d/
+COPY --from=storage13 guest/etc/ssh/ /etc/ssh/
+COPY --from=storage13 guest/etc/systemd/ /etc/systemd/
+# - the accounts student and etudiant of base13: the evaluation opens its sessions from an ordinary account;
+# - no login on the consoles, no foreign executables, no periodic job, the wait for the network at boot: as in storage13.
+RUN set -e; \
+    useradd -m -s /bin/bash student; echo student:student | chpasswd; useradd -m -s /bin/bash etudiant; \
+    systemctl enable systemd-networkd ssh; \
+    systemctl disable systemd-networkd-wait-online.service apt-daily.timer apt-daily-upgrade.timer dpkg-db-backup.timer \
+        fstrim.timer e2scrub_all.timer e2scrub_reap.service man-db.timer 2>/dev/null || true; \
+    systemctl mask getty@tty1.service serial-getty@.service systemd-binfmt.service \
+        proc-sys-fs-binfmt_misc.automount proc-sys-fs-binfmt_misc.mount; \
+    systemctl set-default multi-user.target; \
+    passwd -l root; rm -f /etc/motd /etc/update-motd.d/*; \
+    printf 'LANG=C.UTF-8\n' > /etc/default/locale; \
+    chmod 600 /etc/ssh/ssh_host_*_key; mandb -q || true
+
+# ----------------------------------------------------------------------------------------------------------------------
+# its disk: the smallest file that leaves the guest some room (a file of a Docker layer keeps no hole).  No machine id, that of
+# D-Bus included, which systemd would take at the first boot: every guest would have the same.
+# ----------------------------------------------------------------------------------------------------------------------
+FROM guest AS disk
+ARG VERSION
+ARG GUEST_FREE_MB=400
+COPY --from=guest / /tree
+RUN set -e; cd /tree; \
+    rm -rf .dockerenv dev proc sys run tmp; mkdir -p dev proc sys run; mkdir -m 1777 tmp; \
+    echo guest > etc/hostname; printf '127.0.0.1 localhost\n127.0.1.1 guest\n' > etc/hosts; \
+    rm -f etc/resolv.conf; : > etc/resolv.conf; : > etc/machine-id; rm -f var/lib/dbus/machine-id; echo "sre/ad13:${VERSION} (guest)" > etc/sre_version; \
+    size=$(du -sm --apparent-size . | cut -f1); used=$(du -sm . | cut -f1); [ "$used" -gt "$size" ] && size=$used; \
+    mke2fs -q -t ext4 -L root -m 0 -J size=8 -N 60000 -d /tree /root.img "$((size + size / 20 + GUEST_FREE_MB))M"; \
+    e2fsck -fn /root.img; chmod 644 /root.img; ls -l /root.img; dumpe2fs -h /root.img 2>/dev/null | grep -E 'Block count|Free blocks'
+
+# ----------------------------------------------------------------------------------------------------------------------
+# the image of the machines
+# ----------------------------------------------------------------------------------------------------------------------
+FROM ${NAMESPACE}/init13:${PARENT_VERSION}
+ARG VERSION
+LABEL org.opencontainers.image.authors="SysResEval"
+ARG DEBIAN_FRONTEND="noninteractive"
+# mod_auth_gssapi is enabled at installation: the students enable it.
+RUN --mount=type=bind,source=domain.sh,target=/domain.sh SRE_IMAGE_BUILD=1 bash /domain.sh libapache2-mod-auth-gssapi \
+ && apt-get clean && rm -rf /var/lib/apt/lists/* \
+ && a2dismod -f auth_gssapi
+COPY --from=kernel /out/kernel/ /usr/local/lib/sre-guest/
+COPY --from=disk /root.img /usr/local/lib/sre-guest/root.img
+# what a sysvol asks of the file system of a guest: ext4 is in the kernel itself, no module says so
+RUN grep -qx CONFIG_EXT4_FS_SECURITY=y /usr/local/lib/sre-guest/config && grep -qx CONFIG_EXT4_FS_POSIX_ACL=y /usr/local/lib/sre-guest/config
 ENV SRE_VERSION="sre/ad13:${VERSION}"
 RUN echo "${SRE_VERSION}" >/etc/sre_version
 LABEL version="${SRE_VERSION}"
-
-ARG DEBIAN_FRONTEND="noninteractive"
-
-# krb5-config writes /etc/krb5.conf from its answers: a neutral realm (the students write theirs).
-RUN echo "krb5-config krb5-config/default_realm string EXAMPLE.ORG" | debconf-set-selections \
- && echo "krb5-config krb5-config/add_servers_realm string EXAMPLE.ORG" | debconf-set-selections \
- && echo "krb5-config krb5-config/add_servers boolean false" | debconf-set-selections \
- && echo "krb5-config krb5-config/read_conf boolean true" | debconf-set-selections
-
-# The packages write sss and winbind, both, into nsswitch.conf and PAM: that is undone in the same
-# step, the lab gives each machine the one it uses.  The apt lists and caches are removed in the
-# same step too (a later step would leave them in this layer).
-RUN cp -a /etc/nsswitch.conf /root/nsswitch.conf.before \
- && apt-get update && apt-get install -y --no-install-recommends \
-    samba \
-    samba-ad-dc \
-    samba-ad-provision \
-    samba-vfs-modules \
-    smbclient \
-    ldb-tools \
-    winbind \
-    libnss-winbind \
-    libpam-winbind \
-    sssd-ad \
-    sssd-tools \
-    libnss-sss \
-    libpam-sss \
-    realmd \
-    adcli \
-    krb5-user \
-    ldap-utils \
-    libsasl2-modules-gssapi-mit \
-    libapache2-mod-auth-gssapi \
-    python3-setproctitle \
-    faketime \
-    attr \
-    acl \
- && apt-get clean \
- && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/* \
- && pam-auth-update --package --remove winbind sss pwquality \
- && mv /root/nsswitch.conf.before /etc/nsswitch.conf \
- && ! grep -rlE 'pam_(sss|winbind|pwquality)' /etc/pam.d/common-* \
- && ! grep -E 'sss|winbind' /etc/nsswitch.conf
-
-# mod_auth_gssapi is enabled at installation: the students enable it.
-RUN a2dismod -f auth_gssapi
-
-# realmd looks for the packages of a client before it joins.  Its Debian configuration gives no file
-# for libnss-sss and libpam-sss, so it asks PackageKit, which a server without a desktop does not
-# have, and `realm join` stops with "Necessary packages are not installed".  With a file for each of
-# them it finds everything by itself.
-RUN nss=$(dpkg -L libnss-sss | grep 'libnss_sss\.so') && pam=$(dpkg -L libpam-sss | grep '/pam_sss\.so$') \
- && test -e "$nss" && test -e "$pam" \
- && printf '[sssd-packages]\nlibnss-sss = %s\nlibpam-sss = %s\n' "$nss" "$pam" > /etc/realmd.conf
-
-# Like the init13 image: no service starts by itself when the entrypoint is /sbin/init (the labs'
-# states or the students start the daemons).  Only the systemd links go: the /etc/rc*.d links of
-# the SysV scripts these packages also ship start nothing under systemd (the native units win),
-# but `systemctl enable` hands them to update-rc.d, which aborts ("no runlevel symlinks to modify")
-# when they are missing.  The build checks that enable (then disable) works on each of them.
-RUN rm -f /etc/systemd/system/multi-user.target.wants/smbd.service \
-    /etc/systemd/system/multi-user.target.wants/nmbd.service \
-    /etc/systemd/system/multi-user.target.wants/winbind.service \
-    /etc/systemd/system/multi-user.target.wants/samba-ad-dc.service \
-    /etc/systemd/system/multi-user.target.wants/sssd.service \
-    /etc/systemd/system/smb.service \
-    /etc/systemd/system/nmb.service \
-    /etc/systemd/system/samba.service \
- && rm -rf /etc/systemd/system/sssd.service.wants \
- && for unit in smbd nmbd winbind samba-ad-dc sssd; do \
-        systemctl enable $unit >/dev/null 2>&1 && systemctl disable $unit >/dev/null 2>&1 || exit 1; \
-    done \
- && test -z "$(ls /etc/systemd/system/*.wants/ | grep -E 'smb|nmb|winbind|samba|sssd')"
