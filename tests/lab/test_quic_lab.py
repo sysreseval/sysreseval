@@ -367,21 +367,22 @@ class TestGrade:
     def test_what_a_student_reads(self, lab, data, tmp_pub_dir, faults, language):
         """The solutions and the typed answers are for the instructor, a hint is shown once it is taken, and no placeholder is left
         in a text."""
-        d = _with(lab, data, faults=list(faults))
+        # (the seconds of question 2, shown to everybody, can be drawn equal to the milliseconds asked by question 1: 36000)
+        d = _with(lab, data, faults=list(faults), web_age=10800)
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(params, 'instructor_mode_marker_filename', lambda name: __file__)     # a project in instructor mode
             grade = _simulate(lab, d, _nothing, answers=None)
         set_instructor_context(False)
         texts = {q.question_hash: q.description.resolve(language) for q in grade.get_questions_ordered()}
         assert [h for h, text in texts.items() if 'Solution.' not in text] == [next(iter(texts))]      # the first one presents the session
-        secrets = (d.sentence, d.version, str(d.ref_idle * 1000), f"= **{d.ref_streams}**")
+        secrets = (re.escape(d.sentence), re.escape(d.version), rf"\b{d.ref_idle * 1000}\b", re.escape(f"= **{d.ref_streams}**"))
         for secret in secrets:
-            assert secret in ''.join(texts.values())
+            assert re.search(secret, ''.join(texts.values()))
         for question, text in texts.items():
             assert not re.search(r'(?<![@$%{])\{[a-z_]\w*\}(?!@@)', text), question
             for taken in range(4):
                 shown = keep_fragments(text, instructor=False, hints=taken)
-                assert 'Solution.' not in shown and not any(secret in shown for secret in secrets)
+                assert 'Solution.' not in shown and not any(re.search(secret, shown) for secret in secrets)
                 if 'Solution.' in text:
                     assert hint_levels(shown) == list(range(1, taken + 1)), question
 
