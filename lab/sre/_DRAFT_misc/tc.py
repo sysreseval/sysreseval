@@ -30,6 +30,7 @@ import tc
 from SRE import params
 from SRE.common import TranslatedText
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
+from SRE.lib_sre import shuffled_choices
 from ips import random_ipv4networks, random_ipv4s, random_ips_from_topology
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward
 from state_helpers import create_hosts_file
@@ -39,7 +40,7 @@ tr = make_tr(default_language)
 
 # evaluated at import time, before _TRANSLATIONS (end of the file): the English inline too
 title = tr("tc : contrôle de trafic (netem, tbf, htb, cake)", en="tc: traffic control (netem, tbf, htb, cake)")
-lab_version = "1.0"
+lab_version = "1.1"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -54,16 +55,16 @@ record_sessions = False
 DOMAIN = "tp-tc.lan"
 MIRROR = "_h"                 # suffix of the hidden clones (hidden_mirror.expand_topology)
 PORT_A, PORT_B = 5201, 5202   # iperf3 ports of the exercises (students' own servers)
-GRADE_PORT_DEFAULT = 5302     # part 2: flow of the default class on the mirror
-GRADE_PORT_DOWNLOAD = 5301    # part 4: download flow on the mirror
+GRADE_PORT_DEFAULT = 5302     # part 3: flow of the default class on the mirror
+GRADE_PORT_DOWNLOAD = 5301    # part 5: download flow on the mirror
 TBF_BURST, TBF_LATENCY = "30kbit", "400ms"
 #: (machine, interface) configured by each part; shared by final(), grade() and the texts.
 IFACE = {
-    'netem': ('r1', 'eth2'),        # part 1: toward serveur2
-    'reverse': ('serveur2', 'eth0'),  # part 1: loss toward r1
-    'shape': ('r2', 'eth1'),        # part 2: toward m2
-    'prio': ('r1', 'eth1'),         # part 3: toward serveur1
-    'ingress': ('r1', 'eth1'),      # part 4: from serveur1
+    'netem': ('r1', 'eth2'),        # part 2: toward serveur2
+    'reverse': ('serveur2', 'eth0'),  # part 2: loss toward r1
+    'shape': ('r2', 'eth1'),        # part 3: toward m2
+    'prio': ('r1', 'eth1'),         # part 4: toward serveur1
+    'ingress': ('r1', 'eth1'),      # part 5: from serveur1
 }
 #: interfaces whose tc configuration is copied onto the mirror
 MIRRORED = {'r1': ['eth0', 'eth1', 'eth2'], 'r2': ['eth0', 'eth1'], 'serveur2': ['eth0']}
@@ -108,21 +109,24 @@ def mbit(value: int) -> float:
 
 @dataclass(slots=True)
 class Data(Data0):
-    wan_delay_ms: int = 0        # part 1: one-way delay of the hidden bridge toward serveur2
-    netem_delay_ms: int = 0      # part 1: netem on r1 eth2
+    wan_delay_ms: int = 0        # parts 1 and 2: one-way delay of the hidden bridge toward serveur2
+    netem_delay_ms: int = 0      # part 2: netem on r1 eth2
     netem_jitter_ms: int = 0
     netem_loss_pct: int = 0
-    reverse_loss_pct: int = 0    # part 1: netem loss on serveur2 eth0
-    tbf_rate_mbit: int = 0       # part 2: intermediate tbf step (question only)
-    htb_rate_mbit: int = 0       # part 2: total rate toward m2 (80 % / 20 % split by port)
-    prio_rate_mbit: int = 0      # part 3: total rate toward serveur1 (80 % / 20 % by mark), < capacity of the links
-    mark: int = 0                # part 3: packet mark of the netA traffic
-    cake_mbit: int = 0           # part 4: ingress bandwidth from serveur1
+    reverse_loss_pct: int = 0    # part 2: netem loss on serveur2 eth0
+    tbf_rate_mbit: int = 0       # part 3: intermediate tbf step (question only)
+    htb_rate_mbit: int = 0       # part 3: total rate toward m2 (80 % / 20 % split by port)
+    prio_rate_mbit: int = 0      # part 4: total rate toward serveur1 (80 % / 20 % by mark), < capacity of the links
+    mark: int = 0                # part 4: packet mark of the netA traffic
+    cake_mbit: int = 0           # part 5: ingress bandwidth from serveur1
+    choice_seed: int = 0         # order of the dropdown choices; 0 = as written (projects of before)
 
     @classmethod
     def generate(cls):
         data = cls()
-        data.wan_delay_ms = random.choice([10, 15, 20, 25, 30, 35, 40])
+        # 60 ms or more both ways: with less, the netem delay printed in part 2 is within the tolerance of
+        # the RTT asked there, and copying it scored without a measurement
+        data.wan_delay_ms = random.choice([30, 35, 40])
         data.netem_delay_ms = random.choice([80, 100, 120, 150])
         data.netem_jitter_ms = random.choice([20, 30, 40, 50])
         data.netem_loss_pct = random.choice([5, 8, 10, 12, 15])
@@ -147,6 +151,7 @@ class Data(Data0):
         # netS2a / netS2b are drawn independently: r1 must not take serveur2's address
         data.ips.r1_netS2a = random_ipv4s(net_s2, 1, exclude_ips=[data.ips.serveur2])[0]
         hidden_mirror.copy_addressing(data, _IP_TOPOLOGY)
+        data.choice_seed = random.randint(1, 2**31)   # last: the draws above stay those of a given seed
         return data
 
 
@@ -259,7 +264,7 @@ produits à `rate` ; `burst` est la taille du seau (la rafale maximale, au moins
 jeté :
 
 ```
-tc qdisc add dev eth1 root tbf rate 1mbit burst 30kbit latency 400ms
+tc qdisc add dev eth1 root tbf rate 8mbit burst 64kbit latency 400ms
 ```
 
 ### @@sec:bufferbloat@@ Bufferbloat et fq_codel
@@ -282,20 +287,20 @@ premier. `default` (en **hexa**) désigne la classe des paquets qu'aucun filtre 
 
 ```
 tc qdisc add dev eth1 root handle 1: htb default 20
-tc class add dev eth1 parent 1: classid 1:1  htb rate 10mbit
-tc class add dev eth1 parent 1:1 classid 1:10 htb rate 8mbit ceil 10mbit
-tc class add dev eth1 parent 1:1 classid 1:20 htb rate 2mbit ceil 10mbit
+tc class add dev eth1 parent 1: classid 1:1  htb rate 50mbit
+tc class add dev eth1 parent 1:1 classid 1:10 htb rate 35mbit ceil 50mbit
+tc class add dev eth1 parent 1:1 classid 1:20 htb rate 15mbit ceil 50mbit
 tc qdisc add dev eth1 parent 1:10 fq_codel
 tc qdisc add dev eth1 parent 1:20 fq_codel
-# le trafic vers le port TCP 5201 va dans 1:10 ; le reste dans 1:20 (default)
-tc filter add dev eth1 protocol ip parent 1: prio 1 u32 match ip dport 5201 0xffff flowid 1:10
+# le trafic vers le port TCP 8080 va dans 1:10 ; le reste dans 1:20 (default)
+tc filter add dev eth1 protocol ip parent 1: prio 1 u32 match ip dport 8080 0xffff flowid 1:10
 ```
 
 ### @@sec:u32@@ Le filtre u32
 
 Le filtre **u32** compare des mots de l'en-tête (`match ip dport PORT 0xffff`,
 `match ip src 192.0.2.0/24`, `match ip protocol 6 0xff`). `tc filter show` affiche la
-comparaison brute (`match 00001451/0000ffff at 20` : 0x1451 = 5201, à l'offset 20 de
+comparaison brute (`match 00001f90/0000ffff at 20` : 0x1f90 = 8080, à l'offset 20 de
 l'en-tête IP).
 """)
             + info_subtitle(tr("Marquage nftables et filtre fw"), tag="mark")
@@ -402,24 +407,29 @@ moderne pour un lien d'accès. `tc -s qdisc show dev ifb0` montre son activité.
         firewall.flush_ruleset(self, 'r1')
         firewall.flush_ruleset(self, H('r1'))
 
-    @sre_state(user_allowed=False)
-    def final(self):
-        """Reference solution on the real machines (the mirror is fed by the evaluation).
+    # Reference solutions, numbered as in the questions, on the real machines (the evaluation feeds the
+    # mirror). Each can be applied again: every tree is deleted before it is rebuilt.
 
-        Idempotent: every tree is deleted before being rebuilt."""
+    @sre_state(user_allowed=False, description=tr("Partie 1 : réponses du formulaire (rien à configurer)",
+                                                  en="Part 1: answers of the form (nothing to configure)"))
+    def solve_part1(self):
+        """Nothing to configure: the answers of the form are its cheat answers."""
+
+    @sre_state(user_allowed=False, description=tr("Partie 2 : solution (netem sur r1 et serveur2)",
+                                                  en="Part 2: solution (netem on r1 and serveur2)"))
+    def solve_part2(self):
         d = self.data
-        R, T, C, M = d.htb_rate_mbit, d.prio_rate_mbit, d.cake_mbit, d.mark
         r1, dev_netem = IFACE['netem']
         s2, dev_rev = IFACE['reverse']
-        r2, dev_shape = IFACE['shape']
-        _, dev_prio = IFACE['prio']
-
-        # part 1
         self.cmd(r1, f"tc qdisc replace dev {dev_netem} root netem delay {d.netem_delay_ms}ms "
                      f"{d.netem_jitter_ms}ms loss {d.netem_loss_pct}%")
         self.cmd(s2, f"tc qdisc replace dev {dev_rev} root netem loss {d.reverse_loss_pct}%")
 
-        # part 2: htb by destination port toward m2
+    @sre_state(user_allowed=False, description=tr("Partie 3 : solution (htb par port sur r2)",
+                                                  en="Part 3: solution (htb by port on r2)"))
+    def solve_part3(self):
+        R = self.data.htb_rate_mbit
+        r2, dev_shape = IFACE['shape']
         self.cmd(r2, f"tc qdisc del dev {dev_shape} root 2>/dev/null; true")
         self.cmd(r2, f"tc qdisc add dev {dev_shape} root handle 1: htb default 20")
         self.cmd(r2, f"tc class add dev {dev_shape} parent 1: classid 1:1 htb rate {R}mbit ceil {R}mbit")
@@ -430,26 +440,44 @@ moderne pour un lien d'accès. `tc -s qdisc show dev ifb0` montre son activité.
         self.cmd(r2, f"tc filter add dev {dev_shape} protocol ip parent 1: prio 1 u32 "
                      f"match ip dport {PORT_A} 0xffff flowid 1:10")
 
-        # part 3: nft mark + htb by mark toward serveur1
+    @sre_state(user_allowed=False, description=tr("Partie 4 : solution (marque nftables et htb sur r1)",
+                                                  en="Part 4: solution (nftables mark and htb on r1)"))
+    def solve_part4(self):
+        d = self.data
+        T, M = d.prio_rate_mbit, d.mark
+        r1, dev_prio = IFACE['prio']
         self.cmd(r1, "nft delete table ip mangle 2>/dev/null; true")
         self.cmd(r1, "nft add table ip mangle")
         self.cmd(r1, "nft add chain ip mangle prerouting '{ type filter hook prerouting priority mangle; }'")
         self.cmd(r1, f"nft add rule ip mangle prerouting ip saddr {d.nets.netA} meta l4proto tcp meta mark set {M}")
         self.cmd(r1, f"tc qdisc del dev {dev_prio} root 2>/dev/null; true")
         self.cmd(r1, f"tc qdisc add dev {dev_prio} root handle 1: htb default 20")
-        self.cmd(r1, f"tc class add dev {dev_prio} parent 1: classid 1:10 htb rate {int(T * 0.8)}mbit ceil {T}mbit prio 0")
-        self.cmd(r1, f"tc class add dev {dev_prio} parent 1: classid 1:20 htb rate {int(T * 0.2)}mbit ceil {T}mbit prio 1")
+        self.cmd(r1, f"tc class add dev {dev_prio} parent 1: classid 1:1 htb rate {T}mbit ceil {T}mbit")
+        self.cmd(r1, f"tc class add dev {dev_prio} parent 1:1 classid 1:10 htb rate {int(T * 0.8)}mbit "
+                     f"ceil {T}mbit prio 0")
+        self.cmd(r1, f"tc class add dev {dev_prio} parent 1:1 classid 1:20 htb rate {int(T * 0.2)}mbit "
+                     f"ceil {T}mbit prio 1")
         self.cmd(r1, f"tc qdisc add dev {dev_prio} parent 1:10 fq_codel")
         self.cmd(r1, f"tc qdisc add dev {dev_prio} parent 1:20 fq_codel")
         self.cmd(r1, f"tc filter add dev {dev_prio} parent 1: protocol ip handle {M} fw flowid 1:10")
 
-        # part 4: ingress of eth1 redirected to ifb0, shaped by cake
+    @sre_state(user_allowed=False, description=tr("Partie 5 : solution (trafic entrant de r1 : ifb et cake)",
+                                                  en="Part 5: solution (incoming traffic of r1: ifb and cake)"))
+    def solve_part5(self):
+        C = self.data.cake_mbit
+        r1, dev_ingress = IFACE['ingress']
         self.cmd(r1, "ip link add ifb0 type ifb 2>/dev/null; ip link set ifb0 up")
-        self.cmd(r1, f"tc qdisc del dev {dev_prio} ingress 2>/dev/null; true")
-        self.cmd(r1, f"tc qdisc add dev {dev_prio} handle ffff: ingress")
-        self.cmd(r1, f"tc filter add dev {dev_prio} parent ffff: protocol ip u32 match u32 0 0 "
+        self.cmd(r1, f"tc qdisc del dev {dev_ingress} ingress 2>/dev/null; true")
+        self.cmd(r1, f"tc qdisc add dev {dev_ingress} handle ffff: ingress")
+        self.cmd(r1, f"tc filter add dev {dev_ingress} parent ffff: protocol ip u32 match u32 0 0 "
                      f"action mirred egress redirect dev ifb0")
         self.cmd(r1, f"tc qdisc replace dev ifb0 root cake bandwidth {C}mbit")
+
+    @sre_state(user_allowed=False, description=tr("Solution complète : les cinq parties",
+                                                  en="Complete solution: the five parts"))
+    def final(self):
+        for solve in (self.solve_part1, self.solve_part2, self.solve_part3, self.solve_part4, self.solve_part5):
+            solve()
 
 
 # ---------------------------------------------------------------------------
@@ -475,6 +503,25 @@ def _close_ms(value_s, expected_ms, tol_ms=2.0) -> bool:
 
 def _approx(value, expected, rel=0.25, abs_margin=0.0) -> bool:
     return value is not None and abs(value - expected) <= rel * expected + abs_margin
+
+
+def _can_borrow(classes, leaf, rate) -> bool:
+    """*leaf* hangs, directly or not, under a class of *rate* (bit/s). Attached to the root qdisc, a class
+    borrows from nobody and stays at its own rate, whatever its ceil."""
+    by_id = {c['classid']: c for c in classes}
+    parent = by_id.get(leaf.get('parent'))
+    while parent is not None:
+        if tc.rate_close(parent.get('rate'), rate):
+            return True
+        parent = by_id.get(parent.get('parent'))
+    return False
+
+
+def _narrowed(rule) -> bool:
+    """The mark rule leaves out a part of the TCP traffic of its source, or marks another traffic: a port, or a
+    negated source or protocol. A negated interface or destination is a right way to write it."""
+    return any(name.split()[-1] in ('dport', 'sport')
+               or (op == '!=' and name in ('ip saddr', 'ip protocol', 'meta l4proto')) for name, op in rule['selectors'])
 
 
 def _by_language(text: TranslatedText, **values) -> TranslatedText:
@@ -509,7 +556,9 @@ class Grade(Grade0):
             self.test(r1, c, allow_error=True)
 
         # ---------------- step 1: read the real routers; step 2: rebuild on the mirror -----
-        mirror = {m: tc.transplant_tc(self, m, H(m), devices=MIRRORED[m]) for m in MIRRORED}
+        # The ingress hook of part 5 comes at step 5, once part 4 is measured: both are on eth1 of r1, and
+        # a redirect to an ifb left down would drop the acknowledgements of the flows of part 4.
+        mirror = {m: tc.transplant_tc(self, m, H(m), devices=MIRRORED[m], ingress_step=5) for m in MIRRORED}
         firewall.transplant_ruleset(self, src=r1, dst=H(r1))
         nft_rules = tc.nft_mark_rules(tc.get_nft_rules(self, r1))
         m_r1, m_r2, m_s2 = mirror[r1].model, mirror[r2].model, mirror[s2].model
@@ -522,7 +571,11 @@ class Grade(Grade0):
                              step=2)
 
         # ---------------- step 3: measurements from m1_h ----------------------------
-        # part 1: RTT toward serveur2_h through r1_h eth2 (netem) and the hidden bridge
+        # part 2: RTT toward serveur2_h through r1_h eth2 (netem) and the hidden bridge
+        # the losses also drop ARP frames: after three lost requests, ping -w stops at the first "Destination Host
+        # Unreachable" and nothing is measured, so the neighbours are learnt first
+        self.test(H('m1'), f"for i in 1 2 3; do ping -n -c 1 -w 4 {ip['serveur2']} >/dev/null 2>&1 && break; done; "
+                           "echo tries $i", step=3, timeout=16, allow_error=True)
         ping_s2_out = self.test(H('m1'), tc.ping_cmd(ip['serveur2'], count=20, interval=0.2),
                                 step=3, timeout=14, allow_error=True)[0]
         ping_s2 = tc.parse_ping(ping_s2_out)
@@ -533,32 +586,34 @@ class Grade(Grade0):
         # about what 5 % + 12 % of losses give)
         times_s2 = tc.ping_times(ping_s2_out)
         rtt_s2 = statistics.median(times_s2) if times_s2 else None
-        # part 2: two concurrent flows toward m2_h (port 5201 → priority class, 5302 → default)
+        # part 3: two concurrent flows toward m2_h (port 5201 → priority class, 5302 → default)
         # and a ping under load; one shell so that the flows really overlap
         flow_a = tc.iperf3_cmd(ip['m2'], PORT_A, seconds=5)
         flow_b = tc.iperf3_cmd(ip['m2'], GRADE_PORT_DEFAULT, seconds=5)
         ping_load = tc.ping_cmd(ip['m2'], count=8, interval=0.3, deadline=5)
-        part2_cmd = (f"( {flow_a} >/tmp/.sre_tc_a 2>&1 & {flow_b} >/tmp/.sre_tc_b 2>&1 & sleep 1.5; "
+        shape_cmd = (f"( {flow_a} >/tmp/.sre_tc_a 2>&1 & {flow_b} >/tmp/.sre_tc_b 2>&1 & sleep 1.5; "
                      f"{ping_load} >/tmp/.sre_tc_p 2>&1; wait ); "
                      f'echo "===A"; cat /tmp/.sre_tc_a; echo "===B"; cat /tmp/.sre_tc_b; echo "===P"; cat /tmp/.sre_tc_p')
-        part2_out, _ = self.test(H('m1'), part2_cmd, step=3, timeout=20, allow_error=True)
-        shape_hi = tc.parse_iperf3(tc.section_text(part2_out, 'A'))
-        shape_lo = tc.parse_iperf3(tc.section_text(part2_out, 'B'))
-        ping_shape = tc.parse_ping(tc.section_text(part2_out, 'P'))
-        # part 4: download from serveur1_h through r1_h eth1 ingress → ifb → cake
-        download = tc.parse_iperf3(self.test(H('m1'), tc.iperf3_cmd(ip['serveur1'], GRADE_PORT_DOWNLOAD, seconds=4, reverse=True),
-                                             step=3, timeout=16, allow_error=True)[0])
+        shape_out, _ = self.test(H('m1'), shape_cmd, step=3, timeout=20, allow_error=True)
+        shape_hi = tc.parse_iperf3(tc.section_text(shape_out, 'A'))
+        shape_lo = tc.parse_iperf3(tc.section_text(shape_out, 'B'))
+        ping_shape = tc.parse_ping(tc.section_text(shape_out, 'P'))
 
         # ---------------- step 4: measurements from serveur1_h ----------------------
-        # part 3: reverse mode makes m1_h (marked, netA) and m2_h (netB) send toward serveur1_h
+        # part 4: reverse mode makes m1_h (marked, netA) and m2_h (netB) send toward serveur1_h
         # at the same time through r1_h eth1
         flow_hi = tc.iperf3_cmd(ip['m1'], PORT_A, seconds=5, reverse=True)
         flow_lo = tc.iperf3_cmd(ip['m2'], PORT_A, seconds=5, reverse=True)
-        part3_cmd = (f"( {flow_hi} >/tmp/.sre_tc_a 2>&1 & {flow_lo} >/tmp/.sre_tc_b 2>&1; wait ); "
+        prio_cmd = (f"( {flow_hi} >/tmp/.sre_tc_a 2>&1 & {flow_lo} >/tmp/.sre_tc_b 2>&1; wait ); "
                      f'echo "===A"; cat /tmp/.sre_tc_a; echo "===B"; cat /tmp/.sre_tc_b')
-        part3_out, _ = self.test(H('serveur1'), part3_cmd, step=4, timeout=20, allow_error=True)
-        prio_hi = tc.parse_iperf3(tc.section_text(part3_out, 'A'))
-        prio_lo = tc.parse_iperf3(tc.section_text(part3_out, 'B'))
+        prio_out, _ = self.test(H('serveur1'), prio_cmd, step=4, timeout=20, allow_error=True)
+        prio_hi = tc.parse_iperf3(tc.section_text(prio_out, 'A'))
+        prio_lo = tc.parse_iperf3(tc.section_text(prio_out, 'B'))
+
+        # ---------------- step 6: download, the ingress hook in place since step 5 ----
+        # part 5: from serveur1_h through r1_h eth1 ingress → ifb → cake
+        download = tc.parse_iperf3(self.test(H('m1'), tc.iperf3_cmd(ip['serveur1'], GRADE_PORT_DOWNLOAD, seconds=4, reverse=True),
+                                             step=6, timeout=16, allow_error=True)[0])
 
         def mbps(result) -> float:
             return (result.get('bps') or 0.0) / 1e6
@@ -668,7 +723,8 @@ libre ne sont pas notées. L'export Kathara est désactivé : il révélerait le
 du WAN.
 
 Chaque question se termine par sa solution pour ces valeurs ; l'état `final` (onglet *Appliquer
-une configuration*) applique toute la solution et remplit les formulaires.
+une configuration*) applique toute la solution et remplit les formulaires ; les états
+`solve_part1` à `solve_part5` font de même pour une seule partie.
 """).format(wan=d.wan_delay_ms, base=base_rtt_ms, rtt=base_rtt_ms + d.netem_delay_ms)),
         )
 
@@ -757,11 +813,11 @@ La capture finie, `chmod a+r /shared/capture.pcap`, puis ouvrez le fichier dans 
             section=self.section(1),
             title=tr("RTT de base"),
             hash="e1f70ffb0564415f",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - RTT moyen mesuré par `ping` de `m1` vers `serveur2`, en ms : @@{rtt:[0-9]+([.,][0-9]+)?}@@
 - Dans la sortie de `ss -ti`, le champ qui donne le RTT estimé par TCP et sa variation est :
   @@{ss_field:>cwnd|rtt|rto|bytes_acked}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Le RTT moyen est dans la dernière ligne de `ping`, `rtt min/avg/max/mdev`. Ce que contient
 chaque champ de `ss -ti` est rappelé dans la section @@ref:measure@@.
@@ -801,7 +857,8 @@ fenêtre de congestion, `bytes_acked` le nombre d'octets acquittés.
 Évaluation : `diag_rtt` (2 points : réponse égale à {base} ms à 25 % + 2 ms près) et
 `diag_ss_rtt` (1 point, évaluation de l'enseignant seulement : `rtt`).
 """).format(base=base_rtt_ms, wan=d.wan_delay_ms)),
-            cheat_answers={"final": {"rtt": str(base_rtt_ms), "ss_field": "rtt"}},
+            cheat_answers={"final": {"rtt": str(base_rtt_ms), "ss_field": "rtt"},
+                           "solve_part1": {"rtt": str(base_rtt_ms), "ss_field": "rtt"}},
         )
         self.add_grade_element(
             title=no_tr("diag_rtt"), max_grade=2, grade_part=part1,
@@ -831,8 +888,9 @@ section @@ref:bufferbloat@@.
   de données (de `m1` vers `serveur2`), ou inversez le sens dans la fenêtre du graphique.
 - Comparez trois choses : la valeur la plus basse de la courbe et le `ping` au repos, la valeur typique
   pendant le transfert, et la forme (stable, en paliers, en dents de scie…).
-- Pour expliquer les variations, suivez en même temps `cwnd` dans `ss -ti` : plus il y a d'octets en vol,
-  plus il y a de paquets dans les files.
+- Pour expliquer les variations, suivez en même temps `cwnd` dans `ss -ti` : une fois le chemin plein,
+  plus il y a d'octets en vol, plus il y a de paquets dans les files. Une courbe plate veut dire
+  qu'aucune file ne se remplit.
 """), level=2)
             + hint(tr("""
 **Indice 3.** Sur `m1`, `iperf3 -s` tournant sur `serveur2` :
@@ -851,11 +909,12 @@ Ouvrez le fichier (`wireshark /shared/capture.pcap` sur `m1`, ou sur votre poste
             + instructor(tr("""
 
 **Solution.** Réponse libre, non notée. Attendu : le RTT vu par TCP ne descend pas sous celui du
-`ping` au repos (environ {base} ms, le délai du WAN) et se tient nettement au-dessus pendant le
-transfert : `iperf3` remplit les files d'attente du chemin, et chaque segment attend derrière
-ceux qui le précèdent. La courbe est en dents de scie : elle suit la fenêtre de congestion, qui
-grandit jusqu'à une perte puis se réduit. Le `ping` au repos ne mesure, lui, que le délai du
-chemin vide.
+`ping` au repos (environ {base} ms, le délai du WAN). La suite dépend de la capacité des liens,
+mesurée à la question suivante. Sur des liens rapides, la courbe est presque plate à cette valeur,
+avec des pointes au démarrage et après une perte : aucune file ne reste remplie. Sur des liens lents,
+`iperf3` remplit la file d'attente qui précède le lien, chaque segment attend derrière ceux qui le
+précèdent, et le RTT monte au-dessus du `ping` en suivant la fenêtre de congestion. Le `ping` au
+repos ne mesure, lui, que le délai du chemin vide.
 """).format(base=base_rtt_ms)),
         )
         self.question_text(
@@ -918,7 +977,8 @@ vers `serveur2` (`ping`, `iperf3 -c serveur2`).
    le filtre d'affichage `tcp.analysis.retransmission || tcp.analysis.fast_retransmission ||
    tcp.analysis.spurious_retransmission || tcp.analysis.out_of_order ||
    tcp.analysis.lost_segment` puis *Statistiques → Conversations → TCP*.
-4. Pertes dans le sens **retour** : sur **`serveur2`**, `tc qdisc add dev eth0 root netem loss {rloss}%`
+4. Pertes dans le sens **retour** : supprimez d'abord celles de `r1` (`tc qdisc del dev {dev} root`),
+   puis, sur **`serveur2`**, `tc qdisc add dev eth0 root netem loss {rloss}%`
    (les paquets de `serveur2` vers `m1`, donc les acquittements du transfert). Refaites le test
    `iperf3` de `m1` vers `serveur2` : que se passe-t-il ?
 5. **Configuration finale à laisser en place** : sur `r1 {dev}`, délai **{delay} ms**, gigue
@@ -979,7 +1039,8 @@ tc qdisc replace dev {rdev} root netem loss {rloss}%
   {jitter} / √3).
 - Étape 3 : le débit s'effondre et la proportion de segments retransmis est voisine de
   {loss} % (voir les deux questions suivantes).
-- Étape 4 : ces pertes ne touchent que les acquittements du transfert ; le débit baisse peu.
+- Étape 4 : ces pertes ne touchent que les acquittements du transfert ; le débit baisse peu, moins que
+  ce qu'il varie d'un essai à l'autre.
 - `tc qdisc add` échoue quand une qdisc racine est déjà en place : `replace`, ou `del` d'abord.
 
 Évaluation : `netem_delai`, `netem_gigue`, `netem_pertes` (1 point chacun : la qdisc racine de
@@ -998,14 +1059,14 @@ au moins 8 réponses et un RTT médian de {rtt} ms à 25 % + 10 ms près).
             section=self.section(1),
             title=tr("Mesures avec netem"),
             hash="46f9eb464e77841b",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - RTT moyen (ms) de `m1` vers `serveur2` après l'ajout du délai de {delay} ms (étape 1) :
   @@{{rtt_delay:[0-9]+([.,][0-9]+)?}}@@
 - Proportion (%) de segments retransmis observée dans Wireshark avec {loss} % de pertes (étape 3) :
   @@{{retrans:[0-9]+([.,][0-9]+)?}}@@
 - Avec les pertes dans le sens retour (étape 4), le débit du transfert de `m1` vers `serveur2` :
   @@{{asym:>devient nul|s'effondre autant qu'avec des pertes de données|baisse peu : les acquittements sont cumulatifs}}@@
-""").format(delay=d.netem_delay_ms, loss=d.netem_loss_pct)
+""").format(delay=d.netem_delay_ms, loss=d.netem_loss_pct), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Le RTT est la valeur `avg` de la dernière ligne de `ping`, la proportion se lit dans
 Wireshark avec le filtre de l'énoncé (section @@ref:measure@@), et le sens de chaque perte est expliqué à
@@ -1057,11 +1118,11 @@ valeur comprise entre la moitié et le double de {loss} %) et `netem_q_asym` (1,
 l'enseignant seulement).
 """).format(rtt=base_rtt_ms + d.netem_delay_ms, base=base_rtt_ms, delay=d.netem_delay_ms,
             loss=d.netem_loss_pct)),
-            cheat_answers={"final": {
-                "rtt_delay": str(base_rtt_ms + d.netem_delay_ms),
-                "retrans": str(d.netem_loss_pct),
-                "asym": "baisse peu : les acquittements sont cumulatifs",
-            }},
+            cheat_answers={"final": {"rtt_delay": str(base_rtt_ms + d.netem_delay_ms), "retrans": str(d.netem_loss_pct),
+                                     "asym": "baisse peu : les acquittements sont cumulatifs"},
+                           "solve_part2": {"rtt_delay": str(base_rtt_ms + d.netem_delay_ms),
+                                           "retrans": str(d.netem_loss_pct),
+                                           "asym": "baisse peu : les acquittements sont cumulatifs"}},
         )
         mathis = str(round(1.22 * 1448 * 8 / (base_rtt_ms / 1000) / (d.netem_loss_pct / 100) ** 0.5 / 1e6, 1))
         self.question_text(
@@ -1206,6 +1267,7 @@ classes `htb` dans la section @@ref:htb@@ et le filtre par port dans la section 
   afficher `parent 1:1`. Avec `root` à la place, elles n'ont personne à qui emprunter.
 - Dans `tc -s class show dev {dev}`, les compteurs `Sent` des **deux** classes doivent avancer pendant
   les deux transferts. Si `1:10` reste à 0, c'est le filtre : tout va dans la classe par défaut.
+- `Warning: sch_htb: quantum of class … is big` après un `tc class add` est sans conséquence ici.
 - Ne filtrez pas le port {pb} : « le reste » est tout ce qu'aucun filtre ne classe.
 """).format(dev=dev_shape, pb=PORT_B), level=2)
             + hint(tr("""
@@ -1262,7 +1324,8 @@ tc filter add dev {dev} protocol ip parent 1: prio 1 u32 match ip dport {pa} 0xf
 Évaluation : `shape_htb_racine` (1 point : htb à la racine de `r2` `{dev}`, avec une classe
 feuille par défaut), `shape_classe_port` (1 : la classe visée par le filtre du port {pa} a
 `rate {hi}mbit` et `ceil {R}mbit`, à 3 % près), `shape_classe_defaut` (1 : la classe par défaut,
-distincte de la précédente, a `rate {lo}mbit` et `ceil {R}mbit`), `shape_fq_codel` (1 : une
+distincte de la précédente, a `rate {lo}mbit` et `ceil {R}mbit`) — toutes deux sous une classe
+parente de {R} Mbit/s, sans laquelle le `ceil` ne sert à rien —, `shape_fq_codel` (1 : une
 `fq_codel` sous chaque classe feuille), `shape_filtre_u32` (1 : un filtre sur le port
 destination {pa} vise une classe feuille autre que la classe par défaut), puis, sur le miroir,
 deux flux simultanés de `m1` vers `m2` (ports {pa} et {gp}) et un `ping` : `shape_mesure_total`
@@ -1276,11 +1339,11 @@ htb à la racine, RTT moyen sous charge inférieur à 50 ms).
             section=self.section(1),
             title=tr("Mesures de shaping"),
             hash="21f1c62021dced0b",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - Débit (Mbit/s) mesuré par `iperf3` avec le `tbf` à {tbf} Mbit/s (étape 1) : @@{{tbf_mbps:[0-9]+([.,][0-9]+)?}}@@
 - RTT de `m1` vers `m2` pendant le transfert avec le `tbf` (étape 1) :
   @@{{bloat:>environ 1 ms|environ 40 ms|environ 400 ms|plus de 4 s}}@@
-""").format(tbf=d.tbf_rate_mbit)
+""").format(tbf=d.tbf_rate_mbit), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Le débit est celui de la ligne `receiver` d'`iperf3` ; le RTT, la valeur `avg` d'un `ping`
 lancé pendant le transfert. Ce que devient le RTT d'un lien chargé est expliqué dans la section
@@ -1320,10 +1383,12 @@ paquet qui la traverse y attend jusqu'à la durée fixée par `latency {latency}
 Évaluation : `shape_q_tbf` (1 point : {tbf} Mbit/s à 30 % près) et `shape_q_bufferbloat` (1,
 évaluation de l'enseignant seulement).
 """).format(tbf=d.tbf_rate_mbit, latency=TBF_LATENCY)),
-            cheat_answers={"final": {"tbf_mbps": str(d.tbf_rate_mbit), "bloat": "environ 400 ms"}},
+            cheat_answers={"final": {"tbf_mbps": str(d.tbf_rate_mbit), "bloat": "environ 400 ms"},
+                           "solve_part3": {"tbf_mbps": str(d.tbf_rate_mbit), "bloat": "environ 400 ms"}},
         )
         shape_root = tc.root_qdisc(m_r2, dev_shape)
         shape_htb = shape_root is not None and shape_root['kind'] == 'htb'
+        shape_classes = tc.classes_of(m_r2, dev_shape)
         shape_leaves = tc.leaf_classes(m_r2, dev_shape)
         default_minor = shape_root.get('default') if shape_htb else None
         shape_default = next((c for c in shape_leaves if tc.classid_minor(c['classid']) == default_minor), None)
@@ -1339,15 +1404,19 @@ paquet qui la traverse y attend jusqu'à la durée fixée par `latency {latency}
         self.add_grade_element(
             title=no_tr("shape_classe_port"), max_grade=1, grade_part=part3,
             grade=int(shape_hi_class is not None and tc.rate_close(shape_hi_class.get('rate'), mbit(R_hi))
-                      and tc.rate_close(shape_hi_class.get('ceil'), mbit(R))),
-            description=tr("classe du port {pa} : rate {hi} Mbit/s, ceil {R} Mbit/s").format(pa=PORT_A, hi=R_hi, R=R),
+                      and tc.rate_close(shape_hi_class.get('ceil'), mbit(R))
+                      and _can_borrow(shape_classes, shape_hi_class, mbit(R))),
+            description=tr("classe du port {pa} : rate {hi} Mbit/s, ceil {R} Mbit/s, sous une classe parente de "
+                           "{R} Mbit/s").format(pa=PORT_A, hi=R_hi, R=R),
         )
         self.add_grade_element(
             title=no_tr("shape_classe_defaut"), max_grade=1, grade_part=part3,
             grade=int(shape_default is not None and shape_default is not shape_hi_class
                       and tc.rate_close(shape_default.get('rate'), mbit(R_lo))
-                      and tc.rate_close(shape_default.get('ceil'), mbit(R))),
-            description=tr("classe par défaut : rate {lo} Mbit/s, ceil {R} Mbit/s").format(lo=R_lo, R=R),
+                      and tc.rate_close(shape_default.get('ceil'), mbit(R))
+                      and _can_borrow(shape_classes, shape_default, mbit(R))),
+            description=tr("classe par défaut : rate {lo} Mbit/s, ceil {R} Mbit/s, sous une classe parente de "
+                           "{R} Mbit/s").format(lo=R_lo, R=R),
         )
         self.add_grade_element(
             title=no_tr("shape_fq_codel"), max_grade=1, grade_part=part3,
@@ -1407,9 +1476,10 @@ prioritaire et garanti **{hi} Mbit/s**, le reste (par exemple `m2`) **{lo} Mbit/
 1. Avec **nftables**, marquez les paquets TCP venant de `{netA}` avec la marque **{mark}**
    (table `mangle`, chaîne de type `filter` sur le hook `prerouting`, règle
    `ip saddr {netA} meta l4proto tcp meta mark set {mark}`). Vérifiez avec `nft list ruleset`.
-2. Avec **htb** sur `{dev}` : classe `1:10` (`rate {hi}mbit ceil {T}mbit prio 0`) pour le trafic
-   marqué, classe `1:20` (`rate {lo}mbit ceil {T}mbit prio 1`) par défaut, une `fq_codel` sous
-   chaque classe, et le filtre `fw` qui envoie la marque {mark} dans `1:10` :
+2. Avec **htb** sur `{dev}` : une classe parente `1:1` de {T} Mbit/s et, sous elle, la classe `1:10`
+   (`rate {hi}mbit ceil {T}mbit prio 0`) pour le trafic marqué et la classe `1:20`
+   (`rate {lo}mbit ceil {T}mbit prio 1`) par défaut ; une `fq_codel` sous chacune des deux, et le
+   filtre `fw` qui envoie la marque {mark} dans `1:10` :
    `tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10`.
 3. Testez avec deux serveurs `iperf3` sur `serveur1` (ports {pa} et {pb}) et deux clients
    simultanés, l'un sur `m1`, l'autre sur `m2`. Observez `tc -s class show dev {dev}` sur `r1`.
@@ -1443,8 +1513,9 @@ puis les classes et le filtre :
 
 ```
 tc qdisc add dev {dev} root handle 1: htb default 20
-tc class add dev {dev} parent 1: classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
-tc class add dev {dev} parent 1: classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
+tc class add dev {dev} parent 1: classid 1:1 htb rate {T}mbit ceil {T}mbit
+tc class add dev {dev} parent 1:1 classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
+tc class add dev {dev} parent 1:1 classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
 tc qdisc add dev {dev} parent 1:10 fq_codel
 tc qdisc add dev {dev} parent 1:20 fq_codel
 tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
@@ -1459,8 +1530,9 @@ nft add table ip mangle
 nft add chain ip mangle prerouting '{{ type filter hook prerouting priority mangle; }}'
 nft add rule ip mangle prerouting ip saddr {netA} meta l4proto tcp meta mark set {mark}
 tc qdisc add dev {dev} root handle 1: htb default 20
-tc class add dev {dev} parent 1: classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
-tc class add dev {dev} parent 1: classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
+tc class add dev {dev} parent 1: classid 1:1 htb rate {T}mbit ceil {T}mbit
+tc class add dev {dev} parent 1:1 classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
+tc class add dev {dev} parent 1:1 classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
 tc qdisc add dev {dev} parent 1:10 fq_codel
 tc qdisc add dev {dev} parent 1:20 fq_codel
 tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
@@ -1470,9 +1542,10 @@ tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
   `handle 0x{mark:x} classid 1:10` dans `tc filter show dev {dev}`.
 - Étape 3 : le flux de `m1`, marqué, obtient environ {hi} Mbit/s et celui de `m2` environ
   {lo} Mbit/s ; `tc -s class show dev {dev}` montre le premier dans `1:10`, le second dans
-  `1:20`. Les deux classes sont attachées directement à la racine : elles ne s'empruntent rien
-  et chacune reste limitée à son `rate`, d'où un total d'au plus {T} Mbit/s (un flux de `m1`
-  seul plafonne à {hi} Mbit/s, malgré le `ceil`).
+  `1:20`. Un flux seul emprunte jusqu'à {T} Mbit/s (`ceil`) : la classe parente `1:1` porte le
+  débit total, et `prio` décide laquelle des deux classes emprunte la première.
+- L'évaluation accepte aussi deux classes attachées directement à la racine (`parent 1:`) : elles
+  ne s'empruntent rien, et un flux de `m1` seul plafonne alors à {hi} Mbit/s, malgré le `ceil`.
 - La marque doit être posée avant la file de sortie de `{dev}`, sur un hook que traverse le
   trafic routé : une chaîne `output` ne marque que les paquets émis par `r1` lui-même.
 - Un marquage fait avec `iptables` n'est pas reproduit sur le miroir : l'évaluation affiche un
@@ -1481,9 +1554,9 @@ tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
   cohabitent sur la même interface.
 
 Évaluation : `prio_nft_marque` (2 points : une règle nftables pose la marque {mark} sur le
-trafic de source `{netA}`, TCP ou tout protocole, dans une chaîne `prerouting`, `forward` ou
-`postrouting` ; 1 point seulement sur un autre hook), `prio_htb_classes` (1 : la classe visée
-par le filtre `fw` et la classe par défaut, distinctes, ont `rate {hi}mbit` et `rate {lo}mbit`,
+trafic de source `{netA}`, TCP ou tout protocole, sans se limiter à un port, dans une chaîne
+`prerouting`, `forward` ou `postrouting` ; 1 point seulement sur un autre hook),
+`prio_htb_classes` (1 : la classe visée par le filtre `fw` et la classe par défaut, distinctes, ont `rate {hi}mbit` et `rate {lo}mbit`,
 `ceil {T}mbit`, à 3 % près), `prio_htb_priorites` (1 : `prio` de la classe du trafic marqué
 inférieur à celui de la classe par défaut), `prio_fq_codel` (1 : une `fq_codel` sous chaque
 classe feuille), `prio_filtre_fw` (1 : un filtre `fw` de `handle {mark}` vise une classe
@@ -1499,10 +1572,10 @@ reste sous 115 %).
             section=self.section(1),
             title=tr("Marquage"),
             hash="872c7b56dd29e001",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - Pour marquer les paquets **routés** par `r1`, la chaîne nftables doit être accrochée au hook :
   @@{hook:>output|input|prerouting ou forward|postrouting uniquement}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Le début de la section @@ref:mark@@ dit quels paquets passent par chaque *hook* ; le manuel
 est `man nft` (*ADDRESS FAMILIES*).
@@ -1544,11 +1617,11 @@ est faux.
 
 Évaluation : `prio_q_hook` (1 point, évaluation de l'enseignant seulement).
 """)),
-            cheat_answers={"final": {"hook": "prerouting ou forward"}},
+            cheat_answers={"final": {"hook": "prerouting ou forward"}, "solve_part4": {"hook": "prerouting ou forward"}},
         )
         good_rules = [rule for rule in nft_rules
                       if rule['mark'] == M and tc.addresses_cover(rule['saddr'], d.nets.netA)
-                      and rule['l4proto'] in (None, 'tcp')]
+                      and rule['l4proto'] in (None, 'tcp') and not _narrowed(rule)]
         hooked_rules = [rule for rule in good_rules if rule['hook'] in ('prerouting', 'forward', 'postrouting')]
         self.add_grade_element(
             title=no_tr("prio_nft_marque"), max_grade=2, grade_part=part4,
@@ -1697,10 +1770,10 @@ de cette interface), `ingress_cake_debit` (1 : `bandwidth {C}mbit` à 3 % près)
             section=self.section(1),
             title=tr("Pourquoi ifb ?"),
             hash="d41157f2cd055874",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - Pourquoi faut-il passer par une interface ifb pour réguler le trafic entrant ?
   @@{ifb:>ifb accélère le traitement des paquets|en entrée le noyau ne peut que jeter (policing) : les files d'attente n'existent qu'en sortie|le noyau interdit tc sur une interface physique|cake exige une interface virtuelle}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** La réponse est dans les premières lignes de la section @@ref:ingress@@ ; ce que fait une
 qdisc, dans la section @@ref:qdisc@@.
@@ -1736,7 +1809,10 @@ et ifb n'accélère rien.
 
 Évaluation : `ingress_q_ifb` (1 point, évaluation de l'enseignant seulement).
 """)),
-            cheat_answers={"final": {"ifb": "en entrée le noyau ne peut que jeter (policing) : les files d'attente n'existent qu'en sortie"}},
+            cheat_answers={"final": {"ifb": "en entrée le noyau ne peut que jeter (policing) : les files d'attente "
+                                            "n'existent qu'en sortie"},
+                           "solve_part5": {"ifb": "en entrée le noyau ne peut que jeter (policing) : les files d'attente "
+                                                  "n'existent qu'en sortie"}},
         )
         ifb_links = {link['name']: link for link in mirror[r1].ifb_links}
         ingress_hooks = tc.qdiscs_of(m_r1, dev_prio, parent='ingress')
@@ -1779,6 +1855,12 @@ et ifb n'accélère rien.
         )
 _TRANSLATIONS = {'en': {
     "tc : contrôle de trafic (netem, tbf, htb, cake)": "tc: traffic control (netem, tbf, htb, cake)",
+    "Partie 1 : réponses du formulaire (rien à configurer)": "Part 1: answers of the form (nothing to configure)",
+    "Partie 2 : solution (netem sur r1 et serveur2)": "Part 2: solution (netem on r1 and serveur2)",
+    "Partie 3 : solution (htb par port sur r2)": "Part 3: solution (htb by port on r2)",
+    "Partie 4 : solution (marque nftables et htb sur r1)": "Part 4: solution (nftables mark and htb on r1)",
+    "Partie 5 : solution (trafic entrant de r1 : ifb et cake)": "Part 5: solution (incoming traffic of r1: ifb and cake)",
+    "Solution complète : les cinq parties": "Complete solution: the five parts",
     """
 **Sommaire**
 """: """
@@ -1904,7 +1986,7 @@ produits à `rate` ; `burst` est la taille du seau (la rafale maximale, au moins
 jeté :
 
 ```
-tc qdisc add dev eth1 root tbf rate 1mbit burst 30kbit latency 400ms
+tc qdisc add dev eth1 root tbf rate 8mbit burst 64kbit latency 400ms
 ```
 
 ### @@sec:bufferbloat@@ Bufferbloat et fq_codel
@@ -1920,7 +2002,7 @@ produced at `rate`; `burst` is the size of the bucket (the maximum burst, at lea
 `latency` (or `limit`) the maximum time a packet may wait in the queue before being dropped:
 
 ```
-tc qdisc add dev eth1 root tbf rate 1mbit burst 30kbit latency 400ms
+tc qdisc add dev eth1 root tbf rate 8mbit burst 64kbit latency 400ms
 ```
 
 ### @@sec:bufferbloat@@ Bufferbloat and fq_codel
@@ -1943,20 +2025,20 @@ premier. `default` (en **hexa**) désigne la classe des paquets qu'aucun filtre 
 
 ```
 tc qdisc add dev eth1 root handle 1: htb default 20
-tc class add dev eth1 parent 1: classid 1:1  htb rate 10mbit
-tc class add dev eth1 parent 1:1 classid 1:10 htb rate 8mbit ceil 10mbit
-tc class add dev eth1 parent 1:1 classid 1:20 htb rate 2mbit ceil 10mbit
+tc class add dev eth1 parent 1: classid 1:1  htb rate 50mbit
+tc class add dev eth1 parent 1:1 classid 1:10 htb rate 35mbit ceil 50mbit
+tc class add dev eth1 parent 1:1 classid 1:20 htb rate 15mbit ceil 50mbit
 tc qdisc add dev eth1 parent 1:10 fq_codel
 tc qdisc add dev eth1 parent 1:20 fq_codel
-# le trafic vers le port TCP 5201 va dans 1:10 ; le reste dans 1:20 (default)
-tc filter add dev eth1 protocol ip parent 1: prio 1 u32 match ip dport 5201 0xffff flowid 1:10
+# le trafic vers le port TCP 8080 va dans 1:10 ; le reste dans 1:20 (default)
+tc filter add dev eth1 protocol ip parent 1: prio 1 u32 match ip dport 8080 0xffff flowid 1:10
 ```
 
 ### @@sec:u32@@ Le filtre u32
 
 Le filtre **u32** compare des mots de l'en-tête (`match ip dport PORT 0xffff`,
 `match ip src 192.0.2.0/24`, `match ip protocol 6 0xff`). `tc filter show` affiche la
-comparaison brute (`match 00001451/0000ffff at 20` : 0x1451 = 5201, à l'offset 20 de
+comparaison brute (`match 00001f90/0000ffff at 20` : 0x1f90 = 8080, à l'offset 20 de
 l'en-tête IP).
 """: """
 `htb` (*hierarchy token bucket*, `man tc-htb`) shares a rate between hierarchical classes. Each
@@ -1969,20 +2051,20 @@ packets that no filter classifies:
 
 ```
 tc qdisc add dev eth1 root handle 1: htb default 20
-tc class add dev eth1 parent 1: classid 1:1  htb rate 10mbit
-tc class add dev eth1 parent 1:1 classid 1:10 htb rate 8mbit ceil 10mbit
-tc class add dev eth1 parent 1:1 classid 1:20 htb rate 2mbit ceil 10mbit
+tc class add dev eth1 parent 1: classid 1:1  htb rate 50mbit
+tc class add dev eth1 parent 1:1 classid 1:10 htb rate 35mbit ceil 50mbit
+tc class add dev eth1 parent 1:1 classid 1:20 htb rate 15mbit ceil 50mbit
 tc qdisc add dev eth1 parent 1:10 fq_codel
 tc qdisc add dev eth1 parent 1:20 fq_codel
-# traffic to TCP port 5201 goes into 1:10; the rest into 1:20 (default)
-tc filter add dev eth1 protocol ip parent 1: prio 1 u32 match ip dport 5201 0xffff flowid 1:10
+# traffic to TCP port 8080 goes into 1:10; the rest into 1:20 (default)
+tc filter add dev eth1 protocol ip parent 1: prio 1 u32 match ip dport 8080 0xffff flowid 1:10
 ```
 
 ### @@sec:u32@@ The u32 filter
 
 The **u32** filter compares words of the header (`match ip dport PORT 0xffff`,
 `match ip src 192.0.2.0/24`, `match ip protocol 6 0xff`). `tc filter show` displays the raw
-comparison (`match 00001451/0000ffff at 20`: 0x1451 = 5201, at offset 20 of the IP header).
+comparison (`match 00001f90/0000ffff at 20`: 0x1f90 = 8080, at offset 20 of the IP header).
 """,
     "Marquage nftables et filtre fw": "nftables marking and the fw filter",
     """
@@ -2282,7 +2364,8 @@ libre ne sont pas notées. L'export Kathara est désactivé : il révélerait le
 du WAN.
 
 Chaque question se termine par sa solution pour ces valeurs ; l'état `final` (onglet *Appliquer
-une configuration*) applique toute la solution et remplit les formulaires.
+une configuration*) applique toute la solution et remplit les formulaires ; les états
+`solve_part1` à `solve_part5` font de même pour une seule partie.
 """: """
 **For the instructor.** The "WAN" is a hidden transparent bridge, `wan`, between `r1` and
 `serveur2`: a `netem delay {wan}ms` on each of its two interfaces, i.e. **{wan} ms in each
@@ -2300,7 +2383,8 @@ in the instructor's evaluation; the three free-text questions are not graded. Th
 is disabled: it would reveal the mirror and the delay of the WAN.
 
 Each question ends with its solution for these values; the `final` state (*Apply Configuration*
-tab) applies the whole solution and fills in the forms.
+tab) applies the whole solution and fills in the forms; the states `solve_part1` to
+`solve_part5` do the same for a single part.
 """,
     "Partie 1 — Diagnostic du lien vers serveur2": "Part 1 — Diagnosing the link to serveur2",
     "Diagnostic du lien vers serveur2": "Diagnosing the link to serveur2",
@@ -2547,8 +2631,9 @@ section @@ref:bufferbloat@@.
   de données (de `m1` vers `serveur2`), ou inversez le sens dans la fenêtre du graphique.
 - Comparez trois choses : la valeur la plus basse de la courbe et le `ping` au repos, la valeur typique
   pendant le transfert, et la forme (stable, en paliers, en dents de scie…).
-- Pour expliquer les variations, suivez en même temps `cwnd` dans `ss -ti` : plus il y a d'octets en vol,
-  plus il y a de paquets dans les files.
+- Pour expliquer les variations, suivez en même temps `cwnd` dans `ss -ti` : une fois le chemin plein,
+  plus il y a d'octets en vol, plus il y a de paquets dans les files. Une courbe plate veut dire
+  qu'aucune file ne se remplit.
 """: """
 **Hint 2.**
 
@@ -2556,8 +2641,8 @@ section @@ref:bufferbloat@@.
   (from `m1` to `serveur2`), or switch the direction in the window of the graph.
 - Compare three things: the lowest value of the curve and the idle `ping`, the typical value during the
   transfer, and the shape (steady, in steps, like a sawtooth…).
-- To explain the variations, follow `cwnd` in `ss -ti` at the same time: the more bytes in flight, the
-  more packets in the queues.
+- To explain the variations, follow `cwnd` in `ss -ti` at the same time: once the path is full, the more
+  bytes in flight, the more packets in the queues. A flat curve means that no queue fills up.
 """,
     """
 **Indice 3.** Sur `m1`, `iperf3 -s` tournant sur `serveur2` :
@@ -2589,18 +2674,20 @@ Open the file (`wireshark /shared/capture.pcap` on `m1`, or on your workstation)
     """
 
 **Solution.** Réponse libre, non notée. Attendu : le RTT vu par TCP ne descend pas sous celui du
-`ping` au repos (environ {base} ms, le délai du WAN) et se tient nettement au-dessus pendant le
-transfert : `iperf3` remplit les files d'attente du chemin, et chaque segment attend derrière
-ceux qui le précèdent. La courbe est en dents de scie : elle suit la fenêtre de congestion, qui
-grandit jusqu'à une perte puis se réduit. Le `ping` au repos ne mesure, lui, que le délai du
-chemin vide.
+`ping` au repos (environ {base} ms, le délai du WAN). La suite dépend de la capacité des liens,
+mesurée à la question suivante. Sur des liens rapides, la courbe est presque plate à cette valeur,
+avec des pointes au démarrage et après une perte : aucune file ne reste remplie. Sur des liens lents,
+`iperf3` remplit la file d'attente qui précède le lien, chaque segment attend derrière ceux qui le
+précèdent, et le RTT monte au-dessus du `ping` en suivant la fenêtre de congestion. Le `ping` au
+repos ne mesure, lui, que le délai du chemin vide.
 """: """
 
-**Solution.** Free answer, not graded. Expected: the RTT seen by TCP does not go below that of
-the idle `ping` (about {base} ms, the delay of the WAN) and stays clearly above it during the
-transfer: `iperf3` fills the queues of the path, and each segment waits behind those ahead of
-it. The curve is saw-toothed: it follows the congestion window, which grows until a loss and
-then shrinks. The idle `ping`, for its part, only measures the delay of the empty path.
+**Solution.** Free answer, not graded. Expected: the RTT seen by TCP does not go below that of the
+idle `ping` (about {base} ms, the delay of the WAN). The rest depends on the capacity of the links,
+measured in the next question. On fast links the curve is almost flat at this value, with peaks at
+the start and after a loss: no queue stays full. On slow links, `iperf3` fills the queue in front of
+the link, each segment waits behind those ahead of it, and the RTT rises above the `ping`, following
+the congestion window. The idle `ping`, for its part, only measures the delay of the empty path.
 """,
     "Capacité brute d'un lien": "Raw capacity of a link",
     "Débit obtenu par `iperf3` de `m1` vers `serveur1` sans aucune régulation (Mbit/s), et ce que cela implique pour les débits à configurer dans ce TP.": "Rate obtained by `iperf3` from `m1` to `serveur1` without any shaping (Mbit/s), and what this implies for the rates to configure in this lab.",
@@ -2676,7 +2763,8 @@ vers `serveur2` (`ping`, `iperf3 -c serveur2`).
    le filtre d'affichage `tcp.analysis.retransmission || tcp.analysis.fast_retransmission ||
    tcp.analysis.spurious_retransmission || tcp.analysis.out_of_order ||
    tcp.analysis.lost_segment` puis *Statistiques → Conversations → TCP*.
-4. Pertes dans le sens **retour** : sur **`serveur2`**, `tc qdisc add dev eth0 root netem loss {rloss}%`
+4. Pertes dans le sens **retour** : supprimez d'abord celles de `r1` (`tc qdisc del dev {dev} root`),
+   puis, sur **`serveur2`**, `tc qdisc add dev eth0 root netem loss {rloss}%`
    (les paquets de `serveur2` vers `m1`, donc les acquittements du transfert). Refaites le test
    `iperf3` de `m1` vers `serveur2` : que se passe-t-il ?
 5. **Configuration finale à laisser en place** : sur `r1 {dev}`, délai **{delay} ms**, gigue
@@ -2697,7 +2785,8 @@ to `serveur2` (`ping`, `iperf3 -c serveur2`).
    the display filter `tcp.analysis.retransmission || tcp.analysis.fast_retransmission ||
    tcp.analysis.spurious_retransmission || tcp.analysis.out_of_order ||
    tcp.analysis.lost_segment` then *Statistics → Conversations → TCP*.
-4. Loss in the **return** direction: on **`serveur2`**, `tc qdisc add dev eth0 root netem loss {rloss}%`
+4. Loss in the **return** direction: first remove that of `r1` (`tc qdisc del dev {dev} root`), then, on
+   **`serveur2`**, `tc qdisc add dev eth0 root netem loss {rloss}%`
    (the packets from `serveur2` to `m1`, hence the acknowledgements of the transfer). Repeat the
    `iperf3` test from `m1` to `serveur2`: what happens?
 5. **Final configuration to leave in place**: on `r1 {dev}`, delay **{delay} ms**, jitter
@@ -2783,7 +2872,8 @@ tc qdisc replace dev {rdev} root netem loss {rloss}%
   {jitter} / √3).
 - Étape 3 : le débit s'effondre et la proportion de segments retransmis est voisine de
   {loss} % (voir les deux questions suivantes).
-- Étape 4 : ces pertes ne touchent que les acquittements du transfert ; le débit baisse peu.
+- Étape 4 : ces pertes ne touchent que les acquittements du transfert ; le débit baisse peu, moins que
+  ce qu'il varie d'un essai à l'autre.
 - `tc qdisc add` échoue quand une qdisc racine est déjà en place : `replace`, ou `del` d'abord.
 
 Évaluation : `netem_delai`, `netem_gigue`, `netem_pertes` (1 point chacun : la qdisc racine de
@@ -2813,7 +2903,7 @@ tc qdisc replace dev {rdev} root netem loss {rloss}%
 - Step 3: the rate collapses and the proportion of retransmitted segments is close to
   {loss}% (see the next two questions).
 - Step 4: these losses only affect the acknowledgements of the transfer; the rate drops only
-  slightly.
+  slightly, less than it varies from one try to the next.
 - `tc qdisc add` fails when a root qdisc is already in place: `replace`, or `del` first.
 
 Grading: `netem_delai`, `netem_gigue`, `netem_pertes` (1 point each: the root qdisc of `r1`
@@ -3082,6 +3172,7 @@ classes in section @@ref:htb@@ and the filter by port in section @@ref:u32@@. Ma
   afficher `parent 1:1`. Avec `root` à la place, elles n'ont personne à qui emprunter.
 - Dans `tc -s class show dev {dev}`, les compteurs `Sent` des **deux** classes doivent avancer pendant
   les deux transferts. Si `1:10` reste à 0, c'est le filtre : tout va dans la classe par défaut.
+- `Warning: sch_htb: quantum of class … is big` après un `tc class add` est sans conséquence ici.
 - Ne filtrez pas le port {pb} : « le reste » est tout ce qu'aucun filtre ne classe.
 """: """
 **Hint 2.**
@@ -3093,6 +3184,7 @@ classes in section @@ref:htb@@ and the filter by port in section @@ref:u32@@. Ma
   show `parent 1:1`. With `root` instead, they have nobody to borrow from.
 - In `tc -s class show dev {dev}`, the `Sent` counters of **both** classes must advance during the two
   transfers. If `1:10` stays at 0, the filter is the cause: everything goes to the default class.
+- `Warning: sch_htb: quantum of class … is big` after a `tc class add` has no consequence here.
 - Do not filter port {pb}: "the rest" is all that no filter classifies.
 """,
     """
@@ -3164,7 +3256,8 @@ tc filter add dev {dev} protocol ip parent 1: prio 1 u32 match ip dport {pa} 0xf
 Évaluation : `shape_htb_racine` (1 point : htb à la racine de `r2` `{dev}`, avec une classe
 feuille par défaut), `shape_classe_port` (1 : la classe visée par le filtre du port {pa} a
 `rate {hi}mbit` et `ceil {R}mbit`, à 3 % près), `shape_classe_defaut` (1 : la classe par défaut,
-distincte de la précédente, a `rate {lo}mbit` et `ceil {R}mbit`), `shape_fq_codel` (1 : une
+distincte de la précédente, a `rate {lo}mbit` et `ceil {R}mbit`) — toutes deux sous une classe
+parente de {R} Mbit/s, sans laquelle le `ceil` ne sert à rien —, `shape_fq_codel` (1 : une
 `fq_codel` sous chaque classe feuille), `shape_filtre_u32` (1 : un filtre sur le port
 destination {pa} vise une classe feuille autre que la classe par défaut), puis, sur le miroir,
 deux flux simultanés de `m1` vers `m2` (ports {pa} et {gp}) et un `ping` : `shape_mesure_total`
@@ -3209,7 +3302,8 @@ tc filter add dev {dev} protocol ip parent 1: prio 1 u32 match ip dport {pa} 0xf
 Grading: `shape_htb_racine` (1 point: htb at the root of `r2` `{dev}`, with a default leaf
 class), `shape_classe_port` (1: the class targeted by the filter of port {pa} has
 `rate {hi}mbit` and `ceil {R}mbit`, within 3%), `shape_classe_defaut` (1: the default class,
-distinct from the previous one, has `rate {lo}mbit` and `ceil {R}mbit`), `shape_fq_codel` (1: an
+distinct from the previous one, has `rate {lo}mbit` and `ceil {R}mbit`) — both under a parent
+class of {R} Mbit/s, without which the `ceil` is of no use —, `shape_fq_codel` (1: an
 `fq_codel` under each leaf class), `shape_filtre_u32` (1: a filter on destination port
 {pa} targets a leaf class other than the default class), then, on the mirror, two simultaneous
 flows from `m1` to `m2` (ports {pa} and {gp}) and a `ping`: `shape_mesure_total`
@@ -3301,8 +3395,8 @@ Grading: `shape_q_tbf` (1 point: {tbf} Mbit/s within 30%) and `shape_q_bufferblo
 instructor's evaluation only).
 """,
     "htb à la racine de r2 {dev} avec une classe par défaut": "htb at the root of r2 {dev} with a default class",
-    "classe du port {pa} : rate {hi} Mbit/s, ceil {R} Mbit/s": "class of port {pa}: rate {hi} Mbit/s, ceil {R} Mbit/s",
-    "classe par défaut : rate {lo} Mbit/s, ceil {R} Mbit/s": "default class: rate {lo} Mbit/s, ceil {R} Mbit/s",
+    "classe du port {pa} : rate {hi} Mbit/s, ceil {R} Mbit/s, sous une classe parente de {R} Mbit/s": "class of port {pa}: rate {hi} Mbit/s, ceil {R} Mbit/s, under a parent class of {R} Mbit/s",
+    "classe par défaut : rate {lo} Mbit/s, ceil {R} Mbit/s, sous une classe parente de {R} Mbit/s": "default class: rate {lo} Mbit/s, ceil {R} Mbit/s, under a parent class of {R} Mbit/s",
     "fq_codel sous chaque classe feuille": "fq_codel under each leaf class",
     "filtre u32 : port {pa} vers la classe garantie": "u32 filter: port {pa} to the guaranteed class",
     "miroir : débit total vers m2 limité à {R} Mbit/s": "mirror: total rate towards m2 limited to {R} Mbit/s",
@@ -3320,9 +3414,10 @@ prioritaire et garanti **{hi} Mbit/s**, le reste (par exemple `m2`) **{lo} Mbit/
 1. Avec **nftables**, marquez les paquets TCP venant de `{netA}` avec la marque **{mark}**
    (table `mangle`, chaîne de type `filter` sur le hook `prerouting`, règle
    `ip saddr {netA} meta l4proto tcp meta mark set {mark}`). Vérifiez avec `nft list ruleset`.
-2. Avec **htb** sur `{dev}` : classe `1:10` (`rate {hi}mbit ceil {T}mbit prio 0`) pour le trafic
-   marqué, classe `1:20` (`rate {lo}mbit ceil {T}mbit prio 1`) par défaut, une `fq_codel` sous
-   chaque classe, et le filtre `fw` qui envoie la marque {mark} dans `1:10` :
+2. Avec **htb** sur `{dev}` : une classe parente `1:1` de {T} Mbit/s et, sous elle, la classe `1:10`
+   (`rate {hi}mbit ceil {T}mbit prio 0`) pour le trafic marqué et la classe `1:20`
+   (`rate {lo}mbit ceil {T}mbit prio 1`) par défaut ; une `fq_codel` sous chacune des deux, et le
+   filtre `fw` qui envoie la marque {mark} dans `1:10` :
    `tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10`.
 3. Testez avec deux serveurs `iperf3` sur `serveur1` (ports {pa} et {pb}) et deux clients
    simultanés, l'un sur `m1`, l'autre sur `m2`. Observez `tc -s class show dev {dev}` sur `r1`.
@@ -3334,9 +3429,10 @@ priority and is guaranteed **{hi} Mbit/s**, the rest (for example `m2`) **{lo} M
 1. With **nftables**, mark the TCP packets coming from `{netA}` with the mark **{mark}**
    (table `mangle`, chain of type `filter` on the `prerouting` hook, rule
    `ip saddr {netA} meta l4proto tcp meta mark set {mark}`). Check with `nft list ruleset`.
-2. With **htb** on `{dev}`: class `1:10` (`rate {hi}mbit ceil {T}mbit prio 0`) for the marked
-   traffic, class `1:20` (`rate {lo}mbit ceil {T}mbit prio 1`) by default, an `fq_codel` under
-   each class, and the `fw` filter that sends mark {mark} into `1:10`:
+2. With **htb** on `{dev}`: a parent class `1:1` of {T} Mbit/s and, under it, class `1:10`
+   (`rate {hi}mbit ceil {T}mbit prio 0`) for the marked traffic and class `1:20`
+   (`rate {lo}mbit ceil {T}mbit prio 1`) by default; an `fq_codel` under each of the two, and the
+   `fw` filter that sends mark {mark} into `1:10`:
    `tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10`.
 3. Test with two `iperf3` servers on `serveur1` (ports {pa} and {pb}) and two simultaneous
    clients, one on `m1`, the other on `m2`. Watch `tc -s class show dev {dev}` on `r1`.
@@ -3384,8 +3480,9 @@ puis les classes et le filtre :
 
 ```
 tc qdisc add dev {dev} root handle 1: htb default 20
-tc class add dev {dev} parent 1: classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
-tc class add dev {dev} parent 1: classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
+tc class add dev {dev} parent 1: classid 1:1 htb rate {T}mbit ceil {T}mbit
+tc class add dev {dev} parent 1:1 classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
+tc class add dev {dev} parent 1:1 classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
 tc qdisc add dev {dev} parent 1:10 fq_codel
 tc qdisc add dev {dev} parent 1:20 fq_codel
 tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
@@ -3403,8 +3500,9 @@ then the classes and the filter:
 
 ```
 tc qdisc add dev {dev} root handle 1: htb default 20
-tc class add dev {dev} parent 1: classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
-tc class add dev {dev} parent 1: classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
+tc class add dev {dev} parent 1: classid 1:1 htb rate {T}mbit ceil {T}mbit
+tc class add dev {dev} parent 1:1 classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
+tc class add dev {dev} parent 1:1 classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
 tc qdisc add dev {dev} parent 1:10 fq_codel
 tc qdisc add dev {dev} parent 1:20 fq_codel
 tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
@@ -3419,8 +3517,9 @@ nft add table ip mangle
 nft add chain ip mangle prerouting '{{ type filter hook prerouting priority mangle; }}'
 nft add rule ip mangle prerouting ip saddr {netA} meta l4proto tcp meta mark set {mark}
 tc qdisc add dev {dev} root handle 1: htb default 20
-tc class add dev {dev} parent 1: classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
-tc class add dev {dev} parent 1: classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
+tc class add dev {dev} parent 1: classid 1:1 htb rate {T}mbit ceil {T}mbit
+tc class add dev {dev} parent 1:1 classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
+tc class add dev {dev} parent 1:1 classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
 tc qdisc add dev {dev} parent 1:10 fq_codel
 tc qdisc add dev {dev} parent 1:20 fq_codel
 tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
@@ -3430,9 +3529,10 @@ tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
   `handle 0x{mark:x} classid 1:10` dans `tc filter show dev {dev}`.
 - Étape 3 : le flux de `m1`, marqué, obtient environ {hi} Mbit/s et celui de `m2` environ
   {lo} Mbit/s ; `tc -s class show dev {dev}` montre le premier dans `1:10`, le second dans
-  `1:20`. Les deux classes sont attachées directement à la racine : elles ne s'empruntent rien
-  et chacune reste limitée à son `rate`, d'où un total d'au plus {T} Mbit/s (un flux de `m1`
-  seul plafonne à {hi} Mbit/s, malgré le `ceil`).
+  `1:20`. Un flux seul emprunte jusqu'à {T} Mbit/s (`ceil`) : la classe parente `1:1` porte le
+  débit total, et `prio` décide laquelle des deux classes emprunte la première.
+- L'évaluation accepte aussi deux classes attachées directement à la racine (`parent 1:`) : elles
+  ne s'empruntent rien, et un flux de `m1` seul plafonne alors à {hi} Mbit/s, malgré le `ceil`.
 - La marque doit être posée avant la file de sortie de `{dev}`, sur un hook que traverse le
   trafic routé : une chaîne `output` ne marque que les paquets émis par `r1` lui-même.
 - Un marquage fait avec `iptables` n'est pas reproduit sur le miroir : l'évaluation affiche un
@@ -3441,9 +3541,9 @@ tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
   cohabitent sur la même interface.
 
 Évaluation : `prio_nft_marque` (2 points : une règle nftables pose la marque {mark} sur le
-trafic de source `{netA}`, TCP ou tout protocole, dans une chaîne `prerouting`, `forward` ou
-`postrouting` ; 1 point seulement sur un autre hook), `prio_htb_classes` (1 : la classe visée
-par le filtre `fw` et la classe par défaut, distinctes, ont `rate {hi}mbit` et `rate {lo}mbit`,
+trafic de source `{netA}`, TCP ou tout protocole, sans se limiter à un port, dans une chaîne
+`prerouting`, `forward` ou `postrouting` ; 1 point seulement sur un autre hook),
+`prio_htb_classes` (1 : la classe visée par le filtre `fw` et la classe par défaut, distinctes, ont `rate {hi}mbit` et `rate {lo}mbit`,
 `ceil {T}mbit`, à 3 % près), `prio_htb_priorites` (1 : `prio` de la classe du trafic marqué
 inférieur à celui de la classe par défaut), `prio_fq_codel` (1 : une `fq_codel` sous chaque
 classe feuille), `prio_filtre_fw` (1 : un filtre `fw` de `handle {mark}` vise une classe
@@ -3462,8 +3562,9 @@ nft add table ip mangle
 nft add chain ip mangle prerouting '{{ type filter hook prerouting priority mangle; }}'
 nft add rule ip mangle prerouting ip saddr {netA} meta l4proto tcp meta mark set {mark}
 tc qdisc add dev {dev} root handle 1: htb default 20
-tc class add dev {dev} parent 1: classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
-tc class add dev {dev} parent 1: classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
+tc class add dev {dev} parent 1: classid 1:1 htb rate {T}mbit ceil {T}mbit
+tc class add dev {dev} parent 1:1 classid 1:10 htb rate {hi}mbit ceil {T}mbit prio 0
+tc class add dev {dev} parent 1:1 classid 1:20 htb rate {lo}mbit ceil {T}mbit prio 1
 tc qdisc add dev {dev} parent 1:10 fq_codel
 tc qdisc add dev {dev} parent 1:20 fq_codel
 tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
@@ -3473,9 +3574,10 @@ tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
   `handle 0x{mark:x} classid 1:10` in `tc filter show dev {dev}`.
 - Step 3: the flow of `m1`, marked, gets about {hi} Mbit/s and that of `m2` about
   {lo} Mbit/s; `tc -s class show dev {dev}` shows the first in `1:10`, the second in
-  `1:20`. The two classes are attached directly to the root: they borrow nothing from each other
-  and each stays limited to its `rate`, hence a total of at most {T} Mbit/s (a flow from `m1`
-  alone tops out at {hi} Mbit/s, despite the `ceil`).
+  `1:20`. A flow alone borrows up to {T} Mbit/s (`ceil`): the parent class `1:1` carries the total
+  rate, and `prio` decides which of the two classes borrows first.
+- The evaluation also accepts two classes attached directly to the root (`parent 1:`): they borrow
+  nothing from each other, and a flow from `m1` alone then tops out at {hi} Mbit/s, despite the `ceil`.
 - The mark must be set before the egress queue of `{dev}`, on a hook that routed traffic goes
   through: an `output` chain only marks the packets sent by `r1` itself.
 - A marking done with `iptables` is not reproduced on the mirror: the evaluation shows a
@@ -3484,9 +3586,9 @@ tc filter add dev {dev} parent 1: protocol ip handle {mark} fw flowid 1:10
   coexist on the same interface.
 
 Grading: `prio_nft_marque` (2 points: an nftables rule sets the mark {mark} on the traffic with
-source `{netA}`, TCP or any protocol, in a `prerouting`, `forward` or `postrouting` chain; only
-1 point on another hook), `prio_htb_classes` (1: the class targeted by the `fw` filter and the
-default class, distinct, have `rate {hi}mbit` and `rate {lo}mbit`, `ceil {T}mbit`, within 3%),
+source `{netA}`, TCP or any protocol, not limited to one port, in a `prerouting`, `forward` or
+`postrouting` chain; only 1 point on another hook), `prio_htb_classes` (1: the class targeted by
+the `fw` filter and the default class, distinct, have `rate {hi}mbit` and `rate {lo}mbit`, `ceil {T}mbit`, within 3%),
 `prio_htb_priorites` (1: the `prio` of the class of the marked traffic is lower than that of the
 default class), `prio_fq_codel` (1: an `fq_codel` under each leaf class), `prio_filtre_fw` (1:
 an `fw` filter with `handle {mark}` targets a leaf class), then, on the mirror, `m1` and `m2`

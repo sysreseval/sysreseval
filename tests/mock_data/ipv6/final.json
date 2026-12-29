@@ -1,0 +1,380 @@
+{
+ "answers": {
+  "04f92c7c2f148fe8": "{\"surcout\": \"20\", \"mtu_tunnel\": \"1440\"}",
+  "3dcf79b569c3f0dc": "{\"correctif\": \"MSS clamping nftables sur r1 et/ou r2\"}",
+  "47cc93a8e2afc5a7": "{\"ll_m1\": \"fe80::53:52ff:fee4:586d\", \"ll_r1\": \"fe80::53:52ff:fe55:a70a\", \"prefixe_ll\": \"fe80::/10\", \"ns_type\": \"135\", \"na_type\": \"136\", \"sollicite\": \"ff02::1:ff00:1\", \"mac_sollicite\": \"33:33:ff:00:00:01\", \"dad_src\": \":: (l'adresse non spécifiée)\"}",
+  "5291b7e685e9e1c0": "{\"adresse_pc1\": \"fd49:adc2:e9ca:2:53:52ff:fec9:b89c\", \"next_hop\": \"fe80::53:52ff:fe2f:def5\", \"rs_type\": \"133\", \"ra_type\": \"134\", \"route_source\": \"l'annonce de routeur (durée de vie du routeur)\", \"flag_a\": \"les machines forment une adresse avec ce préfixe (SLAAC)\", \"flag_l\": \"le préfixe est joignable directement sur le lien\"}",
+  "822c0c8c5504b40f": "{\"agregat\": \"un préfixe /48 par site\", \"unreach_type\": \"1\", \"via_ll\": \"le nom de l'interface (dev)\", \"kernel_route\": \"le réseau de chaque adresse\"}",
+  "8cedfc1ad7ee8ebe": "Oui si la valeur est au plus MTU - 60 : elle convient alors aussi en IPv4 (MTU - 40), au prix de 20 octets de charge utile par segment IPv4.",
+  "auto_eval_count": 0,
+  "b7ceb67b65dc5fa7": "{\"charge_v6\": \"1412\", \"charge_v4\": \"1432\", \"icmpv6_type\": \"2\", \"emetteur\": \"wan\", \"qui_v6\": \"m1 uniquement\", \"next_header\": \"44\", \"mss_v6\": \"1400\"}",
+  "bb5faa5634702a95": "NS vers le nœud sollicité, NA en unicast, NS de DAD depuis ::",
+  "d3733e751866316c": "{\"port_client\": \"546\", \"port_serveur\": \"547\", \"multicast\": \"ff02::1:2\", \"msg_req\": \"INFORMATION-REQUEST\", \"msg_rep\": \"REPLY\", \"route6\": \"non : elle vient toujours de l'annonce de routeur\"}",
+  "f74980f51ef14102": "{\"duid_pc2\": \"00:03:00:01:02:53:52:59:55:f3\", \"prefixlen\": \"128\", \"msg1\": \"SOLICIT\", \"msg2\": \"ADVERTISE\", \"msg3\": \"REQUEST\", \"msg4\": \"REPLY\", \"valid\": \"1200\"}"
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"wan_mtu\": 1460, \"lease6\": 1200, \"choice_seed\": 1958152208, \"ips\": {\"m1\": \"10.107.164.25/24\", \"r1_lan1\": \"10.107.164.116/24\", \"r1_wan1\": \"10.81.63.164/24\", \"h1\": \"10.107.164.228/24\", \"wan_wan1\": \"10.81.63.35/24\", \"wan_wan2\": \"172.29.219.205/24\", \"r2_wan2\": \"172.29.219.155/24\", \"r2_lan2\": \"172.21.126.132/24\", \"r2_lan3\": \"10.176.4.11/24\", \"m2\": \"172.21.126.54/24\", \"h2\": \"172.21.126.50/24\", \"srv\": \"10.176.4.35/24\", \"pc1\": \"10.176.4.211/24\", \"pc2\": \"10.176.4.52/24\", \"h3\": \"10.176.4.44/24\"}, \"nets\": {\"lan1\": \"10.107.164.0/24\", \"wan1\": \"10.81.63.0/24\", \"wan2\": \"172.29.219.0/24\", \"lan2\": \"172.21.126.0/24\", \"lan3\": \"10.176.4.0/24\"}, \"ips6\": {\"r1_lan1\": \"fdb4:515:ffe3:1::1/64\", \"r2_lan2\": \"fd49:adc2:e9ca:1::1/64\", \"r2_lan3\": \"fd49:adc2:e9ca:2::1/64\", \"wan_wan1\": \"fd20:a1bd:8823:3589::1/64\", \"r1_wan1\": \"fd20:a1bd:8823:3589::2/64\", \"wan_wan2\": \"fd47:7eb0:6a3f:5cd1::1/64\", \"r2_wan2\": \"fd47:7eb0:6a3f:5cd1::2/64\", \"r1_tun\": \"fd98:fbca:7256:1693::1/64\", \"r2_tun\": \"fd98:fbca:7256:1693::2/64\", \"m1\": \"fdb4:515:ffe3:1::884/64\", \"h1\": \"fdb4:515:ffe3:1::6ea/64\", \"m2\": \"fd49:adc2:e9ca:1::46c/64\", \"h2\": \"fd49:adc2:e9ca:1::ec8/64\", \"srv\": \"fd49:adc2:e9ca:2::7e4/64\", \"h3\": \"fd49:adc2:e9ca:2::c6e/64\", \"pc2_fixe\": \"fd49:adc2:e9ca:2::9b5/64\", \"pool_min\": \"fd49:adc2:e9ca:2::a000/64\", \"pool_max\": \"fd49:adc2:e9ca:2::afff/64\"}, \"nets6\": {\"site1\": \"fdb4:515:ffe3::/48\", \"site2\": \"fd49:adc2:e9ca::/48\", \"wan1\": \"fd20:a1bd:8823:3589::/64\", \"wan2\": \"fd47:7eb0:6a3f:5cd1::/64\", \"tun\": \"fd98:fbca:7256:1693::/64\", \"lan1\": \"fdb4:515:ffe3:1::/64\", \"lan2\": \"fd49:adc2:e9ca:1::/64\", \"lan3\": \"fd49:adc2:e9ca:2::/64\"}, \"macs\": {\"m1\": \"02-53-52-E4-58-6D\", \"r1_lan1\": \"02-53-52-55-A7-0A\", \"r2_lan3\": \"02-53-52-2F-DE-F5\", \"pc1\": \"02-53-52-C9-B8-9C\", \"pc2\": \"02-53-52-59-55-F3\", \"probe\": \"02-53-52-41-4B-11\"}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review/lab/sre/_DRAFT_misc/ipv6.py\"}}",
+ "outputs": {
+  "h1 1": {
+   "ip route flush cache; ip -6 route flush cache; echo flushed": [
+    "flushed\n",
+    0
+   ]
+  },
+  "h1 2": {
+   "( timeout 8 iperf3 -c 172.21.126.50 -p 5301 -t 2 -O 1 -J --connect-timeout 3000 >/tmp/.sre_mtu_4a 2>&1; timeout 8 iperf3 -c 172.21.126.50 -p 5301 -t 2 -O 1 -R -J --connect-timeout 3000 >/tmp/.sre_mtu_4r 2>&1 ) & ( timeout 8 iperf3 -c fd49:adc2:e9ca:1::ec8 -p 5302 -t 2 -O 1 -J --connect-timeout 3000 >/tmp/.sre_mtu_6a 2>&1; timeout 8 iperf3 -c fd49:adc2:e9ca:1::ec8 -p 5302 -t 2 -O 1 -R -J --connect-timeout 3000 >/tmp/.sre_mtu_6r 2>&1 ) & wait; echo \"===V4A\"; cat /tmp/.sre_mtu_4a; echo \"===V4R\"; cat /tmp/.sre_mtu_4r; echo \"===V6A\"; cat /tmp/.sre_mtu_6a; echo \"===V6R\"; cat /tmp/.sre_mtu_6r": [
+    "===V4A\n{\n\t\"start\":\t{\n\t\t\"connected\":\t[{\n\t\t\t\t\"socket\":\t5,\n\t\t\t\t\"local_host\":\t\"10.107.164.228\",\n\t\t\t\t\"local_port\":\t60758,\n\t\t\t\t\"remote_host\":\t\"172.21.126.50\",\n\t\t\t\t\"remote_port\":\t5301\n\t\t\t}],\n\t\t\"version\":\t\"iperf 3.18\",\n\t\t\"system_info\":\t\"Linux h1 6.12.122+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.122-1 (2026-12-15) x86_64\",\n\t\t\"timestamp\":\t{\n\t\t\t\"time\":\t\"Tue, 29 Dec 2026 15:59:14 GMT\",\n\t\t\t\"timesecs\":\t1798559954\n\t\t},\n\t\t\"connecting_to\":\t{\n\t\t\t\"host\":\t\"172.21.126.50\",\n\t\t\t\"port\":\t5301\n\t\t},\n\t\t\"cookie\":\t\"omdpi45wzh6soycmvz5jc3kwvbe5ybgku2mb\",\n\t\t\"tcp_mss_default\":\t1408,\n\t\t\"target_bitrate\":\t0,\n\t\t\"fq_rate\":\t0,\n\t\t\"sock_bufsize\":\t0,\n\t\t\"sndbuf_actual\":\t16384,\n\t\t\"rcvbuf_actual\":\t131072,\n\t\t\"test_start\":\t{\n\t\t\t\"protocol\":\t\"TCP\",\n\t\t\t\"num_streams\":\t1,\n\t\t\t\"blksize\":\t131072,\n\t\t\t\"omit\":\t1,\n\t\t\t\"duration\":\t2,\n\t\t\t\"bytes\":\t0,\n\t\t\t\"blocks\":\t0,\n\t\t\t\"reverse\":\t0,\n\t\t\t\"tos\":\t0,\n\t\t\t\"target_bitrate\":\t0,\n\t\t\t\"bidir\":\t0,\n\t\t\t\"fqrate\":\t0,\n\t\t\t\"interval\":\t1\n\t\t}\n\t},\n\t\"intervals\":\t[{\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t1.000948,\n\t\t\t\t\t\"seconds\":\t1.0009479522705078,\n\t\t\t\t\t\"bytes\":\t240254976,\n\t\t\t\t\t\"bits_per_second\":\t1920219531.5352077,\n\t\t\t\t\t\"retransmits\":\t376,\n\t\t\t\t\t\"snd_cwnd\":\t283008,\n\t\t\t\t\t\"snd_wnd\":\t3833856,\n\t\t\t\t\t\"rtt\":\t2202,\n\t\t\t\t\t\"rttvar\":\t44,\n\t\t\t\t\t\"pmtu\":\t1500,\n\t\t\t\t\t\"omitted\":\ttrue,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t0,\n\t\t\t\t\"end\":\t1.000948,\n\t\t\t\t\"seconds\":\t1.0009479522705078,\n\t\t\t\t\"bytes\":\t240254976,\n\t\t\t\t\"bits_per_second\":\t1920219531.5352077,\n\t\t\t\t\"retransmits\":\t376,\n\t\t\t\t\"omitted\":\ttrue,\n\t\t\t\t\"sender\":\ttrue\n\t\t\t}\n\t\t}, {\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t2.5e-05,\n\t\t\t\t\t\"end\":\t1.00023,\n\t\t\t\t\t\"seconds\":\t1.0002549886703491,\n\t\t\t\t\t\"bytes\":\t151781376,\n\t\t\t\t\t\"bits_per_second\":\t1213941466.67953,\n\t\t\t\t\t\"retransmits\":\t227,\n\t\t\t\t\t\"snd_cwnd\":\t311168,\n\t\t\t\t\t\"snd_wnd\":\t3832576,\n\t\t\t\t\t\"rtt\":\t1627,\n\t\t\t\t\t\"rttvar\":\t38,\n\t\t\t\t\t\"pmtu\":\t1500,\n\t\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t2.5e-05,\n\t\t\t\t\"end\":\t1.00023,\n\t\t\t\t\"seconds\":\t1.0002549886703491,\n\t\t\t\t\"bytes\":\t151781376,\n\t\t\t\t\"bits_per_second\":\t1213941466.67953,\n\t\t\t\t\"retransmits\":\t227,\n\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\"sender\":\ttrue\n\t\t\t}\n\t\t}, {\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t1.00023,\n\t\t\t\t\t\"end\":\t2.000361,\n\t\t\t\t\t\"seconds\":\t1.0001310110092163,\n\t\t\t\t\t\"bytes\":\t190578688,\n\t\t\t\t\t\"bits_per_second\":\t1524429786.9151368,\n\t\t\t\t\t\"retransmits\":\t71,\n\t\t\t\t\t\"snd_cwnd\":\t323840,\n\t\t\t\t\t\"snd_wnd\":\t3832576,\n\t\t\t\t\t\"rtt\":\t2213,\n\t\t\t\t\t\"rttvar\":\t54,\n\t\t\t\t\t\"pmtu\":\t1500,\n\t\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t1.00023,\n\t\t\t\t\"end\":\t2.000361,\n\t\t\t\t\"seconds\":\t1.0001310110092163,\n\t\t\t\t\"bytes\":\t190578688,\n\t\t\t\t\"bits_per_second\":\t1524429786.9151368,\n\t\t\t\t\"retransmits\":\t71,\n\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\"sender\":\ttrue\n\t\t\t}\n\t\t}],\n\t\"end\":\t{\n\t\t\"streams\":\t[{\n\t\t\t\t\"sender\":\t{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t2.000361,\n\t\t\t\t\t\"seconds\":\t2.000361,\n\t\t\t\t\t\"bytes\":\t342360064,\n\t\t\t\t\t\"bits_per_second\":\t1369193116.642446,\n\t\t\t\t\t\"retransmits\":\t298,\n\t\t\t\t\t\"max_snd_cwnd\":\t323840,\n\t\t\t\t\t\"max_snd_wnd\":\t3833856,\n\t\t\t\t\t\"max_rtt\":\t2213,\n\t\t\t\t\t\"min_rtt\":\t1627,\n\t\t\t\t\t\"mean_rtt\":\t2014,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t},\n\t\t\t\t\"receiver\":\t{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t2.002987,\n\t\t\t\t\t\"seconds\":\t2.000361,\n\t\t\t\t\t\"bytes\":\t343277568,\n\t\t\t\t\t\"bits_per_second\":\t1371062590.0218024,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t}\n\t\t\t}],\n\t\t\"sum_sent\":\t{\n\t\t\t\"start\":\t0,\n\t\t\t\"end\":\t2.000361,\n\t\t\t\"seconds\":\t2.000361,\n\t\t\t\"bytes\":\t342360064,\n\t\t\t\"bits_per_second\":\t1369193116.642446,\n\t\t\t\"retransmits\":\t298,\n\t\t\t\"sender\":\ttrue\n\t\t},\n\t\t\"sum_received\":\t{\n\t\t\t\"start\":\t0,\n\t\t\t\"end\":\t2.002987,\n\t\t\t\"seconds\":\t2.002987,\n\t\t\t\"bytes\":\t343277568,\n\t\t\t\"bits_per_second\":\t1371062590.0218024,\n\t\t\t\"sender\":\ttrue\n\t\t},\n\t\t\"cpu_utilization_percent\":\t{\n\t\t\t\"host_total\":\t1.8446985780877951,\n\t\t\t\"host_user\":\t0,\n\t\t\t\"host_system\":\t1.8447318290805865,\n\t\t\t\"remote_total\":\t20.804603937967475,\n\t\t\t\"remote_user\":\t1.0206265768364371,\n\t\t\t\"remote_system\":\t19.78394407259298\n\t\t},\n\t\t\"sender_tcp_congestion\":\t\"cubic\",\n\t\t\"receiver_tcp_congestion\":\t\"cubic\"\n\t}\n}\n===V4R\n{\n\t\"start\":\t{\n\t\t\"connected\":\t[{\n\t\t\t\t\"socket\":\t5,\n\t\t\t\t\"local_host\":\t\"10.107.164.228\",\n\t\t\t\t\"local_port\":\t60778,\n\t\t\t\t\"remote_host\":\t\"172.21.126.50\",\n\t\t\t\t\"remote_port\":\t5301\n\t\t\t}],\n\t\t\"version\":\t\"iperf 3.18\",\n\t\t\"system_info\":\t\"Linux h1 6.12.122+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.122-1 (2026-12-15) x86_64\",\n\t\t\"timestamp\":\t{\n\t\t\t\"time\":\t\"Tue, 29 Dec 2026 15:59:17 GMT\",\n\t\t\t\"timesecs\":\t1798559957\n\t\t},\n\t\t\"connecting_to\":\t{\n\t\t\t\"host\":\t\"172.21.126.50\",\n\t\t\t\"port\":\t5301\n\t\t},\n\t\t\"cookie\":\t\"vswusasijxfr4kcwso24hkdomx2vmlkcurlh\",\n\t\t\"tcp_mss_default\":\t1408,\n\t\t\"target_bitrate\":\t0,\n\t\t\"fq_rate\":\t0,\n\t\t\"sock_bufsize\":\t0,\n\t\t\"sndbuf_actual\":\t16384,\n\t\t\"rcvbuf_actual\":\t131072,\n\t\t\"test_start\":\t{\n\t\t\t\"protocol\":\t\"TCP\",\n\t\t\t\"num_streams\":\t1,\n\t\t\t\"blksize\":\t131072,\n\t\t\t\"omit\":\t1,\n\t\t\t\"duration\":\t2,\n\t\t\t\"bytes\":\t0,\n\t\t\t\"blocks\":\t0,\n\t\t\t\"reverse\":\t1,\n\t\t\t\"tos\":\t0,\n\t\t\t\"target_bitrate\":\t0,\n\t\t\t\"bidir\":\t0,\n\t\t\t\"fqrate\":\t0,\n\t\t\t\"interval\":\t1\n\t\t}\n\t},\n\t\"intervals\":\t[{\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t1.001011,\n\t\t\t\t\t\"seconds\":\t1.00101101398468,\n\t\t\t\t\t\"bytes\":\t184811520,\n\t\t\t\t\t\"bits_per_second\":\t1476998893.4633515,\n\t\t\t\t\t\"omitted\":\ttrue,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t0,\n\t\t\t\t\"end\":\t1.001011,\n\t\t\t\t\"seconds\":\t1.00101101398468,\n\t\t\t\t\"bytes\":\t184811520,\n\t\t\t\t\"bits_per_second\":\t1476998893.4633515,\n\t\t\t\t\"omitted\":\ttrue,\n\t\t\t\t\"sender\":\tfalse\n\t\t\t}\n\t\t}, {\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t2.6e-05,\n\t\t\t\t\t\"end\":\t1.00098,\n\t\t\t\t\t\"seconds\":\t1.001006007194519,\n\t\t\t\t\t\"bytes\":\t206831616,\n\t\t\t\t\t\"bits_per_second\":\t1652990008.1593237,\n\t\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t2.6e-05,\n\t\t\t\t\"end\":\t1.00098,\n\t\t\t\t\"seconds\":\t1.001006007194519,\n\t\t\t\t\"bytes\":\t206831616,\n\t\t\t\t\"bits_per_second\":\t1652990008.1593237,\n\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\"sender\":\tfalse\n\t\t\t}\n\t\t}, {\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t1.00098,\n\t\t\t\t\t\"end\":\t1.999979,\n\t\t\t\t\t\"seconds\":\t0.998998999595642,\n\t\t\t\t\t\"bytes\":\t208797696,\n\t\t\t\t\t\"bits_per_second\":\t1672055296.0274322,\n\t\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t1.00098,\n\t\t\t\t\"end\":\t1.999979,\n\t\t\t\t\"seconds\":\t0.998998999595642,\n\t\t\t\t\"bytes\":\t208797696,\n\t\t\t\t\"bits_per_second\":\t1672055296.0274322,\n\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\"sender\":\tfalse\n\t\t\t}\n\t\t}],\n\t\"end\":\t{\n\t\t\"streams\":\t[{\n\t\t\t\t\"sender\":\t{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t2.000275,\n\t\t\t\t\t\"seconds\":\t2.000275,\n\t\t\t\t\t\"bytes\":\t415105024,\n\t\t\t\t\t\"bits_per_second\":\t1660191819.6248016,\n\t\t\t\t\t\"retransmits\":\t347,\n\t\t\t\t\t\"max_snd_cwnd\":\t0,\n\t\t\t\t\t\"max_snd_wnd\":\t0,\n\t\t\t\t\t\"max_rtt\":\t0,\n\t\t\t\t\t\"min_rtt\":\t0,\n\t\t\t\t\t\"mean_rtt\":\t0,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t},\n\t\t\t\t\"receiver\":\t{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t1.999979,\n\t\t\t\t\t\"seconds\":\t1.999979,\n\t\t\t\t\t\"bytes\":\t415629312,\n\t\t\t\t\t\"bits_per_second\":\t1662534704.6143985,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t}\n\t\t\t}],\n\t\t\"sum_sent\":\t{\n\t\t\t\"start\":\t0,\n\t\t\t\"end\":\t2.000275,\n\t\t\t\"seconds\":\t2.000275,\n\t\t\t\"bytes\":\t415105024,\n\t\t\t\"bits_per_second\":\t1660191819.6248016,\n\t\t\t\"retransmits\":\t347,\n\t\t\t\"sender\":\tfalse\n\t\t},\n\t\t\"sum_received\":\t{\n\t\t\t\"start\":\t0,\n\t\t\t\"end\":\t1.999979,\n\t\t\t\"seconds\":\t1.999979,\n\t\t\t\"bytes\":\t415629312,\n\t\t\t\"bits_per_second\":\t1662534704.6143985,\n\t\t\t\"sender\":\tfalse\n\t\t},\n\t\t\"cpu_utilization_percent\":\t{\n\t\t\t\"host_total\":\t18.877690710441485,\n\t\t\t\"host_user\":\t0.80941979313014067,\n\t\t\t\"host_system\":\t18.068304225397149,\n\t\t\t\"remote_total\":\t1.8220104621330755,\n\t\t\t\"remote_user\":\t0.010828640922267018,\n\t\t\t\"remote_system\":\t1.8111818212108086\n\t\t},\n\t\t\"sender_tcp_congestion\":\t\"cubic\",\n\t\t\"receiver_tcp_congestion\":\t\"cubic\"\n\t}\n}\n===V6A\n{\n\t\"start\":\t{\n\t\t\"connected\":\t[{\n\t\t\t\t\"socket\":\t5,\n\t\t\t\t\"local_host\":\t\"fdb4:515:ffe3:1::6ea\",\n\t\t\t\t\"local_port\":\t36724,\n\t\t\t\t\"remote_host\":\t\"fd49:adc2:e9ca:1::ec8\",\n\t\t\t\t\"remote_port\":\t5302\n\t\t\t}],\n\t\t\"version\":\t\"iperf 3.18\",\n\t\t\"system_info\":\t\"Linux h1 6.12.122+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.122-1 (2026-12-15) x86_64\",\n\t\t\"timestamp\":\t{\n\t\t\t\"time\":\t\"Tue, 29 Dec 2026 15:59:14 GMT\",\n\t\t\t\"timesecs\":\t1798559954\n\t\t},\n\t\t\"connecting_to\":\t{\n\t\t\t\"host\":\t\"fd49:adc2:e9ca:1::ec8\",\n\t\t\t\"port\":\t5302\n\t\t},\n\t\t\"cookie\":\t\"52c4faz36mdavxjryrr5gwvmucb4k3wrgl5j\",\n\t\t\"tcp_mss_default\":\t1388,\n\t\t\"target_bitrate\":\t0,\n\t\t\"fq_rate\":\t0,\n\t\t\"sock_bufsize\":\t0,\n\t\t\"sndbuf_actual\":\t16384,\n\t\t\"rcvbuf_actual\":\t131072,\n\t\t\"test_start\":\t{\n\t\t\t\"protocol\":\t\"TCP\",\n\t\t\t\"num_streams\":\t1,\n\t\t\t\"blksize\":\t131072,\n\t\t\t\"omit\":\t1,\n\t\t\t\"duration\":\t2,\n\t\t\t\"bytes\":\t0,\n\t\t\t\"blocks\":\t0,\n\t\t\t\"reverse\":\t0,\n\t\t\t\"tos\":\t0,\n\t\t\t\"target_bitrate\":\t0,\n\t\t\t\"bidir\":\t0,\n\t\t\t\"fqrate\":\t0,\n\t\t\t\"interval\":\t1\n\t\t}\n\t},\n\t\"intervals\":\t[{\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t1.000853,\n\t\t\t\t\t\"seconds\":\t1.0008529424667358,\n\t\t\t\t\t\"bytes\":\t120061952,\n\t\t\t\t\t\"bits_per_second\":\t959677066.67548,\n\t\t\t\t\t\"retransmits\":\t65,\n\t\t\t\t\t\"snd_cwnd\":\t534380,\n\t\t\t\t\t\"snd_wnd\":\t3645440,\n\t\t\t\t\t\"rtt\":\t2309,\n\t\t\t\t\t\"rttvar\":\t49,\n\t\t\t\t\t\"pmtu\":\t1500,\n\t\t\t\t\t\"omitted\":\ttrue,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t0,\n\t\t\t\t\"end\":\t1.000853,\n\t\t\t\t\"seconds\":\t1.0008529424667358,\n\t\t\t\t\"bytes\":\t120061952,\n\t\t\t\t\"bits_per_second\":\t959677066.67548,\n\t\t\t\t\"retransmits\":\t65,\n\t\t\t\t\"omitted\":\ttrue,\n\t\t\t\t\"sender\":\ttrue\n\t\t\t}\n\t\t}, {\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t1.8e-05,\n\t\t\t\t\t\"end\":\t1.001225,\n\t\t\t\t\t\"seconds\":\t1.001242995262146,\n\t\t\t\t\t\"bytes\":\t192282624,\n\t\t\t\t\t\"bits_per_second\":\t1536351314.5949667,\n\t\t\t\t\t\"retransmits\":\t383,\n\t\t\t\t\t\"snd_cwnd\":\t285928,\n\t\t\t\t\t\"snd_wnd\":\t3645440,\n\t\t\t\t\t\"rtt\":\t1661,\n\t\t\t\t\t\"rttvar\":\t55,\n\t\t\t\t\t\"pmtu\":\t1500,\n\t\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t1.8e-05,\n\t\t\t\t\"end\":\t1.001225,\n\t\t\t\t\"seconds\":\t1.001242995262146,\n\t\t\t\t\"bytes\":\t192282624,\n\t\t\t\t\"bits_per_second\":\t1536351314.5949667,\n\t\t\t\t\"retransmits\":\t383,\n\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\"sender\":\ttrue\n\t\t\t}\n\t\t}, {\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t1.001225,\n\t\t\t\t\t\"end\":\t2.000421,\n\t\t\t\t\t\"seconds\":\t0.99919599294662476,\n\t\t\t\t\t\"bytes\":\t160956416,\n\t\t\t\t\t\"bits_per_second\":\t1288687441.7927976,\n\t\t\t\t\t\"retransmits\":\t31,\n\t\t\t\t\t\"snd_cwnd\":\t495516,\n\t\t\t\t\t\"snd_wnd\":\t3646848,\n\t\t\t\t\t\"rtt\":\t2361,\n\t\t\t\t\t\"rttvar\":\t22,\n\t\t\t\t\t\"pmtu\":\t1500,\n\t\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t1.001225,\n\t\t\t\t\"end\":\t2.000421,\n\t\t\t\t\"seconds\":\t0.99919599294662476,\n\t\t\t\t\"bytes\":\t160956416,\n\t\t\t\t\"bits_per_second\":\t1288687441.7927976,\n\t\t\t\t\"retransmits\":\t31,\n\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\"sender\":\ttrue\n\t\t\t}\n\t\t}],\n\t\"end\":\t{\n\t\t\"streams\":\t[{\n\t\t\t\t\"sender\":\t{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t2.000421,\n\t\t\t\t\t\"seconds\":\t2.000421,\n\t\t\t\t\t\"bytes\":\t353239040,\n\t\t\t\t\t\"bits_per_second\":\t1412658795.3235846,\n\t\t\t\t\t\"retransmits\":\t414,\n\t\t\t\t\t\"max_snd_cwnd\":\t534380,\n\t\t\t\t\t\"max_snd_wnd\":\t3646848,\n\t\t\t\t\t\"max_rtt\":\t2361,\n\t\t\t\t\t\"min_rtt\":\t1661,\n\t\t\t\t\t\"mean_rtt\":\t2110,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t},\n\t\t\t\t\"receiver\":\t{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t2.002986,\n\t\t\t\t\t\"seconds\":\t2.000421,\n\t\t\t\t\t\"bytes\":\t353239040,\n\t\t\t\t\t\"bits_per_second\":\t1410849761.3063695,\n\t\t\t\t\t\"sender\":\ttrue\n\t\t\t\t}\n\t\t\t}],\n\t\t\"sum_sent\":\t{\n\t\t\t\"start\":\t0,\n\t\t\t\"end\":\t2.000421,\n\t\t\t\"seconds\":\t2.000421,\n\t\t\t\"bytes\":\t353239040,\n\t\t\t\"bits_per_second\":\t1412658795.3235846,\n\t\t\t\"retransmits\":\t414,\n\t\t\t\"sender\":\ttrue\n\t\t},\n\t\t\"sum_received\":\t{\n\t\t\t\"start\":\t0,\n\t\t\t\"end\":\t2.002986,\n\t\t\t\"seconds\":\t2.002986,\n\t\t\t\"bytes\":\t353239040,\n\t\t\t\"bits_per_second\":\t1410849761.3063695,\n\t\t\t\"sender\":\ttrue\n\t\t},\n\t\t\"cpu_utilization_percent\":\t{\n\t\t\t\"host_total\":\t1.61625370126187,\n\t\t\t\"host_user\":\t0,\n\t\t\t\"host_system\":\t1.6161872065505269,\n\t\t\t\"remote_total\":\t17.106832107088429,\n\t\t\t\"remote_user\":\t0.49576867279933368,\n\t\t\t\"remote_system\":\t16.611030145584817\n\t\t},\n\t\t\"sender_tcp_congestion\":\t\"cubic\",\n\t\t\"receiver_tcp_congestion\":\t\"cubic\"\n\t}\n}\n===V6R\n{\n\t\"start\":\t{\n\t\t\"connected\":\t[{\n\t\t\t\t\"socket\":\t5,\n\t\t\t\t\"local_host\":\t\"fdb4:515:ffe3:1::6ea\",\n\t\t\t\t\"local_port\":\t36740,\n\t\t\t\t\"remote_host\":\t\"fd49:adc2:e9ca:1::ec8\",\n\t\t\t\t\"remote_port\":\t5302\n\t\t\t}],\n\t\t\"version\":\t\"iperf 3.18\",\n\t\t\"system_info\":\t\"Linux h1 6.12.122+deb13-amd64 #1 SMP PREEMPT_DYNAMIC Debian 6.12.122-1 (2026-12-15) x86_64\",\n\t\t\"timestamp\":\t{\n\t\t\t\"time\":\t\"Tue, 29 Dec 2026 15:59:17 GMT\",\n\t\t\t\"timesecs\":\t1798559957\n\t\t},\n\t\t\"connecting_to\":\t{\n\t\t\t\"host\":\t\"fd49:adc2:e9ca:1::ec8\",\n\t\t\t\"port\":\t5302\n\t\t},\n\t\t\"cookie\":\t\"frwz62njgc3tapeyvzoxrrwhx3q6epzyqn5n\",\n\t\t\"tcp_mss_default\":\t1388,\n\t\t\"target_bitrate\":\t0,\n\t\t\"fq_rate\":\t0,\n\t\t\"sock_bufsize\":\t0,\n\t\t\"sndbuf_actual\":\t16384,\n\t\t\"rcvbuf_actual\":\t131072,\n\t\t\"test_start\":\t{\n\t\t\t\"protocol\":\t\"TCP\",\n\t\t\t\"num_streams\":\t1,\n\t\t\t\"blksize\":\t131072,\n\t\t\t\"omit\":\t1,\n\t\t\t\"duration\":\t2,\n\t\t\t\"bytes\":\t0,\n\t\t\t\"blocks\":\t0,\n\t\t\t\"reverse\":\t1,\n\t\t\t\"tos\":\t0,\n\t\t\t\"target_bitrate\":\t0,\n\t\t\t\"bidir\":\t0,\n\t\t\t\"fqrate\":\t0,\n\t\t\t\"interval\":\t1\n\t\t}\n\t},\n\t\"intervals\":\t[{\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t1.001012,\n\t\t\t\t\t\"seconds\":\t1.0010119676589966,\n\t\t\t\t\t\"bytes\":\t175243264,\n\t\t\t\t\t\"bits_per_second\":\t1400528822.1265154,\n\t\t\t\t\t\"omitted\":\ttrue,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t0,\n\t\t\t\t\"end\":\t1.001012,\n\t\t\t\t\"seconds\":\t1.0010119676589966,\n\t\t\t\t\"bytes\":\t175243264,\n\t\t\t\t\"bits_per_second\":\t1400528822.1265154,\n\t\t\t\t\"omitted\":\ttrue,\n\t\t\t\t\"sender\":\tfalse\n\t\t\t}\n\t\t}, {\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t2.8e-05,\n\t\t\t\t\t\"end\":\t1.000981,\n\t\t\t\t\t\"seconds\":\t1.0010089874267578,\n\t\t\t\t\t\"bytes\":\t153485312,\n\t\t\t\t\t\"bits_per_second\":\t1226644826.7926686,\n\t\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t2.8e-05,\n\t\t\t\t\"end\":\t1.000981,\n\t\t\t\t\"seconds\":\t1.0010089874267578,\n\t\t\t\t\"bytes\":\t153485312,\n\t\t\t\t\"bits_per_second\":\t1226644826.7926686,\n\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\"sender\":\tfalse\n\t\t\t}\n\t\t}, {\n\t\t\t\"streams\":\t[{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t1.000981,\n\t\t\t\t\t\"end\":\t1.999979,\n\t\t\t\t\t\"seconds\":\t0.998997986316681,\n\t\t\t\t\t\"bytes\":\t160563200,\n\t\t\t\t\t\"bits_per_second\":\t1285793983.1650608,\n\t\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t}],\n\t\t\t\"sum\":\t{\n\t\t\t\t\"start\":\t1.000981,\n\t\t\t\t\"end\":\t1.999979,\n\t\t\t\t\"seconds\":\t0.998997986316681,\n\t\t\t\t\"bytes\":\t160563200,\n\t\t\t\t\"bits_per_second\":\t1285793983.1650608,\n\t\t\t\t\"omitted\":\tfalse,\n\t\t\t\t\"sender\":\tfalse\n\t\t\t}\n\t\t}],\n\t\"end\":\t{\n\t\t\"streams\":\t[{\n\t\t\t\t\"sender\":\t{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t2.000082,\n\t\t\t\t\t\"seconds\":\t2.000082,\n\t\t\t\t\t\"bytes\":\t315097088,\n\t\t\t\t\t\"bits_per_second\":\t1260336678.1961939,\n\t\t\t\t\t\"retransmits\":\t180,\n\t\t\t\t\t\"max_snd_cwnd\":\t0,\n\t\t\t\t\t\"max_snd_wnd\":\t0,\n\t\t\t\t\t\"max_rtt\":\t0,\n\t\t\t\t\t\"min_rtt\":\t0,\n\t\t\t\t\t\"mean_rtt\":\t0,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t},\n\t\t\t\t\"receiver\":\t{\n\t\t\t\t\t\"socket\":\t5,\n\t\t\t\t\t\"start\":\t0,\n\t\t\t\t\t\"end\":\t1.999979,\n\t\t\t\t\t\"seconds\":\t1.999979,\n\t\t\t\t\t\"bytes\":\t314048512,\n\t\t\t\t\t\"bits_per_second\":\t1256207238.1760008,\n\t\t\t\t\t\"sender\":\tfalse\n\t\t\t\t}\n\t\t\t}],\n\t\t\"sum_sent\":\t{\n\t\t\t\"start\":\t0,\n\t\t\t\"end\":\t2.000082,\n\t\t\t\"seconds\":\t2.000082,\n\t\t\t\"bytes\":\t315097088,\n\t\t\t\"bits_per_second\":\t1260336678.1961939,\n\t\t\t\"retransmits\":\t180,\n\t\t\t\"sender\":\tfalse\n\t\t},\n\t\t\"sum_received\":\t{\n\t\t\t\"start\":\t0,\n\t\t\t\"end\":\t1.999979,\n\t\t\t\"seconds\":\t1.999979,\n\t\t\t\"bytes\":\t314048512,\n\t\t\t\"bits_per_second\":\t1256207238.1760008,\n\t\t\t\"sender\":\tfalse\n\t\t},\n\t\t\"cpu_utilization_percent\":\t{\n\t\t\t\"host_total\":\t15.948642179309289,\n\t\t\t\"host_user\":\t1.3844224160763039,\n\t\t\t\"host_system\":\t14.564253077854605,\n\t\t\t\"remote_total\":\t1.4786460006317634,\n\t\t\t\"remote_user\":\t0,\n\t\t\t\"remote_system\":\t1.4786460006317634\n\t\t},\n\t\t\"sender_tcp_congestion\":\t\"cubic\",\n\t\t\"receiver_tcp_congestion\":\t\"cubic\"\n\t}\n}\n",
+    0
+   ],
+   "ping -c 2 -w 3 172.21.126.50": [
+    "PING 172.21.126.50 (172.21.126.50) 56(84) bytes of data.\n64 bytes from 172.21.126.50: icmp_seq=1 ttl=61 time=1.37 ms\n64 bytes from 172.21.126.50: icmp_seq=2 ttl=61 time=1.81 ms\n\n--- 172.21.126.50 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1002ms\nrtt min/avg/max/mdev = 1.372/1.590/1.808/0.218 ms\n",
+    0
+   ],
+   "ping -c 3 -w 5 fd49:adc2:e9ca:1::ec8": [
+    "PING fd49:adc2:e9ca:1::ec8 (fd49:adc2:e9ca:1::ec8) 56 data bytes\n64 bytes from fd49:adc2:e9ca:1::ec8: icmp_seq=1 ttl=61 time=1.72 ms\n64 bytes from fd49:adc2:e9ca:1::ec8: icmp_seq=2 ttl=61 time=1.74 ms\n64 bytes from fd49:adc2:e9ca:1::ec8: icmp_seq=3 ttl=61 time=1.73 ms\n\n--- fd49:adc2:e9ca:1::ec8 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2004ms\nrtt min/avg/max/mdev = 1.723/1.732/1.740/0.007 ms\n",
+    0
+   ],
+   "ping -c 3 -w 5 fdb4:515:ffe3:1::1": [
+    "PING fdb4:515:ffe3:1::1 (fdb4:515:ffe3:1::1) 56 data bytes\n64 bytes from fdb4:515:ffe3:1::1: icmp_seq=1 ttl=64 time=0.510 ms\n64 bytes from fdb4:515:ffe3:1::1: icmp_seq=2 ttl=64 time=0.759 ms\n64 bytes from fdb4:515:ffe3:1::1: icmp_seq=3 ttl=64 time=0.655 ms\n\n--- fdb4:515:ffe3:1::1 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2034ms\nrtt min/avg/max/mdev = 0.510/0.641/0.759/0.102 ms\n",
+    0
+   ],
+   "ping -c 3 -w 5 fdb4:515:ffe3:1::884": [
+    "PING fdb4:515:ffe3:1::884 (fdb4:515:ffe3:1::884) 56 data bytes\n64 bytes from fdb4:515:ffe3:1::884: icmp_seq=1 ttl=64 time=1.47 ms\n64 bytes from fdb4:515:ffe3:1::884: icmp_seq=2 ttl=64 time=0.730 ms\n64 bytes from fdb4:515:ffe3:1::884: icmp_seq=3 ttl=64 time=0.529 ms\n\n--- fdb4:515:ffe3:1::884 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2014ms\nrtt min/avg/max/mdev = 0.529/0.909/1.470/0.404 ms\n",
+    0
+   ]
+  },
+  "h2 1": {
+   "ip route flush cache; ip -6 route flush cache; echo flushed; pgrep -f 'iperf3 -s -D -p 5301' >/dev/null || iperf3 -s -D -p 5301 >/dev/null 2>&1; pgrep -f 'iperf3 -s -D -p 5302' >/dev/null || iperf3 -s -D -p 5302 >/dev/null 2>&1; echo servers": [
+    "flushed\nservers\n",
+    0
+   ]
+  },
+  "h2 2": {
+   "ping -c 3 -w 5 fdb4:515:ffe3:1::6ea": [
+    "PING fdb4:515:ffe3:1::6ea (fdb4:515:ffe3:1::6ea) 56 data bytes\n64 bytes from fdb4:515:ffe3:1::6ea: icmp_seq=1 ttl=61 time=1.61 ms\n64 bytes from fdb4:515:ffe3:1::6ea: icmp_seq=2 ttl=61 time=1.91 ms\n64 bytes from fdb4:515:ffe3:1::6ea: icmp_seq=3 ttl=61 time=1.08 ms\n\n--- fdb4:515:ffe3:1::6ea ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2002ms\nrtt min/avg/max/mdev = 1.084/1.536/1.911/0.341 ms\n",
+    0
+   ]
+  },
+  "h3 1": {
+   "python3 /usr/local/sbin/ipv6_probe.py eyJpbnRlcmZhY2UiOiJldGgwIiwicXVlcmllcyI6W3siZHVpZCI6IjAwOjAzOjAwOjAxOjAyOjUzOjUyOjQxOjRiOjExIiwiaWFpZCI6MSwiaWQiOiJpbmZvIiwidHlwZSI6ImluZm9ybWF0aW9uLXJlcXVlc3QifSx7ImR1aWQiOiIwMDowMzowMDowMTowMjo1Mzo1Mjo0MTo0YjoxMSIsImlhaWQiOjEsImlkIjoiZHluIiwidHlwZSI6InNvbGljaXQifSx7ImR1aWQiOiIwMDowMzowMDowMTowMjo1Mzo1Mjo1OTo1NTpmMyIsImlhaWQiOjEsImlkIjoiZml4ZSIsInR5cGUiOiJzb2xpY2l0In1dLCJycyI6dHJ1ZSwid2FpdCI6NS4wfQ==": [
+    "{\"dhcp6\": {\"dyn\": [{\"addresses\": [{\"address\": \"fd49:adc2:e9ca:2::a8a8\", \"preferred\": 750, \"valid\": 1200}], \"client_duid\": \"00:03:00:01:02:53:52:41:4b:11\", \"delay\": 0.0, \"dns_servers\": [\"fd49:adc2:e9ca:2::7e4\"], \"domain_search\": [\"tp-ipv6.lan\"], \"ia_na\": [{\"addresses\": [{\"address\": \"fd49:adc2:e9ca:2::a8a8\", \"preferred\": 750, \"valid\": 1200}], \"iaid\": 1, \"status_code\": null, \"status_message\": null, \"t1\": 0, \"t2\": 0}], \"ia_pd\": [], \"msg_type\": \"ADVERTISE\", \"options\": [3, 1, 2, 23, 24], \"preference\": null, \"prefixes\": [], \"rapid_commit\": false, \"server_duid\": \"00:01:00:01:32:c6:95:3c:da:1e:c7:5b:87:e5\", \"src\": \"fe80::d81e:c7ff:fe5b:87e5\", \"status_code\": null, \"status_message\": null}], \"fixe\": [{\"addresses\": [{\"address\": \"fd49:adc2:e9ca:2::9b5\", \"preferred\": 750, \"valid\": 1200}], \"client_duid\": \"00:03:00:01:02:53:52:59:55:f3\", \"delay\": 0.0, \"dns_servers\": [\"fd49:adc2:e9ca:2::7e4\"], \"domain_search\": [\"tp-ipv6.lan\"], \"ia_na\": [{\"addresses\": [{\"address\": \"fd49:adc2:e9ca:2::9b5\", \"preferred\": 750, \"valid\": 1200}], \"iaid\": 1, \"status_code\": null, \"status_message\": null, \"t1\": 0, \"t2\": 0}], \"ia_pd\": [], \"msg_type\": \"ADVERTISE\", \"options\": [3, 1, 2, 23, 24], \"preference\": null, \"prefixes\": [], \"rapid_commit\": false, \"server_duid\": \"00:01:00:01:32:c6:95:3c:da:1e:c7:5b:87:e5\", \"src\": \"fe80::d81e:c7ff:fe5b:87e5\", \"status_code\": null, \"status_message\": null}], \"info\": [{\"addresses\": [], \"client_duid\": \"00:03:00:01:02:53:52:41:4b:11\", \"delay\": 0.0, \"dns_servers\": [\"fd49:adc2:e9ca:2::7e4\"], \"domain_search\": [\"tp-ipv6.lan\"], \"ia_na\": [], \"ia_pd\": [], \"msg_type\": \"REPLY\", \"options\": [1, 2, 23, 24], \"preference\": null, \"prefixes\": [], \"rapid_commit\": false, \"server_duid\": \"00:01:00:01:32:c6:95:3c:da:1e:c7:5b:87:e5\", \"src\": \"fe80::d81e:c7ff:fe5b:87e5\", \"status_code\": null, \"status_message\": null}]}, \"errors\": [], \"link_local\": \"fe80::4c8d:76ff:fe4f:cfd2\", \"ra\": [{\"delay\": 0.0, \"dnssl\": [\"tp-ipv6.lan\"], \"dnssl_lifetime\": 30, \"hop_limit\": 64, \"managed\": true, \"mtu\": null, \"options\": [3, 25, 31, 1], \"other\": true, \"pref64\": [], \"prefixes\": [{\"autonomous\": true, \"on_link\": true, \"preferred\": 14400, \"prefix\": \"fd49:adc2:e9ca:2::/64\", \"valid\": 86400}], \"rdnss\": [\"fd49:adc2:e9ca:2::7e4\"], \"rdnss_lifetime\": 30, \"reachable_time\": 0, \"retrans_timer\": 0, \"router_lifetime\": 30, \"source_mac\": \"02:53:52:2f:de:f5\", \"src\": \"fe80::53:52ff:fe2f:def5\"}, {\"delay\": 3.14, \"dnssl\": [\"tp-ipv6.lan\"], \"dnssl_lifetime\": 30, \"hop_limit\": 64, \"managed\": true, \"mtu\": null, \"options\": [3, 25, 31, 1], \"other\": true, \"pref64\": [], \"prefixes\": [{\"autonomous\": true, \"on_link\": true, \"preferred\": 14400, \"prefix\": \"fd49:adc2:e9ca:2::/64\", \"valid\": 86400}], \"rdnss\": [\"fd49:adc2:e9ca:2::7e4\"], \"rdnss_lifetime\": 30, \"reachable_time\": 0, \"retrans_timer\": 0, \"router_lifetime\": 30, \"source_mac\": \"02:53:52:2f:de:f5\", \"src\": \"fe80::53:52ff:fe2f:def5\"}]}\n",
+    0
+   ]
+  },
+  "h3 2": {
+   "ping -c 3 -w 5 fd49:adc2:e9ca:2:53:52ff:fec9:b89c": [
+    "PING fd49:adc2:e9ca:2:53:52ff:fec9:b89c (fd49:adc2:e9ca:2:53:52ff:fec9:b89c) 56 data bytes\n64 bytes from fd49:adc2:e9ca:2:53:52ff:fec9:b89c: icmp_seq=1 ttl=64 time=0.280 ms\n64 bytes from fd49:adc2:e9ca:2:53:52ff:fec9:b89c: icmp_seq=2 ttl=64 time=0.693 ms\n64 bytes from fd49:adc2:e9ca:2:53:52ff:fec9:b89c: icmp_seq=3 ttl=64 time=0.762 ms\n\n--- fd49:adc2:e9ca:2:53:52ff:fec9:b89c ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2033ms\nrtt min/avg/max/mdev = 0.280/0.578/0.762/0.212 ms\n",
+    0
+   ],
+   "ping -c 3 -w 5 fdb4:515:ffe3:1::884": [
+    "PING fdb4:515:ffe3:1::884 (fdb4:515:ffe3:1::884) 56 data bytes\n64 bytes from fdb4:515:ffe3:1::884: icmp_seq=1 ttl=61 time=0.603 ms\n64 bytes from fdb4:515:ffe3:1::884: icmp_seq=2 ttl=61 time=2.01 ms\n64 bytes from fdb4:515:ffe3:1::884: icmp_seq=3 ttl=61 time=1.06 ms\n\n--- fdb4:515:ffe3:1::884 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2019ms\nrtt min/avg/max/mdev = 0.603/1.224/2.007/0.584 ms\n",
+    0
+   ]
+  },
+  "m1 1": {
+   "cat /etc/network/interfaces": [
+    "auto lo\niface lo inet loopback\n\nauto eth0\niface eth0 inet static\n    address 10.107.164.25/24\n    gateway 10.107.164.116\n\niface eth0 inet6 static\n    address fdb4:515:ffe3:1::884/64\n    gateway fdb4:515:ffe3:1::1\n",
+    0
+   ],
+   "cat /etc/network/interfaces.d/*": [
+    "",
+    1
+   ],
+   "cat /proc/sys/net/ipv6/conf/all/forwarding": [
+    "0\n",
+    0
+   ],
+   "ip -6 neigh": [
+    "",
+    0
+   ],
+   "ip -6 route": [
+    "fdb4:515:ffe3:1::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev eth0 proto kernel metric 256 pref medium\ndefault via fdb4:515:ffe3:1::1 dev eth0 metric 1024 pref medium\n",
+    0
+   ],
+   "ip -j -6 addr show dev eth0": [
+    "[{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet6\",\"local\":\"fdb4:515:ffe3:1::884\",\"prefixlen\":64,\"scope\":\"global\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"fe80::53:52ff:fee4:586d\",\"prefixlen\":64,\"scope\":\"link\",\"protocol\":\"kernel_ll\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":2,\"link\":null,\"ifname\":\"sit0\",\"flags\":[\"NOARP\"],\"mtu\":1480,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"sit\",\"address\":\"0.0.0.0\",\"broadcast\":\"0.0.0.0\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":1280,\"max_mtu\":65555,\"linkinfo\":{\"info_kind\":\"sit\",\"info_data\":{\"proto\":\"ip6ip\",\"remote\":\"any\",\"local\":\"any\",\"ttl\":64,\"pmtudisc\":false,\"prefix\":\"2002::\",\"prefixlen\":16}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:e4:58:6d\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip a": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host proto kernel_lo \n       valid_lft forever preferred_lft forever\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether 02:53:52:e4:58:6d brd ff:ff:ff:ff:ff:ff\n    inet 10.107.164.25/24 scope global eth0\n       valid_lft forever preferred_lft forever\n    inet6 fdb4:515:ffe3:1::884/64 scope global \n       valid_lft forever preferred_lft forever\n    inet6 fe80::53:52ff:fee4:586d/64 scope link proto kernel_ll \n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip link show": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN mode DEFAULT group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether 02:53:52:e4:58:6d brd ff:ff:ff:ff:ff:ff\n",
+    0
+   ],
+   "ip route": [
+    "default via 10.107.164.116 dev eth0 \n10.107.164.0/24 dev eth0 proto kernel scope link src 10.107.164.25 \n",
+    0
+   ],
+   "ip route get 172.21.126.54; ip -6 route get fd49:adc2:e9ca:1::46c": [
+    "172.21.126.54 via 10.107.164.116 dev eth0 src 10.107.164.25 uid 0 \n    cache \nfd49:adc2:e9ca:1::46c from :: via fdb4:515:ffe3:1::1 dev eth0 src fdb4:515:ffe3:1::884 metric 1024 pref medium\n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ],
+   "sysctl net.ipv4.tcp_mtu_probing": [
+    "net.ipv4.tcp_mtu_probing = 0\n",
+    0
+   ]
+  },
+  "m2 1": {
+   "cat /proc/sys/net/ipv6/conf/all/forwarding": [
+    "0\n",
+    0
+   ],
+   "ip -6 neigh": [
+    "",
+    0
+   ],
+   "ip -6 route": [
+    "fd49:adc2:e9ca:1::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev eth0 proto kernel metric 256 pref medium\ndefault via fd49:adc2:e9ca:1::1 dev eth0 metric 1024 pref medium\n",
+    0
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":2,\"link\":null,\"ifname\":\"sit0\",\"flags\":[\"NOARP\"],\"mtu\":1480,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"sit\",\"address\":\"0.0.0.0\",\"broadcast\":\"0.0.0.0\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":1280,\"max_mtu\":65555,\"linkinfo\":{\"info_kind\":\"sit\",\"info_data\":{\"proto\":\"ip6ip\",\"remote\":\"any\",\"local\":\"any\",\"ttl\":64,\"pmtudisc\":false,\"prefix\":\"2002::\",\"prefixlen\":16}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"82:de:58:68:48:90\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip a": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host proto kernel_lo \n       valid_lft forever preferred_lft forever\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether 82:de:58:68:48:90 brd ff:ff:ff:ff:ff:ff\n    inet 172.21.126.54/24 scope global eth0\n       valid_lft forever preferred_lft forever\n    inet6 fd49:adc2:e9ca:1::46c/64 scope global \n       valid_lft forever preferred_lft forever\n    inet6 fe80::80de:58ff:fe68:4890/64 scope link proto kernel_ll \n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip link show": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN mode DEFAULT group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether 82:de:58:68:48:90 brd ff:ff:ff:ff:ff:ff\n",
+    0
+   ],
+   "ip route": [
+    "default via 172.21.126.132 dev eth0 \n172.21.126.0/24 dev eth0 proto kernel scope link src 172.21.126.54 \n",
+    0
+   ],
+   "nft list ruleset": [
+    "",
+    0
+   ],
+   "sysctl net.ipv4.tcp_mtu_probing": [
+    "net.ipv4.tcp_mtu_probing = 0\n",
+    0
+   ]
+  },
+  "m2 2": {
+   "ping -c 3 -w 5 fd49:adc2:e9ca:2::7e4": [
+    "PING fd49:adc2:e9ca:2::7e4 (fd49:adc2:e9ca:2::7e4) 56 data bytes\n64 bytes from fd49:adc2:e9ca:2::7e4: icmp_seq=1 ttl=63 time=0.785 ms\n64 bytes from fd49:adc2:e9ca:2::7e4: icmp_seq=2 ttl=63 time=1.53 ms\n64 bytes from fd49:adc2:e9ca:2::7e4: icmp_seq=3 ttl=63 time=1.47 ms\n\n--- fd49:adc2:e9ca:2::7e4 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2031ms\nrtt min/avg/max/mdev = 0.785/1.262/1.530/0.338 ms\n",
+    0
+   ]
+  },
+  "pc1 1": {
+   "cat /etc/resolv.conf": [
+    "search tp-ipv6.lan.\nnameserver fd49:adc2:e9ca:2::7e4\n",
+    0
+   ],
+   "ip -j -6 addr show dev eth0": [
+    "[{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet6\",\"local\":\"fd49:adc2:e9ca:2:53:52ff:fec9:b89c\",\"prefixlen\":64,\"scope\":\"global\",\"dynamic\":true,\"mngtmpaddr\":true,\"protocol\":\"kernel_ra\",\"valid_life_time\":86394,\"preferred_life_time\":14394},{\"family\":\"inet6\",\"local\":\"fe80::53:52ff:fec9:b89c\",\"prefixlen\":64,\"scope\":\"link\",\"protocol\":\"kernel_ll\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "ip -j -6 route show": [
+    "[{\"dst\":\"fd49:adc2:e9ca:2::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"expires\":86393,\"pref\":\"medium\"},{\"dst\":\"fe80::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"default\",\"gateway\":\"fe80::53:52ff:fe2f:def5\",\"dev\":\"eth0\",\"protocol\":\"ra\",\"metric\":1024,\"flags\":[],\"expires\":23,\"metrics\":[{\"hoplimit\":64}],\"pref\":\"medium\"}]\n",
+    0
+   ],
+   "pgrep -a dhclient": [
+    "",
+    1
+   ]
+  },
+  "pc1 2": {
+   "ping -c 3 -w 5 fdb4:515:ffe3:1::884": [
+    "PING fdb4:515:ffe3:1::884 (fdb4:515:ffe3:1::884) 56 data bytes\n64 bytes from fdb4:515:ffe3:1::884: icmp_seq=1 ttl=61 time=2.26 ms\n64 bytes from fdb4:515:ffe3:1::884: icmp_seq=2 ttl=61 time=1.86 ms\n64 bytes from fdb4:515:ffe3:1::884: icmp_seq=3 ttl=61 time=1.98 ms\n\n--- fdb4:515:ffe3:1::884 ping statistics ---\n3 packets transmitted, 3 received, 0% packet loss, time 2004ms\nrtt min/avg/max/mdev = 1.862/2.031/2.256/0.165 ms\n",
+    0
+   ],
+   "timeout 5 getent ahostsv6 m1": [
+    "fdb4:515:ffe3:1::884 STREAM m1.tp-ipv6.lan\nfdb4:515:ffe3:1::884 DGRAM  \nfdb4:515:ffe3:1::884 RAW    \n",
+    0
+   ]
+  },
+  "pc2 1": {
+   "cat /etc/resolv.conf": [
+    "search tp-ipv6.lan.\nnameserver fd49:adc2:e9ca:2::7e4\n",
+    0
+   ],
+   "cat /var/lib/dhcp/dhclient6*.leases 2>/dev/null": [
+    "default-duid \"\\000\\003\\000\\001\\002SRYU\\363\";\nlease6 {\n  interface \"eth0\";\n  ia-na 52:59:55:f3 {\n    starts 1798559941;\n    renew 0;\n    rebind 0;\n    iaaddr fd49:adc2:e9ca:2::9b5 {\n      starts 1798559941;\n      preferred-life 750;\n      max-life 1200;\n    }\n  }\n  option dhcp6.client-id 0:3:0:1:2:53:52:59:55:f3;\n  option dhcp6.server-id 0:1:0:1:32:c6:95:3c:da:1e:c7:5b:87:e5;\n  option dhcp6.name-servers fd49:adc2:e9ca:2::7e4;\n  option dhcp6.domain-search \"tp-ipv6.lan.\";\n}\n",
+    0
+   ],
+   "ip -j -6 addr show dev eth0": [
+    "[{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet6\",\"local\":\"fd49:adc2:e9ca:2::9b5\",\"prefixlen\":128,\"scope\":\"global\",\"tentative\":true,\"dynamic\":true,\"valid_life_time\":1199,\"preferred_life_time\":749},{\"family\":\"inet6\",\"local\":\"fe80::53:52ff:fe59:55f3\",\"prefixlen\":64,\"scope\":\"link\",\"protocol\":\"kernel_ll\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "ip -j -6 route show": [
+    "[{\"dst\":\"fd49:adc2:e9ca:2::9b5\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"expires\":1198,\"pref\":\"medium\"},{\"dst\":\"fd49:adc2:e9ca:2::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"expires\":86393,\"pref\":\"medium\"},{\"dst\":\"fe80::/64\",\"dev\":\"eth0\",\"protocol\":\"kernel\",\"metric\":256,\"flags\":[],\"pref\":\"medium\"},{\"dst\":\"default\",\"gateway\":\"fe80::53:52ff:fe2f:def5\",\"dev\":\"eth0\",\"protocol\":\"ra\",\"metric\":1024,\"flags\":[],\"expires\":23,\"metrics\":[{\"hoplimit\":64}],\"pref\":\"medium\"}]\n",
+    0
+   ],
+   "pgrep -a dhclient": [
+    "38 dhclient -6 -D LL -1 -v eth0\n",
+    0
+   ]
+  },
+  "pc2 2": {
+   "timeout 5 getent ahostsv6 m1": [
+    "fdb4:515:ffe3:1::884 STREAM m1.tp-ipv6.lan\nfdb4:515:ffe3:1::884 DGRAM  \nfdb4:515:ffe3:1::884 RAW    \n",
+    0
+   ]
+  },
+  "r1 1": {
+   "cat /etc/network/interfaces": [
+    "auto lo\niface lo inet loopback\n\nauto eth0\niface eth0 inet static\n    address 10.107.164.116/24\n\niface eth0 inet6 static\n    address fdb4:515:ffe3:1::1/64\n\nauto eth1\niface eth1 inet static\n    address 10.81.63.164/24\n    gateway 10.81.63.35\n\niface eth1 inet6 static\n    address fd20:a1bd:8823:3589::2/64\n    gateway fd20:a1bd:8823:3589::1\n",
+    0
+   ],
+   "cat /etc/network/interfaces.d/*": [
+    "",
+    1
+   ],
+   "cat /proc/sys/net/ipv6/conf/all/forwarding": [
+    "1\n",
+    0
+   ],
+   "ip -6 neigh": [
+    "",
+    0
+   ],
+   "ip -6 route": [
+    "fd20:a1bd:8823:3589::/64 dev eth1 proto kernel metric 256 pref medium\nfd98:fbca:7256:1693::/64 dev sit1 proto kernel metric 256 pref medium\nfdb4:515:ffe3:1::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev eth1 proto kernel metric 256 pref medium\nfe80::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev sit1 proto kernel metric 256 pref medium\ndefault via fd20:a1bd:8823:3589::1 dev eth1 metric 1024 pref medium\n",
+    0
+   ],
+   "ip -j -6 addr show dev eth0": [
+    "[{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"group\":\"default\",\"txqlen\":1000,\"addr_info\":[{\"family\":\"inet6\",\"local\":\"fdb4:515:ffe3:1::1\",\"prefixlen\":64,\"scope\":\"global\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295},{\"family\":\"inet6\",\"local\":\"fe80::53:52ff:fe55:a70a\",\"prefixlen\":64,\"scope\":\"link\",\"protocol\":\"kernel_ll\",\"valid_life_time\":4294967295,\"preferred_life_time\":4294967295}]}]\n",
+    0
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":2,\"link\":null,\"ifname\":\"sit0\",\"flags\":[\"NOARP\"],\"mtu\":1480,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"sit\",\"address\":\"0.0.0.0\",\"broadcast\":\"0.0.0.0\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":1280,\"max_mtu\":65555,\"linkinfo\":{\"info_kind\":\"sit\",\"info_data\":{\"proto\":\"ip6ip\",\"remote\":\"any\",\"local\":\"any\",\"ttl\":64,\"pmtudisc\":false,\"prefix\":\"2002::\",\"prefixlen\":16}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:55:a7:0a\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":4,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"ce:8b:a2:41:5c:de\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":5,\"link\":null,\"ifname\":\"sit1\",\"flags\":[\"POINTOPOINT\",\"NOARP\",\"UP\",\"LOWER_UP\"],\"mtu\":1440,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"sit\",\"address\":\"10.81.63.164\",\"link_pointtopoint\":true,\"broadcast\":\"172.29.219.155\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":1280,\"max_mtu\":65555,\"linkinfo\":{\"info_kind\":\"sit\",\"info_data\":{\"proto\":\"any\",\"remote\":\"172.29.219.155\",\"local\":\"10.81.63.164\",\"ttl\":64,\"pmtudisc\":true,\"prefix\":\"2002::\",\"prefixlen\":16}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip a": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host proto kernel_lo \n       valid_lft forever preferred_lft forever\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether 02:53:52:55:a7:0a brd ff:ff:ff:ff:ff:ff\n    inet 10.107.164.116/24 scope global eth0\n       valid_lft forever preferred_lft forever\n    inet6 fdb4:515:ffe3:1::1/64 scope global \n       valid_lft forever preferred_lft forever\n    inet6 fe80::53:52ff:fe55:a70a/64 scope link proto kernel_ll \n       valid_lft forever preferred_lft forever\n4: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether ce:8b:a2:41:5c:de brd ff:ff:ff:ff:ff:ff\n    inet 10.81.63.164/24 scope global eth1\n       valid_lft forever preferred_lft forever\n    inet6 fd20:a1bd:8823:3589::2/64 scope global \n       valid_lft forever preferred_lft forever\n    inet6 fe80::cc8b:a2ff:fe41:5cde/64 scope link proto kernel_ll \n       valid_lft forever preferred_lft forever\n5: sit1@NONE: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1440 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/sit 10.81.63.164 peer 172.29.219.155\n    inet6 fd98:fbca:7256:1693::1/64 scope global nodad \n       valid_lft forever preferred_lft forever\n    inet6 fe80::a51:3fa4/64 scope link \n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip link show": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN mode DEFAULT group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether 02:53:52:55:a7:0a brd ff:ff:ff:ff:ff:ff\n4: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether ce:8b:a2:41:5c:de brd ff:ff:ff:ff:ff:ff\n5: sit1@NONE: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1440 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/sit 10.81.63.164 peer 172.29.219.155\n",
+    0
+   ],
+   "ip route": [
+    "default via 10.81.63.35 dev eth1 \n10.81.63.0/24 dev eth1 proto kernel scope link src 10.81.63.164 \n10.107.164.0/24 dev eth0 proto kernel scope link src 10.107.164.116 \n",
+    0
+   ],
+   "ip route flush cache; ip -6 route flush cache; echo flushed": [
+    "flushed\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet mss_clamp {\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tmeta nfproto ipv4 tcp flags syn tcp option maxseg size set 1420\n\t\tmeta nfproto ipv6 tcp flags syn tcp option maxseg size set 1400\n\t}\n}\n",
+    0
+   ],
+   "sysctl net.ipv4.tcp_mtu_probing": [
+    "net.ipv4.tcp_mtu_probing = 0\n",
+    0
+   ]
+  },
+  "r1 2": {
+   "echo \"===T6\"; ping -6 -n -c 2 -i 0.3 -w 3 fd98:fbca:7256:1693::2 2>&1; echo \"===FIT\"; ping -6 -n -M do -s 1392 -c 2 -i 0.3 -w 3 fd98:fbca:7256:1693::2 2>&1; echo \"===OVER\"; ping -6 -n -M do -s 1393 -c 1 -w 2 fd98:fbca:7256:1693::2 2>&1": [
+    "===T6\nPING fd98:fbca:7256:1693::2 (fd98:fbca:7256:1693::2) 56 data bytes\n64 bytes from fd98:fbca:7256:1693::2: icmp_seq=1 ttl=64 time=0.243 ms\n64 bytes from fd98:fbca:7256:1693::2: icmp_seq=2 ttl=64 time=0.398 ms\n\n--- fd98:fbca:7256:1693::2 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 323ms\nrtt min/avg/max/mdev = 0.243/0.320/0.398/0.077 ms\n===FIT\nPING fd98:fbca:7256:1693::2 (fd98:fbca:7256:1693::2) 1392 data bytes\n1400 bytes from fd98:fbca:7256:1693::2: icmp_seq=1 ttl=64 time=0.293 ms\n1400 bytes from fd98:fbca:7256:1693::2: icmp_seq=2 ttl=64 time=0.438 ms\n\n--- fd98:fbca:7256:1693::2 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 317ms\nrtt min/avg/max/mdev = 0.293/0.365/0.438/0.072 ms\n===OVER\nPING fd98:fbca:7256:1693::2 (fd98:fbca:7256:1693::2) 1393 data bytes\nping: sendmsg: Message too long\n\n--- fd98:fbca:7256:1693::2 ping statistics ---\n1 packets transmitted, 0 received, +1 errors, 100% packet loss, time 0ms\n\n",
+    1
+   ]
+  },
+  "r2 1": {
+   "cat /proc/sys/net/ipv6/conf/all/forwarding": [
+    "1\n",
+    0
+   ],
+   "grep -Ev '^[[:space:]]*(#|$)' /etc/radvd.conf": [
+    "interface eth2\n{\n    AdvSendAdvert on;\n    MinRtrAdvInterval 3;\n    MaxRtrAdvInterval 10;\n    AdvManagedFlag on;\n    AdvOtherConfigFlag on;\n    prefix fd49:adc2:e9ca:2::/64\n    {\n        AdvOnLink on;\n        AdvAutonomous on;\n        AdvRouterAddr off;\n    };\n    RDNSS fd49:adc2:e9ca:2::7e4 { };\n    DNSSL tp-ipv6.lan { };\n};\n",
+    0
+   ],
+   "ip -6 neigh": [
+    "",
+    0
+   ],
+   "ip -6 route": [
+    "fd47:7eb0:6a3f:5cd1::/64 dev eth0 proto kernel metric 256 pref medium\nfd49:adc2:e9ca:1::/64 dev eth1 proto kernel metric 256 pref medium\nfd49:adc2:e9ca:2::/64 dev eth2 proto kernel metric 256 pref medium\nfd98:fbca:7256:1693::/64 dev sit1 proto kernel metric 256 pref medium\nfe80::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev eth1 proto kernel metric 256 pref medium\nfe80::/64 dev eth2 proto kernel metric 256 pref medium\nfe80::/64 dev sit1 proto kernel metric 256 pref medium\ndefault via fd47:7eb0:6a3f:5cd1::1 dev eth0 metric 1024 pref medium\n",
+    0
+   ],
+   "ip -j -d link show": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":0,\"max_mtu\":0,\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":524280,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":2,\"link\":null,\"ifname\":\"sit0\",\"flags\":[\"NOARP\"],\"mtu\":1480,\"qdisc\":\"noop\",\"operstate\":\"DOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"sit\",\"address\":\"0.0.0.0\",\"broadcast\":\"0.0.0.0\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":1280,\"max_mtu\":65555,\"linkinfo\":{\"info_kind\":\"sit\",\"info_data\":{\"proto\":\"ip6ip\",\"remote\":\"any\",\"local\":\"any\",\"ttl\":64,\"pmtudisc\":false,\"prefix\":\"2002::\",\"prefixlen\":16}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":3,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"d2:be:2e:ed:32:37\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":4,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"76:fe:4a:9a:85:18\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":5,\"ifname\":\"eth2\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1500,\"qdisc\":\"fq_codel\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"02:53:52:2f:de:f5\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":68,\"max_mtu\":65521,\"linkinfo\":{\"info_kind\":\"tun\",\"info_data\":{\"type\":\"tap\",\"pi\":false,\"vnet_hdr\":false,\"multi_queue\":false,\"persist\":true}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536},{\"ifindex\":6,\"link\":null,\"ifname\":\"sit1\",\"flags\":[\"POINTOPOINT\",\"NOARP\",\"UP\",\"LOWER_UP\"],\"mtu\":1440,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"sit\",\"address\":\"172.29.219.155\",\"link_pointtopoint\":true,\"broadcast\":\"10.81.63.164\",\"promiscuity\":0,\"allmulti\":0,\"min_mtu\":1280,\"max_mtu\":65555,\"linkinfo\":{\"info_kind\":\"sit\",\"info_data\":{\"proto\":\"any\",\"remote\":\"10.81.63.164\",\"local\":\"172.29.219.155\",\"ttl\":64,\"pmtudisc\":true,\"prefix\":\"2002::\",\"prefixlen\":16}},\"inet6_addr_gen_mode\":\"eui64\",\"num_tx_queues\":1,\"num_rx_queues\":1,\"gso_max_size\":65536,\"gso_max_segs\":65535,\"tso_max_size\":65536,\"tso_max_segs\":65535,\"gro_max_size\":65536,\"gso_ipv4_max_size\":65536,\"gro_ipv4_max_size\":65536}]\n",
+    0
+   ],
+   "ip a": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host proto kernel_lo \n       valid_lft forever preferred_lft forever\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether d2:be:2e:ed:32:37 brd ff:ff:ff:ff:ff:ff\n    inet 172.29.219.155/24 scope global eth0\n       valid_lft forever preferred_lft forever\n    inet6 fd47:7eb0:6a3f:5cd1::2/64 scope global \n       valid_lft forever preferred_lft forever\n    inet6 fe80::d0be:2eff:feed:3237/64 scope link proto kernel_ll \n       valid_lft forever preferred_lft forever\n4: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether 76:fe:4a:9a:85:18 brd ff:ff:ff:ff:ff:ff\n    inet 172.21.126.132/24 scope global eth1\n       valid_lft forever preferred_lft forever\n    inet6 fd49:adc2:e9ca:1::1/64 scope global \n       valid_lft forever preferred_lft forever\n    inet6 fe80::74fe:4aff:fe9a:8518/64 scope link proto kernel_ll \n       valid_lft forever preferred_lft forever\n5: eth2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether 02:53:52:2f:de:f5 brd ff:ff:ff:ff:ff:ff\n    inet 10.176.4.11/24 scope global eth2\n       valid_lft forever preferred_lft forever\n    inet6 fd49:adc2:e9ca:2::1/64 scope global \n       valid_lft forever preferred_lft forever\n    inet6 fe80::53:52ff:fe2f:def5/64 scope link proto kernel_ll \n       valid_lft forever preferred_lft forever\n6: sit1@NONE: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1440 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/sit 172.29.219.155 peer 10.81.63.164\n    inet6 fd98:fbca:7256:1693::2/64 scope global nodad \n       valid_lft forever preferred_lft forever\n    inet6 fe80::ac1d:db9b/64 scope link \n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip link show": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN mode DEFAULT group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether d2:be:2e:ed:32:37 brd ff:ff:ff:ff:ff:ff\n4: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether 76:fe:4a:9a:85:18 brd ff:ff:ff:ff:ff:ff\n5: eth2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether 02:53:52:2f:de:f5 brd ff:ff:ff:ff:ff:ff\n6: sit1@NONE: <POINTOPOINT,NOARP,UP,LOWER_UP> mtu 1440 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/sit 172.29.219.155 peer 10.81.63.164\n",
+    0
+   ],
+   "ip route": [
+    "default via 172.29.219.205 dev eth0 \n10.176.4.0/24 dev eth2 proto kernel scope link src 10.176.4.11 \n172.21.126.0/24 dev eth1 proto kernel scope link src 172.21.126.132 \n172.29.219.0/24 dev eth0 proto kernel scope link src 172.29.219.155 \n",
+    0
+   ],
+   "nft list ruleset": [
+    "table inet mss_clamp {\n\tchain forward {\n\t\ttype filter hook forward priority mangle; policy accept;\n\t\tmeta nfproto ipv4 tcp flags syn tcp option maxseg size set 1420\n\t\tmeta nfproto ipv6 tcp flags syn tcp option maxseg size set 1400\n\t}\n}\n",
+    0
+   ],
+   "pidof radvd": [
+    "97 96\n",
+    0
+   ],
+   "sysctl net.ipv4.tcp_mtu_probing": [
+    "net.ipv4.tcp_mtu_probing = 0\n",
+    0
+   ]
+  },
+  "srv 1": {
+   "cat /proc/sys/net/ipv6/conf/all/forwarding": [
+    "0\n",
+    0
+   ],
+   "for p in $(pidof dhcpd); do tr '\\000' ' ' < /proc/$p/cmdline; echo; done": [
+    "/usr/sbin/dhcpd -6 -q -cf /etc/dhcp/dhcpd6.conf eth0 \n",
+    0
+   ],
+   "grep -Ev '^[[:space:]]*(#|$)' /etc/default/isc-dhcp-server": [
+    "INTERFACESv4=\"\"\nINTERFACESv6=\"eth0\"\n",
+    0
+   ],
+   "grep -Ev '^[[:space:]]*(#|$)' /etc/dhcp/dhcpd6.conf": [
+    "default-lease-time 1200;\noption dhcp6.name-servers fd49:adc2:e9ca:2::7e4;\noption dhcp6.domain-search \"tp-ipv6.lan\";\nsubnet6 fd49:adc2:e9ca:2::/64 {\n    range6 fd49:adc2:e9ca:2::a000 fd49:adc2:e9ca:2::afff;\n}\nhost pc2 {\n    host-identifier option dhcp6.client-id 00:03:00:01:02:53:52:59:55:f3;\n    fixed-address6 fd49:adc2:e9ca:2::9b5;\n}\n",
+    0
+   ],
+   "ip -6 neigh": [
+    "fe80::53:52ff:fec9:b89c dev eth0 lladdr 02:53:52:c9:b8:9c REACHABLE \nfe80::53:52ff:fe2f:def5 dev eth0 lladdr 02:53:52:2f:de:f5 router STALE \nfe80::53:52ff:fe59:55f3 dev eth0 lladdr 02:53:52:59:55:f3 REACHABLE \n",
+    0
+   ],
+   "ip -6 route": [
+    "fd49:adc2:e9ca:2::/64 dev eth0 proto kernel metric 256 pref medium\nfe80::/64 dev eth0 proto kernel metric 256 pref medium\ndefault via fd49:adc2:e9ca:2::1 dev eth0 metric 1024 pref medium\n",
+    0
+   ],
+   "ip a": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host proto kernel_lo \n       valid_lft forever preferred_lft forever\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    link/ether da:1e:c7:5b:87:e5 brd ff:ff:ff:ff:ff:ff\n    inet 10.176.4.35/24 scope global eth0\n       valid_lft forever preferred_lft forever\n    inet6 fd49:adc2:e9ca:2::7e4/64 scope global \n       valid_lft forever preferred_lft forever\n    inet6 fe80::d81e:c7ff:fe5b:87e5/64 scope link proto kernel_ll \n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip link show": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: sit0@NONE: <NOARP> mtu 1480 qdisc noop state DOWN mode DEFAULT group default qlen 1000\n    link/sit 0.0.0.0 brd 0.0.0.0\n3: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether da:1e:c7:5b:87:e5 brd ff:ff:ff:ff:ff:ff\n",
+    0
+   ],
+   "ip route": [
+    "default via 10.176.4.11 dev eth0 \n10.176.4.0/24 dev eth0 proto kernel scope link src 10.176.4.35 \n",
+    0
+   ],
+   "journalctl -u isc-dhcp-server --no-pager -n 40": [
+    "Dec 29 15:58:49 srv dhcpd[157]: No subnet declaration for eth0 (no IPv4 addresses).\nDec 29 15:58:49 srv dhcpd[157]: ** Ignoring requests on eth0.  If this is not what\nDec 29 15:58:49 srv dhcpd[157]:    you want, please write a subnet declaration\nDec 29 15:58:49 srv dhcpd[157]:    in your dhcpd.conf file for the network segment\nDec 29 15:58:49 srv dhcpd[157]:    to which interface eth0 is attached. **\nDec 29 15:58:49 srv dhcpd[157]: \nDec 29 15:58:49 srv dhcpd[157]: \nDec 29 15:58:49 srv dhcpd[157]: Not configured to listen on any interfaces!\nDec 29 15:58:49 srv dhcpd[157]: \nDec 29 15:58:49 srv dhcpd[157]: If you think you have received this message due to a bug rather\nDec 29 15:58:49 srv dhcpd[157]: than a configuration issue please read the section on submitting\nDec 29 15:58:49 srv dhcpd[157]: bugs on either our web page at www.isc.org or in the README file\nDec 29 15:58:49 srv dhcpd[157]: before submitting a bug.  These pages explain the proper\nDec 29 15:58:49 srv dhcpd[157]: process and the information we find helpful for debugging.\nDec 29 15:58:49 srv dhcpd[157]: \nDec 29 15:58:49 srv dhcpd[157]: exiting.\nDec 29 15:58:51 srv isc-dhcp-server[129]: Starting ISC DHCPv4 server: dhcpdcheck syslog for diagnostics. ... failed!\nDec 29 15:58:51 srv isc-dhcp-server[129]:  failed!\nDec 29 15:58:51 srv systemd[1]: isc-dhcp-server.service: Control process exited, code=exited, status=1/FAILURE\nDec 29 15:58:51 srv systemd[1]: isc-dhcp-server.service: Failed with result 'exit-code'.\nDec 29 15:58:51 srv systemd[1]: Failed to start isc-dhcp-server.service - LSB: DHCP server.\nDec 29 15:58:52 srv systemd[1]: Starting isc-dhcp-server.service - LSB: DHCP server...\nDec 29 15:58:52 srv isc-dhcp-server[213]: Launching IPv6 server only.\nDec 29 15:58:52 srv dhcpd[222]: Not searching LDAP since ldap-server, ldap-port and ldap-base-dn were not specified in the config file\nDec 29 15:58:52 srv dhcpd[225]: Not searching LDAP since ldap-server, ldap-port and ldap-base-dn were not specified in the config file\nDec 29 15:58:52 srv dhcpd[225]: Wrote 0 deleted host decls to leases file.\nDec 29 15:58:52 srv dhcpd[225]: Wrote 0 new dynamic host decls to leases file.\nDec 29 15:58:52 srv dhcpd[225]: Wrote 0 NA, 0 TA, 0 PD leases to lease file.\nDec 29 15:58:52 srv dhcpd[225]: Bound to *:547\nDec 29 15:58:52 srv dhcpd[225]: Server starting service.\nDec 29 15:58:54 srv isc-dhcp-server[213]: Starting ISC DHCPv6 server: dhcpd6.\nDec 29 15:58:54 srv systemd[1]: Started isc-dhcp-server.service - LSB: DHCP server.\nDec 29 15:59:00 srv dhcpd[225]: Information-request message from fe80::53:52ff:fec9:b89c port 546, transaction ID 0xC6237B00\nDec 29 15:59:00 srv dhcpd[225]: Sending Reply to fe80::53:52ff:fec9:b89c port 546\nDec 29 15:59:00 srv dhcpd[225]: Solicit message from fe80::53:52ff:fe59:55f3 port 546, transaction ID 0x370E700\nDec 29 15:59:00 srv dhcpd[225]: Advertise NA: address fd49:adc2:e9ca:2::9b5 to client with duid 00:03:00:01:02:53:52:59:55:f3 iaid = 1381586419 static\nDec 29 15:59:00 srv dhcpd[225]: Sending Advertise to fe80::53:52ff:fe59:55f3 port 546\nDec 29 15:59:01 srv dhcpd[225]: Request message from fe80::53:52ff:fe59:55f3 port 546, transaction ID 0x532D8200\nDec 29 15:59:01 srv dhcpd[225]: Reply NA: address fd49:adc2:e9ca:2::9b5 to client with duid 00:03:00:01:02:53:52:59:55:f3 iaid = 1381586419 static\nDec 29 15:59:01 srv dhcpd[225]: Sending Reply to fe80::53:52ff:fe59:55f3 port 546\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  100.0,
+  0.0
+ ]
+}

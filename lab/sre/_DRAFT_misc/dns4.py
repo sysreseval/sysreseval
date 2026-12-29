@@ -52,8 +52,8 @@ from SRE.params import sre_docker_image
 from dns import (
     NAMED_LOCAL, NAMED_OPTIONS, NAMED_ROOT_HINTS, NO_HINT_ZONE, REFERENCE_ROOT_HINTS, REFERENCE_UNBOUND_CONF,
     UNBOUND_DEFAULTS, UNBOUND_IANA_ANCHOR, dig_query, forward_target, fqdn, get_firefox_doh, get_named_conf,
-    get_named_journal, get_resolv_conf, get_stubby_conf, journal_events, kdig_axfr_cmd, kdig_query,
-    listening_sockets, listens_on, named_zone, owner_key, parse_kdig_axfr, parse_resolvectl_query,
+    get_named_journal, get_named_transfers, get_resolv_conf, get_stubby_conf, journal_events, kdig_axfr_cmd,
+    kdig_query, listening_sockets, listens_on, named_zone, owner_key, parse_kdig_axfr, parse_resolvectl_query,
     parse_resolvectl_status, parse_unbound_conf, primaries_tls,
     random_tsig_secret, reference_unbound_cmd, render_named_options, render_reference_unbound, render_root_hints,
     render_stubby_yml, render_tsig_key, render_zone_block, render_zone_file, spki_pin, unbound_values,
@@ -69,7 +69,7 @@ tr = make_tr(default_language)
 
 title = tr("DNS 4 : DNS chiffré — DoT, DoH, stubby, systemd-resolved et XoT",
            en="DNS 4: encrypted DNS — DoT, DoH, stubby, systemd-resolved and XoT")
-lab_version = "1.0"
+lab_version = "1.1"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -134,6 +134,7 @@ XOT_TLS = "xot"                 # the tls block of ns3 (the name the questions s
 NS4_TLS = "to-ns3"              # the tls block of ns4
 TLD_TTL = 300
 STRICT_STUBBY = "GETDNS_AUTHENTICATION_REQUIRED"
+TLS_ONLY_STUBBY = ["GETDNS_TRANSPORT_TLS"]      # another transport in the list: stubby may send the names in clear
 
 INIT_MACHINE = {'image': sre_docker_image("init13"), 'privileged': True, 'entrypoint': "/sbin/init"}
 SYSTEMD_MACHINES = ('m3', 'resolver', 'ns3', 'root', 'tld', 'isp', 'branch', 'ns4', 'oldres')
@@ -517,14 +518,20 @@ une politique.
 
 En entreprise, on impose ces réglages par une **politique** : un fichier `policies.json`, dans le
 répertoire `distribution/` de l'installation de Firefox (`/usr/lib/firefox-esr/distribution/` pour
-le Firefox ESR de Debian) ou dans `/etc/firefox-esr/policies/` :
+le Firefox ESR de Debian) ou dans `/etc/firefox/policies/` :
 
 ```
 {"policies": {
   "Certificates": {"Install": ["/etc/ssl/ca.pem"]},
-  "DNSOverHTTPS": {"Enabled": true, "ProviderURL": "https://dns.example.org/dns-query", "Locked": true}
+  "DNSOverHTTPS": {"Enabled": true, "ProviderURL": "https://dns.example.org/dns-query", "Fallback": false,
+                   "Locked": true}
 }}
 ```
+
+`"Fallback": false` donne le mode 3. Sans lui, la politique donne le mode 2, où Firefox n'emploie le
+serveur DoH qu'après un essai : il lui demande les `NS` de `example.com`. Si la réponse n'en contient
+pas (un Internet fermé, un serveur qui filtre ce nom), tous les noms passent par le résolveur du
+système, sans message.
 
 `about:policies` montre les politiques actives, `about:networking#dns` les noms résolus et s'ils
 l'ont été par TRR. Sans politique ni choix de l'utilisateur, Firefox renonce à son DoH par défaut
@@ -836,7 +843,10 @@ Comparer une clé et un certificat : `openssl x509 -in CERT -noout -pubkey | sha
     def firefox_policy(self, doh: bool = False) -> str:
         policies = {"Certificates": {"Install": [CLIENT_CA]}}
         if doh:
-            policies["DNSOverHTTPS"] = {"Enabled": True, "ProviderURL": self.data.doh_url, "Locked": False}
+            # without Fallback, Firefox tries the DoH server with the NS records of example.com, which this closed
+            # Internet does not have, and then sends every name to the system's resolver
+            policies["DNSOverHTTPS"] = {"Enabled": True, "ProviderURL": self.data.doh_url, "Fallback": False,
+                                        "Locked": False}
         return json.dumps({"policies": policies}, indent=2) + "\n"
 
     def _reference_conf(self, probe: str) -> str:
@@ -1202,7 +1212,11 @@ class Grade(Grade0):
                                                    hostname=SHOP_PRIMARY), timeout=10, allow_error=True)
         xot = parse_kdig_axfr(xfr_out)
         plain = dig_query(self, 'h2', ip('ns3'), f"{SHOP} AXFR", key=transfer_key, timeout=3)
+        keyless_out, _ = self.test('h2', kdig_axfr_cmd(ip('ns3'), SHOP, tls=True, ca_file=CLIENT_CA,
+                                                       hostname=SHOP_PRIMARY), timeout=10, allow_error=True)
+        keyless = parse_kdig_axfr(keyless_out)
         ns4_journal = get_named_journal(self, 'ns4')
+        ns4_transfers = get_named_transfers(self, 'ns4')
         ns4_conf = get_named_conf(self, 'ns4')
         record_ns4 = dig_query(self, 'h2', ip('ns4'), f"{d.xot_label}.{SHOP} A")
 
@@ -1215,13 +1229,14 @@ class Grade(Grade0):
         # ---------------- derived facts ------------------------------------------------------------------
         cert_ok = cert_valid and d.resolver_name in san
         cert_ip_ok = cert_ok and ip('resolver') in san
-        dot_listens = listens_on(resolver_sockets, 853)
-        doh_listens = listens_on(resolver_sockets, 443)
+        site_served = listens_on(resolver_sockets, 53, ip('resolver'))      # the site still asks in clear
+        dot_listens = site_served and listens_on(resolver_sockets, 853)
+        doh_listens = site_served and listens_on(resolver_sockets, 443)
         dot_ok = _served(dot, 'TLS', partner)
         doh_ok = _served(doh, 'HTTPS', partner)
 
         isp_upstreams = _isp_upstreams(stubby, ip('isp'), d.isp_name)
-        strict = stubby.get('tls_authentication') == STRICT_STUBBY
+        strict = stubby.get('tls_authentication') == STRICT_STUBBY and stubby['transports'] == TLS_ONLY_STUBBY
         stubby_config = bool(isp_upstreams) and strict and bool(stubby.get('tls_ca_file'))
         m1_through_stubby = (listens_on(stubby_sockets, 53, '127.0.0.1') and resolv_m1['nameservers'] == ['127.0.0.1']
                              and getent_m1 == partner)
@@ -1235,25 +1250,31 @@ class Grade(Grade0):
         query = parse_resolvectl_query(query_out)
         resolved_used = (resolved_dot and d.partner_www in query['addresses'] and query['encrypted'] is True
                          and resolv_m3['nameservers'] == ['127.0.0.53'] and getent_m3 == partner)
-        firefox_ok = bool(firefox.get('enabled')) and _url(firefox.get('url')) == _url(d.doh_url)
+        firefox_ok = (bool(firefox.get('enabled')) and _url(firefox.get('url')) == _url(d.doh_url)
+                      and bool(firefox['certificates']))
 
         forward = unbound_zone_clause(branch_conf, 'forward-zone', '.') or {}
         tls_upstream = ('yes' in [v.lower() for v in forward.get('forward-tls-upstream', [])]
                         or 'yes' in [v.lower() for v in unbound_values(branch_conf, 'server', 'tls-upstream')])
         targets = [forward_target(v) for v in forward.get('forward-addr', [])]
-        branch_config = tls_upstream and any(a == ip('isp') and p in (None, 853) and n == d.isp_name
-                                             for a, p, n in targets)
+        # {(address, port): name}: unbound keeps the last line of an address and port; it does not check a server
+        # that has no name
+        servers = {(a, p or (853 if n else 53)): n for a, p, n in targets}
+        branch_config = (tls_upstream and servers.get((ip('isp'), 853)) == d.isp_name
+                         and all(n for (_, p), n in servers.items() if p == 853))
         branch_ok = branch_config and branch_answer.ok and _a(branch_answer) == partner
 
-        xot_ok = xot.ok and xot.transport == 'TLS' and xot.port == 853
-        plain_refused = xot_ok and not plain.rrs('SOA')
+        xot_served = xot.ok and xot.transport == 'TLS' and xot.port == 853
+        xot_ok = xot_served and not keyless.records
+        plain_refused = xot_served and plain.error == 'transfer failed'     # refused by a server that answers
         port4, tls4 = primaries_tls(named_zone(ns4_conf, SHOP), ip('ns3'))
         block4 = ns4_conf.get('tls', {}).get(tls4) if tls4 else None
-        secondary_strict = bool(port4 == 853 and block4 and block4.get('ca-file')
+        tls_port4 = tls4 is not None and port4 in (None, 853)               # 853: the default port with tls
+        secondary_strict = bool(tls_port4 and block4 and block4.get('ca-file')
                                 and _norm(block4.get('remote-hostname')) == SHOP_PRIMARY)
-        tls_transfers = [e for e in journal_events(ns4_journal, 'transfer', SHOP)
+        tls_transfers = [e for e in journal_events(ns4_journal + ns4_transfers, 'transfer', SHOP)
                          if e.get('port') == 853 and (e['status'] or '').startswith(('success', 'up to date'))]
-        secondary_over_tls = bool(tls_transfers) and port4 == 853 and tls4 is not None
+        secondary_over_tls = bool(tls_transfers) and tls_port4
         xot_record = secondary_over_tls and _a(record_ns4) == {d.xot_ip}
 
         old_dot_ok = _served(old_dot, 'TLS', partner)
@@ -1429,8 +1450,8 @@ et `unbound-checkconf`, `systemctl restart unbound`. Avec un autre nom, kdig dit
 handshake failed (Error in the certificate.)` ; `+tls` seul passe sans rien vérifier. tcpdump montre
 le nom demandé en clair sur le port 53, rien de lisible sur le port 853. Évaluation depuis la sonde de
 `net1` : le certificat de `{cert}` vérifié avec l'AC et son SAN (le nom, l'adresse), unbound à
-l'écoute sur 853 et 443, `{probe}` = `{www}` en DoT puis en DoH (`/dns-query`, statut 200), avec l'AC
-et le nom `{name}`.
+l'écoute sur 853 et 443, et toujours sur 53 (sans lui, ces deux points sont perdus), `{probe}` =
+`{www}` en DoT puis en DoH (`/dns-query`, statut 200), avec l'AC et le nom `{name}`.
 """).format(commands=ns.shown(ns.resolver_commands()), conf=RESOLVER_CONF, unbound=ns.resolver_conf(),
             cert=RESOLVER_CERT, probe=PROBE_NAME, www=d.partner_www, name=d.resolver_name)),
         )
@@ -1440,12 +1461,14 @@ et le nom `{name}`.
         self.add_grade_element(title=no_tr("certificate_ip"), max_grade=1, grade_part=part1, grade=int(cert_ip_ok),
                                description=tr("le SAN du certificat porte aussi l'adresse de resolver"))
         self.add_grade_element(title=no_tr("dot_listens"), max_grade=1, grade_part=part1, grade=int(dot_listens),
-                               description=tr("unbound écoute le port TCP 853 sur resolver"))
+                               description=tr("unbound écoute le port TCP 853 sur resolver, et toujours "
+                                              "le port 53"))
         self.add_grade_element(title=no_tr("dot"), max_grade=4, grade_part=part1, grade=4 * int(dot_ok),
                                description=tr("une requête DoT vérifiée (AC du TP, nom {name}) est servie").format(
                                    name=d.resolver_name))
         self.add_grade_element(title=no_tr("doh_listens"), max_grade=1, grade_part=part1, grade=int(doh_listens),
-                               description=tr("unbound écoute le port TCP 443 sur resolver"))
+                               description=tr("unbound écoute le port TCP 443 sur resolver, et toujours "
+                                              "le port 53"))
         self.add_grade_element(title=no_tr("doh"), max_grade=4, grade_part=part1, grade=4 * int(doh_ok),
                                description=tr("une requête DoH vérifiée (AC du TP, nom {name}, /dns-query) est "
                                               "servie").format(name=d.resolver_name))
@@ -1487,6 +1510,8 @@ de votre instance.
 - Remplacez le contenu de `{stubby_conf}` : le fichier du paquet désigne d'autres serveurs.
 - YAML : des espaces, jamais de tabulation ; `tls_port` et `tls_auth_name` sont alignés sous
   `address_data`, qui suit le tiret. `stubby -i -C {stubby_conf}` donne la ligne d'une faute.
+- `GETDNS_TRANSPORT_TLS` est seul dans `dns_transport_list` : avec UDP ou TCP dans la liste, stubby peut
+  envoyer les noms en clair.
 - Commencez par la commande `kdig` avec `+tls-ca` et `+tls-hostname={isp_name}` : si elle répond, une panne
   de stubby est dans son fichier. `stubby -l -C {stubby_conf}` au premier plan montre son journal
   (`Verify failed` et la raison, si le certificat est refusé).
@@ -1517,8 +1542,9 @@ getent hosts {probe}
 {stubby}```
 
 puis `pkill -x stubby ; stubby -g -C {stubby_conf}` et `echo nameserver 127.0.0.1 > /etc/resolv.conf`.
-Le `dig` en clair n'obtient rien (*timed out*). Évaluation : un serveur `{isp_ip}` port 853 de nom
-`{isp_name}` avec `tls_ca_file` et l'authentification exigée ; stubby à l'écoute sur `127.0.0.1:53`,
+Le `dig` en clair n'obtient rien (*connection refused*). Évaluation : un serveur `{isp_ip}` port 853 de
+nom `{isp_name}` avec `tls_ca_file` et l'authentification exigée, `GETDNS_TRANSPORT_TLS` seul dans
+`dns_transport_list` ; stubby à l'écoute sur `127.0.0.1:53`,
 `/etc/resolv.conf` à `127.0.0.1` seul et `getent hosts {probe}` = `{www}`.
 """).format(stubby_conf=STUBBY_CONF, stubby=ns.stubby_conf(), isp_ip=ip('isp'), isp_name=d.isp_name,
             probe=PROBE_NAME, www=d.partner_www)),
@@ -1610,7 +1636,9 @@ montre la politique déjà en place, qui installe l'AC du TP. Cette politique es
 (`{dist_policy}` est un lien vers ce fichier).
 
 1. Ajoutez-lui le DoH du fournisseur : `"DNSOverHTTPS": {{"Enabled": true, "ProviderURL":
-   "{doh_url}"}}`, en gardant `Certificates`. Fermez Firefox, relancez-le, vérifiez `about:policies`.
+   "{doh_url}", "Fallback": false}}`, en gardant `Certificates` (`Fallback` à `false` : DoH
+   seulement, sans repli sur le résolveur du système). Fermez Firefox, relancez-le, vérifiez
+   `about:policies`.
 2. Faites demander à Firefox un nom de `{tld}.` (par exemple `http://{probe}/`, même sans serveur
    web), puis ouvrez `about:networking#dns` : la colonne TRR dit si le nom a été résolu par DoH.
 """).format(policy=FIREFOX_POLICY, dist_policy=FIREFOX_DIST_POLICY, doh_url=d.doh_url, tld=TLD, probe=PROBE_NAME)
@@ -1622,7 +1650,9 @@ fournisseur est dans le tableau des valeurs de votre instance.
 **Indice 2.**
 
 - `DNSOverHTTPS` se place **dans** `policies`, à côté de `Certificates`, avec une virgule entre les deux.
-  `python3 -m json.tool {policy}` montre une faute de syntaxe et sa ligne.
+  `python3 -m json.tool {policy}` montre une faute de syntaxe et sa ligne. `true` et `false`
+  s'écrivent sans guillemets.
+- Gardez `Certificates` : sans l'AC du TP, Firefox refuse le serveur DoH.
 - Le chemin de l'URL est celui du fournisseur, `{doh_path}`, pas `/dns-query`.
 - Firefox lit la politique à son démarrage : fermez toutes ses fenêtres avant de le relancer.
 """).format(policy=FIREFOX_POLICY, doh_path=d.doh_path), level=2)
@@ -1639,13 +1669,15 @@ fournisseur est dans le tableau des valeurs de votre instance.
 {json}```
 
 Évaluation : une politique (ou, à défaut, `network.trr.mode` 2 ou 3 avec `network.trr.uri` dans le
-profil) qui active DoH vers `{doh_url}`, chemin compris.
+profil) qui active DoH vers `{doh_url}`, chemin compris, et un certificat installé par la politique
+(`Certificates`). `Fallback` n'est pas noté : sans lui, Firefox reste ici au résolveur du système, et la
+colonne TRR dit `false`.
 """).format(policy=FIREFOX_POLICY, json=ns.firefox_policy(doh=True), doh_url=d.doh_url)),
         )
         self.add_grade_element(title=no_tr("stubby_config"), max_grade=2, grade_part=part2,
                                grade=2 * int(stubby_config),
-                               description=tr("stubby.yml : le fournisseur sur le port 853 avec son nom, une AC "
-                                              "(tls_ca_file), l'authentification exigée"))
+                               description=tr("stubby.yml : TLS seul, le fournisseur sur le port 853 avec son "
+                                              "nom, une AC (tls_ca_file), l'authentification exigée"))
         self.add_grade_element(title=no_tr("stubby_used"), max_grade=2, grade_part=part2, grade=2 * int(stubby_used),
                                description=tr("stubby tourne sur 127.0.0.1, m1 l'utilise (resolv.conf) et résout "
                                               "{probe}").format(probe=PROBE_NAME))
@@ -1657,7 +1689,8 @@ profil) qui active DoH vers `{doh_url}`, chemin compris.
                                description=tr("m3 résout {probe} par systemd-resolved, en transport chiffré").format(
                                    probe=PROBE_NAME))
         self.add_grade_element(title=no_tr("firefox_doh"), max_grade=2, grade_part=part2, grade=2 * int(firefox_ok),
-                               description=tr("Firefox sur m1 utilise le DoH du fournisseur ({url})").format(
+                               description=tr("politique de Firefox sur m1 : le DoH du fournisseur ({url}) "
+                                              "et l'AC installée").format(
                                    url=d.doh_url))
 
         # =====================================================================
@@ -1690,7 +1723,7 @@ les AC de confiance) sont dans la section @@ref:forward@@.
 
 - `tls-cert-bundle` va dans la clause `server:`, `forward-tls-upstream` dans `forward-zone:`.
 - `ADRESSE@853#NOM` s'écrit sans espace : après un espace, `#` commence un commentaire. Sans le nom,
-  unbound chiffre mais ne vérifie pas à qui il parle.
+  unbound chiffre mais ne vérifie pas à qui il parle : la nouvelle ligne remplace l'ancienne.
 - Toujours `SERVFAIL` : `journalctl -u unbound` sur `branch` donne la raison (`unable to get local issuer
   certificate` : unbound ne connaît pas l'AC) ; depuis `m2`,
   `kdig @{isp_ip} +tls-ca=/root/ca.tp.pem +tls-hostname={isp_name} …` dit si le fournisseur répond.
@@ -1713,7 +1746,7 @@ puis `unbound-checkconf` et `systemctl restart unbound`.
 
 et `systemctl restart unbound`. Évaluation : depuis la sonde de `net2`, `{probe}` = `{www}` par
 `branch`, dont la configuration transfère `.` en TLS (`forward-tls-upstream: yes`) à
-`{isp_ip}@853#{isp_name}`.
+`{isp_ip}@853#{isp_name}`, et à aucun serveur du port 853 sans son nom.
 """).format(conf=BRANCH_CONF, unbound=ns.branch_conf(), probe=PROBE_NAME, www=d.partner_www, isp_ip=ip('isp'),
             isp_name=d.isp_name)),
         )
@@ -1722,8 +1755,8 @@ et `systemctl restart unbound`. Évaluation : depuis la sonde de `net2`, `{probe
                                description=tr("branch résout {probe} en transférant au fournisseur en TLS").format(
                                    probe=PROBE_NAME))
         self.add_grade_element(title=no_tr("branch_config"), max_grade=1, grade_part=part3, grade=int(branch_config),
-                               description=tr("branch : forward-tls-upstream et le nom du fournisseur dans "
-                                              "forward-addr"))
+                               description=tr("branch : forward-tls-upstream, le fournisseur avec son nom dans "
+                                              "forward-addr, aucun serveur TLS sans nom"))
 
         # =====================================================================
         # Partie 4 — Des transferts de zone chiffrés (XoT)
@@ -1748,7 +1781,8 @@ contenu de la zone passe en clair. Ils doivent passer en **XoT**, et seulement e
    à la place de l'`allow-transfer` actuel. `named-checkconf`, `systemctl restart named`,
    `ss -tlnp | grep named`.
 3. Depuis `m2` : `dig -y hmac-sha256:{key}:SECRET @{ns3_ip} {shop} AXFR` (refusé), puis
-   `kdig -y hmac-sha256:{key}:SECRET @{ns3_ip} +tls-ca={client_ca} +tls-hostname={primary} -t AXFR {shop}.`
+   `kdig -y hmac-sha256:{key}:SECRET @{ns3_ip} +tls-ca={client_ca} +tls-hostname={primary} -t AXFR {shop}.`,
+   et la même commande sans `-y` (refusée aussi).
 """).format(shop=SHOP, ns3_ip=ip('ns3'), primary=SHOP_PRIMARY, ns4_ip=ip('ns4'), secondary=SHOP_SECONDARY,
             key=KEY_TRANSFER, named_local=NAMED_LOCAL, tls_dir=BIND_TLS_DIR, ca_dir=CA_DIR, xot_key=XOT_KEY, xot_cert=XOT_CERT,
             xot_tls=XOT_TLS, named_options=NAMED_OPTIONS, client_ca=CLIENT_CA)
@@ -1762,11 +1796,12 @@ certificat s'émet comme dans la section @@ref:openssl@@.
 - `{tls_dir}/` se crée sur `ns3` avant de lancer `openssl`, qui y écrit la clé et le certificat.
 - `listen-on {{ any; }};` reste : avec la seule ligne du port 853, `ns3` ne répondrait plus sur le port 53.
 - Un seul `allow-transfer` dans la zone : le nouveau remplace l'ancien (sinon `'allow-transfer' redefined`).
+  Il garde `key {key};` : avec `any`, n'importe qui obtiendrait la zone par TLS.
 - named ne démarre pas, et son journal dit `Permission denied` puis `TLS error` : la clé n'est pas lisible
   par `bind`, ce que `named-checkconf` lancé par root ne voit pas.
 - `; Transfer failed.` pour le `dig` sur le port 53 est le résultat attendu ; `dig @{ns3_ip} {shop} SOA`
   doit toujours répondre.
-""").format(tls_dir=BIND_TLS_DIR, ns3_ip=ip('ns3'), shop=SHOP), level=2)
+""").format(tls_dir=BIND_TLS_DIR, ns3_ip=ip('ns3'), shop=SHOP, key=KEY_TRANSFER), level=2)
             + hint(tr("""
 **Indice 3.** Sur `ns3`, le certificat :
 
@@ -1871,18 +1906,21 @@ puis `systemctl restart named`. Sur `ns3`, `{shop_file}` devient :
 
 et `rndc reload {shop}`. Avec un faux nom, le journal de `ns4` dit `TLS peer certificate verification
 failed`. Évaluation : depuis la sonde de `net2`, un `AXFR` signé par TLS (AC, nom `{primary}`) obtient
-la zone, un `AXFR` signé sur TCP 53 est refusé ; le bloc `tls` des `primaries` de `ns4` a `ca-file`
-et `remote-hostname "{primary}"` ; son journal montre un transfert réussi depuis `{ns3_ip}#853` ; il
+la zone, le même sans la clé n'obtient rien, un `AXFR` signé sur TCP 53 est refusé par `ns3`, qui répond
+donc toujours sur ce port ; le bloc `tls` des `primaries` de `ns4` a `ca-file` et
+`remote-hostname "{primary}"` ; son journal montre un transfert réussi depuis `{ns3_ip}#853` ; il
 sert `{record}.{shop}` = `{record_ip}`.
 """).format(named_local=NAMED_LOCAL, conf=ns.ns4_conf(), shop_file=SHOP_FILE, zone=ns.shop_zone(xot=True), shop=SHOP,
             primary=SHOP_PRIMARY, ns3_ip=ip('ns3'), record=d.xot_label, record_ip=d.xot_ip)),
         )
         self.add_grade_element(title=no_tr("xot_transfer"), max_grade=3, grade_part=part4, grade=3 * int(xot_ok),
-                               description=tr("ns3 livre la zone en XoT (TLS vérifié, clé {key})").format(
+                               description=tr("ns3 livre la zone en XoT (TLS vérifié) avec la clé {key}, "
+                                              "et sans elle à personne").format(
                                    key=KEY_TRANSFER))
         self.add_grade_element(title=no_tr("plain_refused"), max_grade=3, grade_part=part4,
                                grade=3 * int(plain_refused),
-                               description=tr("ns3 refuse le transfert sur TCP 53, même avec la clé"))
+                               description=tr("ns3 répond toujours sur TCP 53 et y refuse le transfert, même "
+                                              "avec la clé"))
         self.add_grade_element(title=no_tr("secondary_over_tls"), max_grade=3, grade_part=part4,
                                grade=3 * int(secondary_over_tls),
                                description=tr("ns4 transfère la zone depuis ns3 par le port 853 (journal)"))
@@ -2013,7 +2051,7 @@ Section @@ref:pinning@@. Sur `m1` :
 - Une empreinte fait 44 caractères et finit par `=`. Toujours la même quel que soit le serveur :
   `openssl s_client` n'a rien reçu, et vous avez l'empreinte d'un texte vide (relancez sans `2>/dev/null`).
 - `tls_pubkey_pinset:` s'aligne sur `tls_auth_name` : l'empreinte appartient à cette entrée, pas au fichier.
-- Gardez `tls_ca_file` et `GETDNS_AUTHENTICATION_REQUIRED`.
+- Gardez `tls_ca_file`, `GETDNS_AUTHENTICATION_REQUIRED` et `GETDNS_TRANSPORT_TLS` seul.
 - `getent` ne répond plus après l'ajout : `stubby -i -C {stubby_conf}` montre ce que stubby a lu ; comparez
   l'empreinte avec celle que `kdig +tls-pin` accepte. Puis `pkill -x stubby` avant de le relancer.
 """).format(stubby_conf=STUBBY_CONF), level=2)
@@ -2052,14 +2090,15 @@ donne `{pin}`. `{stubby_conf}` (la partie 2 et le bonus) :
 
 puis `pkill -x stubby ; stubby -g -C {stubby_conf}`. Avec une empreinte fausse, kdig refuse la
 session. Évaluation : l'entrée `{isp_ip}` de `{stubby_conf}` porte cette empreinte (authentification
-exigée), stubby tourne, `m1` l'utilise et résout `{probe}`. Une configuration avec l'empreinte et sans
+exigée, TLS seul), stubby tourne, `m1` l'utilise et résout `{probe}`. Une configuration avec l'empreinte et sans
 `tls_ca_file` donne le bonus mais pas les points stubby de la partie 2.
 """).format(isp_ip=ip('isp'), isp_name=d.isp_name, pin=ns.isp_pin(), stubby_conf=STUBBY_CONF,
             stubby=ns.stubby_conf(ca=True, pin=True), probe=PROBE_NAME)),
         )
         self.add_grade_element(title=no_tr("stubby_pin"), max_grade=2, grade_part=bonus, bonus=True,
                                grade=2 * int(stubby_pin),
-                               description=tr("stubby.yml : l'empreinte de la clé du fournisseur dans son entrée"))
+                               description=tr("stubby.yml : l'empreinte de la clé du fournisseur dans son entrée, "
+                                              "TLS seul et authentification exigée"))
         self.add_grade_element(title=no_tr("stubby_pinned"), max_grade=2, grade_part=bonus, bonus=True,
                                grade=2 * int(stubby_pinned),
                                description=tr("m1 résout {probe} par stubby avec l'empreinte en place").format(
@@ -2077,8 +2116,8 @@ def _fault_explanations(ns):
                             cert=OLDRES_CERT, wrong=d.wrong_san_name, name=d.oldres_name),
         'missing_intermediate': tr("- `missing_intermediate` : le certificat est signé par une AC intermédiaire "
                                    "(`{inter_cn}`, dont le certificat est `{inter}`) que le serveur n'envoie pas ; "
-                                   "les clients ne connaissent que l'AC racine (*unable to get local issuer "
-                                   "certificate*) : servir le certificat suivi de l'intermédiaire.").format(
+                                   "les clients ne connaissent que l'AC racine (`Verify return code: 21`, *unable to "
+                                   "verify the first certificate*) : servir le certificat suivi de l'intermédiaire.").format(
                                        inter_cn=INTERMEDIATE_CN, inter=OLDRES_INTERMEDIATE),
         'key_mismatch': tr("- `key_mismatch` : `tls-service-key` désigne `{stale}`, la clé d'un ancien "
                            "certificat : unbound refuse de démarrer (*key values mismatch*) ; désigner "
@@ -2412,14 +2451,20 @@ une politique.
 
 En entreprise, on impose ces réglages par une **politique** : un fichier `policies.json`, dans le
 répertoire `distribution/` de l'installation de Firefox (`/usr/lib/firefox-esr/distribution/` pour
-le Firefox ESR de Debian) ou dans `/etc/firefox-esr/policies/` :
+le Firefox ESR de Debian) ou dans `/etc/firefox/policies/` :
 
 ```
 {"policies": {
   "Certificates": {"Install": ["/etc/ssl/ca.pem"]},
-  "DNSOverHTTPS": {"Enabled": true, "ProviderURL": "https://dns.example.org/dns-query", "Locked": true}
+  "DNSOverHTTPS": {"Enabled": true, "ProviderURL": "https://dns.example.org/dns-query", "Fallback": false,
+                   "Locked": true}
 }}
 ```
+
+`"Fallback": false` donne le mode 3. Sans lui, la politique donne le mode 2, où Firefox n'emploie le
+serveur DoH qu'après un essai : il lui demande les `NS` de `example.com`. Si la réponse n'en contient
+pas (un Internet fermé, un serveur qui filtre ce nom), tous les noms passent par le résolveur du
+système, sans message.
 
 `about:policies` montre les politiques actives, `about:networking#dns` les noms résolus et s'ils
 l'ont été par TRR. Sans politique ni choix de l'utilisateur, Firefox renonce à son DoH par défaut
@@ -2508,14 +2553,20 @@ certificate store: a private CA gets into it through a policy.
 
 In a company, these settings are imposed by a **policy**: a file `policies.json`, in the
 `distribution/` directory of the Firefox installation (`/usr/lib/firefox-esr/distribution/` for
-Debian's Firefox ESR) or in `/etc/firefox-esr/policies/`:
+Debian's Firefox ESR) or in `/etc/firefox/policies/`:
 
 ```
 {"policies": {
   "Certificates": {"Install": ["/etc/ssl/ca.pem"]},
-  "DNSOverHTTPS": {"Enabled": true, "ProviderURL": "https://dns.example.org/dns-query", "Locked": true}
+  "DNSOverHTTPS": {"Enabled": true, "ProviderURL": "https://dns.example.org/dns-query", "Fallback": false,
+                   "Locked": true}
 }}
 ```
+
+`"Fallback": false` gives mode 3. Without it the policy gives mode 2, where Firefox uses the DoH
+server only after a trial: it asks it for the `NS` records of `example.com`. When the answer holds
+none (a closed Internet, a server that filters that name), every name goes through the system's
+resolver, without a message.
 
 `about:policies` shows the active policies, `about:networking#dns` the names resolved and whether
 TRR resolved them. Without a policy or a choice of the user, Firefox gives its default DoH up when
@@ -3065,8 +3116,8 @@ et `unbound-checkconf`, `systemctl restart unbound`. Avec un autre nom, kdig dit
 handshake failed (Error in the certificate.)` ; `+tls` seul passe sans rien vérifier. tcpdump montre
 le nom demandé en clair sur le port 53, rien de lisible sur le port 853. Évaluation depuis la sonde de
 `net1` : le certificat de `{cert}` vérifié avec l'AC et son SAN (le nom, l'adresse), unbound à
-l'écoute sur 853 et 443, `{probe}` = `{www}` en DoT puis en DoH (`/dns-query`, statut 200), avec l'AC
-et le nom `{name}`.
+l'écoute sur 853 et 443, et toujours sur 53 (sans lui, ces deux points sont perdus), `{probe}` =
+`{www}` en DoT puis en DoH (`/dns-query`, statut 200), avec l'AC et le nom `{name}`.
 """: """
 **Solution.** On `resolver`:
 
@@ -3082,15 +3133,15 @@ and `unbound-checkconf`, `systemctl restart unbound`. With another name, kdig sa
 handshake failed (Error in the certificate.)`; `+tls` alone goes through without checking anything.
 tcpdump shows the name asked in clear on port 53, nothing readable on port 853. Evaluation from the
 probe of `net1`: the certificate of `{cert}` checked with the CA and its SAN (the name, the address),
-unbound listening on 853 and 443, `{probe}` = `{www}` over DoT then over DoH (`/dns-query`, status
-200), with the CA and the name `{name}`.
+unbound listening on 853 and 443, and still on 53 (without it, these two points are lost), `{probe}` =
+`{www}` over DoT then over DoH (`/dns-query`, status 200), with the CA and the name `{name}`.
 """,
     "le certificat de resolver est signé par l'AC du TP et porte le nom "
                                               "{name}": "the certificate of resolver is signed by the lab's CA and carries the name {name}",
     "le SAN du certificat porte aussi l'adresse de resolver": "the SAN of the certificate also carries the address of resolver",
-    "unbound écoute le port TCP 853 sur resolver": "unbound listens on TCP port 853 on resolver",
+    "unbound écoute le port TCP 853 sur resolver, et toujours le port 53": "unbound listens on TCP port 853 on resolver, and still on port 53",
     "une requête DoT vérifiée (AC du TP, nom {name}) est servie": "a checked DoT query (lab's CA, name {name}) is answered",
-    "unbound écoute le port TCP 443 sur resolver": "unbound listens on TCP port 443 on resolver",
+    "unbound écoute le port TCP 443 sur resolver, et toujours le port 53": "unbound listens on TCP port 443 on resolver, and still on port 53",
     "une requête DoH vérifiée (AC du TP, nom {name}, /dns-query) est "
                                               "servie": "a checked DoH query (lab's CA, name {name}, /dns-query) is answered",
     "Partie 2 — Des clients chiffrés pour le fournisseur d'accès": "Part 2 — Encrypted clients for the access provider",
@@ -3141,6 +3192,8 @@ your instance.
 - Remplacez le contenu de `{stubby_conf}` : le fichier du paquet désigne d'autres serveurs.
 - YAML : des espaces, jamais de tabulation ; `tls_port` et `tls_auth_name` sont alignés sous
   `address_data`, qui suit le tiret. `stubby -i -C {stubby_conf}` donne la ligne d'une faute.
+- `GETDNS_TRANSPORT_TLS` est seul dans `dns_transport_list` : avec UDP ou TCP dans la liste, stubby peut
+  envoyer les noms en clair.
 - Commencez par la commande `kdig` avec `+tls-ca` et `+tls-hostname={isp_name}` : si elle répond, une panne
   de stubby est dans son fichier. `stubby -l -C {stubby_conf}` au premier plan montre son journal
   (`Verify failed` et la raison, si le certificat est refusé).
@@ -3154,6 +3207,8 @@ your instance.
 - Replace the content of `{stubby_conf}`: the file of the package names other servers.
 - YAML: spaces, never a tab; `tls_port` and `tls_auth_name` are aligned under `address_data`, which follows
   the dash. `stubby -i -C {stubby_conf}` gives the line of a mistake.
+- `GETDNS_TRANSPORT_TLS` is alone in `dns_transport_list`: with UDP or TCP in the list, stubby may send the
+  names in clear.
 - Begin with the `kdig` command with `+tls-ca` and `+tls-hostname={isp_name}`: if it answers, a failure of
   stubby is in its file. `stubby -l -C {stubby_conf}` in the foreground shows its log (`Verify failed` and
   the reason, if the certificate is refused).
@@ -3198,8 +3253,9 @@ getent hosts {probe}
 {stubby}```
 
 puis `pkill -x stubby ; stubby -g -C {stubby_conf}` et `echo nameserver 127.0.0.1 > /etc/resolv.conf`.
-Le `dig` en clair n'obtient rien (*timed out*). Évaluation : un serveur `{isp_ip}` port 853 de nom
-`{isp_name}` avec `tls_ca_file` et l'authentification exigée ; stubby à l'écoute sur `127.0.0.1:53`,
+Le `dig` en clair n'obtient rien (*connection refused*). Évaluation : un serveur `{isp_ip}` port 853 de
+nom `{isp_name}` avec `tls_ca_file` et l'authentification exigée, `GETDNS_TRANSPORT_TLS` seul dans
+`dns_transport_list` ; stubby à l'écoute sur `127.0.0.1:53`,
 `/etc/resolv.conf` à `127.0.0.1` seul et `getent hosts {probe}` = `{www}`.
 """: """
 **Solution.** `{stubby_conf}`:
@@ -3208,8 +3264,9 @@ Le `dig` en clair n'obtient rien (*timed out*). Évaluation : un serveur `{isp_i
 {stubby}```
 
 then `pkill -x stubby ; stubby -g -C {stubby_conf}` and `echo nameserver 127.0.0.1 > /etc/resolv.conf`.
-The `dig` in clear gets nothing (*timed out*). Evaluation: a server `{isp_ip}` port 853 named
-`{isp_name}` with `tls_ca_file` and authentication required; stubby listening on `127.0.0.1:53`,
+The `dig` in clear gets nothing (*connection refused*). Evaluation: a server `{isp_ip}` port 853 named
+`{isp_name}` with `tls_ca_file` and authentication required, `GETDNS_TRANSPORT_TLS` alone in
+`dns_transport_list`; stubby listening on `127.0.0.1:53`,
 `/etc/resolv.conf` at `127.0.0.1` alone and `getent hosts {probe}` = `{www}`.
 """,
     "systemd-resolved sur m3": "systemd-resolved on m3",
@@ -3350,7 +3407,9 @@ montre la politique déjà en place, qui installe l'AC du TP. Cette politique es
 (`{dist_policy}` est un lien vers ce fichier).
 
 1. Ajoutez-lui le DoH du fournisseur : `"DNSOverHTTPS": {{"Enabled": true, "ProviderURL":
-   "{doh_url}"}}`, en gardant `Certificates`. Fermez Firefox, relancez-le, vérifiez `about:policies`.
+   "{doh_url}", "Fallback": false}}`, en gardant `Certificates` (`Fallback` à `false` : DoH
+   seulement, sans repli sur le résolveur du système). Fermez Firefox, relancez-le, vérifiez
+   `about:policies`.
 2. Faites demander à Firefox un nom de `{tld}.` (par exemple `http://{probe}/`, même sans serveur
    web), puis ouvrez `about:networking#dns` : la colonne TRR dit si le nom a été résolu par DoH.
 """: """
@@ -3359,7 +3418,8 @@ shows the policy already in place, which installs the lab's CA. This policy is `
 (`{dist_policy}` is a link to that file).
 
 1. Add the provider's DoH to it: `"DNSOverHTTPS": {{"Enabled": true, "ProviderURL":
-   "{doh_url}"}}`, keeping `Certificates`. Close Firefox, start it again, check `about:policies`.
+   "{doh_url}", "Fallback": false}}`, keeping `Certificates` (`Fallback` set to `false`: DoH only,
+   never the system's resolver). Close Firefox, start it again, check `about:policies`.
 2. Make Firefox ask for a name of `{tld}.` (for instance `http://{probe}/`, even without a web
    server), then open `about:networking#dns`: the TRR column says whether DoH resolved the name.
 """,
@@ -3374,14 +3434,18 @@ provider is in the table of the values of your instance.
 **Indice 2.**
 
 - `DNSOverHTTPS` se place **dans** `policies`, à côté de `Certificates`, avec une virgule entre les deux.
-  `python3 -m json.tool {policy}` montre une faute de syntaxe et sa ligne.
+  `python3 -m json.tool {policy}` montre une faute de syntaxe et sa ligne. `true` et `false`
+  s'écrivent sans guillemets.
+- Gardez `Certificates` : sans l'AC du TP, Firefox refuse le serveur DoH.
 - Le chemin de l'URL est celui du fournisseur, `{doh_path}`, pas `/dns-query`.
 - Firefox lit la politique à son démarrage : fermez toutes ses fenêtres avant de le relancer.
 """: """
 **Hint 2.**
 
 - `DNSOverHTTPS` goes **inside** `policies`, beside `Certificates`, with a comma between the two.
-  `python3 -m json.tool {policy}` shows a syntax error and its line.
+  `python3 -m json.tool {policy}` shows a syntax error and its line. `true` and `false` are written
+  without quotes.
+- Keep `Certificates`: without the lab's CA, Firefox refuses the DoH server.
 - The path of the URL is the one of the provider, `{doh_path}`, not `/dns-query`.
 - Firefox reads the policy when it starts: close all its windows before you start it again.
 """,
@@ -3403,7 +3467,9 @@ provider is in the table of the values of your instance.
 {json}```
 
 Évaluation : une politique (ou, à défaut, `network.trr.mode` 2 ou 3 avec `network.trr.uri` dans le
-profil) qui active DoH vers `{doh_url}`, chemin compris.
+profil) qui active DoH vers `{doh_url}`, chemin compris, et un certificat installé par la politique
+(`Certificates`). `Fallback` n'est pas noté : sans lui, Firefox reste ici au résolveur du système, et la
+colonne TRR dit `false`.
 """: """
 **Solution.** `{policy}`:
 
@@ -3411,15 +3477,17 @@ profil) qui active DoH vers `{doh_url}`, chemin compris.
 {json}```
 
 Evaluation: a policy (or, failing that, `network.trr.mode` 2 or 3 with `network.trr.uri` in the
-profile) that enables DoH to `{doh_url}`, path included.
+profile) that enables DoH to `{doh_url}`, path included, and a certificate installed by the policy
+(`Certificates`). `Fallback` is not graded: without it, Firefox stays here with the system's resolver, and
+the TRR column says `false`.
 """,
-    "stubby.yml : le fournisseur sur le port 853 avec son nom, une AC "
-                                              "(tls_ca_file), l'authentification exigée": "stubby.yml: the provider on port 853 with its name, a CA (tls_ca_file), authentication required",
+    "stubby.yml : TLS seul, le fournisseur sur le port 853 avec son nom, une AC "
+                                              "(tls_ca_file), l'authentification exigée": "stubby.yml: TLS alone, the provider on port 853 with its name, a CA (tls_ca_file), authentication required",
     "stubby tourne sur 127.0.0.1, m1 l'utilise (resolv.conf) et résout "
                                               "{probe}": "stubby runs on 127.0.0.1, m1 uses it (resolv.conf) and resolves {probe}",
     "systemd-resolved sur m3 : DoT obligatoire vers {server}": "systemd-resolved on m3: mandatory DoT to {server}",
     "m3 résout {probe} par systemd-resolved, en transport chiffré": "m3 resolves {probe} through systemd-resolved, over an encrypted transport",
-    "Firefox sur m1 utilise le DoH du fournisseur ({url})": "Firefox on m1 uses the provider's DoH ({url})",
+    "politique de Firefox sur m1 : le DoH du fournisseur ({url}) et l'AC installée": "Firefox policy on m1: the provider's DoH ({url}) and the CA installed",
     "Partie 3 — L'agence transfère en TLS": "Part 3 — The branch office forwards over TLS",
     "branch transfère au fournisseur en DoT": "branch forwards to the provider over DoT",
     """
@@ -3457,7 +3525,7 @@ for TLS, the trusted CAs) are in section @@ref:forward@@.
 
 - `tls-cert-bundle` va dans la clause `server:`, `forward-tls-upstream` dans `forward-zone:`.
 - `ADRESSE@853#NOM` s'écrit sans espace : après un espace, `#` commence un commentaire. Sans le nom,
-  unbound chiffre mais ne vérifie pas à qui il parle.
+  unbound chiffre mais ne vérifie pas à qui il parle : la nouvelle ligne remplace l'ancienne.
 - Toujours `SERVFAIL` : `journalctl -u unbound` sur `branch` donne la raison (`unable to get local issuer
   certificate` : unbound ne connaît pas l'AC) ; depuis `m2`,
   `kdig @{isp_ip} +tls-ca=/root/ca.tp.pem +tls-hostname={isp_name} …` dit si le fournisseur répond.
@@ -3468,7 +3536,7 @@ for TLS, the trusted CAs) are in section @@ref:forward@@.
 
 - `tls-cert-bundle` goes in the `server:` clause, `forward-tls-upstream` in `forward-zone:`.
 - `ADDRESS@853#NAME` is written without a space: after a space, `#` begins a comment. Without the name,
-  unbound encrypts but does not check whom it talks to.
+  unbound encrypts but does not check whom it talks to: the new line replaces the old one.
 - Still `SERVFAIL`: `journalctl -u unbound` on `branch` gives the reason (`unable to get local issuer
   certificate`: unbound does not know the CA); from `m2`,
   `kdig @{isp_ip} +tls-ca=/root/ca.tp.pem +tls-hostname={isp_name} …` says whether the provider answers.
@@ -3498,7 +3566,7 @@ then `unbound-checkconf` and `systemctl restart unbound`.
 
 et `systemctl restart unbound`. Évaluation : depuis la sonde de `net2`, `{probe}` = `{www}` par
 `branch`, dont la configuration transfère `.` en TLS (`forward-tls-upstream: yes`) à
-`{isp_ip}@853#{isp_name}`.
+`{isp_ip}@853#{isp_name}`, et à aucun serveur du port 853 sans son nom.
 """: """
 **Solution.** `{conf}`:
 
@@ -3507,11 +3575,11 @@ et `systemctl restart unbound`. Évaluation : depuis la sonde de `net2`, `{probe
 
 and `systemctl restart unbound`. Evaluation: from the probe of `net2`, `{probe}` = `{www}` through
 `branch`, whose configuration forwards `.` over TLS (`forward-tls-upstream: yes`) to
-`{isp_ip}@853#{isp_name}`.
+`{isp_ip}@853#{isp_name}`, and to no server on port 853 without its name.
 """,
     "branch résout {probe} en transférant au fournisseur en TLS": "branch resolves {probe} by forwarding to the provider over TLS",
-    "branch : forward-tls-upstream et le nom du fournisseur dans "
-                                              "forward-addr": "branch: forward-tls-upstream and the provider's name in forward-addr",
+    "branch : forward-tls-upstream, le fournisseur avec son nom dans "
+                                              "forward-addr, aucun serveur TLS sans nom": "branch: forward-tls-upstream, the provider with its name in forward-addr, no TLS server without a name",
     "Partie 4 — Des transferts de zone chiffrés (XoT)": "Part 4 — Encrypted zone transfers (XoT)",
     "Le primaire ns3 en XoT": "The primary ns3 with XoT",
     """
@@ -3529,7 +3597,8 @@ contenu de la zone passe en clair. Ils doivent passer en **XoT**, et seulement e
    à la place de l'`allow-transfer` actuel. `named-checkconf`, `systemctl restart named`,
    `ss -tlnp | grep named`.
 3. Depuis `m2` : `dig -y hmac-sha256:{key}:SECRET @{ns3_ip} {shop} AXFR` (refusé), puis
-   `kdig -y hmac-sha256:{key}:SECRET @{ns3_ip} +tls-ca={client_ca} +tls-hostname={primary} -t AXFR {shop}.`
+   `kdig -y hmac-sha256:{key}:SECRET @{ns3_ip} +tls-ca={client_ca} +tls-hostname={primary} -t AXFR {shop}.`,
+   et la même commande sans `-y` (refusée aussi).
 """: """
 Section @@ref:xot@@. `{shop}` is served by `ns3` (`{ns3_ip}`, `{primary}`, primary) and `ns4`
 (`{ns4_ip}`, `{secondary}`, secondary at a hosting provider). The transfers cross the Internet,
@@ -3545,7 +3614,8 @@ content of the zone travels in clear. They must go over **XoT**, and over XoT on
    in place of the current `allow-transfer`. `named-checkconf`, `systemctl restart named`,
    `ss -tlnp | grep named`.
 3. From `m2`: `dig -y hmac-sha256:{key}:SECRET @{ns3_ip} {shop} AXFR` (refused), then
-   `kdig -y hmac-sha256:{key}:SECRET @{ns3_ip} +tls-ca={client_ca} +tls-hostname={primary} -t AXFR {shop}.`
+   `kdig -y hmac-sha256:{key}:SECRET @{ns3_ip} +tls-ca={client_ca} +tls-hostname={primary} -t AXFR {shop}.`,
+   and the same command without `-y` (refused too).
 """,
     """
 **Indice 1.** Le bloc `tls`, l'écoute et l'`allow-transfer` du primaire sont dans la section @@ref:xot@@ ; le
@@ -3560,6 +3630,7 @@ certificate is issued as in section @@ref:openssl@@.
 - `{tls_dir}/` se crée sur `ns3` avant de lancer `openssl`, qui y écrit la clé et le certificat.
 - `listen-on {{ any; }};` reste : avec la seule ligne du port 853, `ns3` ne répondrait plus sur le port 53.
 - Un seul `allow-transfer` dans la zone : le nouveau remplace l'ancien (sinon `'allow-transfer' redefined`).
+  Il garde `key {key};` : avec `any`, n'importe qui obtiendrait la zone par TLS.
 - named ne démarre pas, et son journal dit `Permission denied` puis `TLS error` : la clé n'est pas lisible
   par `bind`, ce que `named-checkconf` lancé par root ne voit pas.
 - `; Transfer failed.` pour le `dig` sur le port 53 est le résultat attendu ; `dig @{ns3_ip} {shop} SOA`
@@ -3570,7 +3641,7 @@ certificate is issued as in section @@ref:openssl@@.
 - `{tls_dir}/` is created on `ns3` before you run `openssl`, which writes the key and the certificate there.
 - `listen-on {{ any; }};` stays: with the line of port 853 alone, `ns3` would no longer answer on port 53.
 - A single `allow-transfer` in the zone: the new one replaces the old one (otherwise `'allow-transfer'
-  redefined`).
+  redefined`). It keeps `key {key};`: with `any`, anyone would get the zone over TLS.
 - named does not start, and its log says `Permission denied` then `TLS error`: the key is not readable by
   `bind`, which `named-checkconf` run by root does not see.
 - `; Transfer failed.` for the `dig` on port 53 is the expected result; `dig @{ns3_ip} {shop} SOA` must
@@ -3748,8 +3819,9 @@ puis `systemctl restart named`. Sur `ns3`, `{shop_file}` devient :
 
 et `rndc reload {shop}`. Avec un faux nom, le journal de `ns4` dit `TLS peer certificate verification
 failed`. Évaluation : depuis la sonde de `net2`, un `AXFR` signé par TLS (AC, nom `{primary}`) obtient
-la zone, un `AXFR` signé sur TCP 53 est refusé ; le bloc `tls` des `primaries` de `ns4` a `ca-file`
-et `remote-hostname "{primary}"` ; son journal montre un transfert réussi depuis `{ns3_ip}#853` ; il
+la zone, le même sans la clé n'obtient rien, un `AXFR` signé sur TCP 53 est refusé par `ns3`, qui répond
+donc toujours sur ce port ; le bloc `tls` des `primaries` de `ns4` a `ca-file` et
+`remote-hostname "{primary}"` ; son journal montre un transfert réussi depuis `{ns3_ip}#853` ; il
 sert `{record}.{shop}` = `{record_ip}`.
 """: """
 **Solution.** `{named_local}` of `ns4`:
@@ -3764,12 +3836,13 @@ then `systemctl restart named`. On `ns3`, `{shop_file}` becomes:
 
 and `rndc reload {shop}`. With a wrong name, the log of `ns4` says `TLS peer certificate verification
 failed`. Evaluation: from the probe of `net2`, an `AXFR` signed over TLS (CA, name `{primary}`) gets
-the zone, an `AXFR` signed over TCP 53 is refused; the `tls` block of the `primaries` of `ns4` has
+the zone, the same one without the key gets nothing, an `AXFR` signed over TCP 53 is refused by `ns3`,
+which therefore still answers on that port; the `tls` block of the `primaries` of `ns4` has
 `ca-file` and `remote-hostname "{primary}"`; its log shows a successful transfer from `{ns3_ip}#853`;
 it serves `{record}.{shop}` = `{record_ip}`.
 """,
-    "ns3 livre la zone en XoT (TLS vérifié, clé {key})": "ns3 hands the zone over XoT (checked TLS, key {key})",
-    "ns3 refuse le transfert sur TCP 53, même avec la clé": "ns3 refuses the transfer over TCP 53, even with the key",
+    "ns3 livre la zone en XoT (TLS vérifié) avec la clé {key}, et sans elle à personne": "ns3 hands the zone over XoT (checked TLS) with the key {key}, and to nobody without it",
+    "ns3 répond toujours sur TCP 53 et y refuse le transfert, même avec la clé": "ns3 still answers over TCP 53 and refuses the transfer there, even with the key",
     "ns4 transfère la zone depuis ns3 par le port 853 (journal)": "ns4 transfers the zone from ns3 through port 853 (log)",
     "ns4 vérifie le certificat de ns3 (ca-file, remote-hostname "
                                               "{primary})": "ns4 checks the certificate of ns3 (ca-file, remote-hostname {primary})",
@@ -3942,7 +4015,7 @@ Section @@ref:pinning@@. On `m1`:
 - Une empreinte fait 44 caractères et finit par `=`. Toujours la même quel que soit le serveur :
   `openssl s_client` n'a rien reçu, et vous avez l'empreinte d'un texte vide (relancez sans `2>/dev/null`).
 - `tls_pubkey_pinset:` s'aligne sur `tls_auth_name` : l'empreinte appartient à cette entrée, pas au fichier.
-- Gardez `tls_ca_file` et `GETDNS_AUTHENTICATION_REQUIRED`.
+- Gardez `tls_ca_file`, `GETDNS_AUTHENTICATION_REQUIRED` et `GETDNS_TRANSPORT_TLS` seul.
 - `getent` ne répond plus après l'ajout : `stubby -i -C {stubby_conf}` montre ce que stubby a lu ; comparez
   l'empreinte avec celle que `kdig +tls-pin` accepte. Puis `pkill -x stubby` avant de le relancer.
 """: """
@@ -3951,7 +4024,7 @@ Section @@ref:pinning@@. On `m1`:
 - A pin has 44 characters and ends with `=`. Always the same one whatever the server: `openssl s_client`
   has received nothing, and you have the pin of an empty text (run it again without `2>/dev/null`).
 - `tls_pubkey_pinset:` is aligned with `tls_auth_name`: the pin belongs to this entry, not to the file.
-- Keep `tls_ca_file` and `GETDNS_AUTHENTICATION_REQUIRED`.
+- Keep `tls_ca_file`, `GETDNS_AUTHENTICATION_REQUIRED` and `GETDNS_TRANSPORT_TLS` alone.
 - `getent` no longer answers after the addition: `stubby -i -C {stubby_conf}` shows what stubby has read;
   compare the pin with the one that `kdig +tls-pin` accepts. Then `pkill -x stubby` before you start it
   again.
@@ -4009,7 +4082,7 @@ donne `{pin}`. `{stubby_conf}` (la partie 2 et le bonus) :
 
 puis `pkill -x stubby ; stubby -g -C {stubby_conf}`. Avec une empreinte fausse, kdig refuse la
 session. Évaluation : l'entrée `{isp_ip}` de `{stubby_conf}` porte cette empreinte (authentification
-exigée), stubby tourne, `m1` l'utilise et résout `{probe}`. Une configuration avec l'empreinte et sans
+exigée, TLS seul), stubby tourne, `m1` l'utilise et résout `{probe}`. Une configuration avec l'empreinte et sans
 `tls_ca_file` donne le bonus mais pas les points stubby de la partie 2.
 """: """
 **Solution.**
@@ -4025,10 +4098,11 @@ gives `{pin}`. `{stubby_conf}` (part 2 and the bonus):
 
 then `pkill -x stubby ; stubby -g -C {stubby_conf}`. With a wrong fingerprint, kdig refuses the
 session. Evaluation: the entry `{isp_ip}` of `{stubby_conf}` carries this fingerprint
-(authentication required), stubby runs, `m1` uses it and resolves `{probe}`. A configuration with the
+(authentication required, TLS alone), stubby runs, `m1` uses it and resolves `{probe}`. A configuration with the
 fingerprint and without `tls_ca_file` gets the bonus but not the stubby points of part 2.
 """,
-    "stubby.yml : l'empreinte de la clé du fournisseur dans son entrée": "stubby.yml: the fingerprint of the provider's key in its entry",
+    "stubby.yml : l'empreinte de la clé du fournisseur dans son entrée, "
+                                              "TLS seul et authentification exigée": "stubby.yml: the fingerprint of the provider's key in its entry, TLS alone and authentication required",
     "m1 résout {probe} par stubby avec l'empreinte en place": "m1 resolves {probe} through stubby with the fingerprint in place",
     "- `expired_cert` : le certificat `{cert}` a expiré (`openssl x509 -noout -dates`, "
                            "*certificate has expired*) : le renouveler avec la même clé.": "- `expired_cert`: the certificate `{cert}` has expired (`openssl x509 -noout -dates`, *certificate has expired*): renew it with the same key.",
@@ -4036,8 +4110,8 @@ fingerprint and without `tls_ca_file` gets the bonus but not the stubby points o
                         "`{name}` (*hostname mismatch*) : en émettre un pour `{name}`, avec la même clé.": "- `wrong_san`: the certificate `{cert}` was issued for `{wrong}` (its SAN), not for `{name}` (*hostname mismatch*): issue one for `{name}`, with the same key.",
     "- `missing_intermediate` : le certificat est signé par une AC intermédiaire "
                                    "(`{inter_cn}`, dont le certificat est `{inter}`) que le serveur n'envoie pas ; "
-                                   "les clients ne connaissent que l'AC racine (*unable to get local issuer "
-                                   "certificate*) : servir le certificat suivi de l'intermédiaire.": "- `missing_intermediate`: the certificate is signed by an intermediate CA (`{inter_cn}`, whose certificate is `{inter}`) that the server does not send; the clients know the root CA only (*unable to get local issuer certificate*): serve the certificate followed by the intermediate.",
+                                   "les clients ne connaissent que l'AC racine (`Verify return code: 21`, *unable to "
+                                   "verify the first certificate*) : servir le certificat suivi de l'intermédiaire.": "- `missing_intermediate`: the certificate is signed by an intermediate CA (`{inter_cn}`, whose certificate is `{inter}`) that the server does not send; the clients know the root CA only (`Verify return code: 21`, *unable to verify the first certificate*): serve the certificate followed by the intermediate.",
     "- `key_mismatch` : `tls-service-key` désigne `{stale}`, la clé d'un ancien "
                            "certificat : unbound refuse de démarrer (*key values mismatch*) ; désigner "
                            "`{key}`.": "- `key_mismatch`: `tls-service-key` names `{stale}`, the key of an older certificate: unbound refuses to start (*key values mismatch*); name `{key}`.",

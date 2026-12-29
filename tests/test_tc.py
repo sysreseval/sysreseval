@@ -296,6 +296,49 @@ def test_transplant_tc_result_pass():
     assert tc.ingress_redirect_devices(t.model, 'eth1') == ['ifb0']
 
 
+def test_transplant_tc_ingress_hook_at_a_later_step():
+    """What is measured between the two steps must not go through the ingress hook of the student."""
+    dump = load('dump_full.txt').replace('dev v3', 'dev eth1')
+    dump = dump.replace('===CLASS v3', '===CLASS eth1').replace('===FILTER v3', '===FILTER eth1').replace('===INGRESS v3', '===INGRESS eth1')
+    results = {('r1', tc.TC_DUMP_CMD): (dump, 0), ('r1', tc.IFB_LINKS_CMD): (load('ifb_links.txt'), 0)}
+    grade = make_grade(results)
+    t = tc.transplant_tc(grade, 'r1', 'r1_h', devices=['eth1'], ingress_step=5)
+    egress, ingress = [c for c in grade.calls if c[0] == 'r1_h']
+    assert (egress[2], ingress[2]) == (2, 5)
+    assert 'ffff:' not in egress[1] and 'htb' in egress[1] and 'ip link add ifb0 type ifb' in egress[1]
+    assert ingress[1].startswith('( tc qdisc add dev eth1 handle ffff: ingress; tc filter add dev eth1 parent ffff:')
+    assert 'redirect dev ifb0' in ingress[1]
+    # the same commands as in one script, nothing lost
+    together = tc.render_mirror_script(t.model, t.ifb_links, ['eth1'])
+    assert together.ingress_commands == []
+    assert sorted(together.commands) == sorted(t.render.commands + t.render.ingress_commands)
+
+
+@pytest.mark.parametrize('qdisc, parent, where', [
+    ('qdisc ingress ffff: dev eth1 parent ffff:fff1 ---------------- ', 'parent ffff: ', 'parent ffff:'),
+    ('qdisc clsact ffff: dev eth1 parent ffff:fff1 ', '', 'ingress'),
+])
+def test_matchall_redirect(qdisc, parent, where):
+    """The dump of `tc filter add dev eth1 … matchall action mirred egress redirect dev ifb0` (iproute2 of Debian 13)."""
+    dump = (f"{qdisc}\n===CLASS eth1\n===FILTER eth1\n===INGRESS eth1\n"
+            f"filter {parent}protocol all pref 49152 matchall chain 0 \n"
+            f"filter {parent}protocol all pref 49152 matchall chain 0 handle 0x1 \n"
+            "  not_in_hw\n\taction order 1: mirred (Egress Redirect to device ifb0) stolen\n\tindex 1 ref 1 bind 1\n")
+    model = tc.parse_tc_dump(dump)
+    assert tc.ingress_redirect_devices(model, 'eth1') == ['ifb0']
+    rendered = tc.render_mirror_script(model, tc.parse_ifb_links(load('ifb_links.txt')), ['eth1'])
+    assert rendered.skipped == []
+    assert [c for c in rendered.commands if 'filter' in c] == [
+        f'tc filter add dev eth1 {where} protocol all prio 49152 matchall action mirred egress redirect dev ifb0']
+
+
+def test_transplant_tc_without_ingress_hook_registers_nothing_later():
+    dump = 'qdisc netem 8001: dev eth2 root refcnt 2 limit 1000 delay 10ms\n'
+    grade = make_grade({('r1', tc.TC_DUMP_CMD): (dump, 0)})
+    tc.transplant_tc(grade, 'r1', 'r1_h', devices=['eth2'], ingress_step=5)
+    assert [step for machine, _, step, _ in grade.calls if machine == 'r1_h'] == [2]
+
+
 def test_get_tc_model_and_ifb_links():
     grade = make_grade({('r2', tc.TC_DUMP_CMD): (load('dump_full.txt'), 0), ('r2', tc.IFB_LINKS_CMD): (load('ifb_links.txt'), 0)})
     assert tc.root_qdisc(tc.get_tc_model(grade, 'r2'), 'v1')['kind'] == 'tbf'
@@ -320,6 +363,20 @@ def test_nft_mark_rules():
     assert not tc.addresses_cover(rules[0]['saddr'], '192.168.0.0/16')
     assert tc.addresses_cover(rules[3]['saddr'], '192.168.6.0/24')       # range 192.168.5.0-192.168.6.255
     assert tc.addresses_cover(rules[4]['saddr'], '192.168.7.1/32') and not tc.addresses_cover(rules[4]['saddr'], '192.168.7.0/24')
+
+
+def test_nft_selectors_with_their_operator():
+    rules = tc.nft_mark_rules(tc.parse_nft_json(load('nft_mark_rules.json')))
+    assert rules[0]['selectors'] == [('ip saddr', '=='), ('meta l4proto', '==')]
+    assert ('tcp dport', '==') in rules[2]['selectors']
+    text = ('{"nftables": [{"chain": {"family": "ip", "table": "t", "name": "pre", "hook": "prerouting"}}, '
+            '{"rule": {"family": "ip", "table": "t", "chain": "pre", "expr": ['
+            '{"match": {"op": "!=", "left": {"payload": {"protocol": "ip", "field": "saddr"}}, "right": "10.0.0.1"}}, '
+            '{"match": {"op": "==", "left": {"payload": {"protocol": "tcp", "field": "dport"}}, "right": {"set": [80, 443]}}}, '
+            '{"mangle": {"key": {"meta": {"key": "mark"}}, "value": 20}}]}}]}')
+    [rule] = tc.nft_mark_rules(tc.parse_nft_json(text))
+    assert rule['selectors'] == [('ip saddr', '!='), ('tcp dport', '==')]
+    assert rule['dport'] is None                              # a set of ports: only the selector tells it
 
 
 def test_nft_xt_mark_and_empty():

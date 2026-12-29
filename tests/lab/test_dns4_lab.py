@@ -10,6 +10,7 @@ of BIND 9.20), in the formats of tests/mock_data/dns/ and parsed by lib/dns.py.
 import datetime
 import importlib.util
 import itertools
+import json
 import re
 import shlex
 import sys
@@ -138,6 +139,9 @@ def _kdig_answer(qname, value, server, https_host=None, path='/dns-query'):
 HANDSHAKE_FAILED = ";; WARNING: TLS, handshake failed (Error in the certificate.)\n;; ERROR: failed to query server\n"
 REFUSED = ";; WARNING: connection refused for 10.0.0.1@853(TCP)\n;; ERROR: failed to query server 10.0.0.1@853(TCP)\n"
 TOO_LONG = ";; WARNING: TLS, peer took too long to respond\n;; ERROR: failed to query server 10.0.0.1@853(TCP)\n"
+KEYLESS_REFUSED = (";; ERROR: server replied with error 'REFUSED'\n"
+                   ";; ERROR: failed to query server 10.0.0.1@853(TCP)\n;; AXFR for shop.tp.\n;; Received 0 B\n"
+                   ";; Time 2026-12-29 16:00:01 UTC\n;; From 10.0.0.1@853(TLS) in 0.6 ms\n")
 TIMEOUT = ";; communications error to 10.0.0.1#53: timed out\n;; no servers could be reached\n"
 DEFAULT_STUBBY = """resolution_type: GETDNS_RESOLUTION_STUB
 dns_transport_list:
@@ -322,7 +326,10 @@ class World:
         server = next(w[1:] for w in command.split() if w.startswith('@'))
         if self.by_ip.get(server) != 'ns3' or 'part4' not in self.done:
             return REFUSED, 1
-        assert '+tls-hostname=ns1.shop.tp' in command and f"hmac-sha256:{lab.KEY_TRANSFER}:" in command
+        assert '+tls-hostname=ns1.shop.tp' in command
+        if ' -y ' not in command:
+            return KEYLESS_REFUSED, 1
+        assert f"hmac-sha256:{lab.KEY_TRANSFER}:" in command
         soa = _rr('shop.tp', 'SOA', f"ns1.shop.tp. hostmaster.shop.tp. {d.serial + 1} 3600 900 604800 300")
         return '\n'.join([";; AXFR for shop.tp.", soa, _rr('shop.tp', 'NS', 'ns1.shop.tp.'),
                           _rr(f"{d.xot_label}.shop.tp", 'A', d.xot_ip), soa,
@@ -645,6 +652,9 @@ class TestStates:
         assert _files(ops, 'm1')['/etc/resolv.conf'] == "nameserver 127.0.0.1\n"
         policy = dns.parse_firefox_policies(_files(ops, 'm1')[lab.FIREFOX_POLICY])
         assert policy['doh_enabled'] is True and policy['doh_url'] == data.doh_url
+        # without it Firefox asks the system's resolver, in clear, as long as the DoH server is not confirmed
+        written = json.loads(_files(ops, 'm1')[lab.FIREFOX_POLICY])
+        assert written['policies']['DNSOverHTTPS']['Fallback'] is False
         assert _files(ops, 'm3')[lab.RESOLVED_DROPIN] == (f"[Resolve]\nDNS={ns.ip('isp')}#{data.isp_name}\n"
                                                          "DNSOverTLS=yes\nDomains=~.\n")
         assert _files(ops, 'm3')['/etc/resolv.conf'].startswith("nameserver 127.0.0.53\n")
@@ -747,19 +757,18 @@ class TestGrading:
 
 
 MOCK = _REPO / 'tests' / 'mock_data' / 'dns4'
-#: the run of live_review.py → the parts it fills (tests/mock_data/dns4/<run>.json, captured on h03, Podman)
+#: the run of live_review.py → the parts it fills (tests/mock_data/dns4/<run>.json, captured with the Podman engine)
 CAPTURED_RUNS = {'untouched': (), 'final': PARTS, 'solve_part1': ('part1',), 'solve_part2': ('part2',),
                  'solve_part3': ('part3',), 'solve_part4': ('part4',), 'solve_part5': ('part5',),
                  'solve_bonus': ('bonus',)}
 
 
-class TestReplay:
-    """The outputs the grader read on real projects (Podman engine, base13 / init13 1.38), replayed through the
-    multi-pass grade(): {"data", "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}}, "total"}."""
+class Replay:
+    """The outputs the grader read on real projects, replayed through the multi-pass grade():
+    {"data", "outputs": {"<machine> <step>": {"<command>": [stdout, exit code]}}, "total"}."""
 
     @staticmethod
     def _replay(lab, run):
-        import json
         captured = json.loads((MOCK / f'{run}.json').read_text())
         stored = json.loads(captured['data'])
         stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"   # the lab ran as `srelab`
@@ -770,6 +779,8 @@ class TestReplay:
 
         return data, output, captured
 
+
+class TestReplay(Replay):
     @pytest.mark.parametrize('run', CAPTURED_RUNS)
     def test_run(self, lab, tmp_pub_dir, run):
         data, output, captured = self._replay(lab, run)
@@ -778,6 +789,211 @@ class TestReplay:
         expected = {part: ({**POINTS, **BONUS}[part] if part in filled else 0) for part in PARTS}
         assert _part_totals(grade) == expected, _lost(grade)
         assert list(_totals(grade)) == captured['total']
+
+
+STUBBY_LOST = {'stubby_config', 'stubby_used', 'stubby_pin', 'stubby_pinned'}
+TRANSPORTS = 'dns_transport_list:\n  - GETDNS_TRANSPORT_TLS\n'
+BUNDLE = '    tls-cert-bundle: "/etc/ssl/certs/ca-certificates.crt"\n'
+
+
+# -- the commands whose output the tests below change
+
+
+def _starts(text):
+    return lambda command: command.startswith(text)
+
+
+def _signed_axfr(command):
+    return command.startswith('kdig ') and 'AXFR' in command and ' -y ' in command
+
+
+def _keyless_axfr(command):
+    return command.startswith('kdig ') and 'AXFR' in command and ' -y ' not in command
+
+
+def _axfr_in_clear(command):
+    return command.startswith('dig ') and 'AXFR' in command
+
+
+def _last_journal_lines(command):
+    return command.startswith('journalctl -u named') and 'grep' not in command
+
+
+def _journal_search(command):
+    return command.startswith('journalctl -u named') and 'grep' in command
+
+
+# -- the changes: functions of the output
+
+
+def _policy(change):
+    """change(policies) made in both copies of policies.json that the command prints."""
+    def edit(out):
+        document = json.loads(out[:len(out) // 2])
+        change(document['policies'])
+        return (json.dumps(document, indent=2) + '\n') * 2
+    return edit
+
+
+def _forward(*lines, bundle=True):
+    """The forward-addr *lines* in place of the branch's; ISP and NAME stand for its address and its name."""
+    def edit(out):
+        address, name = re.search(r'forward-addr: ([0-9.]+)@853#(\S+)\n', out).groups()
+        new = ''.join(f"    forward-addr: {line}\n" for line in lines).replace('ISP', address).replace('NAME', name)
+        assert BUNDLE in out
+        out = re.sub(r'    forward-addr: .*\n', lambda _match: new, out)
+        return out if bundle else out.replace(BUNDLE, '')
+    return edit
+
+
+def _without(text):
+    """The output without the lines that hold *text*."""
+    return lambda out: ''.join(line for line in out.splitlines(True) if text not in line)
+
+
+class TestOtherConfigurations(Replay):
+    """The outputs of the real `final` project, those of one command changed as another configuration changes them:
+    what the project loses, and nothing else. Each configuration was tried on a real project."""
+
+    def _grade_with(self, lab, *changes):
+        """Each change is (machine, test of the command, function of the output); each must change something."""
+        data, output, _captured = self._replay(lab, 'final')
+        used = set()
+
+        def changed(machine, command, step):
+            out, code = output(machine, command, step)
+            for n, (m, match, edit) in enumerate(changes):
+                if m == machine and match(command):
+                    new = edit(out)
+                    assert new != out, f"nothing changed in the output of {command}"
+                    out = new
+                    used.add(n)
+            return out, code
+
+        grade = _simulate(lab, data, changed)
+        assert used == set(range(len(changes))), "a command to change was not run"
+        return grade
+
+    # -- part 1
+
+    @pytest.mark.parametrize('edit', [
+        _without(':53 '), lambda out: out.replace('0.0.0.0:53 ', '127.0.0.1:53 ')], ids=['none', 'loopback'])
+    def test_a_resolver_that_no_longer_serves_the_site(self, lab, tmp_pub_dir, edit):
+        """The machines of the site still ask in clear on port 53."""
+        assert _lost(self._grade_with(lab, ('resolver', _starts('ss '), edit))) == {'dot_listens', 'doh_listens'}
+
+    # -- part 2 and bonus
+
+    @pytest.mark.parametrize('transports', [
+        'dns_transport_list:\n  - GETDNS_TRANSPORT_UDP\n',
+        TRANSPORTS + '  - GETDNS_TRANSPORT_UDP\n  - GETDNS_TRANSPORT_TCP\n',
+        'dns_transport_list: [ GETDNS_TRANSPORT_TLS, GETDNS_TRANSPORT_UDP ]\n',
+        ''], ids=['udp', 'tls-udp-tcp', 'one-line', 'absent'])
+    def test_a_stubby_that_may_ask_in_clear(self, lab, tmp_pub_dir, transports):
+        """Without a list stubby tries TLS, then UDP and TCP."""
+        grade = self._grade_with(lab, ('m1', _starts('cat /etc/stubby/'),
+                                       lambda out: out.replace(TRANSPORTS, transports)))
+        assert _lost(grade) == STUBBY_LOST
+
+    def test_the_transport_of_stubby_on_one_line(self, lab, tmp_pub_dir):
+        grade = self._grade_with(lab, ('m1', _starts('cat /etc/stubby/'), lambda out: out.replace(
+            TRANSPORTS, 'dns_transport_list: [ GETDNS_TRANSPORT_TLS ]\n')))
+        assert not _lost(grade)
+
+    def test_a_server_of_stubby_with_more_spaces_after_the_dash(self, lab, tmp_pub_dir):
+        def edit(out):
+            head, servers = out.split('upstream_recursive_servers:\n')
+            return head + 'upstream_recursive_servers:\n' + servers.replace('\n    ', '\n      ').replace(
+                '  - address_data: ', '  -   address_data: ')
+        assert not _lost(self._grade_with(lab, ('m1', _starts('cat /etc/stubby/'), edit)))
+
+    @pytest.mark.parametrize('change', [
+        lambda policies: policies.pop('Certificates'),
+        lambda policies: policies['DNSOverHTTPS'].update(Enabled='false')], ids=['no-ca', 'a-string'])
+    def test_a_firefox_that_cannot_use_doh(self, lab, tmp_pub_dir, change):
+        grade = self._grade_with(lab, ('m1', _starts('cat /etc/firefox-esr/policies/policies.json /'),
+                                       _policy(change)))
+        assert _lost(grade) == {'firefox_doh'}
+
+    def test_a_firefox_with_the_fallback(self, lab, tmp_pub_dir):
+        """The question asks for "Fallback": false; it is not graded."""
+        grade = self._grade_with(lab, ('m1', _starts('cat /etc/firefox-esr/policies/policies.json /'),
+                                       _policy(lambda policies: policies['DNSOverHTTPS'].pop('Fallback'))))
+        assert not _lost(grade)
+
+    @pytest.mark.parametrize('doh', [True, False], ids=['doh', 'no-doh'])
+    def test_a_policy_in_etc_firefox(self, lab, tmp_pub_dir, doh):
+        """Firefox reads that file alone when it exists."""
+        without_doh = _policy(lambda policies: policies.pop('DNSOverHTTPS'))
+        written = {}
+
+        def given(out):
+            both = out if doh else without_doh(out)
+            written['doh'] = both[:len(both) // 2]      # the command prints the file twice, by its link too
+            return without_doh(out) if doh else out + '\n'
+
+        grade = self._grade_with(lab, ('m1', _starts('cat /etc/firefox-esr/policies/policies.json /'), given),
+                                 ('m1', _starts('cat /etc/firefox/policies/'), lambda _out: written['doh']))
+        assert _lost(grade) == (set() if doh else {'firefox_doh'})
+
+    # -- part 3
+
+    @pytest.mark.parametrize('lines,bundle', [
+        (('ISP@853#NAME', 'ISP@853'), False), (('ISP@853#NAME', 'ISP@853'), True),
+        (('ISP#NAME', 'ISP@853'), False), (('ISP@853#NAME', '192.0.2.53@853'), True)],
+        ids=['no-bundle', 'bundle', 'no-port', 'another-server'])
+    def test_a_branch_that_does_not_check_a_server(self, lab, tmp_pub_dir, lines, bundle):
+        """unbound keeps the last line of an address and port, and does not check a server without a name."""
+        grade = self._grade_with(lab, ('branch', _starts('cat /etc/unbound/unbound.conf '),
+                                       _forward(*lines, bundle=bundle)))
+        assert _lost(grade) == {'branch_forwards_tls', 'branch_config'}
+
+    @pytest.mark.parametrize('lines', [('ISP@853', 'ISP@853#NAME'), ('ISP', 'ISP@853#NAME'), ('ISP#NAME',)],
+                             ids=['the-name-last', 'the-line-in-clear-left', 'no-port'])
+    def test_a_branch_that_checks_its_server(self, lab, tmp_pub_dir, lines):
+        grade = self._grade_with(lab, ('branch', _starts('cat /etc/unbound/unbound.conf '), _forward(*lines)))
+        assert not _lost(grade)
+
+    # -- part 4
+
+    def test_a_zone_served_over_tls_without_the_key(self, lab, tmp_pub_dir):
+        """allow-transfer port 853 transport tls { any; }: the key protects nothing any more."""
+        _data, _output, captured = self._replay(lab, 'final')
+        signed = next(out for command, (out, _code) in captured['outputs']['h2 1'].items() if _signed_axfr(command))
+        grade = self._grade_with(lab, ('h2', _keyless_axfr, lambda _out: _without('TSIG')(signed)))
+        assert _lost(grade) == {'xot_transfer'}         # the transfer on port 53 is still refused
+
+    def test_a_primary_that_no_longer_serves_port_53(self, lab, tmp_pub_dir):
+        """A server that does not answer has refused nothing: ns3 still has to answer everybody's questions."""
+        grade = self._grade_with(lab, ('h2', _axfr_in_clear, lambda _out: (
+            ";; communications error to 10.0.0.1#53: connection refused\n;; no servers could be reached\n")))
+        assert _lost(grade) == {'plain_refused'}
+
+    @pytest.mark.parametrize('old,new', [
+        (r' port 853 key', ' key'), (r'primaries \{(\s+[0-9.]+) port 853 key', r'primaries port 853 {\1 key')],
+        ids=['the-default-port', 'the-port-of-the-list'])
+    def test_the_port_of_the_primary_written_another_way(self, lab, tmp_pub_dir, old, new):
+        """853 is the default port of a primary reached over TLS."""
+        grade = self._grade_with(lab, ('ns4', _starts('named-checkconf -p'), lambda out: re.sub(old, new, out)))
+        assert not _lost(grade)
+
+    def test_another_port_of_the_primary(self, lab, tmp_pub_dir):
+        grade = self._grade_with(lab, ('ns4', _starts('named-checkconf -p'),
+                                       lambda out: out.replace(' port 853 key', ' port 53 key')))
+        assert _lost(grade) == {'secondary_strict', 'secondary_over_tls', 'xot_record'}
+
+    def test_a_transfer_older_than_the_last_lines_of_the_journal(self, lab, tmp_pub_dir):
+        """named writes about sixty lines at each start: after a few, only the search in the whole journal still
+        finds the transfer."""
+        no_transfer = _without('transfer of ')
+        assert not _lost(self._grade_with(lab, ('ns4', _last_journal_lines, no_transfer)))
+        grade = self._grade_with(lab, ('ns4', _last_journal_lines, no_transfer), ('ns4', _journal_search, no_transfer))
+        assert _lost(grade) == {'secondary_over_tls', 'xot_record'}
+
+    def test_an_archive_without_the_last_commands(self, lab, tmp_pub_dir):
+        """A re-evaluation reads '' for a command that its archive does not hold: nothing is lost by it."""
+        grade = self._grade_with(lab, ('h2', _keyless_axfr, lambda _out: ''), ('ns4', _journal_search, lambda _out: ''))
+        assert not _lost(grade)
 
 
 class TestQuestions:

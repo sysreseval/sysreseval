@@ -5,7 +5,8 @@ routers to configure, the image's vtysh.conf kept on cfg_r1, the kernel routes o
 synthetic outputs (nothing done: 0, everything: 100, each part alone, each part missing, wrong solutions: kernel
 routes left, configurations not saved, far routes without recursion, ECMP without the hash policy, the per-daemon
 save, forwarding fixed by sysctl), the gate of the hidden copy and the thresholds of its ping series, the
-questions and their fixed hashes, and a course that holds no value of the instance.
+questions and their fixed hashes, a course that holds no value of the instance, and the live captures graded
+again: the states, wrong configurations that must lose their elements, other right ones that must lose nothing.
 
 No Docker: a model of the eight sites answers every command the grading registers, from one flag per site
 (done or not).  The shapes of its outputs are those captured live on 2026-12-16 in the probe of the lab
@@ -23,6 +24,7 @@ import pytest
 
 from SRE import params
 from SRE.informations import resolve_informations
+from SRE.instructor_text import set_instructor_context, unwrap_instructor
 
 _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -618,12 +620,13 @@ def test_wrong_solutions(lab, data, tmp_pub_dir):
     model.conf['fix_r1'] = _config('fix_r1', f"ip route {p.subnet('fix_lan2')} {ip('fix_r2', 'fix_l12').ip}",
                                    f"ip route {p.subnet('fix_lan3')} {ip('fix_r3', 'fix_l23').ip}")
     assert _lost(_grade_with(lab, data, model), 'part8') == {'fix_r1_next_hop': 2}
-    # part 6: routes without bfd keep the copy idle
+    # part 6: routes without bfd keep the copy idle, and frr.conf holds others
     model = Model(lab, data, {'bfd'})
     for r in ('bfd_r1', 'bfd_r2'):
         model.run[r] = _running(_config(r, f"ip route {p.bfd_lan2} {ip('bfd_r2', 'bfd_c2').ip}"))
     grade = _grade_with(lab, data, model)
-    assert max(step for _m, step in grade.get_tests()) == 1 and _lost(grade, 'part6') == {'bfd_failover': 6}
+    assert max(step for _m, step in grade.get_tests()) == 1 \
+        and _lost(grade, 'part6') == {'bfd_failover': 6, 'bfd_saved': 2}
     # part 6: the default timers instead of the drawn ones
     model = Model(lab, data, {'bfd'})
     for r in ('bfd_r1', 'bfd_r2'):
@@ -633,9 +636,94 @@ def test_wrong_solutions(lab, data, tmp_pub_dir):
     assert _lost(_grade_with(lab, data, model), 'part6') == {'bfd_timers': 3}
 
 
+@pytest.mark.parametrize("added", [False, True])
+def test_the_given_route_of_part8_is_not_one_of_the_student(lab, data, tmp_pub_dir, added):
+    """Everything repaired but the route added by hand that `fix_r2` starts with: its own element and the pings it
+    breaks are lost.  A route that the student added is worth no ping at all."""
+    p, ip = lab.Plan(data), lab.Plan(data).ip
+    model = Model(lab, data, {'fix'})
+    lan1, lan3 = p.subnet('fix_lan1'), p.subnet('fix_lan3')
+    model.tables['fix_r2'] = [_by_hand(lan1, p.fix_bad_gateway, "eth1"), _frr(lan3, ip('fix_r3', 'fix_l23').ip, "eth2")]
+    h1 = str(ip('fix_h1', 'fix_lan1').ip)
+    for src, dest in model.pings:
+        if src.startswith('fix_') and (src == 'fix_h1' or dest == h1):
+            model.pings[(src, dest)] = False
+    if added:
+        model.tables['fix_r1'].append(_by_hand(lan3, ip('fix_r2', 'fix_l12').ip, "eth1"))
+    assert _lost(_grade_with(lab, data, model), 'part8') == {'fix_kernel_route': 2, 'fix_pings': 6 if added else 4}
+
+
+def test_frr_conf_that_differs_from_the_running_configuration(lab, data, tmp_pub_dir):
+    """The routes and the sessions a restart would bring back are not those asked: the saved element is lost, alone."""
+    p, ip = lab.Plan(data), lab.Plan(data).ip
+    model = Model(lab, data, {'rec', 'bfd'})
+    # part 4: a far network still sent to rec_p1 as well
+    model.conf['rec_r1'] = _config('rec_r1', *[f"ip route {net} {p.rec_loopback.ip}" for net in p.rec_far_nets],
+                                   f"ip route {p.rec_far_nets[0]} {ip('rec_p1', 'rec_l1').ip}",
+                                   f"ip route {p.rec_loopback.ip}/32 {ip('rec_p2', 'rec_l2').ip}")
+    # part 6: the routes with their profile, whose timers are other ones
+    asked = f"receive-interval {data.bfd_interval}"
+    assert asked in model.conf['bfd_r2'] and asked in model.run['bfd_r2']
+    model.conf['bfd_r2'] = model.conf['bfd_r2'].replace(asked, "receive-interval 300")
+    grade = _grade_with(lab, data, model)
+    assert _lost(grade, 'part4') == {'rec_saved': 2} and _lost(grade, 'part6') == {'bfd_saved': 2}
+
+
+def test_a_netmask_in_frr_conf(lab, data, tmp_pub_dir):
+    """`ip route ADDRESS NETMASK NEXTHOP` written by hand in frr.conf is the route FRR prints with a /length."""
+    p, ip = lab.Plan(data), lab.Plan(data).ip
+    model = Model(lab, data, {'cli', 'cfg'})
+    isp, x = ip('cli_isp', 'cli_up').ip, ip('cfg_x', 'cfg_l1').ip
+    for m, old, new in (('cli_r1', f"ip route 0.0.0.0/0 {isp}", f"ip route 0.0.0.0 0.0.0.0 {isp}"),
+                        ('cfg_r1', f"ip route {p.cfg_b} {x}",
+                         f"ip route {p.cfg_b.network_address} {p.cfg_b.netmask} {x}")):
+        assert old in model.conf[m]
+        model.conf[m] = model.conf[m].replace(old, new)
+    grade = _grade_with(lab, data, model)
+    assert _lost(grade, 'part1') == _lost(grade, 'part7') == {}
+    # another network under the same netmask is not the route asked
+    model.conf['cfg_r1'] = model.conf['cfg_r1'].replace(f"ip route {p.cfg_b.network_address} ", "ip route 10.0.0.0 ")
+    assert _lost(_grade_with(lab, data, model), 'part7') == {'cfg_route_b': 2}
+
+
 # ---------------------------------------------------------------------------
 # texts
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize('lang', ['en', 'fr'])
+def test_solutions_leave_vtysh_before_a_shell_command(lab, data, tmp_pub_dir, monkeypatch, lang):
+    """A block that opens vtysh is typed whole: after `write memory` only `exit` may come before another command."""
+    monkeypatch.setattr(params, 'instructor_mode_marker_filename', lambda name: __file__)   # the solutions are kept
+    try:
+        questions = _simulate(lab, data, set()).get_questions_ordered()
+    finally:
+        set_instructor_context(False)
+    seen = 0
+    for question in questions:
+        text = unwrap_instructor(question.description.resolve(lang))
+        for block in re.findall(r"^```\n(.*?)^```", text, re.S | re.M):
+            lines = [line.strip() for line in block.splitlines()]
+            if 'vtysh' in lines and 'write memory' in lines:
+                rest = lines[lines.index('write memory') + 1:]
+                assert not rest or rest[0] == 'exit', block
+                seen += any(line.startswith('sysctl -w ') for line in rest)
+    assert seen == 1     # part 5
+
+
+def test_course_on_routes_that_are_not_listed(lab, data, tmp_pub_dir):
+    """Measured on FRR 10.3: the routes of a dead interface leave `show ip route` (`inactive` for a default route
+    whose backup is another default route), and beside another default route the primary must name its interface."""
+    course = lab.NetScheme(data=data, running_lab_name=_running_name()).informations
+    texts = {lang: " ".join(resolve_informations(course)[0].resolve(lang).split()) for lang in ('en', 'fr')}
+    for lang, facts in {
+            'en': ("(`show ip route` no longer lists them;", "Not listed at all: its interface is down, or",
+                   "Name the interface in the line of such a primary route"),
+            'fr': ("(`show ip route` ne les liste plus ;", "Pas listée du tout : son interface est tombée, ou",
+                   "Nommez l'interface dans la ligne d'une telle route principale")}.items():
+        for fact in facts:
+            assert fact in texts[lang], (lang, fact)
+        assert texts[lang].count("ip route 198.51.100.0/24 192.0.2.2 eth1") == 2
 
 
 def test_questions_have_fixed_unique_hashes_and_no_form(lab, data, tmp_pub_dir):
@@ -714,6 +802,40 @@ class TestReplay:
         grade, captured = self._grade(lab, f'solve_part{n}')
         assert {k: v for k, v in _parts(grade).items() if v} == {PART_OF[site]: POINTS[PART_OF[site]]}
         assert _totals(grade) == tuple(captured['total'])
+
+    @pytest.mark.parametrize('run, part, lost', [
+        # one next hop too many: the route through the old router (or a wrong one) left beside the right one
+        ('trial_lines_left', 2, {'rib_frr_routes': 1, 'rib_h1_reaches': 2, 'rib_saved': 1}),    # its ping refused
+        ('trial_two_next_hops', 2, {'rib_frr_routes': 2, 'rib_saved': 1}),                       # the pings answered
+        ('trial_repairs', 3, {'flt_primary': 3, 'flt_h1_reaches': 2, 'flt_saved': 2}),
+        ('trial_lines_left', 4, {'rec_loopback_route': 3, 'rec_resolved': 2, 'rec_saved': 2}),
+        # saved with a mistake, corrected in vtysh, not saved again
+        ('trial_not_saved_by_hand', 2, {'rib_saved': 1}),
+        ('trial_not_saved_by_hand', 3, {'flt_saved': 2}),
+        ('trial_not_saved_by_hand', 4, {'rec_saved': 2}),
+        ('trial_lines_left', 5, {'ecmp_saved': 2}),        # a distance of 20
+        ('trial_lines_left', 6, {'bfd_saved': 2}),         # `bfd` without its profile
+        # the faulty lines left beside the right ones
+        ('trial_lines_left', 8, {'fix_r1_next_hop': 2, 'fix_r3_interface': 2}),
+        # routes added with `ip route add`, FRR untouched: every host reaches the others
+        ('trial_not_saved_by_hand', 8, {'fix_forwarding': 2, 'fix_shutdown': 2, 'fix_r1_next_hop': 2,
+                                        'fix_r3_interface': 2, 'fix_null_route': 2, 'fix_pings': 6}),
+    ])
+    def test_wrong_configurations(self, lab, tmp_pub_dir, run, part, lost):
+        """Typed on real projects (Podman, netdev13 1.66, FRR 10.3, 2026-12-29)."""
+        assert _lost(self._grade(lab, run)[0], f'part{part}') == lost
+
+    @pytest.mark.parametrize('run, parts', [
+        # interfaces named, Null0, other distances, another profile name, `ip route 0.0.0.0 0.0.0.0` in vtysh...
+        ('trial_other_ways', range(1, 8)),
+        # the next hop of fix_r1 resolved by another route, the route of fix_r3 bound to eth1
+        ('trial_repairs', (8,)),
+        # `ip route 10.x.y.0 255.255.255.0 NEXTHOP` in frr.conf, applied by systemctl reload frr
+        ('trial_lines_left', (7,)), ('trial_two_next_hops', (7,)),
+    ])
+    def test_other_right_configurations(self, lab, tmp_pub_dir, run, parts):
+        grade, _captured = self._grade(lab, run)
+        assert {n: _lost(grade, f'part{n}') for n in parts} == {n: {} for n in parts}
 
     def test_live_outputs_of_frr(self, lab, tmp_pub_dir):
         """A few outputs of FRR 10.3 the course and the grading rely on, as the final project gave them."""

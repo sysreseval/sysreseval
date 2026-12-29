@@ -8,8 +8,10 @@ tests/mock_data/dns/ and parsed by lib/dns.py.
 """
 import datetime
 import importlib.util
+import os
 import re
 import shlex
+import subprocess
 import sys
 from ipaddress import IPv4Address, IPv4Network
 from pathlib import Path
@@ -17,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from SRE import params
+from SRE.instructor_text import keep_fragments
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
@@ -105,9 +108,20 @@ TIMEOUT = ";; communications error to 10.0.0.1#53: timed out\n;; no servers coul
 
 
 class World:
-    """The outputs of the evaluation commands of dns2.py when the parts of *done* are done."""
+    """The outputs of the evaluation commands of dns2.py when the parts of *done* are done; *way*: one thing
+    done another way (the outputs are those read on a real project configured so):
 
-    def __init__(self, lab, data, done=(), cache=True):
+    ``forwarder``    resolver forwards "." to tld, without the private root
+    ``rpz_name``     the RPZ blocks the name only, not its subdomains
+    ``xfr_net1``     ns3 gives the zone to any machine of net1
+    ``update_net1``  ns3 takes unsigned updates from net1
+    ``slow_notify``  ns4 has the last serial at step 2 only
+    ``old_transfer`` the transfer is older than the last lines of the journal of ns4
+    ``own_address``  legacy listens on its own address only
+    ``second_ns``    the second NS of oldsite.tp got an address instead of being removed
+    """
+
+    def __init__(self, lab, data, done=(), cache=True, way=''):
         self.lab, self.d, self.done = lab, data, set(done)
         self.ns = lab.NetScheme.__new__(lab.NetScheme)
         self.ns.data = data
@@ -117,6 +131,7 @@ class World:
         self.ip = {m: str(getattr(data.ips, m).ip) for m in machines}
         self.by_ip = {v: k for k, v in self.ip.items()}
         self.cache = cache
+        self.way = way
         self.shop_serial = data.serial + (1 if 'part3' in self.done else 0)
 
     def __call__(self, machine, command, step):
@@ -126,14 +141,16 @@ class World:
             return self.ss(machine), 0
         if command.startswith('dig ') and '; sleep 1;' in command:
             return self.cache_twice(), 0
+        if command.startswith('for i in'):
+            return 'waited 1\n', 0
         if command.startswith('dig '):
-            return self.dig(machine, command)
+            return self.dig(machine, command, step)
         if command.startswith("printf '%s\\n'") and '| nsupdate' in command:
-            return self.nsupdate(command)
+            return self.nsupdate(machine, command)
         if command.startswith('journalctl -u unbound'):
             return self.unbound_log(), 0
         if command.startswith('journalctl -u named'):
-            return self.named_log(machine), 0
+            return self.named_log(machine, whole='| grep ' in command), 0
         return '', 0
 
     # -- the processes ------------------------------------------------------------------
@@ -162,25 +179,26 @@ class World:
         return (f"Dec 19 15:00:01 resolver unbound[236]: [236:0] info: rpz: applied [{lab.RPZ_LOG_NAME}] {blocked} "
                 f"rpz-nxdomain {self.ip['h1']}@40000 {blocked} A IN\n")
 
-    def named_log(self, machine):
+    def named_log(self, machine, whole):
         lab = self.lab
-        if machine == 'ns4' and 'part3' in self.done:
+        if machine == 'ns4' and 'part3' in self.done and (whole or self.way != 'old_transfer'):
             return (f"Dec 19 15:00:01 ns4 named[214]: 0x7f: transfer of '{lab.SHOP}/IN' from {self.ip['ns3']}#53: "
                     f"Transfer status: success\n")
         return ''
 
     # -- dynamic updates -----------------------------------------------------------------
 
-    def nsupdate(self, command):
+    def nsupdate(self, machine, command):
         signed = ' -y ' in command
         server = re.search(r"'server ([\d.]+)'", command).group(1)
         if self.by_ip.get(server) == 'ns3' and 'part3' in self.done:
-            return ('', 0) if signed else ('update failed: REFUSED\n', 2)
+            accepted = signed or (self.way == 'update_net1' and machine == 'h1')
+            return ('', 0) if accepted else ('update failed: REFUSED\n', 2)
         return 'update failed: NOTAUTH\n', 2
 
     # -- dig -----------------------------------------------------------------------------
 
-    def dig(self, machine, command):
+    def dig(self, machine, command, step):
         words = shlex.split(command.replace(' 2>&1', ''))
         server = next(w[1:] for w in words if w.startswith('@'))
         rest = words[words.index('@' + server) + 1:]
@@ -189,7 +207,7 @@ class World:
             qname, qtype = dns.reverse_name(rest[1]), 'PTR'
         else:
             qname, qtype = rest[0], (rest[1] if len(rest) > 1 else 'A')
-        result = self.answer(machine, server, dns.owner_key(qname), qtype.upper(), keyed)
+        result = self.answer(machine, server, dns.owner_key(qname), qtype.upper(), keyed, step)
         if result == 'timeout':
             return TIMEOUT, 9
         if result == 'xfr-refused':
@@ -199,7 +217,7 @@ class World:
         status, flags, answer, authority, additional = result
         return _dig_text(status, flags, qname, qtype.upper(), answer, authority, additional), 0
 
-    def answer(self, src, server, qname, qtype, keyed):
+    def answer(self, src, server, qname, qtype, keyed, step):
         lab, d, done = self.lab, self.d, self.done
         target = 'reference' if server == '127.0.0.1' and src in ('h1', 'h2') else (
             'local-legacy' if server == '127.0.0.1' and src == 'legacy' else self.by_ip.get(server))
@@ -212,6 +230,10 @@ class World:
             if src == 'h2':
                 return ('REFUSED', 'qr rd', [], [], [])
             partner = lab.PARTNER
+            if qtype == 'NS' and not qname:
+                if self.way == 'forwarder':
+                    return servfail
+                return ('NOERROR', ra, [_rr('.', 'NS', 'ns.root.', 3411)], [], [])
             if qname == f"www.{partner}":
                 return ('NOERROR', ra, [_rr(qname, 'A', d.partner_www, 3600)], [], [])
             if qname.startswith('nx-'):
@@ -223,6 +245,11 @@ class World:
                 return ('NOERROR', ra, [_rr(qname, 'A', str(d.ips.internal_host.ip))], [], [])
             if qname == f"{d.blocked_label}.{partner}":
                 return ('NXDOMAIN', 'qr aa rd ra', [], [], [])
+            if qname == f"sub.{d.blocked_label}.{partner}":
+                if self.way != 'rpz_name':
+                    return ('NXDOMAIN', 'qr aa rd ra', [], [], [])
+                return ('NXDOMAIN', ra, [], [_rr(partner, 'SOA', f"ns.{partner}. hostmaster.{partner}. 1 3600 900 "
+                                                                  f"604800 {d.negative_ttl}", d.negative_ttl)], [])
             return servfail
         if target == 'tld':
             if qname == lab.DOMAIN and qtype == 'NS':
@@ -264,7 +291,8 @@ class World:
                 return 'timeout'
             shop = lab.SHOP
             if qtype == 'AXFR':
-                if not keyed or 'part3' not in done:
+                allowed = keyed or (self.way == 'xfr_net1' and src == 'h1')
+                if not allowed or 'part3' not in done:
                     return 'xfr-refused'
                 soa = _rr(shop, 'SOA', f"ns1.{shop}. hostmaster.{shop}. {self.shop_serial} 3600 900 604800 300")
                 return [soa, _rr(shop, 'NS', f"ns1.{shop}."), _rr(shop, 'NS', f"ns2.{shop}."),
@@ -274,7 +302,7 @@ class World:
             if qtype == 'SOA' and qname == shop:
                 return ('NOERROR', aa, [_rr(shop, 'SOA', f"ns1.{shop}. hostmaster.{shop}. {self.shop_serial} 3600 "
                                                          f"900 604800 300")], [], [])
-            if 'part3' in done:
+            if 'part3' in done and not (self.way == 'slow_notify' and target == 'ns4' and step == 1):
                 if qname == f"{d.hand_label}.{shop}":
                     return ('NOERROR', aa, [_rr(qname, 'A', d.hand_ip)], [], [])
                 if qname == f"{d.host_label}.{shop}":
@@ -296,6 +324,11 @@ class World:
         if target in ('local-legacy', 'legacy'):
             if 'part5' not in done:
                 return servfail if target == 'local-legacy' else 'timeout'
+            if target == 'local-legacy' and self.way == 'own_address':
+                return 'timeout'
+            if qtype == 'NS':
+                names = ['ns', 'ns2'] if self.way == 'second_ns' else ['ns']
+                return ('NOERROR', aa, [_rr(lab.OLDSITE, 'NS', f"{n}.{lab.OLDSITE}.") for n in names], [], [])
             return ('NOERROR', aa, [_rr(lab.OLDSITE, 'SOA', f"ns.{lab.OLDSITE}. hostmaster.{lab.OLDSITE}. 1 3600 900 "
                                                             f"604800 300")], [], [])
         if target == 'ns6':
@@ -576,6 +609,56 @@ class TestGrading:
         grade = _simulate(lab, data, World(lab, data, PARTS, cache=False))
         assert _lost(grade) == {'resolver_cache'}
 
+    @pytest.mark.parametrize('way,lost', [
+        ('forwarder', {'resolver_root'}), ('rpz_name', {'rpz_blocked'}), ('xfr_net1', {'transfer_refused'}),
+        ('update_net1', {'update_refused'}), ('second_ns', {'oldsite_resolution'}),
+        # right work, which must keep every point
+        ('slow_notify', set()), ('old_transfer', set()), ('own_address', set())])
+    def test_done_another_way(self, lab, data, tmp_pub_dir, way, lost):
+        grade = _simulate(lab, data, World(lab, data, PARTS, way=way))
+        assert _lost(grade) == lost
+
+    def test_the_evaluation_removes_what_it_adds(self, lab, data, tmp_pub_dir):
+        """Each record the probes add to shop.tp is deleted at a later step, by the same machine and with the
+        same key: a zone open to unsigned updates keeps no trace of the evaluation either."""
+        grade = _simulate(lab, data, World(lab, data, PARTS))
+        added, deleted = {}, {}
+        for (machine, step), cmds in grade.get_tests().items():
+            for command, _timeout in cmds:
+                if '| nsupdate' not in command:
+                    continue
+                key = re.search(r' -y (\S+)', command)
+                for verb, name in re.findall(r"'update (add|delete) (\S+)", command):
+                    where = added if verb == 'add' else deleted
+                    where[(machine, name, key and key.group(1))] = step
+        assert len(added) == 3 and added.keys() == deleted.keys()
+        assert all(deleted[who] > step for who, step in added.items())
+
+    @pytest.mark.parametrize('ns4,rounds', [('1 1 2', 3), ('2', 1), ('down', 1), ('1', 7)])
+    def test_the_wait_for_ns4(self, lab, data, tmp_pub_dir, tmp_path, ns4, rounds):
+        """The command that waits for the NOTIFY, run by sh with a dig that gives serial 2 for ns3 and, for ns4,
+        the serials of *ns4* one after the other (the last one for ever)."""
+        grade = _simulate(lab, data, World(lab, data))
+        [(command, timeout)] = [key for (m, step), cmds in grade.get_tests().items() for key in cmds
+                                if key[0].startswith('for i in')]
+        ip4 = str(data.ips.ns4.ip)
+        (tmp_path / 'serials').write_text('\n'.join(ns4.split()) + '\n')
+        (tmp_path / 'dig').write_text(f"""#!/bin/sh
+case "$*" in *@{ip4}\\ *) ;; *) echo "ns1. host. 2 3600"; exit 0;; esac
+cd {shlex.quote(str(tmp_path))}
+n=$(head -n 1 serials)
+[ "$(wc -l < serials)" -gt 1 ] && sed 1d serials > rest && mv rest serials
+[ "$n" = down ] && {{ echo ";; communications error to {ip4}#53: timed out"; exit 9; }}
+echo "ns1. host. $n 3600"
+""")
+        (tmp_path / 'sleep').write_text("#!/bin/sh\n")
+        for name in ('dig', 'sleep'):
+            (tmp_path / name).chmod(0o755)
+        run = subprocess.run(['sh', '-c', command], capture_output=True, text=True, timeout=30,
+                             env={**os.environ, 'PATH': f"{tmp_path}:{os.environ['PATH']}"})
+        assert run.stdout == f"waited {rounds}\n", run.stderr
+        assert timeout > 7 * (1 + 1 + 1)            # two servers that do not answer and the pause, seven times
+
     def test_a_wrong_negative_ttl(self, lab, data, tmp_pub_dir):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
         grade = lab.Grade(net_scheme=ns)
@@ -586,14 +669,14 @@ class TestGrading:
 
 
 MOCK = _REPO / 'tests' / 'mock_data' / 'dns2'
-#: the run of live_review.py → the parts it fills (tests/mock_data/dns2/<run>.json, captured on h02)
+#: the run of live_review.py → the parts it fills (tests/mock_data/dns2/<run>.json)
 CAPTURED_RUNS = {'untouched': (), 'final': PARTS, 'solve_part1': ('part1',), 'solve_part2': ('part2',),
                  'solve_part3': ('part3',), 'solve_part4': ('part4',), 'solve_part5': ('part5',),
                  'solve_bonus': ('bonus',)}
 
 
 class TestReplay:
-    """The outputs the grader read on a real project (Podman engine, base13 / init13 1.38), replayed through
+    """The outputs the grader read on a real project (Podman engine, base13 / init13 1.55), replayed through
     the multi-pass grade(): {"data": the project's data_json, "outputs": {"<machine> <step>": {"<command>":
     [stdout, exit code]}}, "answers" (question hashes only), "total"}."""
 
@@ -646,6 +729,34 @@ class TestQuestions:
         for state in ('final', 'solve_part1'):
             answers = grade.get_cheat_answers(state)
             assert answers and all(str(data.negative_ttl) in v for v in answers.values())
+
+    def _texts(self, lab, data, lang):
+        """The questions as an instructor reads them, the solutions included, without the hints."""
+        marker = Path(params.instructor_mode_marker_filename(_running_name()))
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.touch()
+        return [keep_fragments(str(q.description.resolve(lang)), instructor=True, hints=0)
+                for q in self._grade(lab, data).get_questions_ordered()]
+
+    @pytest.mark.parametrize('lang', ['fr', 'en'])
+    def test_the_solutions_give_every_step(self, lab, data, tmp_pub_dir, lang):
+        """A solution typed as written is complete: every daemon is restarted, and the first question of part 3
+        is solved before the zone becomes dynamic."""
+        solutions = [text.split('**Solution.**')[1] for text in self._texts(lab, data, lang) if '**Solution.**' in text]
+        with_restart = [t for t in solutions if 'systemctl restart' in t]
+        assert len(with_restart) == 7           # root, unbound.conf, example.tp, ns4, split, legacy, ns7
+        [shop] = [t for t in solutions if f"{data.hand_label}  IN  A  {data.hand_ip}" in t]
+        assert 'update-policy' not in shop and f"allow-transfer {{ key {lab.KEY_TRANSFER}; }}" in shop
+        steps = [shop.index(s) for s in ('rndc reconfig', 'systemctl restart named', f"rndc reload {lab.SHOP}")]
+        assert steps == sorted(steps)
+        assert f"`{data.serial}`" in shop and f"`{data.serial + 1}`" in shop
+        assert f"rndc freeze {lab.SHOP}" in shop and f"rndc thaw {lab.SHOP}" in shop
+
+    @pytest.mark.parametrize('lang', ['fr', 'en'])
+    def test_the_capture_at_the_root_shows_a_query(self, lab, data, tmp_pub_dir, lang):
+        """The resolver keeps the NS of tp. for an hour: only a flush of tp makes it ask the root again."""
+        [text] = [t for t in self._texts(lab, data, lang) if 'flush_zone' in t]
+        assert f"flush_zone {lab.TLD}`" in text and f"flush_zone {lab.PARTNER}" not in text
 
     def test_the_course_is_the_same_for_every_instance(self, lab, tmp_pub_dir):
         a, b = _new_data(lab), _new_data(lab)

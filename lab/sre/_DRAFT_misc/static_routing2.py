@@ -43,8 +43,8 @@ from net_config import REMOUNT_PROC_SYS_CMD, set_ip_forward
 from policy_routing import MAIN_TABLE, get_route_tables
 from server_echo_helpers import get_http_echo, install_echo_server
 from static_routes import (
-    exact_cover, get_addresses, get_interfaces_routes, get_route_get, get_sysctl_files, get_sysctls, null_routes,
-    route_gateways, route_metric, route_prefix, routes_for, routes_via, stanza_has_route, static_routes,
+    exact_cover, get_addresses, get_interfaces_routes, get_route_get, get_sysctl_files, get_sysctls, minimal_cover,
+    null_routes, route_gateways, route_metric, route_prefix, routes_for, routes_via, stanza_has_route, static_routes,
 )
 from tcp import netem_cmd
 from traceroute import parse_ping
@@ -54,7 +54,7 @@ tr = make_tr(default_language)
 
 title = tr("Static routing 2: prefixes, summaries, null routes, backup routes and troubleshooting",
            fr="Routage statique 2 : préfixes, résumés de routes, routes nulles, routes de secours et dépannage")
-lab_version = "1.0"
+lab_version = "1.1"
 
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -396,8 +396,10 @@ def _hosts_file(plan: Plan, site: str) -> str:
 def _interfaces_file(plan: Plan, machine: str, gateway=None, routes=None) -> str:
     """``/etc/network/interfaces`` of *machine*: one ``inet static`` stanza per interface with its address,
     the ``gateway`` of the first one, and ``up ip route add`` lines per interface (*routes*: ``{iface:
-    [line, ...]}``)."""
-    lines = ["auto lo", "iface lo inet loopback", ""]
+    [line, ...]}``).  It reads ``/etc/network/interfaces.d/`` as Debian's own file does, so that a stanza moved
+    there is applied by ``ifup``; first, because a line added at the end of the file, after a ``source``, would
+    belong to no stanza and ``ifup`` would refuse the whole file."""
+    lines = ["source /etc/network/interfaces.d/*", "", "auto lo", "iface lo inet loopback", ""]
     for i, net in enumerate(IFACES[machine]):
         dev = f"eth{i}"
         lines += [f"auto {dev}", f"iface {dev} inet static", f"    address {plan.ip(machine, net)}"]
@@ -524,8 +526,9 @@ ip route add 198.51.100.0/24 via 192.0.2.3           # now accepted
 ip route add default via 192.0.2.2 dev eth0 onlink   # or: onlink, trust me, the next hop is on eth0
 ```
 
-Packets leave with the router's own address (`ip route get` shows it after `src`), ARP works as on
-any link, and the neighbour answers it once it has a route back (its own /32 route or `onlink`).
+Packets leave with the router's own address (`ip route get` shows it after `src`), and ARP works as on
+any link: the neighbour answers it even without a route back, but its replies to your pings come only
+once it has one (its own /32 route or `onlink`).
 """)
             + info_subtitle(tr("Two routers on one LAN: host routes, ICMP redirects, proxy ARP"), tag="lan")
             + tr("""
@@ -597,7 +600,7 @@ A backup route takes over **only when the kernel removes the primary**, which de
    the void. A failure seen by one end only breaks both directions.
 2. **The cable of its own port is pulled** (no carrier): the interface stays up without carrier,
    `ip route` marks its routes `linkdown`, and Linux **keeps using them** unless
-   `net.ipv4.conf.<interface>.ignore_routes_with_linkdown=1`.
+   `net.ipv4.conf.<interface>.ignore_routes_with_linkdown=1` (or the same setting on `all`).
 3. **A failure further away** (the neighbour or the operator's network between them stops): the
    interface stays `UP`, the route does not move, `ip route get` still chooses the primary. The
    neighbour's entry in `ip neigh` turns from `REACHABLE` to `STALE`, then `INCOMPLETE` and `FAILED`
@@ -635,9 +638,9 @@ what it would do:
 | `From <router> … Time to live exceeded` | a loop between routers |
 | nothing at all | a `blackhole` route, forwarding off, or the **return** route is missing |
 
-A router limits the ICMP errors it sends to one host (a short burst, then about one per second): right
-after a `traceroute`, an error you expect may be missing. Ping again a few seconds later before
-concluding.
+A router limits the ICMP errors it sends to one host for refused packets (about one per second): right
+after a `traceroute`, or while another `ping` is running, an error you expect may be missing. Stop the
+other pings, and ping again a few seconds later before concluding.
 
 On each machine of the path:
 
@@ -866,6 +869,9 @@ net.ipv4.conf.eth0.proxy_arp = 1
 # ---------------------------------------------------------------------------
 
 
+LINKDOWN_SYSCTLS = [f"net.ipv4.conf.{name}.ignore_routes_with_linkdown" for name in ("eth1", "all")]
+
+
 def _replied(output: str) -> bool:
     return 'bytes from' in (output or '')
 
@@ -873,6 +879,12 @@ def _replied(output: str) -> bool:
 def _ping_cmd(dest, source=None, count: int = 2) -> str:
     src = f"-I {_a(source)} " if source is not None else ""
     return f"ping -n -c {count} -i 0.3 -W 2 {src}{_a(dest)}"
+
+
+def _ping_error_cmd(dest) -> str:
+    """The first ICMP error of a fast series.  A router sends one host about one error per second for the packets
+    its null routes refuse: a ``ping`` left running there takes it, and a single ping beside it gets none."""
+    return f"ping -n -i 0.005 -w 2 {_a(dest)} 2>&1 | grep -m 1 '^From'"
 
 
 class Grade(Grade0):
@@ -899,6 +911,11 @@ class Grade(Grade0):
         def ping_output(m: str, dest) -> dict:
             out, _ = self.test(m, _ping_cmd(dest, count=1), timeout=15, allow_error=True)
             return parse_ping(out)
+
+        def ping_errors(m: str, dest, single: dict) -> list:
+            """The errors of the *single* ping and of a series run after it."""
+            out, _ = self.test(m, _ping_error_cmd(dest), step=2, timeout=15, allow_error=True)
+            return single['errors'] + parse_ping(out)['errors']
 
         def gateway(m: str, dest) -> str:
             return get_route_get(self, m, _a(dest)).get('gateway')
@@ -970,7 +987,8 @@ The carrier `bak_carrier` is a Linux bridge: the two networks it joins are one I
 - The parts are independent: do them in any order. A finished part gets all its points, whatever the
   state of the other sites.
 - Every point is read on the machines: routes, addresses, files, and what `ping` gets. Leave the
-  machines configured when you ask for an evaluation (put back a link you cut).
+  machines configured when you ask for an evaluation (put back a link you cut, stop the pings you left
+  running).
 - `ip route` and `sysctl -w` change the running kernel only; the parts that ask for a permanent
   configuration say so.
 """).items()})
@@ -994,7 +1012,11 @@ points).
         pings1 = [ping('lpm_r1', srv), ping('lpm_r1', p.lpm_new_host)]
         lpm_routes = {(route_prefix(r), tuple(route_gateways(r))) for r in static_routes(main('lpm_r1'))}
         srv_ok, new_ok = g_srv == str(a_la), g_new == str(a_la)
-        far_ok, other_ok = srv_ok and g_far == str(b_lb), new_ok and g_other == str(b_lb)
+        # a prefix between the /24 and the /32 also moves addresses that the lookup above does not try
+        far_via_a = [n for n in (route_prefix(r) for r in routes_via(main('lpm_r1'), a_la))
+                     if n.subnet_of(p.subnet('lpm_far'))]
+        far_ok = srv_ok and g_far == str(b_lb) and far_via_a == [IPv4Network(f"{srv}/32")]
+        other_ok = new_ok and g_other == str(b_lb)
         expected = {(IPv4Network("0.0.0.0/0"), (str(a_la),)), (p.block('lpm'), (str(b_lb),)),
                     (IPv4Network(f"{srv}/32"), (str(a_la),)), (p.lpm_new, (str(a_la),))}
         self.question_dummy(
@@ -1151,14 +1173,16 @@ Grading: `sum_networks_answer` (3: the six answer), `sum_exact_summaries` (4: at
         unused = ping_output('null_h1', p.null_unused_host)
         quarantined = ping_output('null_h1', p.lan_host(p.null_quarantined))
         bogon = ping_output('null_h1', p.null_bogon_host)
+        unused_errors = ping_errors('null_h1', p.null_unused_host, unused)
+        quarantined_errors = ping_errors('null_h1', p.lan_host(p.null_quarantined), quarantined)
         open_answers = [ping('null_h1', p.lan_host(n)) for n in p.null_open_lans]
         r2_addr = str(ip('null_r2', 'null_l12').ip)
         unreachable_ok = any(kind == 'unreachable' and p.null_unused_host.ip in net and net.prefixlen <= 24
                              for net, kind in r2_null.items())
         host_unreachable = any(e['from'] == r2_addr and e['message'] == 'Destination Host Unreachable'
-                               for e in unused['errors'])
+                               for e in unused_errors)
         prohibit_ok = r1_null.get(p.null_quarantined) == 'prohibit'
-        filtered = any(e['message'] == 'Packet filtered' for e in quarantined['errors'])
+        filtered = any(e['message'] == 'Packet filtered' for e in quarantined_errors)
         blackhole_ok = r1_null.get(p.null_bogon) == 'blackhole'
         silent = bogon['sent'] == 1 and bogon['received'] == 0 and not bogon['errors'] and not bogon['error']
         self.question_dummy(
@@ -1195,7 +1219,7 @@ stop it.
   networks in use: those keep winning. On `null_r1`, the route of the quarantined network only has to be
   more specific than the summary, which stays in place.
 - Test from `null_h1`, not from the router that holds the route: there `ping` prints an error of its own
-  (`No route to host`, `Invalid argument`), not the message to obtain.
+  (`No route to host`, `Invalid argument`, `Do you want to ping broadcast?`), not the message to obtain.
 - What follows `From` tells which router answered: `null_r2` for the unused network, `null_r1` for the
   quarantined one.
 """), level=2)
@@ -1399,7 +1423,8 @@ gateway.
 **Hint 2.**
 
 - Do step 1 before step 2: once `lan_h1` has its own route, `lan_r1` no longer sees these packets and
-  sends no redirect.
+  sends no redirect. Let `ping` run for a few seconds: `lan_h1` ignores the first redirect and keeps the
+  second.
 - Test the file and not only the command: `ifdown eth0; ifup eth0` on `lan_h1`, then `ip route`. The
   `up` line must stand in the stanza of `eth0`, under its `address`.
 - Read both redirect settings again (`all` **and** `eth0`): one left at 1 is enough for `lan_r1` to go
@@ -1432,9 +1457,9 @@ net.ipv4.conf.eth0.proxy_arp = 1
 then `sysctl -p /etc/sysctl.d/90-lan.conf`, which applies the three settings at once.
 """).format(lab=lab, r2=r2_lan), level=3)
             + instructor(tr("""
-**Solution.** The first reply is followed by `From {r1} icmp_seq=… Redirect Host(New nexthop: {r2})`;
-`ip route get {x2}` then shows `via {r2} … cache <redirected> expires 300sec`. `lan_dev` asks its ARP for
-`{x1}`, and `lan_r1` answers with the MAC of its `eth0`.
+**Solution.** The first replies come with a line `From {r1} icmp_seq=… Redirect Host(New nexthop: {r2})`.
+After the second one, `ip route get {x2}` shows `via {r2} … cache <redirected> expires 300sec`. `lan_dev` asks
+its ARP for `{x1}`, and `lan_r1` answers with the MAC of its `eth0`.
 
 On `lan_h1`: `ip route add {lab} via {r2}`, and in `/etc/network/interfaces`, stanza `eth0`:
 `up ip route add {lab} via {r2}`. On `lan_r1`:
@@ -1567,7 +1592,8 @@ On `src_r1`: `ip route replace default via {r2} src {mgmt}`. Grading: `src_mgmt_
         # both lookups registered on every pass (an `and` between them would hide the second one)
         lookups7 = [gateway('bak_r1', ip('bak_h2', 'bak_lan2')), gateway('bak_r2', ip('bak_h1', 'bak_lan1'))]
         path7 = lookups7 == [str(far7['bak_r1'][1]), str(far7['bak_r2'][1])]
-        linkdown7 = [get_sysctls(self, r, ["net.ipv4.conf.eth1.ignore_routes_with_linkdown"]) for r in far7]
+        # the kernel ignores these routes when the setting of the interface or the one of `all` is on
+        linkdown7 = [[get_sysctls(self, r, [name]).get(name) for name in LINKDOWN_SYSCTLS] for r in far7]
         self.question_dummy(
             section=self.section(0),
             title=tr("Backup routes and link failures (site bak)"),
@@ -1579,9 +1605,9 @@ way). Their interfaces are configured by ifupdown (`/etc/network/interfaces`).
 
 1. On both routers, a route to the other LAN through the carrier, and a **backup** route of the same
    prefix through `bak_b12` with a higher metric. Check that `bak_h1` pings `bak_h2` (about 1 ms).
-2. On `bak_r1` only: `ip link set eth1 down`. Look at `ip route` on `bak_r1`, at the ping times, then
-   at `ip route get` on `bak_r2`. Why does the ping fail although `bak_r1` uses its backup? Then
-   `ip link set eth1 up`: what became of the primary route? Put it back.
+2. On `bak_r1` only: `ip link set eth1 down`. Look at `ip route` on `bak_r1`, ping `bak_h2` from
+   `bak_h1`, then look at `ip route get` on `bak_r2`. Why does the ping fail although `bak_r1` uses its
+   backup? Then `ip link set eth1 up`: what became of the primary route? Put it back.
 3. Cut the carrier: `ip link set eth1 down` on `bak_carrier`. Ping again for 20 s from `bak_h1`, and look
    at `ip route get` and `ip neigh` on `bak_r1`. Then `ip link set eth1 up` on `bak_carrier`.
 4. Make both routes permanent on both routers: each in the stanza of the interface it leaves by.
@@ -1651,7 +1677,7 @@ routing 3* does it with BFD).
 Grading: `bak_r1_routes` and `bak_r2_routes` (2 each: both routes, the primary with the lower metric),
 `bak_hosts_reach` (2), `bak_primary_path` (2: both routers use the carrier), `bak_r1_saved` and
 `bak_r2_saved` (2 each: each route in the stanza of its interface, the metrics in the same order),
-`bak_ignore_linkdown` (2: `eth1` of both routers).
+`bak_ignore_linkdown` (2: `eth1`, or `all`, on both routers).
 """).format(lan1=p.subnet('bak_lan1'), lan2=p.subnet('bak_lan2'), r1c=far7['bak_r2'][1], r1b=far7['bak_r2'][2],
             r2c=far7['bak_r1'][1], r2b=far7['bak_r1'][2])),
         )
@@ -1671,8 +1697,7 @@ Grading: `bak_r1_routes` and `bak_r2_routes` (2 each: both routes, the primary w
                                grade=2 * int(saved_pair('bak_r2', written7['bak_r2'])),
                                description=tr("bak_r2's routes in /etc/network/interfaces"))
         self.add_grade_element(title=no_tr("bak_ignore_linkdown"), max_grade=2, grade_part=part7,
-                               grade=2 * int(all(v.get("net.ipv4.conf.eth1.ignore_routes_with_linkdown") == "1"
-                                                 for v in linkdown7)),
+                               grade=2 * int(all("1" in values for values in linkdown7)),
                                description=tr("the routes of eth1 ignored without carrier"))
 
         # =========================================================================================
@@ -1690,7 +1715,8 @@ Grading: `bak_r1_routes` and `bak_r2_routes` (2 each: both routes, the primary w
         # read on a table that came back: an empty answer must not look like a removed null route
         no_blackhole = bool(main('fix_r2')) and not any(h3 in net for net in null_routes(main('fix_r2')))
         h1_ok = gateway('fix_h1', h3) == str(ip('fix_r1', 'fix_lan1').ip)
-        lan3_ok = any(h3 in route_prefix(r) for r in routes_via(main('fix_r2'), r3_l23))
+        lan3_cover = minimal_cover(route_prefix(r) for r in routes_via(main('fix_r2'), r3_l23))
+        lan3_ok = any(p.subnet('fix_lan3').subnet_of(n) for n in lan3_cover)
         hosts8 = {'fix_h1': h1, 'fix_h2': h2, 'fix_h3': h3}
         pairs8 = [ping(src, dest) for src in hosts8 for name, dest in hosts8.items() if name != src]
         self.question_dummy(
@@ -1969,8 +1995,9 @@ ip route add 198.51.100.0/24 via 192.0.2.3           # now accepted
 ip route add default via 192.0.2.2 dev eth0 onlink   # or: onlink, trust me, the next hop is on eth0
 ```
 
-Packets leave with the router's own address (`ip route get` shows it after `src`), ARP works as on
-any link, and the neighbour answers it once it has a route back (its own /32 route or `onlink`).
+Packets leave with the router's own address (`ip route get` shows it after `src`), and ARP works as on
+any link: the neighbour answers it even without a route back, but its replies to your pings come only
+once it has one (its own /32 route or `onlink`).
 """: """
 Un lien entre deux routeurs n'a besoin que de deux adresses. Un /30 en contient quatre, dont deux (réseau et
 diffusion) sont perdues ; **un /31** (RFC 3021) en contient exactement deux, toutes deux utilisables : Linux accepte
@@ -1992,8 +2019,9 @@ ip route add 198.51.100.0/24 via 192.0.2.3           # acceptée maintenant
 ip route add default via 192.0.2.2 dev eth0 onlink   # ou : onlink, croyez-moi, le prochain saut est sur eth0
 ```
 
-Les paquets partent avec l'adresse propre du routeur (`ip route get` la montre après `src`), ARP fonctionne comme
-sur n'importe quel lien, et le voisin y répond dès qu'il a une route de retour (sa propre route /32 ou `onlink`).
+Les paquets partent avec l'adresse propre du routeur (`ip route get` la montre après `src`), et ARP fonctionne
+comme sur n'importe quel lien : le voisin y répond même sans route de retour, mais ses réponses à vos pings
+n'arrivent qu'une fois qu'il en a une (sa propre route /32 ou `onlink`).
 """,
     "Two routers on one LAN: host routes, ICMP redirects, proxy ARP": "Deux routeurs sur un même LAN : routes d'hôte, redirections ICMP, proxy ARP",
     """
@@ -2113,7 +2141,7 @@ A backup route takes over **only when the kernel removes the primary**, which de
    the void. A failure seen by one end only breaks both directions.
 2. **The cable of its own port is pulled** (no carrier): the interface stays up without carrier,
    `ip route` marks its routes `linkdown`, and Linux **keeps using them** unless
-   `net.ipv4.conf.<interface>.ignore_routes_with_linkdown=1`.
+   `net.ipv4.conf.<interface>.ignore_routes_with_linkdown=1` (or the same setting on `all`).
 3. **A failure further away** (the neighbour or the operator's network between them stops): the
    interface stays `UP`, the route does not move, `ip route get` still chooses the primary. The
    neighbour's entry in `ip neigh` turns from `REACHABLE` to `STALE`, then `INCOMPLETE` and `FAILED`
@@ -2154,7 +2182,7 @@ Une route de secours prend le relais **seulement quand le noyau retire la princi
    principal, dans le vide. Une panne vue par une seule extrémité coupe les deux sens.
 2. **Le câble de son propre port est débranché** (perte de porteuse) : l'interface reste active sans porteuse,
    `ip route` marque ses routes `linkdown`, et Linux **continue de les utiliser**, sauf si
-   `net.ipv4.conf.<interface>.ignore_routes_with_linkdown=1`.
+   `net.ipv4.conf.<interface>.ignore_routes_with_linkdown=1` (ou le même réglage sur `all`).
 3. **Une panne plus loin** (le voisin, ou le réseau de l'opérateur entre eux, s'arrête) : l'interface reste `UP`, la
    route ne bouge pas, `ip route get` choisit toujours la principale. L'entrée du voisin dans `ip neigh` passe de
    `REACHABLE` à `STALE`, puis à `INCOMPLETE` et `FAILED` une fois que ses requêtes ARP restent sans réponse, et les
@@ -2190,9 +2218,9 @@ what it would do:
 | `From <router> … Time to live exceeded` | a loop between routers |
 | nothing at all | a `blackhole` route, forwarding off, or the **return** route is missing |
 
-A router limits the ICMP errors it sends to one host (a short burst, then about one per second): right
-after a `traceroute`, an error you expect may be missing. Ping again a few seconds later before
-concluding.
+A router limits the ICMP errors it sends to one host for refused packets (about one per second): right
+after a `traceroute`, or while another `ping` is running, an error you expect may be missing. Stop the
+other pings, and ping again a few seconds later before concluding.
 
 On each machine of the path:
 
@@ -2220,9 +2248,9 @@ ce qu'elle ferait :
 | `From <routeur> … Time to live exceeded` | une boucle entre routeurs |
 | rien du tout | une route `blackhole`, la retransmission désactivée, ou la route de **retour** qui manque |
 
-Un routeur limite les erreurs ICMP qu'il envoie à un même hôte (une courte rafale, puis environ une par seconde) :
-juste après un `traceroute`, une erreur que vous attendez peut manquer. Refaites un ping quelques secondes plus
-tard avant de conclure.
+Un routeur limite les erreurs ICMP qu'il envoie à un même hôte pour les paquets refusés (environ une par
+seconde) : juste après un `traceroute`, ou pendant qu'un autre `ping` tourne, une erreur que vous attendez peut
+manquer. Arrêtez les autres pings, et refaites un ping quelques secondes plus tard avant de conclure.
 
 Sur chaque machine du chemin :
 
@@ -2278,7 +2306,8 @@ The carrier `bak_carrier` is a Linux bridge: the two networks it joins are one I
 - The parts are independent: do them in any order. A finished part gets all its points, whatever the
   state of the other sites.
 - Every point is read on the machines: routes, addresses, files, and what `ping` gets. Leave the
-  machines configured when you ask for an evaluation (put back a link you cut).
+  machines configured when you ask for an evaluation (put back a link you cut, stop the pings you left
+  running).
 - `ip route` and `sysctl -w` change the running kernel only; the parts that ask for a permanent
   configuration say so.
 """: """
@@ -2310,7 +2339,8 @@ L'opérateur `bak_carrier` est un pont Linux : les deux réseaux qu'il relie for
 - Les parties sont indépendantes : faites-les dans l'ordre que vous voulez. Une partie terminée obtient tous ses
   points, quel que soit l'état des autres sites.
 - Chaque point est relevé sur les machines : routes, adresses, fichiers, et ce qu'obtient `ping`. Laissez les
-  machines configurées quand vous demandez une évaluation (rétablissez un lien que vous avez coupé).
+  machines configurées quand vous demandez une évaluation (rétablissez un lien que vous avez coupé, arrêtez les
+  pings que vous avez laissés tourner).
 - `ip route` et `sysctl -w` ne changent que le noyau en cours d'exécution ; les parties qui demandent une
   configuration permanente le disent.
 """,
@@ -2580,7 +2610,7 @@ préfixe, l'arrêter.
   networks in use: those keep winning. On `null_r1`, the route of the quarantined network only has to be
   more specific than the summary, which stays in place.
 - Test from `null_h1`, not from the router that holds the route: there `ping` prints an error of its own
-  (`No route to host`, `Invalid argument`), not the message to obtain.
+  (`No route to host`, `Invalid argument`, `Do you want to ping broadcast?`), not the message to obtain.
 - What follows `From` tells which router answered: `null_r2` for the unused network, `null_r1` for the
   quarantined one.
 """: """
@@ -2591,7 +2621,7 @@ préfixe, l'arrêter.
   trois réseaux utilisés : ceux-ci continuent de l'emporter. Sur `null_r1`, il suffit que la route du
   réseau en quarantaine soit plus spécifique que le résumé, qui reste en place.
 - Testez depuis `null_h1`, et non depuis le routeur qui porte la route : là, `ping` affiche une erreur à
-  lui (`No route to host`, `Invalid argument`), pas le message à obtenir.
+  lui (`No route to host`, `Invalid argument`, `Do you want to ping broadcast?`), pas le message à obtenir.
 - Ce qui suit `From` dit quel routeur a répondu : `null_r2` pour le réseau inutilisé, `null_r1` pour
   celui en quarantaine.
 """,
@@ -2848,7 +2878,8 @@ de la section @@ref:backup@@ (*Rendre les routes permanentes*).
 **Hint 2.**
 
 - Do step 1 before step 2: once `lan_h1` has its own route, `lan_r1` no longer sees these packets and
-  sends no redirect.
+  sends no redirect. Let `ping` run for a few seconds: `lan_h1` ignores the first redirect and keeps the
+  second.
 - Test the file and not only the command: `ifdown eth0; ifup eth0` on `lan_h1`, then `ip route`. The
   `up` line must stand in the stanza of `eth0`, under its `address`.
 - Read both redirect settings again (`all` **and** `eth0`): one left at 1 is enough for `lan_r1` to go
@@ -2860,7 +2891,8 @@ de la section @@ref:backup@@ (*Rendre les routes permanentes*).
 **Indice 2.**
 
 - Faites l'étape 1 avant l'étape 2 : une fois que `lan_h1` a sa propre route, `lan_r1` ne voit plus ces
-  paquets et n'envoie plus de redirection.
+  paquets et n'envoie plus de redirection. Laissez tourner `ping` quelques secondes : `lan_h1` ignore la
+  première redirection et retient la deuxième.
 - Testez le fichier et pas seulement la commande : `ifdown eth0; ifup eth0` sur `lan_h1`, puis
   `ip route`. La ligne `up` doit être dans le bloc de `eth0`, sous son `address`.
 - Relisez les deux paramètres des redirections (`all` **et** `eth0`) : un seul resté à 1 suffit pour que
@@ -2915,9 +2947,9 @@ net.ipv4.conf.eth0.proxy_arp = 1
 puis `sysctl -p /etc/sysctl.d/90-lan.conf`, qui applique aussitôt les trois paramètres.
 """,
     """
-**Solution.** The first reply is followed by `From {r1} icmp_seq=… Redirect Host(New nexthop: {r2})`;
-`ip route get {x2}` then shows `via {r2} … cache <redirected> expires 300sec`. `lan_dev` asks its ARP for
-`{x1}`, and `lan_r1` answers with the MAC of its `eth0`.
+**Solution.** The first replies come with a line `From {r1} icmp_seq=… Redirect Host(New nexthop: {r2})`.
+After the second one, `ip route get {x2}` shows `via {r2} … cache <redirected> expires 300sec`. `lan_dev` asks
+its ARP for `{x1}`, and `lan_r1` answers with the MAC of its `eth0`.
 
 On `lan_h1`: `ip route add {lab} via {r2}`, and in `/etc/network/interfaces`, stanza `eth0`:
 `up ip route add {lab} via {r2}`. On `lan_r1`:
@@ -2935,9 +2967,9 @@ Grading: `lan_host_route` (3), `lan_host_reaches_lab` (2, with the route), `lan_
 and `eth0` at 0), `lan_proxy_arp` (3: `lan_dev` pings `{x1}`), `lan_route_saved` (2), `lan_sysctls_saved`
 (2).
 """: """
-**Solution.** La première réponse est suivie de `From {r1} icmp_seq=… Redirect Host(New nexthop: {r2})` ;
-`ip route get {x2}` montre ensuite `via {r2} … cache <redirected> expires 300sec`. `lan_dev` envoie sa requête ARP
-pour `{x1}`, et `lan_r1` répond avec la MAC de son `eth0`.
+**Solution.** Les premières réponses arrivent avec une ligne `From {r1} icmp_seq=… Redirect Host(New nexthop: {r2})`.
+Après la deuxième, `ip route get {x2}` montre `via {r2} … cache <redirected> expires 300sec`. `lan_dev` envoie sa
+requête ARP pour `{x1}`, et `lan_r1` répond avec la MAC de son `eth0`.
 
 Sur `lan_h1` : `ip route add {lab} via {r2}`, et dans `/etc/network/interfaces`, bloc `eth0` :
 `up ip route add {lab} via {r2}`. Sur `lan_r1` :
@@ -3073,9 +3105,9 @@ way). Their interfaces are configured by ifupdown (`/etc/network/interfaces`).
 
 1. On both routers, a route to the other LAN through the carrier, and a **backup** route of the same
    prefix through `bak_b12` with a higher metric. Check that `bak_h1` pings `bak_h2` (about 1 ms).
-2. On `bak_r1` only: `ip link set eth1 down`. Look at `ip route` on `bak_r1`, at the ping times, then
-   at `ip route get` on `bak_r2`. Why does the ping fail although `bak_r1` uses its backup? Then
-   `ip link set eth1 up`: what became of the primary route? Put it back.
+2. On `bak_r1` only: `ip link set eth1 down`. Look at `ip route` on `bak_r1`, ping `bak_h2` from
+   `bak_h1`, then look at `ip route get` on `bak_r2`. Why does the ping fail although `bak_r1` uses its
+   backup? Then `ip link set eth1 up`: what became of the primary route? Put it back.
 3. Cut the carrier: `ip link set eth1 down` on `bak_carrier`. Ping again for 20 s from `bak_h1`, and look
    at `ip route get` and `ip neigh` on `bak_r1`. Then `ip link set eth1 up` on `bak_carrier`.
 4. Make both routes permanent on both routers: each in the stanza of the interface it leaves by.
@@ -3089,9 +3121,10 @@ sens). Leurs interfaces sont configurées par ifupdown (`/etc/network/interfaces
 
 1. Sur les deux routeurs, une route vers l'autre LAN par l'opérateur, et une route **de secours** du même préfixe
    par `bak_b12` avec une métrique plus élevée. Vérifiez que `bak_h1` joint `bak_h2` par ping (environ 1 ms).
-2. Sur `bak_r1` seulement : `ip link set eth1 down`. Regardez `ip route` sur `bak_r1`, les temps du ping, puis
-   `ip route get` sur `bak_r2`. Pourquoi le ping échoue-t-il alors que `bak_r1` utilise sa route de secours ? Puis
-   `ip link set eth1 up` : qu'est devenue la route principale ? Rétablissez-la.
+2. Sur `bak_r1` seulement : `ip link set eth1 down`. Regardez `ip route` sur `bak_r1`, faites un ping de
+   `bak_h2` depuis `bak_h1`, puis regardez `ip route get` sur `bak_r2`. Pourquoi le ping échoue-t-il alors que
+   `bak_r1` utilise sa route de secours ? Puis `ip link set eth1 up` : qu'est devenue la route principale ?
+   Rétablissez-la.
 3. Coupez l'opérateur : `ip link set eth1 down` sur `bak_carrier`. Refaites un ping pendant 20 s depuis `bak_h1`,
    et regardez `ip route get` et `ip neigh` sur `bak_r1`. Puis `ip link set eth1 up` sur `bak_carrier`.
 4. Rendez les deux routes permanentes sur les deux routeurs : chacune dans le bloc de l'interface par laquelle elle
@@ -3196,7 +3229,7 @@ routing 3* does it with BFD).
 Grading: `bak_r1_routes` and `bak_r2_routes` (2 each: both routes, the primary with the lower metric),
 `bak_hosts_reach` (2), `bak_primary_path` (2: both routers use the carrier), `bak_r1_saved` and
 `bak_r2_saved` (2 each: each route in the stanza of its interface, the metrics in the same order),
-`bak_ignore_linkdown` (2: `eth1` of both routers).
+`bak_ignore_linkdown` (2: `eth1`, or `all`, on both routers).
 """: """
 **Solution.** Sur `bak_r1` (sur `bak_r2`, la même chose avec `{lan1}`, `{r1c}` et `{r1b}`) :
 
@@ -3219,7 +3252,7 @@ prend jamais le relais (*Routage statique 3* le fait avec BFD).
 Évaluation : `bak_r1_routes` et `bak_r2_routes` (2 chacun : les deux routes, la principale avec la métrique la plus
 basse), `bak_hosts_reach` (2), `bak_primary_path` (2 : les deux routeurs passent par l'opérateur), `bak_r1_saved` et
 `bak_r2_saved` (2 chacun : chaque route dans le bloc de son interface, les métriques dans le même ordre),
-`bak_ignore_linkdown` (2 : `eth1` des deux routeurs).
+`bak_ignore_linkdown` (2 : `eth1`, ou `all`, sur les deux routeurs).
 """,
     "primary and backup routes on bak_r1": "routes principale et de secours sur bak_r1",
     "primary and backup routes on bak_r2": "routes principale et de secours sur bak_r2",

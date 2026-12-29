@@ -1,0 +1,210 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"port_open\": 27840, \"port_lazy\": 22790, \"port_closed\": 26604, \"port_filtered\": 23354, \"port_nagle1\": 28614, \"port_nagle2\": 28223, \"port_mptcp_sonde\": 28362, \"port_mptcp_s1\": 29920, \"port_fenetre\": 29762, \"port_pertes\": 22299, \"mtu_s1\": 1340, \"syn_retries_m1\": 3, \"keepalive_time\": 20, \"choice_seed\": 525656116, \"ips\": {\"m1_a\": \"172.16.125.168/24\", \"m1_c\": \"192.168.170.140/24\", \"r1_a\": \"172.16.125.37/24\", \"r1_b\": \"192.168.40.193/24\", \"serveur1_b\": \"192.168.40.57/24\", \"serveur1_d\": \"172.30.54.198/24\", \"sonde_b\": \"192.168.40.113/24\", \"sonde_d\": \"172.30.54.212/24\", \"r2_c\": \"192.168.170.142/24\", \"r2_d\": \"172.30.54.137/24\"}, \"nets\": {\"a\": \"172.16.125.0/24\", \"b\": \"192.168.40.0/24\", \"c\": \"192.168.170.0/24\", \"d\": \"172.30.54.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review/lab/sre/_DRAFT_misc/tcp.py\"}}",
+ "outputs": {
+  "m1 1": {
+   "cat /root/nagle.py 2>/dev/null": [
+    "",
+    1
+   ],
+   "cat /root/nagle_nodelay.py 2>/dev/null": [
+    "",
+    1
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth2@if38: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 0 link-netnsid 0\n    inet 172.17.0.2/16 brd 172.17.255.255 scope global eth2\n       valid_lft forever preferred_lft forever\n31: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.125.168/24 scope global eth0\n       valid_lft forever preferred_lft forever\n35: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.170.140/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip mptcp endpoint show": [
+    "",
+    0
+   ],
+   "ip mptcp limits show": [
+    "add_addr_accepted 0 subflows 2 \n",
+    0
+   ],
+   "ip route": [
+    "default via 172.17.0.1 dev eth2 \n172.16.125.0/24 dev eth0 proto kernel scope link src 172.16.125.168 \n172.17.0.0/16 dev eth2 proto kernel scope link src 172.17.0.2 \n172.30.54.0/24 via 192.168.170.142 dev eth1 \n192.168.40.0/24 via 172.16.125.37 dev eth0 \n192.168.170.0/24 dev eth1 proto kernel scope link src 192.168.170.140 \n",
+    0
+   ],
+   "ls -l /root": [
+    "total 0\n",
+    0
+   ],
+   "nstat -z | grep -i mptcp": [
+    "MPTcpExtMPCapableSYNRX          0                  0.0\nMPTcpExtMPCapableSYNTX          0                  0.0\nMPTcpExtMPCapableSYNACKRX       0                  0.0\nMPTcpExtMPCapableACKRX          0                  0.0\nMPTcpExtMPCapableFallbackACK    0                  0.0\nMPTcpExtMPCapableFallbackSYNACK 0                  0.0\nMPTcpExtMPCapableSYNTXDrop      0                  0.0\nMPTcpExtMPCapableSYNTXDisabled  0                  0.0\nMPTcpExtMPCapableEndpAttempt    0                  0.0\nMPTcpExtMPFallbackTokenInit     0                  0.0\nMPTcpExtMPTCPRetrans            0                  0.0\nMPTcpExtMPJoinNoTokenFound      0                  0.0\nMPTcpExtMPJoinSynRx             0                  0.0\nMPTcpExtMPJoinSynBackupRx       0                  0.0\nMPTcpExtMPJoinSynAckRx          0                  0.0\nMPTcpExtMPJoinSynAckBackupRx    0                  0.0\nMPTcpExtMPJoinSynAckHMacFailure 0                  0.0\nMPTcpExtMPJoinAckRx             0                  0.0\nMPTcpExtMPJoinAckHMacFailure    0                  0.0\nMPTcpExtMPJoinSynTx             0                  0.0\nMPTcpExtMPJoinSynTxCreatSkErr   0                  0.0\nMPTcpExtMPJoinSynTxBindErr      0                  0.0\nMPTcpExtMPJoinSynTxConnectErr   0                  0.0\nMPTcpExtDSSNotMatching          0                  0.0\nMPTcpExtDSSCorruptionFallback   0                  0.0\nMPTcpExtDSSCorruptionReset      0                  0.0\nMPTcpExtInfiniteMapTx           0                  0.0\nMPTcpExtInfiniteMapRx           0                  0.0\nMPTcpExtDSSNoMatchTCP           0                  0.0\nMPTcpExtDataCsumErr             0                  0.0\nMPTcpExtOFOQueueTail            0                  0.0\nMPTcpExtOFOQueue                0                  0.0\nMPTcpExtOFOMerge                0                  0.0\nMPTcpExtNoDSSInWindow           0                  0.0\nMPTcpExtDuplicateData           0                  0.0\nMPTcpExtAddAddr                 0                  0.0\nMPTcpExtAddAddrTx               0                  0.0\nMPTcpExtAddAddrTxDrop           0                  0.0\nMPTcpExtEchoAdd                 0                  0.0\nMPTcpExtEchoAddTx               0                  0.0\nMPTcpExtEchoAddTxDrop           0                  0.0\nMPTcpExtPortAdd                 0                  0.0\nMPTcpExtAddAddrDrop             0                  0.0\nMPTcpExtMPJoinPortSynRx         0                  0.0\nMPTcpExtMPJoinPortSynAckRx      0                  0.0\nMPTcpExtMPJoinPortAckRx         0                  0.0\nMPTcpExtMismatchPortSynRx       0                  0.0\nMPTcpExtMismatchPortAckRx       0                  0.0\nMPTcpExtRmAddr                  0                  0.0\nMPTcpExtRmAddrDrop              0                  0.0\nMPTcpExtRmAddrTx                0                  0.0\nMPTcpExtRmAddrTxDrop            0                  0.0\nMPTcpExtRmSubflow               0                  0.0\nMPTcpExtMPPrioTx                0                  0.0\nMPTcpExtMPPrioRx                0                  0.0\nMPTcpExtMPFailTx                0                  0.0\nMPTcpExtMPFailRx                0                  0.0\nMPTcpExtMPFastcloseTx           0                  0.0\nMPTcpExtMPFastcloseRx           0                  0.0\nMPTcpExtMPRstTx                 0                  0.0\nMPTcpExtMPRstRx                 0                  0.0\nMPTcpExtRcvPruned               0                  0.0\nMPTcpExtSubflowStale            0                  0.0\nMPTcpExtSubflowRecover          0                  0.0\nMPTcpExtSndWndShared            0                  0.0\nMPTcpExtRcvWndShared            0                  0.0\nMPTcpExtRcvWndConflictUpdate    0                  0.0\nMPTcpExtRcvWndConflict          0                  0.0\nMPTcpExtMPCurrEstab             0                  0.0\nMPTcpExtBlackhole               0                  0.0\nMPTcpExtMPCapableDataFallback   0                  0.0\nMPTcpExtMD5SigFallback          0                  0.0\nMPTcpExtDssFallback             0                  0.0\nMPTcpExtSimultConnectFallback   0                  0.0\nMPTcpExtFallbackFailed          0                  0.0\n",
+    0
+   ],
+   "ss -tanH": [
+    "LISTEN 0      4096   127.0.0.11:33815 0.0.0.0:*\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nLISTEN 0      4096      127.0.0.11:33815      0.0.0.0:*   \n",
+    0
+   ],
+   "sysctl -n net.ipv4.ip_local_port_range": [
+    "32768\t60999\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_congestion_control": [
+    "cubic\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_syn_retries": [
+    "3\n",
+    0
+   ],
+   "sysctl -n net.mptcp.enabled": [
+    "0\n",
+    0
+   ],
+   "tc qdisc show": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc fq_codel 0: dev eth0 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \nqdisc fq_codel 0: dev eth1 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \nqdisc noqueue 0: dev eth2 root refcnt 2 \n",
+    0
+   ]
+  },
+  "m1 2": {
+   "( ( sleep 1; timeout 8 python3 /root/nagle.py 172.30.54.212 28614; timeout 8 python3 /root/nagle_nodelay.py 172.30.54.212 28223 ) >/tmp/.sre_tcp_N 2>&1 & ( sleep 2; python3 /usr/local/sbin/sre_tcp_probe.py mptcp-client 172.30.54.212 28362 6 ) >/tmp/.sre_tcp_M 2>&1 & wait ); echo \"===N\"; cat /tmp/.sre_tcp_N; echo \"===M\"; cat /tmp/.sre_tcp_M": [
+    "===N\npython3: can't open file '/root/nagle.py': [Errno 2] No such file or directory\npython3: can't open file '/root/nagle_nodelay.py': [Errno 2] No such file or directory\n===M\n{\"command\": \"mptcp-client\", \"connected\": false, \"connections\": [], \"error\": \"mptcp connect: [Errno 92] Protocol not available\", \"local_addresses\": [], \"ok\": false, \"peer_addresses\": [], \"subflows\": 0}\n",
+    0
+   ]
+  },
+  "r1 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n29: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.16.125.37/24 scope global eth0\n       valid_lft forever preferred_lft forever\n33: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.40.193/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip -br link": [
+    "lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> \neth0             UP             da:dd:69:71:7a:03 <BROADCAST,MULTICAST,UP,LOWER_UP> \neth1             UP             8a:d6:a3:52:fb:b2 <BROADCAST,MULTICAST,UP,LOWER_UP> \n",
+    0
+   ],
+   "tc qdisc show": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc fq_codel 0: dev eth0 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \nqdisc fq_codel 0: dev eth1 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \n",
+    0
+   ],
+   "tc qdisc show; for d in /sys/class/net/*; do d=${d##*/}; echo \"===CLASS $d\"; tc class show dev $d; echo \"===FILTER $d\"; tc filter show dev $d; echo \"===INGRESS $d\"; tc filter show dev $d ingress 2>/dev/null; done": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc fq_codel 0: dev eth0 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \nqdisc fq_codel 0: dev eth1 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \n===CLASS eth0\n===FILTER eth0\n===INGRESS eth0\n===CLASS eth1\n===FILTER eth1\n===INGRESS eth1\n===CLASS lo\n===FILTER lo\n===INGRESS lo\n",
+    0
+   ]
+  },
+  "r2 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n32: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 192.168.170.142/24 scope global eth0\n       valid_lft forever preferred_lft forever\n37: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.30.54.137/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip -br link": [
+    "lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> \neth0             UP             42:6d:dc:77:6f:ce <BROADCAST,MULTICAST,UP,LOWER_UP> \neth1             UP             8a:07:99:8d:c5:8d <BROADCAST,MULTICAST,UP,LOWER_UP> \n",
+    0
+   ],
+   "tc qdisc show": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc fq_codel 0: dev eth0 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \nqdisc fq_codel 0: dev eth1 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \n",
+    0
+   ]
+  },
+  "serveur1 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n30: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1340 qdisc netem state UP group default qlen 1000\n    inet 192.168.40.57/24 scope global eth0\n       valid_lft forever preferred_lft forever\n36: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1340 qdisc netem state UP group default qlen 1000\n    inet 172.30.54.198/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip -j link": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\"},{\"ifindex\":30,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1340,\"qdisc\":\"netem\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"e2:4b:25:c1:18:ed\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\"},{\"ifindex\":36,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1340,\"qdisc\":\"netem\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"b6:5c:6e:3a:c2:0a\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\"}]\n",
+    0
+   ],
+   "ip mptcp endpoint show": [
+    "",
+    0
+   ],
+   "ip mptcp limits show": [
+    "add_addr_accepted 0 subflows 2 \n",
+    0
+   ],
+   "ip route": [
+    "172.16.125.0/24 via 192.168.40.193 dev eth0 \n172.30.54.0/24 dev eth1 proto kernel scope link src 172.30.54.198 \n192.168.40.0/24 dev eth0 proto kernel scope link src 192.168.40.57 \n192.168.170.0/24 via 172.30.54.137 dev eth1 \n",
+    0
+   ],
+   "ls -l /root": [
+    "total 0\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:34637\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:59905\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 34637 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 59905 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\ntable inet tp {\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t\ttcp dport 23354 drop\n\t}\n}\n",
+    0
+   ],
+   "nstat -z | grep -i mptcp": [
+    "MPTcpExtMPCapableSYNRX          0                  0.0\nMPTcpExtMPCapableSYNTX          0                  0.0\nMPTcpExtMPCapableSYNACKRX       0                  0.0\nMPTcpExtMPCapableACKRX          0                  0.0\nMPTcpExtMPCapableFallbackACK    0                  0.0\nMPTcpExtMPCapableFallbackSYNACK 0                  0.0\nMPTcpExtMPCapableSYNTXDrop      0                  0.0\nMPTcpExtMPCapableSYNTXDisabled  0                  0.0\nMPTcpExtMPCapableEndpAttempt    0                  0.0\nMPTcpExtMPFallbackTokenInit     0                  0.0\nMPTcpExtMPTCPRetrans            0                  0.0\nMPTcpExtMPJoinNoTokenFound      0                  0.0\nMPTcpExtMPJoinSynRx             0                  0.0\nMPTcpExtMPJoinSynBackupRx       0                  0.0\nMPTcpExtMPJoinSynAckRx          0                  0.0\nMPTcpExtMPJoinSynAckBackupRx    0                  0.0\nMPTcpExtMPJoinSynAckHMacFailure 0                  0.0\nMPTcpExtMPJoinAckRx             0                  0.0\nMPTcpExtMPJoinAckHMacFailure    0                  0.0\nMPTcpExtMPJoinSynTx             0                  0.0\nMPTcpExtMPJoinSynTxCreatSkErr   0                  0.0\nMPTcpExtMPJoinSynTxBindErr      0                  0.0\nMPTcpExtMPJoinSynTxConnectErr   0                  0.0\nMPTcpExtDSSNotMatching          0                  0.0\nMPTcpExtDSSCorruptionFallback   0                  0.0\nMPTcpExtDSSCorruptionReset      0                  0.0\nMPTcpExtInfiniteMapTx           0                  0.0\nMPTcpExtInfiniteMapRx           0                  0.0\nMPTcpExtDSSNoMatchTCP           0                  0.0\nMPTcpExtDataCsumErr             0                  0.0\nMPTcpExtOFOQueueTail            0                  0.0\nMPTcpExtOFOQueue                0                  0.0\nMPTcpExtOFOMerge                0                  0.0\nMPTcpExtNoDSSInWindow           0                  0.0\nMPTcpExtDuplicateData           0                  0.0\nMPTcpExtAddAddr                 0                  0.0\nMPTcpExtAddAddrTx               0                  0.0\nMPTcpExtAddAddrTxDrop           0                  0.0\nMPTcpExtEchoAdd                 0                  0.0\nMPTcpExtEchoAddTx               0                  0.0\nMPTcpExtEchoAddTxDrop           0                  0.0\nMPTcpExtPortAdd                 0                  0.0\nMPTcpExtAddAddrDrop             0                  0.0\nMPTcpExtMPJoinPortSynRx         0                  0.0\nMPTcpExtMPJoinPortSynAckRx      0                  0.0\nMPTcpExtMPJoinPortAckRx         0                  0.0\nMPTcpExtMismatchPortSynRx       0                  0.0\nMPTcpExtMismatchPortAckRx       0                  0.0\nMPTcpExtRmAddr                  0                  0.0\nMPTcpExtRmAddrDrop              0                  0.0\nMPTcpExtRmAddrTx                0                  0.0\nMPTcpExtRmAddrTxDrop            0                  0.0\nMPTcpExtRmSubflow               0                  0.0\nMPTcpExtMPPrioTx                0                  0.0\nMPTcpExtMPPrioRx                0                  0.0\nMPTcpExtMPFailTx                0                  0.0\nMPTcpExtMPFailRx                0                  0.0\nMPTcpExtMPFastcloseTx           0                  0.0\nMPTcpExtMPFastcloseRx           0                  0.0\nMPTcpExtMPRstTx                 0                  0.0\nMPTcpExtMPRstRx                 0                  0.0\nMPTcpExtRcvPruned               0                  0.0\nMPTcpExtSubflowStale            0                  0.0\nMPTcpExtSubflowRecover          0                  0.0\nMPTcpExtSndWndShared            0                  0.0\nMPTcpExtRcvWndShared            0                  0.0\nMPTcpExtRcvWndConflictUpdate    0                  0.0\nMPTcpExtRcvWndConflict          0                  0.0\nMPTcpExtMPCurrEstab             0                  0.0\nMPTcpExtBlackhole               0                  0.0\nMPTcpExtMPCapableDataFallback   0                  0.0\nMPTcpExtMD5SigFallback          0                  0.0\nMPTcpExtDssFallback             0                  0.0\nMPTcpExtSimultConnectFallback   0                  0.0\nMPTcpExtFallbackFailed          0                  0.0\n",
+    0
+   ],
+   "ss -tanH": [
+    "LISTEN 0      16        0.0.0.0:27840 0.0.0.0:*\nLISTEN 0      4096   127.0.0.11:34637 0.0.0.0:*\nLISTEN 0      16        0.0.0.0:22790 0.0.0.0:*\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nLISTEN 0      16           0.0.0.0:27840      0.0.0.0:*    users:((\"python3\",pid=90,fd=3))\nLISTEN 0      4096      127.0.0.11:34637      0.0.0.0:*   \nLISTEN 0      16           0.0.0.0:22790      0.0.0.0:*    users:((\"python3\",pid=101,fd=3))\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_keepalive_intvl": [
+    "75\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_keepalive_probes": [
+    "9\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_keepalive_time": [
+    "7200\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_moderate_rcvbuf": [
+    "1\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_rmem": [
+    "4096\t131072\t6291456\n",
+    0
+   ],
+   "sysctl -n net.mptcp.enabled": [
+    "0\n",
+    0
+   ],
+   "tc qdisc show": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc netem 800c: dev eth0 root refcnt 2 limit 1000 delay 20ms seed 4125211713650068420\nqdisc netem 800e: dev eth1 root refcnt 2 limit 1000 delay 20ms seed 3029517457317640989\n",
+    0
+   ]
+  },
+  "serveur1 2": {
+   "python3 /usr/local/sbin/sre_tcp_probe.py mptcp-server 29920 15": [
+    "{\"command\": \"mptcp-server\", \"connections\": [], \"error\": \"mptcp listen: [Errno 92] Protocol not available\", \"local_addresses\": [], \"ok\": false, \"peer_addresses\": [], \"subflows\": 0}\n",
+    0
+   ]
+  },
+  "sonde 1": {
+   "chmod a+r /shared/*.pcap /shared/*.pcapng /shared/*.csv 2>/dev/null; ls -l /shared; true": [
+    "total 0\n",
+    0
+   ],
+   "head -c 100000 /shared/cwnd.csv 2>/dev/null; true": [
+    "",
+    0
+   ]
+  },
+  "sonde 2": {
+   "( ( python3 /usr/local/sbin/sre_tcp_probe.py sink 28614,28223 12 ) >/tmp/.sre_tcp_S 2>&1 & ( rm -f /tmp/sre_nagle.pcap; timeout 12 tcpdump -ni eth1 -s 128 -w /tmp/sre_nagle.pcap 'tcp port 28614 or tcp port 28223' >/dev/null 2>&1; echo done ) >/tmp/.sre_tcp_C 2>&1 & ( python3 /usr/local/sbin/sre_tcp_probe.py mptcp-server 28362 16 ) >/tmp/.sre_tcp_M 2>&1 & ( sleep 1; python3 /usr/local/sbin/sre_tcp_probe.py mptcp-client 172.30.54.198 29920 6 ) >/tmp/.sre_tcp_K 2>&1 & ( ping -n -c 10 -i 0.2 -w 6 172.16.125.168 ) >/tmp/.sre_tcp_P 2>&1 & wait ); echo \"===S\"; cat /tmp/.sre_tcp_S; echo \"===C\"; cat /tmp/.sre_tcp_C; echo \"===M\"; cat /tmp/.sre_tcp_M; echo \"===K\"; cat /tmp/.sre_tcp_K; echo \"===P\"; cat /tmp/.sre_tcp_P": [
+    "===S\n{\"command\": \"sink\", \"error\": null, \"ok\": true, \"ports\": {\"28223\": {\"bytes\": 0, \"connections\": 0}, \"28614\": {\"bytes\": 0, \"connections\": 0}}}\n===C\ndone\n===M\n{\"accepted\": 0, \"bytes\": 0, \"command\": \"mptcp-server\", \"connections\": [], \"error\": null, \"local_addresses\": [], \"ok\": true, \"peer_addresses\": [], \"samples\": 62, \"subflows\": 0}\n===K\n{\"command\": \"mptcp-client\", \"connected\": false, \"connections\": [], \"error\": \"mptcp connect: [Errno 111] Connection refused\", \"local_addresses\": [], \"ok\": false, \"peer_addresses\": [], \"subflows\": 0}\n===P\nPING 172.16.125.168 (172.16.125.168) 56(84) bytes of data.\n64 bytes from 172.16.125.168: icmp_seq=1 ttl=63 time=20.8 ms\n64 bytes from 172.16.125.168: icmp_seq=2 ttl=63 time=10.8 ms\n64 bytes from 172.16.125.168: icmp_seq=3 ttl=63 time=11.0 ms\n64 bytes from 172.16.125.168: icmp_seq=4 ttl=63 time=10.9 ms\n64 bytes from 172.16.125.168: icmp_seq=5 ttl=63 time=10.8 ms\n64 bytes from 172.16.125.168: icmp_seq=6 ttl=63 time=10.9 ms\n64 bytes from 172.16.125.168: icmp_seq=7 ttl=63 time=10.9 ms\n64 bytes from 172.16.125.168: icmp_seq=8 ttl=63 time=11.0 ms\n64 bytes from 172.16.125.168: icmp_seq=9 ttl=63 time=11.0 ms\n64 bytes from 172.16.125.168: icmp_seq=10 ttl=63 time=11.1 ms\n\n--- 172.16.125.168 ping statistics ---\n10 packets transmitted, 10 received, 0% packet loss, time 1806ms\nrtt min/avg/max/mdev = 10.841/11.925/20.779/2.952 ms\n",
+    0
+   ]
+  },
+  "sonde 3": {
+   "tcpdump -nr /tmp/sre_nagle.pcap 2>/dev/null": [
+    "",
+    0
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}

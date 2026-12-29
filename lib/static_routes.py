@@ -228,9 +228,11 @@ def parse_route_command(words: Sequence[str]) -> Optional[Dict[str, Any]]:
     """The route of one ``ip [-4] route add|replace ...`` command given as words → ``{'prefix':
     IPv4Network, 'type': 'unicast' | 'blackhole' | ..., 'gateway': str | None, 'dev': str | None,
     'metric': int | None, 'src': str | None, 'onlink': bool}``; ``None`` for anything else (another
-    command, an IPv6 route, a prefix that does not parse)."""
+    command, an IPv6 route, a prefix that does not parse).  ``ip`` may be given with its path
+    (``/sbin/ip``).  A prefix with host bits (``10.1.0.10/24``) gives ``None`` too: ``ip`` refuses it
+    (``Invalid prefix for given prefix length``), so ifup never puts that route in the table."""
     words = list(words)
-    if not words or words[0] != "ip":
+    if not words or words[0].rsplit("/", 1)[-1] != "ip":
         return None
     i = 1
     while i < len(words) and words[i].startswith("-"):
@@ -246,7 +248,7 @@ def parse_route_command(words: Sequence[str]) -> Optional[Dict[str, Any]]:
     if not rest:
         return None
     try:
-        prefix = DEFAULT_NETWORK if rest[0] in ("default", "0/0") else ip_network(rest[0], strict=False)
+        prefix = DEFAULT_NETWORK if rest[0] in ("default", "0/0") else ip_network(rest[0])
     except ValueError:
         return None
     if prefix.version != 4:

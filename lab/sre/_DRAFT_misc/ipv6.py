@@ -14,9 +14,10 @@ maintient derrière un trou noir PMTUD permanent (table nftables ``sondes``), ``
 les sollicitations de routeur et les requêtes DHCPv6 de l'évaluation (``lib/ipv6_probe.py``).
 Les adresses MAC de ``m1``, ``r1`` (lan1), ``r2`` (lan3), ``pc1`` et ``pc2`` sont fixées par le TP :
 adresses de lien local, adresse SLAAC de ``pc1`` et DUID-LL de ``pc2`` sont donc prévisibles.
-L'état ``final`` applique la solution de référence et remplit les formulaires.  Chaque question se
-termine par sa solution dans un bloc ``instructor()`` (mode enseignant), calculée pour les valeurs
-du projet.  Les fonctions pures sont dans ``lib/ipv6.py`` et ``lib/pmtu.py``.
+L'état ``final`` applique la solution de référence et remplit les formulaires, ``solve_part1`` à
+``solve_part6`` font de même pour une partie et ce dont elle a besoin.  Chaque question se termine
+par sa solution dans un bloc ``instructor()`` (mode enseignant), calculée pour les valeurs du
+projet.  Les fonctions pures sont dans ``lib/ipv6.py`` et ``lib/pmtu.py``.
 
 Debian n'a qu'un service ``isc-dhcp-server`` (script SysV) : il lance ``dhcpd -4`` et/ou ``dhcpd -6``
 selon ``INTERFACESv4`` / ``INTERFACESv6`` de ``/etc/default/isc-dhcp-server``.
@@ -31,6 +32,7 @@ import tc
 from SRE import params
 from SRE.common import TranslatedText
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
+from SRE.lib_sre import shuffled_choices
 from SRE.params import sre_docker_image
 from ipv6 import (
     DHCPD6_CONF, DHCPD6_DEFAULTS, DHCPD6_LEASES, DHCPD6_UNIT, MAC_PREFIX,
@@ -56,7 +58,7 @@ tr = make_tr(default_language)
 
 title = tr("IPv6 : adressage, routage statique, SLAAC, DHCPv6, MTU et tunnel 6in4",
            en="IPv6: addressing, static routing, SLAAC, DHCPv6, MTU and 6in4 tunnel")
-lab_version = "1.0"
+lab_version = "1.1"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -148,6 +150,7 @@ def _addr(network, offset: int) -> IPv6Interface:
 class Data(Data0):
     wan_mtu: int = 0   # MTU of both interfaces of wan (never printed in the student texts)
     lease6: int = 0    # DHCPv6 valid lifetime asked of the students (default-lease-time)
+    choice_seed: int = 0   # order of the dropdown choices; 0 = as written (projects of before)
 
     @classmethod
     def generate(cls):
@@ -187,6 +190,7 @@ class Data(Data0):
         # Fixed MAC addresses: link-local / SLAAC / DUID-LL values become predictable.
         (data.macs.m1, data.macs.r1_lan1, data.macs.r2_lan3, data.macs.pc1, data.macs.pc2,
          data.macs.probe) = random_mac_address(prefix=MAC_PREFIX, n=6)
+        data.choice_seed = random.randint(1, 2**31)   # last: the draws above stay those of a given seed
         return data
 
 
@@ -367,10 +371,10 @@ routeurs peuvent recevoir un `/127` (RFC 6164) ; on leur donne souvent un /64 qu
 
 ```
 fd12:3456:789a:0001:0000:0000:0000:0042
-└───────────┬────────┘└─────────┬────────┘
-      préfixe /64          identifiant d'interface
-└────┬────┘└──┬─┘
- site /48   réseau n° 1 du site
+└────────┬────────┘ └────────┬────────┘
+    préfixe /64     identifiant d'interface
+└─────┬──────┘ └┬─┘
+   site /48     réseau n° 1 du site
 ```
 
 ### @@sec@@ D'où vient l'identifiant d'interface ?
@@ -769,8 +773,9 @@ nom peut avoir une ligne par famille :
 ```
 
 Sur une machine double pile, `getent ahosts srv` renvoie les deux adresses, **IPv6 en premier**
-(RFC 6724 préfère IPv6 quand une adresse globale ou ULA existe) : `ping srv`, `ssh srv` ou `curl`
-tentent IPv6 d'abord. Les navigateurs appliquent *happy eyeballs* (RFC 8305) : tentatives IPv6 et
+(la glibc suit la table de la RFC 3484, qui place toute adresse IPv6 avant IPv4 ; la table plus
+récente de la RFC 6724 place les ULA après IPv4) : `ping srv`, `ssh srv` ou `curl` tentent IPv6
+d'abord. Les navigateurs appliquent *happy eyeballs* (RFC 8305) : tentatives IPv6 et
 IPv4 presque simultanées, la première qui aboutit l'emporte. Pour forcer une famille :
 `ping -4` / `ping -6`, `ssh -6`, `curl -6`, `dig AAAA nom`, `getent ahostsv6 nom`.
 
@@ -888,7 +893,7 @@ différences avec IPv4 :
 - les adresses de lien local (`fe80::/10`) et le multicast (`ff02::/16`) sont le trafic local
   normal, à ne pas bloquer.
 
-En IPv4 comme en IPv6, les en-têtes d'extension et la fragmentation par la source compliquent
+Les en-têtes d'extension d'IPv6 et, dans les deux familles, la fragmentation par la source compliquent
 l'inspection : un pare-feu peut rejeter les fragments autres que le premier (`exthdr frag`).
 """)
             + info_subtitle(tr("Outils"), tag="tools")
@@ -999,7 +1004,7 @@ l'inspection : un pare-feu peut rejeter les fragments autres que le premier (`ex
             range6=(d.ips6.pool_min, d.ips6.pool_max) if part >= 5 else None,
             dns=[d.ips6.srv], domain_search=[DOMAIN], default_lease=d.lease6,
             hosts=[('pc2', duid_ll(d.macs.pc2), d.ips6.pc2_fixe)] if part >= 6 else (),
-            comment="dhcpd6.conf de srv (solution de référence)")
+            comment="dhcpd6.conf of srv (reference solution)")
 
     # -- states ------------------------------------------------------------------
 
@@ -1109,14 +1114,23 @@ l'inspection : un pare-feu peut rejeter les fragments autres que le premier (`ex
     def icmp_retabli(self):
         self.cmd('wan', f"nft delete table inet {TN_TABLE} 2>/dev/null; true")
 
-    @sre_state(user_allowed=False)
-    def final(self):
-        """Reference solution (idempotent): IPv6 of the static machines (step 1, with the persistent
-        files, the forwarding, radvd, dhcpd6, the MSS clamping and the 6in4 tunnel), then the
-        DHCPv6 clients pc1 / pc2 (step 2).  The forms are filled through cheat_answers; the
-        probes' black hole and the trou_noir / icmp_retabli state do not depend on it."""
-        d = self.data
-        n = d.wan_mtu
+    # Reference solutions, numbered as in the questions; each can be applied again.  They leave the black
+    # holes of wan alone (the one of the probes, trou_noir).
+
+    @sre_state(user_allowed=False, description=tr("Partie 1 : solution (adresses IPv6 de m1 et de r1 sur lan1)",
+                                                  en="Part 1: solution (IPv6 addresses of m1 and r1 on lan1)"))
+    def solve_part1(self):
+        d6 = self.data.ips6
+        for m, address in (('m1', d6.m1), ('r1', d6.r1_lan1)):
+            self.cmd(m, f"ip -6 addr replace {address} dev eth0")
+
+    @sre_state(user_allowed=False, description=tr(
+        "Partie 2 : solution (adresses, routes, routage, fichiers de m1 et de r1) ; la partie 1, dont elle "
+        "dépend, est refaite aussi",
+        en="Part 2: solution (addresses, routes, forwarding, files of m1 and r1); part 1, which it needs, is "
+           "done again too"))
+    def solve_part2(self):
+        # the whole IPv6 configuration of each static machine: the addresses of part 1 are in it
         for m in STUDENT_STATIC:
             nc6 = net_config_entry_family(self.net_config[m], 6)
             for i, entry in enumerate(nc6):
@@ -1128,31 +1142,74 @@ l'inspection : un pare-feu peut rejeter les fragments autres que le premier (`ex
             self._set_ipv6_forward(r, True)
         for m in PERSISTENT_MACHINES:
             set_persistent_net_config_entry(self, m, self.net_config[m])
-        # part 3 / 4: router advertisements of r2 on lan3 (M and O flags for part 4), DHCPv6 on srv
+
+    @sre_state(user_allowed=False, description=tr(
+        "Partie 3 : solution (annonces de routeur de r2) ; les parties 1 et 2, dont elle dépend, sont refaites aussi",
+        en="Part 3: solution (router advertisements of r2); parts 1 and 2, which it needs, are done again too"))
+    def solve_part3(self, with_needed_parts=True):
+        if with_needed_parts:
+            self.solve_part2()
+        d = self.data
+        set_radvd(self, 'r2', {2: [d.nets6.lan3]}, rdnss=[d.ips6.srv], dnssl=[DOMAIN], enable_forwarding=False)
+        # pc1 configures itself a few seconds later: an evaluation may follow at once
+        self.cmd('pc1', "for i in $(seq 1 30); do ip -6 addr show dev eth0 scope global | grep mngtmpaddr "
+                        "| grep -qv tentative && exit 0; sleep 0.5; done; exit 1", step=2, allow_error=True)
+
+    @sre_state(user_allowed=False, description=tr(
+        "Partie 4 : solution (drapeaux O et M, dhcpd6 sur srv, clients pc1 et pc2), avec ce dont elle a besoin : "
+        "l'adresse de srv et les annonces de r2",
+        en="Part 4: solution (O and M flags, dhcpd6 on srv, clients pc1 and pc2), with what it needs: the address "
+           "of srv and the advertisements of r2"))
+    def solve_part4(self):
+        d = self.data
+        self.cmd('srv', f"ip -6 addr replace {d.ips6.srv} dev eth0")
         set_radvd(self, 'r2', {2: [d.nets6.lan3]}, rdnss=[d.ips6.srv], dnssl=[DOMAIN],
-                  adv_managed=True, adv_other_config=True)
+                  adv_managed=True, adv_other_config=True, enable_forwarding=False)
         self.cmd('srv', f"sh -c 'systemctl stop {DHCPD6_UNIT}; pkill -x dhcpd; "
                         f"rm -f /var/run/dhcpd6.pid {DHCPD6_LEASES}*; true'", allow_error=True)
         self.file('srv', '/etc/default/isc-dhcp-server', DHCPD6_DEFAULTS)
         self.file('srv', DHCPD6_CONF, self._solution_dhcpd6_conf())
         self.cmd('srv', f"systemctl restart {DHCPD6_UNIT}")
-        # part 5 / 6: MSS clamping of both families on r1 and r2, 6in4 tunnel at the right MTU
-        for r in ROUTERS6:
-            self.file(r, CLAMP_RULES, pmtu.nft_mss_clamp(CLAMP_TABLE, mss4=pmtu.mss_for(n), mss6=pmtu.mss_for(n, ipv6=True)))
-            self.cmd(r, f"nft delete table inet {CLAMP_TABLE} 2>/dev/null; nft -f {CLAMP_RULES}")
-        tunnel = (('r1', d.ips.r1_wan1.ip, d.ips.r2_wan2.ip, d.ips6.r1_tun),
-                  ('r2', d.ips.r2_wan2.ip, d.ips.r1_wan1.ip, d.ips6.r2_tun))
-        for r, local, remote, inner in tunnel:
-            self.cmd(r, f"ip link del {TUN_DEV} 2>/dev/null; "
-                        f"ip link add {TUN_DEV} type sit local {local} remote {remote} ttl 64; "
-                        f"ip link set {TUN_DEV} mtu {n - TUN_OVERHEAD} up; "
-                        f"ip -6 addr add {inner} dev {TUN_DEV} nodad")
         # step 2: the DHCPv6 clients (dhclient daemonizes with its stdio closed; a stored DUID
         # would override -D LL, so the lease files go first); the first RA has arrived meanwhile
         self.cmd('pc1', f"sh -c '{DHCLIENT6_CLEANUP}; sleep 3; "
                         f"timeout 60 dhclient -6 -S -1 -v eth0 >/tmp/dhclient6.log 2>&1'", step=2, allow_error=True)
         self.cmd('pc2', f"sh -c '{DHCLIENT6_CLEANUP}; ip -6 addr flush dev eth0 scope global; sleep 3; "
                         f"timeout 60 dhclient -6 -D LL -1 -v eth0 >/tmp/dhclient6.log 2>&1'", step=2, allow_error=True)
+
+    @sre_state(user_allowed=False, description=tr(
+        "Partie 5 : solution (MSS clamping sur r1 et r2) ; les parties 1 et 2, dont elle dépend, sont refaites aussi",
+        en="Part 5: solution (MSS clamping on r1 and r2); parts 1 and 2, which it needs, are done again too"))
+    def solve_part5(self, with_needed_parts=True):
+        if with_needed_parts:
+            self.solve_part2()
+        n = self.data.wan_mtu
+        for r in ROUTERS6:
+            self.file(r, CLAMP_RULES, pmtu.nft_mss_clamp(CLAMP_TABLE, mss4=pmtu.mss_for(n), mss6=pmtu.mss_for(n, ipv6=True)))
+            self.cmd(r, f"nft delete table inet {CLAMP_TABLE} 2>/dev/null; nft -f {CLAMP_RULES}")
+
+    @sre_state(user_allowed=False, description=tr("Partie 6 : solution (tunnel 6in4 entre r1 et r2)",
+                                                  en="Part 6: solution (6in4 tunnel between r1 and r2)"))
+    def solve_part6(self):
+        d = self.data
+        tunnel = (('r1', d.ips.r1_wan1.ip, d.ips.r2_wan2.ip, d.ips6.r1_tun),
+                  ('r2', d.ips.r2_wan2.ip, d.ips.r1_wan1.ip, d.ips6.r2_tun))
+        for r, local, remote, inner in tunnel:
+            self.cmd(r, f"ip link del {TUN_DEV} 2>/dev/null; "
+                        f"ip link add {TUN_DEV} type sit local {local} remote {remote} ttl 64; "
+                        f"ip link set {TUN_DEV} mtu {d.wan_mtu - TUN_OVERHEAD} up; "
+                        f"ip -6 addr add {inner} dev {TUN_DEV} nodad")
+
+    @sre_state(user_allowed=False, description=tr("Solution complète : les six parties",
+                                                  en="Complete solution: the six parts"))
+    def final(self):
+        """The parts in order, each once."""
+        self.solve_part1()
+        self.solve_part2()
+        self.solve_part3(with_needed_parts=False)
+        self.solve_part4()
+        self.solve_part5(with_needed_parts=False)
+        self.solve_part6()
 
 
 # ---------------------------------------------------------------------------
@@ -1378,7 +1435,7 @@ en suivant le plan d'adressage ci-dessous ; `wan` est déjà configuré dans les
 """)
             + addressing
             + tr("""
-**Plan du TP.** Six parties, à faire dans l'ordre :
+**Plan du TP.** Six parties, dans l'ordre conseillé :
 
 1. **Adressage et voisinage** sur `lan1` : adresses de lien local, `ff02::1`, adresses statiques de
    `m1` et `r1`, découverte de voisins (12 points).
@@ -1394,8 +1451,9 @@ en suivant le plan d'adressage ci-dessous ; `wan` est déjà configuré dans les
 
 Règles valables pour tout le TP :
 
-- les parties sont à faire **dans l'ordre** : chaque partie suppose la précédente en place, et la
-  configuration d'une partie terminée reste en place ;
+- la partie 2 suppose la partie 1 en place, les parties 3 et 5 supposent les parties 1 et 2 en place, la
+  partie 4 l'adresse de `srv` (partie 2) ; la partie 6 est indépendante. La configuration d'une partie
+  terminée reste en place ;
 - `wan` ne se configure pas ; ses liens ont un MTU **inférieur à 1500** (partie 5) ;
 - les machines à configuration statique (`m1`, `r1`, `r2`, `m2`, `srv`) ignorent les annonces de
   routeur (`accept_ra=0`) ; `pc1` et `pc2` n'ont **ni adresse IPv4 ni configuration IPv6** : elles
@@ -1420,7 +1478,8 @@ Règles valables pour tout le TP :
 - L'état `final` (onglet *Appliquer une configuration*) applique toute la solution (IPv6 des
   machines statiques et fichiers persistants, radvd avec les drapeaux M et O, dhcpd6 avec la plage et
   la réservation, `dhclient -6` sur `pc1` et `pc2`, MSS clamping et tunnel 6in4) et remplit les
-  formulaires. Compter une dizaine de secondes avant l'évaluation (clients DHCPv6, DAD).
+  formulaires. Compter une dizaine de secondes avant l'évaluation (clients DHCPv6, DAD). `solve_part1` à
+  `solve_part6` font de même pour une seule partie, avec ce dont elle a besoin.
 - Sondes : `h1` (`{h1v4}`, `{h1v6}`) et `h2` (`{h2v4}`, `{h2v6}`) sont derrière le trou noir permanent
   de `wan` (table nftables `sondes`) ; `h3` (`{h3v4}`, `{h3v6}`) a `accept_ra=0` et envoie à chaque
   évaluation une sollicitation de routeur, une INFORMATION-REQUEST et deux SOLICIT (DUID
@@ -1521,8 +1580,9 @@ Sur `r1` :
 ip -6 addr add {r1}/64 dev eth0
 ```
 
-- `ping -6 ff02::1%eth0` fait répondre `m1` elle-même, `r1` et… `h1`, la sonde cachée de `lan1`, qui
-  est réglée pour ne pas répondre (`echo_ignore_multicast`) : deux réponses par écho, dont une `(DUP!)`.
+- `ping -6 ff02::1%eth0` fait répondre `m1` elle-même et `r1` ; `h1`, la sonde cachée de `lan1`, est
+  réglée pour ne pas répondre (`echo_ignore_multicast`) : deux réponses par écho, que le résumé compte
+  comme `duplicates`.
 - La route `{lan1} dev eth0 proto kernel` apparaît avec l'adresse.
 - Capture : `NS, who has {r1}` de `{m1}` vers `{sollicite}` (trame vers `{mac_sollicite}`), puis `NA, tgt is {r1}`
   de `r1` vers `m1` (drapeaux *solicited*, *override*) ; les types sont 135 et 136. DAD : `NS, who has {m1}`
@@ -1534,21 +1594,18 @@ ip -6 addr add {r1}/64 dev eth0
             m1=d6.m1.ip, r1=d6.r1_lan1.ip, lan1=d.nets6.lan1, sollicite=sollicite, mac_sollicite=multicast_mac(sollicite),
             sollicite_m1=solicited_node_multicast(d6.m1))),
         )
-        q1_answers = {"ll_m1": str(ll_expected['m1']), "ll_r1": str(ll_expected['r1']), "prefixe_ll": "fe80::/10",
-                      "ns_type": "135", "na_type": "136", "sollicite": str(sollicite),
-                      "mac_sollicite": multicast_mac(sollicite), "dad_src": ":: (l'adresse non spécifiée)"}
         q1 = self.question_form(
             section=self.section(1),
             title=tr("Adresses et messages observés"),
             hash="47cc93a8e2afc5a7",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - Adresse de lien local de `m1` : @@{ll_m1:[0-9a-fA-F:%/]+}@@ ; de `r1` (eth0) : @@{ll_r1:[0-9a-fA-F:%/]+}@@
 - Préfixe de toutes les adresses de lien local : @@{prefixe_ll:[0-9a-fA-F:/]+}@@
 - Types ICMPv6 de la sollicitation de voisin : @@{ns_type:[0-9]+}@@ et de l'annonce de voisin : @@{na_type:[0-9]+}@@
 - Adresse IPv6 de destination de la sollicitation de voisin pour l'adresse de `r1` : @@{sollicite:[0-9a-fA-F:]+}@@ ;
   adresse MAC de destination de cette trame : @@{mac_sollicite:[0-9a-fA-F:]+}@@
 - Adresse source du NS de la détection d'adresse dupliquée : @@{dad_src:>:: (l'adresse non spécifiée)|l'adresse de lien local de m1|l'adresse testée}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.**
 
@@ -1595,8 +1652,26 @@ second.
 - NS : `{ns_type}` ; NA : `{na_type}`
 - nœud sollicité de `r1` : `{sollicite}`, trame vers `{mac_sollicite}` (`33:33:ff` + les 3 derniers octets de l'adresse)
 - DAD : `{dad_src}`
-"""), q1_answers)),
-            cheat_answers={"final": q1_answers},
+"""), {"ll_m1": str(ll_expected['m1']), "ll_r1": str(ll_expected['r1']), "prefixe_ll": "fe80::/10",
+       "ns_type": "135", "na_type": "136", "sollicite": str(sollicite),
+       "mac_sollicite": multicast_mac(sollicite), "dad_src": ":: (l'adresse non spécifiée)"})),
+            cheat_answers={
+                "final": {"ll_m1": str(ll_expected['m1']), "ll_r1": str(ll_expected['r1']), "prefixe_ll": "fe80::/10",
+                          "ns_type": "135", "na_type": "136", "sollicite": str(sollicite),
+                          "mac_sollicite": multicast_mac(sollicite), "dad_src": ":: (l'adresse non spécifiée)"},
+                "solve_part1": {"ll_m1": str(ll_expected['m1']), "ll_r1": str(ll_expected['r1']), "prefixe_ll": "fe80::/10",
+                                "ns_type": "135", "na_type": "136", "sollicite": str(sollicite),
+                                "mac_sollicite": multicast_mac(sollicite), "dad_src": ":: (l'adresse non spécifiée)"},
+                "solve_part2": {"ll_m1": str(ll_expected['m1']), "ll_r1": str(ll_expected['r1']), "prefixe_ll": "fe80::/10",
+                                "ns_type": "135", "na_type": "136", "sollicite": str(sollicite),
+                                "mac_sollicite": multicast_mac(sollicite), "dad_src": ":: (l'adresse non spécifiée)"},
+                "solve_part3": {"ll_m1": str(ll_expected['m1']), "ll_r1": str(ll_expected['r1']), "prefixe_ll": "fe80::/10",
+                                "ns_type": "135", "na_type": "136", "sollicite": str(sollicite),
+                                "mac_sollicite": multicast_mac(sollicite), "dad_src": ":: (l'adresse non spécifiée)"},
+                "solve_part5": {"ll_m1": str(ll_expected['m1']), "ll_r1": str(ll_expected['r1']), "prefixe_ll": "fe80::/10",
+                                "ns_type": "135", "na_type": "136", "sollicite": str(sollicite),
+                                "mac_sollicite": multicast_mac(sollicite), "dad_src": ":: (l'adresse non spécifiée)"},
+            },
         )
         self.add_grade_element(
             title=no_tr("adr_q_lien_local"), max_grade=2, grade_part=part1,
@@ -1682,7 +1757,11 @@ link-address* : MAC de `m1`), `{r1} > {m1}: ICMP6, neighbor advertisement, tgt i
 `[solicited, override]`), puis `:: > {sollicite_m1}: ICMP6, neighbor solicitation, who has {m1}`. Question non
 notée.
 """).format(m1=d6.m1.ip, r1=d6.r1_lan1.ip, sollicite=sollicite, sollicite_m1=solicited_node_multicast(d6.m1))),
-            cheat_answers={"final": "NS vers le nœud sollicité, NA en unicast, NS de DAD depuis ::"},
+            cheat_answers={"final": "NS vers le nœud sollicité, NA en unicast, NS de DAD depuis ::",
+                           "solve_part1": "NS vers le nœud sollicité, NA en unicast, NS de DAD depuis ::",
+                           "solve_part2": "NS vers le nœud sollicité, NA en unicast, NS de DAD depuis ::",
+                           "solve_part3": "NS vers le nœud sollicité, NA en unicast, NS de DAD depuis ::",
+                           "solve_part5": "NS vers le nœud sollicité, NA en unicast, NS de DAD depuis ::"},
         )
 
         # =====================================================================
@@ -1705,7 +1784,10 @@ Déployez IPv6 sur le reste des machines statiques, d'après le plan d'adressage
 
 L'opérateur route le `/48` de chaque site vers `r1` ou `r2` : aucune route n'est à ajouter sur `wan`
 (et vous ne le pourriez pas), ni sur `r1` / `r2` au-delà de leur route par défaut et de leurs réseaux
-connectés. Vérifiez de proche en proche : `ping -6 wan_wan1` depuis `r1`, `ping -6 m2` et `ping -6 srv`
+connectés. Le prochain saut de chaque route est l'adresse **globale** (ULA) du plan d'adressage, pas
+l'adresse de lien local.
+
+Vérifiez de proche en proche : `ping -6 wan_wan1` depuis `r1`, `ping -6 m2` et `ping -6 srv`
 depuis `m1`, `traceroute -6 m1` depuis `m2`, `ip -6 route get` ; `tcpdump -n -i eth1 icmp6` sur `r1` montre
 les échos et, en cas d'erreur, le type ICMPv6 que renvoie le routeur qui n'a pas de route.
 
@@ -1713,7 +1795,9 @@ Enfin, rendez la configuration IPv6 de `m1` et de `r1` **persistante** dans `/et
 (bloc `iface ethN inet6 static`, voir le cours ; les blocs `inet` IPv4 y sont déjà), et vérifiez
 qu'elle s'applique : `ifdown --force eth0; ifup eth0` sur `m1` (sur `r1`, `ifdown --force eth1; ifup eth1`),
 puis `ip -6 addr` et `ip -6 route`. `--force` est nécessaire la première fois : les adresses ont été posées
-sans `ifup`, qui ne considère donc pas l'interface comme configurée.
+sans `ifup`, qui ne considère donc pas l'interface comme configurée. `ifdown` affiche alors
+`RTNETLINK answers: No such process` et `Error: ipv6: address not found.` : c'est sans conséquence, le
+bloc `inet` a déjà désactivé l'interface, donc retiré ses adresses IPv6.
 """)
             + hint(tr("""
 **Indice 1.** Les commandes, l'activation du routage et le fichier `/etc/network/interfaces` en double
@@ -1824,27 +1908,26 @@ et de `r1` :
 ```
 
 - Un routeur sans route renvoie `ICMP6, destination unreachable, unreachable route` (type 1, code 0).
-- Évaluation : adresses et route par défaut de chaque machine (`ip a`, `ip -6 route`), `forwarding`
-  à 1 sur `r1` et `r2` et à 0 sur les hôtes, blocs `inet6 static` de `m1` et `r1` (adresse et `gateway`),
-  pings `h1` ↔ `h2`, `h3` → `m1`, `m2` → `srv`.
+- Évaluation : adresses de chaque machine, chacune sur son interface (`ip a` ; celle de `r1` sur `lan1`
+  compte dans la partie 1), et route par défaut par l'adresse globale du voisin (`ip -6 route`),
+  `forwarding` à 1 sur `r1` et `r2` et à 0 sur les hôtes, blocs `inet6 static` de `m1` et `r1` (adresse
+  sur la bonne interface et `gateway`), pings `h1` ↔ `h2`, `h3` → `m1`, `m2` → `srv`.
 """).format(r1_wan1=d6.r1_wan1.ip, wan_wan1=d6.wan_wan1.ip, r2_wan2=d6.r2_wan2.ip, r2_lan2=d6.r2_lan2.ip,
             r2_lan3=d6.r2_lan3.ip, wan_wan2=d6.wan_wan2.ip, m2=d6.m2.ip, srv=d6.srv.ip, r1_lan1=d6.r1_lan1.ip,
             interfaces_m1=render_persistent_net_config_entry(nc['m1']).strip(),
             interfaces_r1=render_persistent_net_config_entry(nc['r1']).strip())),
         )
-        q2_answers = {"agregat": "un préfixe /48 par site", "unreach_type": "1",
-                      "via_ll": "le nom de l'interface (dev)", "kernel_route": "le réseau de chaque adresse"}
         q2 = self.question_form(
             section=self.section(1),
             title=tr("Routage"),
             hash="822c0c8c5504b40f",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - Ce que l'opérateur route vers chaque site : @@{agregat:>un préfixe /48 par site|un préfixe /64 par réseau|une route par machine}@@
 - Type ICMPv6 du message « destination injoignable » renvoyé par un routeur sans route : @@{unreach_type:[0-9]+}@@
 - Pour une route dont le prochain saut est une adresse de lien local, `ip -6 route add` exige en plus :
   @@{via_ll:>le nom de l'interface (dev)|une métrique|le préfixe du prochain saut}@@
 - Les routes `proto kernel` de la table IPv6 décrivent : @@{kernel_route:>le réseau de chaque adresse|la route par défaut|les routes apprises des annonces}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.**
 
@@ -1885,19 +1968,37 @@ Pour l'agrégat, lisez dans le plan d'adressage la phrase qui suit le tableau.
             + instructor(_with_answers(tr("""
 **Réponses.** `{agregat}` ; type `{unreach_type}` (code 0, *no route to destination*) ; `{via_ll}` ;
 `{kernel_route}`.
-"""), q2_answers)),
-            cheat_answers={"final": q2_answers},
+"""), {"agregat": "un préfixe /48 par site", "unreach_type": "1",
+       "via_ll": "le nom de l'interface (dev)", "kernel_route": "le réseau de chaque adresse"})),
+            cheat_answers={
+                "final": {"agregat": "un préfixe /48 par site", "unreach_type": "1",
+                          "via_ll": "le nom de l'interface (dev)", "kernel_route": "le réseau de chaque adresse"},
+                "solve_part2": {"agregat": "un préfixe /48 par site", "unreach_type": "1",
+                                "via_ll": "le nom de l'interface (dev)", "kernel_route": "le réseau de chaque adresse"},
+                "solve_part3": {"agregat": "un préfixe /48 par site", "unreach_type": "1",
+                                "via_ll": "le nom de l'interface (dev)", "kernel_route": "le réseau de chaque adresse"},
+                "solve_part5": {"agregat": "un préfixe /48 par site", "unreach_type": "1",
+                                "via_ll": "le nom de l'interface (dev)", "kernel_route": "le réseau de chaque adresse"},
+            },
         )
         results = {m: eval_net_config(self, family6(nc[m]), current=family6(current[m])) for m in STUDENT_STATIC}
+
+        def ips_in_place(expected, cur, interfaces):
+            """How many of *interfaces* carry their own IPv6 address (eval_net_config() on a whole machine
+            does not look at the interface)."""
+            return sum(eval_net_config(self, _entry(family6(expected), i), current=_entry(family6(cur), i)).ips
+                       for i in interfaces)
+
         self.add_grade_element(
             title=no_tr("route_r1"), max_grade=3, grade_part=part2,
-            grade=min(2, results['r1'].ips) + results['r1'].default_route,
-            description=tr("adresses IPv6 de r1 et route par défaut vers l'opérateur"),
+            # the address of eth0 (lan1) is graded in part 1
+            grade=2 * ips_in_place(nc['r1'], current['r1'], (1,)) + results['r1'].default_route,
+            description=tr("adresse IPv6 de r1 sur wan1 (eth1) et route par défaut vers l'opérateur"),
         )
         self.add_grade_element(
             title=no_tr("route_r2"), max_grade=4, grade_part=part2,
-            grade=min(3, results['r2'].ips) + results['r2'].default_route,
-            description=tr("trois adresses IPv6 de r2 et route par défaut vers l'opérateur"),
+            grade=ips_in_place(nc['r2'], current['r2'], (0, 1, 2)) + results['r2'].default_route,
+            description=tr("trois adresses IPv6 de r2, chacune sur son interface, et route par défaut vers l'opérateur"),
         )
         for m in ('m2', 'srv'):
             self.add_grade_element(
@@ -1925,7 +2026,8 @@ Pour l'agrégat, lisez dans le plan d'adressage la phrase qui suit le tableau.
             r = eval_net_config(self, family6(nc[m]), current=family6(persistent[m]))
             self.add_grade_element(
                 title=no_tr(f"route_persistant_{m}"), max_grade=pts, grade_part=part2,
-                grade=pts * int(r.ips == r.ips_expected and r.default_route == 1),
+                grade=pts * int(r.default_route == 1
+                                and ips_in_place(nc[m], persistent[m], range(len(nc[m]))) == r.ips_expected),
                 description=tr("configuration IPv6 persistante de {m} (/etc/network/interfaces)").format(m=m),
             )
         for key, pts, desc in (('h1_h2', 1, tr("ping -6 de h1 (lan1) vers h2 (lan2) à travers l'opérateur")),
@@ -2029,22 +2131,18 @@ ne joint aucune machine hors de `lan3`.
 """).format(radvd=self.net_scheme._solution_radvd_conf(part=3).strip(), pc1=pc1_slaac.ip,
             mac_pc1=mac_str(d.macs.pc1), ll_r2=ll_expected['r2'], lan3=d.nets6.lan3, srv=d6.srv.ip)),
         )
-        q3_answers = {"adresse_pc1": str(pc1_slaac.ip), "next_hop": str(ll_expected['r2']), "rs_type": "133",
-                      "ra_type": "134", "route_source": "l'annonce de routeur (durée de vie du routeur)",
-                      "flag_a": "les machines forment une adresse avec ce préfixe (SLAAC)",
-                      "flag_l": "le préfixe est joignable directement sur le lien"}
         q3 = self.question_form(
             section=self.section(1),
             title=tr("Ce que pc1 a reçu"),
             hash="5291b7e685e9e1c0",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - Adresse globale obtenue par `pc1` : @@{adresse_pc1:[0-9a-fA-F:/]+}@@
 - Prochain saut de sa route par défaut : @@{next_hop:[0-9a-fA-F:%/]+}@@
 - Types ICMPv6 de la sollicitation de routeur : @@{rs_type:[0-9]+}@@ et de l'annonce : @@{ra_type:[0-9]+}@@
 - La route par défaut de `pc1` vient de : @@{route_source:>l'annonce de routeur (durée de vie du routeur)|l'option préfixe|DHCPv6|une configuration manuelle}@@
 - Drapeau **A** (*autonomous*) d'un préfixe annoncé : @@{flag_a:>les machines forment une adresse avec ce préfixe (SLAAC)|le préfixe est joignable directement sur le lien|les adresses viennent de DHCPv6}@@
 - Drapeau **L** (*on-link*) : @@{flag_l:>le préfixe est joignable directement sur le lien|les machines forment une adresse avec ce préfixe (SLAAC)|le routeur est la route par défaut}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.**
 
@@ -2084,8 +2182,20 @@ tableau des types. Dans l'annonce, `router lifetime` est une propriété du rout
 **Réponses.** adresse `{adresse_pc1}` ; prochain saut `{next_hop}` (lien local de `r2` eth2 ; la valeur
 réellement installée sur `pc1` est acceptée) ; RS `{rs_type}`, RA `{ra_type}` ; {route_source} ;
 A : {flag_a} ; L : {flag_l}.
-"""), q3_answers)),
-            cheat_answers={"final": q3_answers},
+"""), {"adresse_pc1": str(pc1_slaac.ip), "next_hop": str(ll_expected['r2']), "rs_type": "133",
+       "ra_type": "134", "route_source": "l'annonce de routeur (durée de vie du routeur)",
+       "flag_a": "les machines forment une adresse avec ce préfixe (SLAAC)",
+       "flag_l": "le préfixe est joignable directement sur le lien"})),
+            cheat_answers={
+                "final": {"adresse_pc1": str(pc1_slaac.ip), "next_hop": str(ll_expected['r2']), "rs_type": "133",
+                          "ra_type": "134", "route_source": "l'annonce de routeur (durée de vie du routeur)",
+                          "flag_a": "les machines forment une adresse avec ce préfixe (SLAAC)",
+                          "flag_l": "le préfixe est joignable directement sur le lien"},
+                "solve_part3": {"adresse_pc1": str(pc1_slaac.ip), "next_hop": str(ll_expected['r2']), "rs_type": "133",
+                                "ra_type": "134", "route_source": "l'annonce de routeur (durée de vie du routeur)",
+                                "flag_a": "les machines forment une adresse avec ce préfixe (SLAAC)",
+                                "flag_l": "le préfixe est joignable directement sur le lien"},
+            },
         )
         pc1_slaac_addrs = [a for a in global_addresses(pc1_addrs, slaac=True) if a in d.nets6.lan3]
         ra_default = [r for r in pc1_defaults if r['protocol'] == 'ra' and r['gateway'] and r['gateway'].is_link_local]
@@ -2234,25 +2344,22 @@ eth0 from fe80::…` ; `/etc/resolv.conf` contient `search {domain}` et `nameser
 - Le `subnet6` est exigé même sans adresse à distribuer : `dhcpd` doit trouver l'adresse globale de
   `eth0` dedans (`No subnet6 declaration for eth0` sinon) ; la partie 2 doit donc être faite.
 - Évaluation : drapeau O lu par la sonde, INFORMATION-REQUEST de la sonde → REPLY avec le serveur DNS
-  et le domaine, `dhcpd -6` lancé sur `eth0` seulement (ligne de commande), `resolv.conf` de `pc1` et
-  `getent ahostsv6 m1` sur `pc1`.
+  et le domaine, `dhcpd -6` lancé sur `eth0` seulement (ligne de commande), puis, si `srv` a répondu à la
+  sonde, `resolv.conf` de `pc1` et `getent ahostsv6 m1` sur `pc1`.
 """).format(radvd=self.net_scheme._solution_radvd_conf(part=4).strip(), defaults=DHCPD6_DEFAULTS.strip(),
             conf=self.net_scheme._solution_dhcpd6_conf(part=4).strip(), domain=DOMAIN, srv=d6.srv.ip)),
         )
-        q4a_answers = {"port_client": "546", "port_serveur": "547", "multicast": "ff02::1:2",
-                       "msg_req": "INFORMATION-REQUEST", "msg_rep": "REPLY",
-                       "route6": "non : elle vient toujours de l'annonce de routeur"}
         q4a = self.question_form(
             section=self.section(1),
             title=tr("Le protocole"),
             hash="d3733e751866316c",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - Port UDP du client DHCPv6 : @@{port_client:[0-9]+}@@ ; du serveur : @@{port_serveur:[0-9]+}@@
 - Adresse de destination de la requête de `pc1` : @@{multicast:[0-9a-fA-F:]+}@@
 - Messages échangés en mode sans état : @@{msg_req:>INFORMATION-REQUEST|SOLICIT|REQUEST|DHCPINFORM}@@ puis
   @@{msg_rep:>REPLY|ADVERTISE|ACK|OFFER}@@
 - DHCPv6 peut-il donner la route par défaut ? @@{route6:>non : elle vient toujours de l'annonce de routeur|oui, par une option comme routers en IPv4|oui, c'est le serveur qui la choisit}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Tout est dans la section @@ref:dhcpv6@@ : les ports, l'adresse de destination et les
 messages dans le tableau « Transport et messages », la route par défaut dans la phrase qui le précède.
@@ -2284,8 +2391,17 @@ et la réponse du serveur.
             + instructor(_with_answers(tr("""
 **Réponses.** client `{port_client}`, serveur `{port_serveur}` ; destination `{multicast}` (tous les serveurs et
 relais DHCPv6 du lien) ; `{msg_req}` puis `{msg_rep}` ; {route6}.
-"""), q4a_answers)),
-            cheat_answers={"final": q4a_answers},
+"""), {"port_client": "546", "port_serveur": "547", "multicast": "ff02::1:2",
+       "msg_req": "INFORMATION-REQUEST", "msg_rep": "REPLY",
+       "route6": "non : elle vient toujours de l'annonce de routeur"})),
+            cheat_answers={
+                "final": {"port_client": "546", "port_serveur": "547", "multicast": "ff02::1:2",
+                          "msg_req": "INFORMATION-REQUEST", "msg_rep": "REPLY",
+                          "route6": "non : elle vient toujours de l'annonce de routeur"},
+                "solve_part4": {"port_client": "546", "port_serveur": "547", "multicast": "ff02::1:2",
+                                "msg_req": "INFORMATION-REQUEST", "msg_rep": "REPLY",
+                                "route6": "non : elle vient toujours de l'annonce de routeur"},
+            },
         )
         self.question_dummy(
             section=self.section(1),
@@ -2302,7 +2418,7 @@ par défaut des annonces : c'est un poste qui attend son adresse d'un serveur.
    puis `ip -6 addr` (préfixe et durées de vie de l'adresse reçue), `ip -6 route` (d'où vient la route
    par défaut ?), `/etc/resolv.conf`, `ping -6 -c 2 m1`.
 4. Lisez le bail dans `/var/lib/dhcp/dhclient6.leases` sur `pc2` (`default-duid`, `iaaddr`,
-   `max-life`) et, sur `srv`, le journal (`Solicit message from … duid …`) et
+   `max-life`) et, sur `srv`, le journal (`Advertise NA: address … to client with duid …`) et
    `/var/lib/dhcp/dhcpd6.leases`.
 """).format(pool_min=d6.pool_min.ip, pool_max=d6.pool_max.ip)
             + hint(tr("""
@@ -2359,26 +2475,24 @@ lease` ; `ip -6 addr` montre une adresse de la plage, en `/128`, `valid_lft {lea
   hexadécimal, le fichier de baux de `pc2` en octal (`default-duid "\\000\\003\\000\\001…"`).
 - Évaluation : drapeau M, SOLICIT de la sonde → ADVERTISE avec une adresse de la plage et une durée de
   validité de {lease6} s, adresse `dynamic` de `pc2` dans la plage (ou l'adresse réservée de la question
-  suivante) inscrite dans son fichier de baux, route par défaut de `pc2` apprise du RA, `getent ahostsv6 m1`
-  sur `pc2`.
+  suivante) inscrite dans son fichier de baux, puis, si `pc2` a cette adresse, sa route par défaut apprise
+  du RA et `getent ahostsv6 m1`.
 """).format(radvd=self.net_scheme._solution_radvd_conf(part=5).strip(),
             conf=self.net_scheme._solution_dhcpd6_conf(part=5).strip(), pool_min=d6.pool_min.ip, lease6=d.lease6,
             ll_r2=ll_expected['r2'], pc2_duid=pc2_duid, mac_pc2=mac_str(d.macs.pc2))),
         )
-        q4b_answers = {"duid_pc2": pc2_duid, "prefixlen": "128", "msg1": "SOLICIT", "msg2": "ADVERTISE",
-                       "msg3": "REQUEST", "msg4": "REPLY", "valid": str(d.lease6)}
         q4b = self.question_form(
             section=self.section(1),
             title=tr("Le bail de pc2"),
             hash="f74980f51ef14102",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - DUID de `pc2` (octets en hexadécimal séparés par `:`) : @@{duid_pc2:[0-9a-fA-F:-]+}@@
 - Longueur du préfixe de l'adresse posée par `dhclient` sur `eth0` : @@{prefixlen:[0-9]+}@@
 - Les quatre messages de l'obtention d'une adresse : @@{msg1:>SOLICIT|ADVERTISE|REQUEST|REPLY}@@ puis
   @@{msg2:>SOLICIT|ADVERTISE|REQUEST|REPLY}@@ puis @@{msg3:>SOLICIT|ADVERTISE|REQUEST|REPLY}@@ puis
   @@{msg4:>SOLICIT|ADVERTISE|REQUEST|REPLY}@@
 - Durée de validité de l'adresse (`max-life` dans le bail), en secondes : @@{valid:[0-9]+}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.**
 
@@ -2420,8 +2534,14 @@ dans leur ordre : il y en a quatre.
             + instructor(tr("""
 **Réponses.** DUID `{duid_pc2}` ; préfixe `/{prefixlen}` (le préfixe du lien vient du RA, drapeau L) ;
 `{msg1}`, `{msg2}`, `{msg3}`, `{msg4}` ; validité `{valid}` s (`default-lease-time`).
-""").format(**q4b_answers)),
-            cheat_answers={"final": q4b_answers},
+""").format(duid_pc2=pc2_duid, prefixlen=128, msg1="SOLICIT", msg2="ADVERTISE", msg3="REQUEST", msg4="REPLY",
+            valid=d.lease6)),
+            cheat_answers={
+                "final": {"duid_pc2": pc2_duid, "prefixlen": "128", "msg1": "SOLICIT", "msg2": "ADVERTISE",
+                          "msg3": "REQUEST", "msg4": "REPLY", "valid": str(d.lease6)},
+                "solve_part4": {"duid_pc2": pc2_duid, "prefixlen": "128", "msg1": "SOLICIT", "msg2": "ADVERTISE",
+                                "msg3": "REQUEST", "msg4": "REPLY", "valid": str(d.lease6)},
+            },
         )
         self.question_dummy(
             section=self.section(1),
@@ -2519,12 +2639,15 @@ puis `systemctl restart isc-dhcp-server` ; sur `pc2`, `dhclient -6 -D LL -r eth0
         )
         self.add_grade_element(
             title=no_tr("dhcp6_pc1_resolv"), max_grade=1, grade_part=part4,
-            grade=int(str(d6.srv.ip) in resolv['pc1']['nameservers'] and DOMAIN in resolv['pc1']['search']),
-            description=tr("resolv.conf de pc1 écrit par dhclient -6 -S"),
+            # srv must have answered the probe: resolv.conf can also be written by hand
+            grade=int(bool(info) and str(d6.srv.ip) in resolv['pc1']['nameservers'] and DOMAIN in resolv['pc1']['search']),
+            description=tr("resolv.conf de pc1 écrit par dhclient -6 -S, srv répondant en DHCPv6"),
         )
         self.add_grade_element(
             title=no_tr("dhcp6_pc1_dns"), max_grade=2, grade_part=part4,
-            grade=2 * int(str(d6.m1.ip) in getent['pc1'].split()),
+            # getent also reads /etc/hosts
+            grade=2 * int(bool(info) and str(d6.srv.ip) in resolv['pc1']['nameservers']
+                          and str(d6.m1.ip) in getent['pc1'].split()),
             description=tr("pc1 résout le nom m1 (serveur DNS reçu par DHCPv6)"),
         )
         self.add_grade_element(
@@ -2544,13 +2667,13 @@ puis `systemctl restart isc-dhcp-server` ; sur `pc2`, `dhclient -6 -D LL -r eth0
             description=tr("pc2 a obtenu par DHCPv6 une adresse de la plage ou l'adresse réservée, inscrite dans son bail"),
         )
         self.add_grade_element(
-            title=no_tr("dhcp6_pc2_route"), max_grade=1, grade_part=part4, grade=int(bool(pc2_ra_default)),
-            description=tr("route par défaut de pc2 apprise de l'annonce de routeur"),
+            title=no_tr("dhcp6_pc2_route"), max_grade=1, grade_part=part4, grade=int(bool(pc2_ok and pc2_ra_default)),
+            description=tr("pc2, adressée par DHCPv6, a appris sa route par défaut de l'annonce de routeur"),
         )
         self.add_grade_element(
             title=no_tr("dhcp6_pc2_dns"), max_grade=1, grade_part=part4,
-            grade=int(str(d6.m1.ip) in getent['pc2'].split()),
-            description=tr("pc2 résout le nom m1"),
+            grade=int(bool(pc2_ok) and str(d6.m1.ip) in getent['pc2'].split()),
+            description=tr("pc2, adressée par DHCPv6, résout le nom m1"),
         )
         self.add_grade_element(
             title=no_tr("dhcp6_reservation"), max_grade=3, grade_part=part4,
@@ -2576,7 +2699,7 @@ puis `systemctl restart isc-dhcp-server` ; sur `pc2`, `dhclient -6 -D LL -r eth0
         )
         self.add_grade_element(
             title=no_tr("dhcp6_q_bail_typed"), max_grade=0.5, grade_part=part4,
-            grade=0.5 * int(normalize_duid(q4b.get("duid_pc2")) in (pc2_duid, pc2_duid_seen or "")
+            grade=0.5 * int(normalize_duid(q4b.get("duid_pc2")) in {x for x in (pc2_duid, pc2_duid_seen) if x}
                             and _is(q4b.get("prefixlen"), 128) and _is(q4b.get("valid"), d.lease6)),
             description=tr("DUID de pc2, préfixe de l'adresse, durée de validité"),
         )
@@ -2684,20 +2807,18 @@ ping -4 -c 2 -s 3000 m2  # réussit dès le premier essai
 """).format(n=n, charge6=charge6, charge61=charge6 + 1, charge4=charge4, mss6=mss6,
             frag6=(n - pmtu.IPV6_HDR - 8) // 8 * 8, m2v6=d6.m2.ip, wan1v6=d6.wan_wan1.ip, wan1v4=d4.wan_wan1.ip)),
         )
-        q5_answers = {"charge_v6": str(charge6), "charge_v4": str(charge4), "icmpv6_type": "2", "emetteur": "wan",
-                      "qui_v6": "m1 uniquement", "next_header": "44", "mss_v6": str(mss6)}
         q5 = self.question_form(
             section=self.section(1),
             title=tr("Mesures"),
             hash="b7ceb67b65dc5fa7",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - Plus grande charge utile de `ping -6 -M do -s` qui traverse l'opérateur sans erreur : @@{charge_v6:[0-9]+}@@ ;
   la même en IPv4 (`ping -4 -M do -s`) : @@{charge_v4:[0-9]+}@@
 - Message ICMPv6 reçu par `m1` : type @@{icmpv6_type:[0-9]+}@@, émis par @@{emetteur:>m2|wan|r1|r2}@@
 - Pour `ping -6 -s 3000 m2`, la ou les machines qui fragmentent : @@{qui_v6:>m1 uniquement|wan uniquement|m1 puis wan|r1|n'importe quel routeur}@@
 - Valeur du champ *next header* qui annonce un en-tête Fragment : @@{next_header:[0-9]+}@@
 - MSS TCP (sans option) adapté au lien de l'opérateur en IPv6 : @@{mss_v6:[0-9]+}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.**
 
@@ -2742,8 +2863,14 @@ Dans chaque famille le premier `ping` passe et le second est refusé. Pour les f
 - ICMPv6 type `{icmpv6_type}` (*Packet Too Big*), émis par `{emetteur}`
 - fragmentation : `{qui_v6}` (un routeur IPv6 ne fragmente jamais) ; *next header* `{next_header}`
 - MSS : `{mss_v6}` ({n} − 60)
-"""), q5_answers, n=n)),
-            cheat_answers={"final": q5_answers},
+"""), {"charge_v6": str(charge6), "charge_v4": str(charge4), "icmpv6_type": "2", "emetteur": "wan",
+       "qui_v6": "m1 uniquement", "next_header": "44", "mss_v6": str(mss6)}, n=n)),
+            cheat_answers={
+                "final": {"charge_v6": str(charge6), "charge_v4": str(charge4), "icmpv6_type": "2", "emetteur": "wan",
+                          "qui_v6": "m1 uniquement", "next_header": "44", "mss_v6": str(mss6)},
+                "solve_part5": {"charge_v6": str(charge6), "charge_v4": str(charge4), "icmpv6_type": "2", "emetteur": "wan",
+                                "qui_v6": "m1 uniquement", "next_header": "44", "mss_v6": str(mss6)},
+            },
         )
         choices = {"pmtu_q_ptb", "pmtu_q_fragmentation"}
         for title_, pts, ok, desc in (
@@ -2845,17 +2972,18 @@ ip link set dev eth0 mtu {n}  # sur r2
   IPv6 des sondes à 0, soit 6 points). A sur un seul routeur suffit ; B sur `r1` seul laisse le sens
   `h2` → `h1` dans le trou noir.
 - Évaluation : `tn_v6a` et `tn_v6r` (3 points chacun), `tn_v4a` et `tn_v4r` (1 point chacun),
-  `tn_connectivite`, `tn_config` (clamping applicable à IPv6, de valeur ≤ {mss6}, dans un hook routé de
-  `r1` ou de `r2`, ou MTU ≤ {n} sur `eth1` de `r1` **et** `eth0` de `r2`).
+  `tn_config` (clamping applicable à IPv6, de valeur ≤ {mss6}, dans un hook routé de `r1` ou de `r2`, ou
+  MTU ≤ {n} sur `eth1` de `r1` **et** `eth0` de `r2`), et, une fois cette correction en place,
+  `tn_connectivite` (pings `h1` → `h2` des deux familles).
 """).format(n=n, mss4=mss4, mss6=mss6)),
         )
         q5b = self.question_form(
             section=self.section(1),
             title=tr("Correction retenue"),
             hash="3dcf79b569c3f0dc",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - Correction que vous avez mise en place : @@{correctif:>MSS clamping nftables sur r1 et/ou r2|MTU des interfaces WAN de r1 et r2 abaissé|net.ipv4.tcp_mtu_probing sur m1 et m2|route avec mtu sur m1 et m2}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Choisissez ce que vous avez réellement configuré à la question précédente ; les
 corrections possibles et leur portée sont listées à la fin de la section @@ref:mtu@@.
@@ -2880,10 +3008,12 @@ Une ligne `maxseg size set` ou un `mtu` inférieur à 1500 : c'est la correction
 aucun des deux routeurs : votre correction n'est pas au bon endroit, reprenez la question précédente.
 """), level=3)
             + instructor(tr("""
-**Réponses.** `MSS clamping nftables sur r1 et/ou r2` ou `MTU des interfaces WAN de r1 et r2 abaissé`,
-selon la correction faite (1 point). Les deux autres choix ne corrigent que `m1` et `m2` : 0.
+**Réponses.** `MSS clamping nftables sur r1 et/ou r2` ou `MTU des interfaces WAN de r1 et r2 abaissé` :
+la correction que l'évaluation trouve sur les routeurs (1 point ; 0 si rien n'y est en place). Les deux
+autres choix ne corrigent que `m1` et `m2` : 0.
 """)),
-            cheat_answers={"final": {"correctif": "MSS clamping nftables sur r1 et/ou r2"}},
+            cheat_answers={"final": {"correctif": "MSS clamping nftables sur r1 et/ou r2"},
+                           "solve_part5": {"correctif": "MSS clamping nftables sur r1 et/ou r2"}},
         )
         for tag, pts, description in (
                 ('V6A', 3, tr("transfert TCP IPv6 de h1 vers h2 entre les sondes malgré le trou noir")),
@@ -2897,8 +3027,8 @@ selon la correction faite (1 point). Les deux autres choix ne corrigent que `m1`
             )
         self.add_grade_element(
             title=no_tr("tn_connectivite"), max_grade=1, grade_part=part5,
-            grade=int(pings['h1_h2'] and connected4),
-            description=tr("connectivité IPv6 et IPv4 conservée entre les deux sites (ping h1 → h2)"),
+            grade=int(pings['h1_h2'] and connected4 and (clamp6_ok or mtu_fix_ok)),
+            description=tr("connectivité IPv6 et IPv4 conservée entre les deux sites, correction en place (ping h1 → h2)"),
         )
         self.add_grade_element(
             title=no_tr("tn_config"), max_grade=1, grade_part=part5,
@@ -2907,8 +3037,9 @@ selon la correction faite (1 point). Les deux autres choix ne corrigent que `m1`
         )
         self.add_grade_element(
             title=no_tr("tn_q_correctif"), max_grade=1, grade_part=part5, scope=CHOICE_SCOPE,
-            grade=int(_norm(q5b.get("correctif")).startswith(("mss clamping", "mtu des interfaces"))),
-            description=tr("correction faite sur les routeurs"),
+            grade=int((clamp6_ok and _norm(q5b.get("correctif")).startswith("mss clamping"))
+                      or (mtu_fix_ok and _norm(q5b.get("correctif")).startswith("mtu des interfaces"))),
+            description=tr("correction déclarée, celle qui est en place sur les routeurs"),
         )
         if 1400 <= mss6:
             verdict = instructor(tr("1400 convient donc aux deux familles."))
@@ -2947,8 +3078,12 @@ noir. Une règle commune doit donc porter le plus petit des deux MSS maximaux, M
 la plus petite des deux valeurs, {mss6}, au prix de 20 octets de charge utile par segment IPv4. Question non
 notée.
 """).format(mss6=mss6)),
-            cheat_answers={"final": "Oui si la valeur est au plus MTU - 60 : elle convient alors aussi en IPv4 "
-                                    "(MTU - 40), au prix de 20 octets de charge utile par segment IPv4."},
+            cheat_answers={
+                "final": "Oui si la valeur est au plus MTU - 60 : elle convient alors aussi en IPv4 "
+                         "(MTU - 40), au prix de 20 octets de charge utile par segment IPv4.",
+                "solve_part5": "Oui si la valeur est au plus MTU - 60 : elle convient alors aussi en IPv4 "
+                               "(MTU - 40), au prix de 20 octets de charge utile par segment IPv4.",
+            },
         )
 
         # =====================================================================
@@ -2986,8 +3121,9 @@ de la question « Organisation du TP ».
 - `local` est une adresse du routeur où vous tapez la commande : `local` et `remote` s'échangent d'un
   routeur à l'autre. La même commande des deux côtés ne donne aucune erreur, seulement un `ping` muet.
 - `RTNETLINK answers: File exists` : `sit1` existe déjà. `ip link del sit1`, puis recommencez.
-- Sans réglage, `sit1` garde un MTU de 1480 : un paquet trop grand part et se perd chez l'opérateur, au
-  lieu d'être refusé par `r1` (`sendmsg: Message too long`). Réglez les **deux** côtés.
+- Sans réglage, `sit1` prend le MTU de l'interface vers l'opérateur (`eth1` de `r1`, `eth0` de `r2`)
+  moins 20, donc 1480 si elle est à 1500 : un paquet trop grand part et se perd chez l'opérateur, au lieu
+  d'être refusé par `r1` (`sendmsg: Message too long`). Réglez les **deux** côtés.
 - Sous 1280, `Error: mtu less than device minimum.`
 """), level=2)
             + hint(tr("""
@@ -3036,8 +3172,10 @@ ip link set sit1 mtu {tun_mtu} up
 ip -6 addr add {r2_tun} dev sit1
 ```
 
-- MTU du tunnel : {n} − 20 (en-tête IPv4 extérieur) = **{tun_mtu}**. Sans réglage, `sit1` reste à 1480. Un
-  MTU inférieur à 1280 est refusé (`Error: mtu less than device minimum.`).
+- MTU du tunnel : {n} − 20 (en-tête IPv4 extérieur) = **{tun_mtu}**. Sans réglage, `sit1` vaut 1480
+  (interface vers l'opérateur à 1500) ; il a déjà la bonne valeur s'il est créé après avoir abaissé le MTU
+  de cette interface à la partie 5. Un MTU inférieur à 1280 est refusé
+  (`Error: mtu less than device minimum.`).
 - Vérification depuis `r1` : `ping -6 {r2_tun_ip}` passe ; `ping -6 -M do -s {fit} {r2_tun_ip}` passe
   ({fit} + 48 = {tun_mtu}) ; `ping -6 -M do -s {over} {r2_tun_ip}` répond
   `ping: sendmsg: Message too long`. `tcpdump -n -v -i eth1 'ip proto 41'` montre des paquets
@@ -3049,7 +3187,6 @@ ip -6 addr add {r2_tun} dev sit1
 """).format(n=n, tun_mtu=tun_mtu, r1_wan=wan_addr['r1'], r2_wan=wan_addr['r2'],
             r1_tun=d6.r1_tun, r2_tun=d6.r2_tun, r2_tun_ip=r2_tun, fit=fit, over=fit + 1)),
         )
-        q6_answers = {"surcout": str(TUN_OVERHEAD), "mtu_tunnel": str(tun_mtu)}
         q6 = self.question_form(
             section=self.section(1),
             title=tr("MTU du tunnel"),
@@ -3085,8 +3222,9 @@ IPv4 (`length`) : le surcoût est leur différence. Retirez-le du MTU de l'opér
             + instructor(tr("""
 **Réponses.** surcoût `{surcout}` octets (l'en-tête IPv4 extérieur) ; MTU de `sit1` : `{mtu_tunnel}`
 ({n} − {surcout}).
-""").format(n=n, **q6_answers)),
-            cheat_answers={"final": q6_answers},
+""").format(n=n, surcout=TUN_OVERHEAD, mtu_tunnel=tun_mtu)),
+            cheat_answers={"final": {"surcout": str(TUN_OVERHEAD), "mtu_tunnel": str(tun_mtu)},
+                           "solve_part6": {"surcout": str(TUN_OVERHEAD), "mtu_tunnel": str(tun_mtu)}},
         )
         for r in ROUTERS6:
             other = 'r2' if r == 'r1' else 'r1'
@@ -3341,10 +3479,10 @@ routeurs peuvent recevoir un `/127` (RFC 6164) ; on leur donne souvent un /64 qu
 
 ```
 fd12:3456:789a:0001:0000:0000:0000:0042
-└───────────┬────────┘└─────────┬────────┘
-      préfixe /64          identifiant d'interface
-└────┬────┘└──┬─┘
- site /48   réseau n° 1 du site
+└────────┬────────┘ └────────┬────────┘
+    préfixe /64     identifiant d'interface
+└─────┬──────┘ └┬─┘
+   site /48     réseau n° 1 du site
 ```
 
 ### @@sec@@ D'où vient l'identifiant d'interface ?
@@ -3371,10 +3509,10 @@ the **aggregate** (the /48), never each /64. The links between two routers may g
 
 ```
 fd12:3456:789a:0001:0000:0000:0000:0042
-└───────────┬────────┘└─────────┬────────┘
-      /64 prefix           interface identifier
-└────┬────┘└──┬─┘
- site /48   network no. 1 of the site
+└────────┬────────┘ └────────┬────────┘
+    /64 prefix      interface identifier
+└─────┬──────┘ └┬─┘
+   site /48     network no. 1 of the site
 ```
 
 ### @@sec@@ Where does the interface identifier come from?
@@ -4125,8 +4263,9 @@ nom peut avoir une ligne par famille :
 ```
 
 Sur une machine double pile, `getent ahosts srv` renvoie les deux adresses, **IPv6 en premier**
-(RFC 6724 préfère IPv6 quand une adresse globale ou ULA existe) : `ping srv`, `ssh srv` ou `curl`
-tentent IPv6 d'abord. Les navigateurs appliquent *happy eyeballs* (RFC 8305) : tentatives IPv6 et
+(la glibc suit la table de la RFC 3484, qui place toute adresse IPv6 avant IPv4 ; la table plus
+récente de la RFC 6724 place les ULA après IPv4) : `ping srv`, `ssh srv` ou `curl` tentent IPv6
+d'abord. Les navigateurs appliquent *happy eyeballs* (RFC 8305) : tentatives IPv6 et
 IPv4 presque simultanées, la première qui aboutit l'emporte. Pour forcer une famille :
 `ping -4` / `ping -6`, `ssh -6`, `curl -6`, `dig AAAA nom`, `getent ahostsv6 nom`.
 
@@ -4143,8 +4282,9 @@ can have one line per family:
 2001:db8:1::10    srv   srv.example.org
 ```
 
-On a dual-stack machine, `getent ahosts srv` returns both addresses, **IPv6 first** (RFC 6724
-prefers IPv6 when a global or ULA address exists): `ping srv`, `ssh srv` or `curl` try IPv6 first.
+On a dual-stack machine, `getent ahosts srv` returns both addresses, **IPv6 first** (glibc follows
+the table of RFC 3484, which puts any IPv6 address before IPv4; the newer table of RFC 6724 puts
+ULAs after IPv4): `ping srv`, `ssh srv` or `curl` try IPv6 first.
 Browsers apply *happy eyeballs* (RFC 8305): IPv6 and IPv4 attempts almost simultaneous, the first
 one that succeeds wins. To force a family: `ping -4` / `ping -6`, `ssh -6`, `curl -6`,
 `dig AAAA name`, `getent ahostsv6 name`.
@@ -4354,7 +4494,7 @@ différences avec IPv4 :
 - les adresses de lien local (`fe80::/10`) et le multicast (`ff02::/16`) sont le trafic local
   normal, à ne pas bloquer.
 
-En IPv4 comme en IPv6, les en-têtes d'extension et la fragmentation par la source compliquent
+Les en-têtes d'extension d'IPv6 et, dans les deux familles, la fragmentation par la source compliquent
 l'inspection : un pare-feu peut rejeter les fragments autres que le premier (`exthdr frag`).
 """: """
 
@@ -4371,8 +4511,8 @@ differences from IPv4:
 - the link-local addresses (`fe80::/10`) and multicast (`ff02::/16`) are normal local traffic,
   not to be blocked.
 
-In IPv4 as in IPv6, extension headers and fragmentation by the source make inspection harder: a
-firewall may reject the fragments other than the first one (`exthdr frag`).
+The extension headers of IPv6 and, in both families, fragmentation by the source make inspection
+harder: a firewall may reject the fragments other than the first one (`exthdr frag`).
 """,
     "Outils": "Tools",
     """
@@ -4466,6 +4606,13 @@ firewall may reject the fragments other than the first one (`exthdr frag`).
 """,
     "Trou noir PMTUD : le routeur de l'opérateur (wan) n'émet plus les erreurs ICMP « fragmentation needed » ni ICMPv6 « packet too big » ; les PMTU déjà appris par m1, m2, r1 et r2 sont oubliés": "PMTUD black hole: the operator's router (wan) no longer sends the ICMP \"fragmentation needed\" errors nor the ICMPv6 \"packet too big\" ones; the PMTUs already learnt by m1, m2, r1 and r2 are forgotten",
     "ICMP rétabli : le routeur de l'opérateur émet de nouveau les erreurs ICMP et ICMPv6": "ICMP restored: the operator's router sends the ICMP and ICMPv6 errors again",
+    "Partie 1 : solution (adresses IPv6 de m1 et de r1 sur lan1)": "Part 1: solution (IPv6 addresses of m1 and r1 on lan1)",
+    "Partie 2 : solution (adresses, routes, routage, fichiers de m1 et de r1) ; la partie 1, dont elle dépend, est refaite aussi": "Part 2: solution (addresses, routes, forwarding, files of m1 and r1); part 1, which it needs, is done again too",
+    "Partie 3 : solution (annonces de routeur de r2) ; les parties 1 et 2, dont elle dépend, sont refaites aussi": "Part 3: solution (router advertisements of r2); parts 1 and 2, which it needs, are done again too",
+    "Partie 4 : solution (drapeaux O et M, dhcpd6 sur srv, clients pc1 et pc2), avec ce dont elle a besoin : l'adresse de srv et les annonces de r2": "Part 4: solution (O and M flags, dhcpd6 on srv, clients pc1 and pc2), with what it needs: the address of srv and the advertisements of r2",
+    "Partie 5 : solution (MSS clamping sur r1 et r2) ; les parties 1 et 2, dont elle dépend, sont refaites aussi": "Part 5: solution (MSS clamping on r1 and r2); parts 1 and 2, which it needs, are done again too",
+    "Partie 6 : solution (tunnel 6in4 entre r1 et r2)": "Part 6: solution (6in4 tunnel between r1 and r2)",
+    "Solution complète : les six parties": "Complete solution: the six parts",
     "Organisation du TP": "Organisation of the lab",
     """
 Lisez l'onglet **Informations** : c'est le cours (adresses, découverte de voisins, annonces de
@@ -4487,7 +4634,7 @@ routers `r1` and `r2` across the network of an **operator**, represented by the 
 following the addressing plan below; `wan` is already configured in both families.
 """,
     """
-**Plan du TP.** Six parties, à faire dans l'ordre :
+**Plan du TP.** Six parties, dans l'ordre conseillé :
 
 1. **Adressage et voisinage** sur `lan1` : adresses de lien local, `ff02::1`, adresses statiques de
    `m1` et `r1`, découverte de voisins (12 points).
@@ -4503,8 +4650,9 @@ following the addressing plan below; `wan` is already configured in both familie
 
 Règles valables pour tout le TP :
 
-- les parties sont à faire **dans l'ordre** : chaque partie suppose la précédente en place, et la
-  configuration d'une partie terminée reste en place ;
+- la partie 2 suppose la partie 1 en place, les parties 3 et 5 supposent les parties 1 et 2 en place, la
+  partie 4 l'adresse de `srv` (partie 2) ; la partie 6 est indépendante. La configuration d'une partie
+  terminée reste en place ;
 - `wan` ne se configure pas ; ses liens ont un MTU **inférieur à 1500** (partie 5) ;
 - les machines à configuration statique (`m1`, `r1`, `r2`, `m2`, `srv`) ignorent les annonces de
   routeur (`accept_ra=0`) ; `pc1` et `pc2` n'ont **ni adresse IPv4 ni configuration IPv6** : elles
@@ -4523,7 +4671,7 @@ Règles valables pour tout le TP :
   routeur et requêtes DHCPv6, parties 3 et 4). Vous verrez leurs adresses dans vos captures ; ils
   n'ont aucune configuration à faire et ne répondent pas à `ping ff02::1`.
 """: """
-**Plan of the lab.** Six parts, to be done in order:
+**Plan of the lab.** Six parts, in the recommended order:
 
 1. **Addressing and neighbours** on `lan1`: link-local addresses, `ff02::1`, static addresses of
    `m1` and `r1`, neighbour discovery (12 points).
@@ -4539,8 +4687,8 @@ Règles valables pour tout le TP :
 
 Rules for the whole lab:
 
-- the parts are to be done **in order**: each part assumes the previous one is in place, and the
-  configuration of a finished part stays in place;
+- part 2 needs part 1 in place, parts 3 and 5 need parts 1 and 2 in place, part 4 the address of `srv`
+  (part 2); part 6 is independent. The configuration of a finished part stays in place;
 - `wan` is not yours to configure; its links have an MTU **below 1500** (part 5);
 - the machines with a static configuration (`m1`, `r1`, `r2`, `m2`, `srv`) ignore router
   advertisements (`accept_ra=0`); `pc1` and `pc2` have **neither an IPv4 address nor an IPv6
@@ -4566,7 +4714,8 @@ Rules for the whole lab:
 - L'état `final` (onglet *Appliquer une configuration*) applique toute la solution (IPv6 des
   machines statiques et fichiers persistants, radvd avec les drapeaux M et O, dhcpd6 avec la plage et
   la réservation, `dhclient -6` sur `pc1` et `pc2`, MSS clamping et tunnel 6in4) et remplit les
-  formulaires. Compter une dizaine de secondes avant l'évaluation (clients DHCPv6, DAD).
+  formulaires. Compter une dizaine de secondes avant l'évaluation (clients DHCPv6, DAD). `solve_part1` à
+  `solve_part6` font de même pour une seule partie, avec ce dont elle a besoin.
 - Sondes : `h1` (`{h1v4}`, `{h1v6}`) et `h2` (`{h2v4}`, `{h2v6}`) sont derrière le trou noir permanent
   de `wan` (table nftables `sondes`) ; `h3` (`{h3v4}`, `{h3v6}`) a `accept_ra=0` et envoie à chaque
   évaluation une sollicitation de routeur, une INFORMATION-REQUEST et deux SOLICIT (DUID
@@ -4588,7 +4737,8 @@ Rules for the whole lab:
 - The state `final` (*Apply Configuration* tab) applies the whole solution (IPv6 of the static
   machines and persistent files, radvd with the M and O flags, dhcpd6 with the range and the
   reservation, `dhclient -6` on `pc1` and `pc2`, MSS clamping and 6in4 tunnel) and fills in the
-  forms. Allow about ten seconds before the evaluation (DHCPv6 clients, DAD).
+  forms. Allow about ten seconds before the evaluation (DHCPv6 clients, DAD). `solve_part1` to
+  `solve_part6` do the same for a single part, with what it needs.
 - Probes: `h1` (`{h1v4}`, `{h1v6}`) and `h2` (`{h2v4}`, `{h2v6}`) are behind the permanent black hole
   of `wan` (nftables table `sondes`); `h3` (`{h3v4}`, `{h3v6}`) has `accept_ra=0` and at each
   evaluation sends a router solicitation, an INFORMATION-REQUEST and two SOLICITs (DUID
@@ -4729,8 +4879,9 @@ Sur `r1` :
 ip -6 addr add {r1}/64 dev eth0
 ```
 
-- `ping -6 ff02::1%eth0` fait répondre `m1` elle-même, `r1` et… `h1`, la sonde cachée de `lan1`, qui
-  est réglée pour ne pas répondre (`echo_ignore_multicast`) : deux réponses par écho, dont une `(DUP!)`.
+- `ping -6 ff02::1%eth0` fait répondre `m1` elle-même et `r1` ; `h1`, la sonde cachée de `lan1`, est
+  réglée pour ne pas répondre (`echo_ignore_multicast`) : deux réponses par écho, que le résumé compte
+  comme `duplicates`.
 - La route `{lan1} dev eth0 proto kernel` apparaît avec l'adresse.
 - Capture : `NS, who has {r1}` de `{m1}` vers `{sollicite}` (trame vers `{mac_sollicite}`), puis `NA, tgt is {r1}`
   de `r1` vers `m1` (drapeaux *solicited*, *override*) ; les types sont 135 et 136. DAD : `NS, who has {m1}`
@@ -4753,7 +4904,8 @@ ip -6 addr add {r1}/64 dev eth0
 ```
 
 - `ping -6 ff02::1%eth0` makes `m1` itself and `r1` answer; `h1`, the hidden probe of `lan1`, is
-  set not to answer (`echo_ignore_multicast`): two replies per echo, one of them `(DUP!)`.
+  set not to answer (`echo_ignore_multicast`): two replies per echo, which the summary counts as
+  `duplicates`.
 - The route `{lan1} dev eth0 proto kernel` appears with the address.
 - Capture: `NS, who has {r1}` from `{m1}` to `{sollicite}` (frame to `{mac_sollicite}`), then `NA, tgt is {r1}`
   from `r1` to `m1` (flags *solicited*, *override*); the types are 135 and 136. DAD: `NS, who has {m1}`
@@ -4954,7 +5106,10 @@ Déployez IPv6 sur le reste des machines statiques, d'après le plan d'adressage
 
 L'opérateur route le `/48` de chaque site vers `r1` ou `r2` : aucune route n'est à ajouter sur `wan`
 (et vous ne le pourriez pas), ni sur `r1` / `r2` au-delà de leur route par défaut et de leurs réseaux
-connectés. Vérifiez de proche en proche : `ping -6 wan_wan1` depuis `r1`, `ping -6 m2` et `ping -6 srv`
+connectés. Le prochain saut de chaque route est l'adresse **globale** (ULA) du plan d'adressage, pas
+l'adresse de lien local.
+
+Vérifiez de proche en proche : `ping -6 wan_wan1` depuis `r1`, `ping -6 m2` et `ping -6 srv`
 depuis `m1`, `traceroute -6 m1` depuis `m2`, `ip -6 route get` ; `tcpdump -n -i eth1 icmp6` sur `r1` montre
 les échos et, en cas d'erreur, le type ICMPv6 que renvoie le routeur qui n'a pas de route.
 
@@ -4962,7 +5117,9 @@ Enfin, rendez la configuration IPv6 de `m1` et de `r1` **persistante** dans `/et
 (bloc `iface ethN inet6 static`, voir le cours ; les blocs `inet` IPv4 y sont déjà), et vérifiez
 qu'elle s'applique : `ifdown --force eth0; ifup eth0` sur `m1` (sur `r1`, `ifdown --force eth1; ifup eth1`),
 puis `ip -6 addr` et `ip -6 route`. `--force` est nécessaire la première fois : les adresses ont été posées
-sans `ifup`, qui ne considère donc pas l'interface comme configurée.
+sans `ifup`, qui ne considère donc pas l'interface comme configurée. `ifdown` affiche alors
+`RTNETLINK answers: No such process` et `Error: ipv6: address not found.` : c'est sans conséquence, le
+bloc `inet` a déjà désactivé l'interface, donc retiré ses adresses IPv6.
 """: """
 Deploy IPv6 on the rest of the static machines, following the addressing plan:
 
@@ -4975,7 +5132,10 @@ Deploy IPv6 on the rest of the static machines, following the addressing plan:
 
 The operator routes the `/48` of each site to `r1` or `r2`: no route is to be added on `wan`
 (and you could not), nor on `r1` / `r2` beyond their default route and their connected
-networks. Check step by step: `ping -6 wan_wan1` from `r1`, `ping -6 m2` and `ping -6 srv`
+networks. The next hop of each route is the **global** (ULA) address of the addressing plan, not the
+link-local address.
+
+Check step by step: `ping -6 wan_wan1` from `r1`, `ping -6 m2` and `ping -6 srv`
 from `m1`, `traceroute -6 m1` from `m2`, `ip -6 route get`; `tcpdump -n -i eth1 icmp6` on `r1` shows
 the echoes and, in case of error, the ICMPv6 type sent back by the router that has no route.
 
@@ -4983,7 +5143,9 @@ Finally, make the IPv6 configuration of `m1` and `r1` **persistent** in `/etc/ne
 (stanza `iface ethN inet6 static`, see the course; the IPv4 `inet` stanzas are already there), and check
 that it applies: `ifdown --force eth0; ifup eth0` on `m1` (on `r1`, `ifdown --force eth1; ifup eth1`),
 then `ip -6 addr` and `ip -6 route`. `--force` is needed the first time: the addresses were set without
-`ifup`, which therefore does not consider the interface as configured.
+`ifup`, which therefore does not consider the interface as configured. `ifdown` then prints
+`RTNETLINK answers: No such process` and `Error: ipv6: address not found.`: this is harmless, the `inet`
+block has already put the interface down, which removed its IPv6 addresses.
 """,
     """
 **Indice 1.** Les commandes, l'activation du routage et le fichier `/etc/network/interfaces` en double
@@ -5160,9 +5322,10 @@ et de `r1` :
 ```
 
 - Un routeur sans route renvoie `ICMP6, destination unreachable, unreachable route` (type 1, code 0).
-- Évaluation : adresses et route par défaut de chaque machine (`ip a`, `ip -6 route`), `forwarding`
-  à 1 sur `r1` et `r2` et à 0 sur les hôtes, blocs `inet6 static` de `m1` et `r1` (adresse et `gateway`),
-  pings `h1` ↔ `h2`, `h3` → `m1`, `m2` → `srv`.
+- Évaluation : adresses de chaque machine, chacune sur son interface (`ip a` ; celle de `r1` sur `lan1`
+  compte dans la partie 1), et route par défaut par l'adresse globale du voisin (`ip -6 route`),
+  `forwarding` à 1 sur `r1` et `r2` et à 0 sur les hôtes, blocs `inet6 static` de `m1` et `r1` (adresse
+  sur la bonne interface et `gateway`), pings `h1` ↔ `h2`, `h3` → `m1`, `m2` → `srv`.
 """: """
 **Solution.** On `r1`:
 
@@ -5199,9 +5362,10 @@ and of `r1`:
 ```
 
 - A router without a route sends back `ICMP6, destination unreachable, unreachable route` (type 1, code 0).
-- Evaluation: addresses and default route of each machine (`ip a`, `ip -6 route`), `forwarding`
-  at 1 on `r1` and `r2` and at 0 on the hosts, `inet6 static` stanzas of `m1` and `r1` (address and `gateway`),
-  pings `h1` ↔ `h2`, `h3` → `m1`, `m2` → `srv`.
+- Evaluation: addresses of each machine, each on its own interface (`ip a`; the one of `r1` on `lan1`
+  counts in part 1), and default route through the global address of the neighbour (`ip -6 route`),
+  `forwarding` at 1 on `r1` and `r2` and at 0 on the hosts, `inet6 static` stanzas of `m1` and `r1`
+  (address on the right interface and `gateway`), pings `h1` ↔ `h2`, `h3` → `m1`, `m2` → `srv`.
 """,
     "Routage": "Routing",
     """
@@ -5293,8 +5457,8 @@ For the aggregate, read in the addressing plan the sentence that follows the tab
 **Answers.** `{agregat}`; type `{unreach_type}` (code 0, *no route to destination*); `{via_ll}`;
 `{kernel_route}`.
 """,
-    "adresses IPv6 de r1 et route par défaut vers l'opérateur": "IPv6 addresses of r1 and default route to the operator",
-    "trois adresses IPv6 de r2 et route par défaut vers l'opérateur": "three IPv6 addresses of r2 and default route to the operator",
+    "adresse IPv6 de r1 sur wan1 (eth1) et route par défaut vers l'opérateur": "IPv6 address of r1 on wan1 (eth1) and default route to the operator",
+    "trois adresses IPv6 de r2, chacune sur son interface, et route par défaut vers l'opérateur": "three IPv6 addresses of r2, each on its own interface, and default route to the operator",
     "adresse IPv6 de {m} et route par défaut vers r2": "IPv6 address of {m} and default route to r2",
     "route par défaut de m1 vers r1": "default route of m1 to r1",
     "routage IPv6 activé sur r1 et r2": "IPv6 routing enabled on r1 and r2",
@@ -5677,8 +5841,8 @@ eth0 from fe80::…` ; `/etc/resolv.conf` contient `search {domain}` et `nameser
 - Le `subnet6` est exigé même sans adresse à distribuer : `dhcpd` doit trouver l'adresse globale de
   `eth0` dedans (`No subnet6 declaration for eth0` sinon) ; la partie 2 doit donc être faite.
 - Évaluation : drapeau O lu par la sonde, INFORMATION-REQUEST de la sonde → REPLY avec le serveur DNS
-  et le domaine, `dhcpd -6` lancé sur `eth0` seulement (ligne de commande), `resolv.conf` de `pc1` et
-  `getent ahostsv6 m1` sur `pc1`.
+  et le domaine, `dhcpd -6` lancé sur `eth0` seulement (ligne de commande), puis, si `srv` a répondu à la
+  sonde, `resolv.conf` de `pc1` et `getent ahostsv6 m1` sur `pc1`.
 """: """
 **Solution.** `radvd.conf` of `r2` with the O flag:
 
@@ -5708,8 +5872,8 @@ then `dhcpd -t -6 -cf /etc/dhcp/dhcpd6.conf`, `systemctl restart isc-dhcp-server
 - The `subnet6` is required even with no address to hand out: `dhcpd` must find the global address of
   `eth0` in it (`No subnet6 declaration for eth0` otherwise); part 2 must therefore be done.
 - Evaluation: O flag read by the probe, INFORMATION-REQUEST of the probe → REPLY with the DNS server
-  and the domain, `dhcpd -6` started on `eth0` only (command line), `resolv.conf` of `pc1` and
-  `getent ahostsv6 m1` on `pc1`.
+  and the domain, `dhcpd -6` started on `eth0` only (command line), then, if `srv` answered the probe,
+  `resolv.conf` of `pc1` and `getent ahostsv6 m1` on `pc1`.
 """,
     "Le protocole": "The protocol",
     """
@@ -5797,7 +5961,7 @@ par défaut des annonces : c'est un poste qui attend son adresse d'un serveur.
    puis `ip -6 addr` (préfixe et durées de vie de l'adresse reçue), `ip -6 route` (d'où vient la route
    par défaut ?), `/etc/resolv.conf`, `ping -6 -c 2 m1`.
 4. Lisez le bail dans `/var/lib/dhcp/dhclient6.leases` sur `pc2` (`default-duid`, `iaaddr`,
-   `max-life`) et, sur `srv`, le journal (`Solicit message from … duid …`) et
+   `max-life`) et, sur `srv`, le journal (`Advertise NA: address … to client with duid …`) et
    `/var/lib/dhcp/dhcpd6.leases`.
 """: """
 `pc2` is set **not** to form an automatic address (`autoconf=0`) while accepting the default route
@@ -5810,7 +5974,7 @@ of the advertisements: it is a host that waits for its address from a server.
    then `ip -6 addr` (prefix and lifetimes of the address received), `ip -6 route` (where does the
    default route come from?), `/etc/resolv.conf`, `ping -6 -c 2 m1`.
 4. Read the lease in `/var/lib/dhcp/dhclient6.leases` on `pc2` (`default-duid`, `iaaddr`,
-   `max-life`) and, on `srv`, the journal (`Solicit message from … duid …`) and
+   `max-life`) and, on `srv`, the journal (`Advertise NA: address … to client with duid …`) and
    `/var/lib/dhcp/dhcpd6.leases`.
 """,
     """
@@ -5894,8 +6058,8 @@ lease` ; `ip -6 addr` montre une adresse de la plage, en `/128`, `valid_lft {lea
   hexadécimal, le fichier de baux de `pc2` en octal (`default-duid "\\000\\003\\000\\001…"`).
 - Évaluation : drapeau M, SOLICIT de la sonde → ADVERTISE avec une adresse de la plage et une durée de
   validité de {lease6} s, adresse `dynamic` de `pc2` dans la plage (ou l'adresse réservée de la question
-  suivante) inscrite dans son fichier de baux, route par défaut de `pc2` apprise du RA, `getent ahostsv6 m1`
-  sur `pc2`.
+  suivante) inscrite dans son fichier de baux, puis, si `pc2` a cette adresse, sa route par défaut apprise
+  du RA et `getent ahostsv6 m1`.
 """: """
 **Solution.** `radvd.conf` with M and O:
 
@@ -5918,8 +6082,8 @@ lease`; `ip -6 addr` shows an address of the range, as a `/128`, `valid_lft {lea
   hexadecimal, the lease file of `pc2` in octal (`default-duid "\\000\\003\\000\\001…"`).
 - Evaluation: M flag, SOLICIT of the probe → ADVERTISE with an address of the range and a valid
   lifetime of {lease6} s, `dynamic` address of `pc2` in the range (or the reserved address of the next
-  question) recorded in its lease file, default route of `pc2` learnt from the RA, `getent ahostsv6 m1`
-  on `pc2`.
+  question) recorded in its lease file, then, if `pc2` has this address, its default route learnt from
+  the RA and `getent ahostsv6 m1`.
 """,
     "Le bail de pc2": "The lease of pc2",
     """
@@ -6146,13 +6310,13 @@ then `systemctl restart isc-dhcp-server`; on `pc2`, `dhclient -6 -D LL -r eth0`,
     "drapeau O (other config) dans les annonces de r2": "O flag (other config) in the advertisements of r2",
     "dhcpd -6 tourne sur srv, sur eth0 uniquement": "dhcpd -6 runs on srv, on eth0 only",
     "REPLY à une INFORMATION-REQUEST : serveur DNS srv et domaine {domain}": "REPLY to an INFORMATION-REQUEST: DNS server srv and domain {domain}",
-    "resolv.conf de pc1 écrit par dhclient -6 -S": "resolv.conf of pc1 written by dhclient -6 -S",
+    "resolv.conf de pc1 écrit par dhclient -6 -S, srv répondant en DHCPv6": "resolv.conf of pc1 written by dhclient -6 -S, with srv answering in DHCPv6",
     "pc1 résout le nom m1 (serveur DNS reçu par DHCPv6)": "pc1 resolves the name m1 (DNS server received through DHCPv6)",
     "drapeau M (managed) dans les annonces de r2": "M flag (managed) in the advertisements of r2",
     "ADVERTISE à un SOLICIT : adresse de la plage {pool_min} – {pool_max}, validité {lease6} s": "ADVERTISE to a SOLICIT: address of the range {pool_min} – {pool_max}, valid lifetime {lease6} s",
     "pc2 a obtenu par DHCPv6 une adresse de la plage ou l'adresse réservée, inscrite dans son bail": "pc2 obtained through DHCPv6 an address of the range or the reserved address, recorded in its lease",
-    "route par défaut de pc2 apprise de l'annonce de routeur": "default route of pc2 learnt from the router advertisement",
-    "pc2 résout le nom m1": "pc2 resolves the name m1",
+    "pc2, adressée par DHCPv6, a appris sa route par défaut de l'annonce de routeur": "pc2, addressed by DHCPv6, learnt its default route from the router advertisement",
+    "pc2, adressée par DHCPv6, résout le nom m1": "pc2, addressed by DHCPv6, resolves the name m1",
     "srv propose {pc2_fixe} au DUID de pc2": "srv offers {pc2_fixe} to the DUID of pc2",
     "pc2 a reçu l'adresse réservée {pc2_fixe}": "pc2 received the reserved address {pc2_fixe}",
     "ports, adresse multicast": "ports, multicast address",
@@ -6564,8 +6728,9 @@ ip link set dev eth0 mtu {n}  # sur r2
   IPv6 des sondes à 0, soit 6 points). A sur un seul routeur suffit ; B sur `r1` seul laisse le sens
   `h2` → `h1` dans le trou noir.
 - Évaluation : `tn_v6a` et `tn_v6r` (3 points chacun), `tn_v4a` et `tn_v4r` (1 point chacun),
-  `tn_connectivite`, `tn_config` (clamping applicable à IPv6, de valeur ≤ {mss6}, dans un hook routé de
-  `r1` ou de `r2`, ou MTU ≤ {n} sur `eth1` de `r1` **et** `eth0` de `r2`).
+  `tn_config` (clamping applicable à IPv6, de valeur ≤ {mss6}, dans un hook routé de `r1` ou de `r2`, ou
+  MTU ≤ {n} sur `eth1` de `r1` **et** `eth0` de `r2`), et, une fois cette correction en place,
+  `tn_connectivite` (pings `h1` → `h2` des deux familles).
 """: """
 **Solution.** After `trou_noir`, `ping -6 m2` and `ping -4 m2` still work, but `iperf3 -6 -c m2` and
 `iperf3 -4 -c m2` show `0.00 Bytes` on the *receiver* side: the 1500-byte segments leave towards `wan`
@@ -6599,8 +6764,9 @@ ip link set dev eth0 mtu {n}  # on r2
   transfers of the probes at 0, i.e. 6 points). A on a single router is enough; B on `r1` alone leaves the
   direction `h2` → `h1` in the black hole.
 - Evaluation: `tn_v6a` and `tn_v6r` (3 points each), `tn_v4a` and `tn_v4r` (1 point each),
-  `tn_connectivite`, `tn_config` (clamping applicable to IPv6, with a value ≤ {mss6}, in a routed hook of
-  `r1` or `r2`, or MTU ≤ {n} on `eth1` of `r1` **and** `eth0` of `r2`).
+  `tn_config` (clamping applicable to IPv6, with a value ≤ {mss6}, in a routed hook of `r1` or `r2`, or
+  MTU ≤ {n} on `eth1` of `r1` **and** `eth0` of `r2`), and, once this fix is in place, `tn_connectivite`
+  (pings `h1` → `h2` in both families).
 """,
     "Correction retenue": "Fix chosen",
     """
@@ -6652,19 +6818,21 @@ A `maxseg size set` line or an `mtu` below 1500: that is the fix to declare. Not
 your fix is not in the right place, go back to the previous question.
 """,
     """
-**Réponses.** `MSS clamping nftables sur r1 et/ou r2` ou `MTU des interfaces WAN de r1 et r2 abaissé`,
-selon la correction faite (1 point). Les deux autres choix ne corrigent que `m1` et `m2` : 0.
+**Réponses.** `MSS clamping nftables sur r1 et/ou r2` ou `MTU des interfaces WAN de r1 et r2 abaissé` :
+la correction que l'évaluation trouve sur les routeurs (1 point ; 0 si rien n'y est en place). Les deux
+autres choix ne corrigent que `m1` et `m2` : 0.
 """: """
-**Answers.** `nftables MSS clamping on r1 and/or r2` or `MTU of the WAN interfaces of r1 and r2 lowered`,
-depending on the fix made (1 point). The other two choices only fix `m1` and `m2`: 0.
+**Answers.** `nftables MSS clamping on r1 and/or r2` or `MTU of the WAN interfaces of r1 and r2 lowered`:
+the fix the evaluation finds on the routers (1 point; 0 if none is in place there). The other two choices
+only fix `m1` and `m2`: 0.
 """,
     "transfert TCP IPv6 de h1 vers h2 entre les sondes malgré le trou noir": "IPv6 TCP transfer from h1 to h2 between the probes despite the black hole",
     "transfert TCP IPv6 de h2 vers h1 entre les sondes malgré le trou noir": "IPv6 TCP transfer from h2 to h1 between the probes despite the black hole",
     "transfert TCP IPv4 de h1 vers h2 entre les sondes malgré le trou noir": "IPv4 TCP transfer from h1 to h2 between the probes despite the black hole",
     "transfert TCP IPv4 de h2 vers h1 entre les sondes malgré le trou noir": "IPv4 TCP transfer from h2 to h1 between the probes despite the black hole",
-    "connectivité IPv6 et IPv4 conservée entre les deux sites (ping h1 → h2)": "IPv6 and IPv4 connectivity kept between the two sites (ping h1 → h2)",
+    "connectivité IPv6 et IPv4 conservée entre les deux sites, correction en place (ping h1 → h2)": "IPv6 and IPv4 connectivity kept between the two sites, with the fix in place (ping h1 → h2)",
     "MSS clamping IPv6 sur r1 ou r2, ou MTU réduit sur les interfaces WAN de r1 et r2": "IPv6 MSS clamping on r1 or r2, or reduced MTU on the WAN interfaces of r1 and r2",
-    "correction faite sur les routeurs": "fix made on the routers",
+    "correction déclarée, celle qui est en place sur les routeurs": "fix declared, the one in place on the routers",
     "1400 convient donc aux deux familles.": "1400 therefore suits both families.",
     "1400 convient donc en IPv4 mais reste trop grand en IPv6.": "1400 therefore suits IPv4 but is still too big in IPv6.",
     "1400 est donc trop grand dans les deux familles.": "1400 is therefore too big in both families.",
@@ -6763,8 +6931,9 @@ plan of the question about the organisation of the lab.
 - `local` est une adresse du routeur où vous tapez la commande : `local` et `remote` s'échangent d'un
   routeur à l'autre. La même commande des deux côtés ne donne aucune erreur, seulement un `ping` muet.
 - `RTNETLINK answers: File exists` : `sit1` existe déjà. `ip link del sit1`, puis recommencez.
-- Sans réglage, `sit1` garde un MTU de 1480 : un paquet trop grand part et se perd chez l'opérateur, au
-  lieu d'être refusé par `r1` (`sendmsg: Message too long`). Réglez les **deux** côtés.
+- Sans réglage, `sit1` prend le MTU de l'interface vers l'opérateur (`eth1` de `r1`, `eth0` de `r2`)
+  moins 20, donc 1480 si elle est à 1500 : un paquet trop grand part et se perd chez l'opérateur, au lieu
+  d'être refusé par `r1` (`sendmsg: Message too long`). Réglez les **deux** côtés.
 - Sous 1280, `Error: mtu less than device minimum.`
 """: """
 **Hint 2.**
@@ -6772,7 +6941,8 @@ plan of the question about the organisation of the lab.
 - `local` is an address of the router where you type the command: `local` and `remote` are swapped from
   one router to the other. The same command on both sides gives no error, only a silent `ping`.
 - `RTNETLINK answers: File exists`: `sit1` already exists. `ip link del sit1`, then start again.
-- Without any setting, `sit1` keeps an MTU of 1480: a packet that is too big leaves and gets lost at the
+- Without any setting, `sit1` takes the MTU of the interface towards the operator (`eth1` of `r1`, `eth0`
+  of `r2`) minus 20, so 1480 if it is at 1500: a packet that is too big leaves and gets lost at the
   operator, instead of being refused by `r1` (`sendmsg: Message too long`). Set **both** sides.
 - Below 1280, `Error: mtu less than device minimum.`
 """,
@@ -6848,8 +7018,10 @@ ip link set sit1 mtu {tun_mtu} up
 ip -6 addr add {r2_tun} dev sit1
 ```
 
-- MTU du tunnel : {n} − 20 (en-tête IPv4 extérieur) = **{tun_mtu}**. Sans réglage, `sit1` reste à 1480. Un
-  MTU inférieur à 1280 est refusé (`Error: mtu less than device minimum.`).
+- MTU du tunnel : {n} − 20 (en-tête IPv4 extérieur) = **{tun_mtu}**. Sans réglage, `sit1` vaut 1480
+  (interface vers l'opérateur à 1500) ; il a déjà la bonne valeur s'il est créé après avoir abaissé le MTU
+  de cette interface à la partie 5. Un MTU inférieur à 1280 est refusé
+  (`Error: mtu less than device minimum.`).
 - Vérification depuis `r1` : `ping -6 {r2_tun_ip}` passe ; `ping -6 -M do -s {fit} {r2_tun_ip}` passe
   ({fit} + 48 = {tun_mtu}) ; `ping -6 -M do -s {over} {r2_tun_ip}` répond
   `ping: sendmsg: Message too long`. `tcpdump -n -v -i eth1 'ip proto 41'` montre des paquets
@@ -6875,8 +7047,10 @@ ip link set sit1 mtu {tun_mtu} up
 ip -6 addr add {r2_tun} dev sit1
 ```
 
-- MTU of the tunnel: {n} − 20 (outer IPv4 header) = **{tun_mtu}**. Without a setting, `sit1` stays at 1480. An
-  MTU below 1280 is refused (`Error: mtu less than device minimum.`).
+- MTU of the tunnel: {n} − 20 (outer IPv4 header) = **{tun_mtu}**. Without a setting, `sit1` is at 1480
+  (interface towards the operator at 1500); it already has the right value if it is created after the MTU of
+  this interface was lowered in part 5. An MTU below 1280 is refused
+  (`Error: mtu less than device minimum.`).
 - Check from `r1`: `ping -6 {r2_tun_ip}` gets through; `ping -6 -M do -s {fit} {r2_tun_ip}` gets through
   ({fit} + 48 = {tun_mtu}); `ping -6 -M do -s {over} {r2_tun_ip}` answers
   `ping: sendmsg: Message too long`. `tcpdump -n -v -i eth1 'ip proto 41'` shows IPv4 packets of

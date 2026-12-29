@@ -1,7 +1,8 @@
 """Offline tests of the second static routing lab (lab/sre/_DRAFT_misc/static_routing2.py): the draws and the
 address plan, the topology, what `initial` gives (the seven faults of part 8, the summary of part 3, ifupdown on
 the routers of part 7), the solve states (each touches its site only), the multi-pass grading contract with
-synthetic outputs (nothing done: 0, everything: 100, each part alone, each part missing, some wrong solutions),
+synthetic outputs (nothing done: 0, everything: 100, each part alone, each part missing, wrong configurations that
+lose their elements only and other right ones that lose nothing),
 the questions and their fixed hashes, and a course that holds no value of the instance.  The lab had a ninth
 site until 2026-12-16, the BFD bonus with FRR, now part 6 of static_routing3.py.
 
@@ -25,7 +26,9 @@ _REPO = Path(__file__).resolve().parents[2]          # tests/lab/<this file>
 sys.path.insert(0, str(_REPO / 'lib'))
 
 from policy_routing import ROUTE_TABLES_CMD  # noqa: E402
-from static_routes import INTERFACES_FILES_CMD, SYSCTL_FILES_CMD, minimal_cover  # noqa: E402
+from static_routes import (  # noqa: E402
+    INTERFACES_FILES_CMD, SYSCTL_FILES_CMD, interfaces_routes, minimal_cover, stanza_has_route,
+)
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'static_routing2.py'
 SITES = ('lpm', 'sum', 'null', 'p2p', 'lan', 'src', 'bak', 'fix')
@@ -171,6 +174,7 @@ class Model:
             _a(p.null_bogon_host): (_ping(p.null_bogon_host, False) if done
                                     else _ping(p.null_bogon_host, False, (r1_lan, 'Destination Net Unreachable'))),
         }
+        self.null_series = dict(self.null_outputs)      # what a series of pings gets: by default the same
         for net in p.null_open_lans:
             pings[('null_h1', _a(p.lan_host(net)))] = True
         # part 4
@@ -208,7 +212,8 @@ class Model:
             files[(r, INTERFACES_FILES_CMD)] = self.lab._interfaces_file(
                 p, r, routes={'eth1': [f"{p.subnet(far)} via {primary} metric 10"],
                               'eth2': [f"{p.subnet(far)} via {backup} metric 100"]} if done else None)
-            sysctls[r] = {"net.ipv4.conf.eth1.ignore_routes_with_linkdown": "1" if done else "0"}
+            sysctls[r] = {"net.ipv4.conf.eth1.ignore_routes_with_linkdown": "1" if done else "0",
+                          "net.ipv4.conf.all.ignore_routes_with_linkdown": "0"}
             host = ip('bak_h2', 'bak_lan2') if r == 'bak_r1' else ip('bak_h1', 'bak_lan1')
             gets[(r, _a(host))] = primary if done else None
         pings[('bak_h1', _a(ip('bak_h2', 'bak_lan2')))] = done
@@ -247,6 +252,11 @@ class Model:
                 return self.null_outputs[dest], 1
             ok = self.pings[(machine, dest)]
             return _ping(dest, ok), (0 if ok else 1)
+        m = re.fullmatch(r"ping -n -i 0\.005 -w 2 (\S+) 2>&1 \| grep -m 1 '\^From'", command)
+        if m:
+            assert machine == 'null_h1' and step == 2
+            errors = [line for line in self.null_series[m.group(1)].splitlines() if line.startswith("From")]
+            return "".join(f"{line}\n" for line in errors[:1]), (0 if errors else 1)
         m = re.fullmatch(r"ip -j -4 addr show dev (\S+)", command)
         if m:
             addrs = self.addrs[(machine, m.group(1))]
@@ -263,9 +273,12 @@ class Model:
         raise AssertionError(f"command not modelled: {machine}: {command}")
 
 
-def _simulate(lab, data, done):
-    """Multi-pass grade() like run_tests(), the commands answered by the model: returns the grade."""
+def _simulate(lab, data, done, change=None):
+    """Multi-pass grade() like run_tests(), the commands answered by the model, which *change* (a function) may
+    alter first: returns the grade."""
     model = Model(lab, data, done)
+    if change is not None:
+        change(model)
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
     grade = lab.Grade(net_scheme=ns)
     while grade.step <= grade.max_step:
@@ -408,25 +421,142 @@ def test_each_part_alone_and_missing(lab, data, tmp_pub_dir, site):
     assert sum(_parts(missing).values()) == 100 - expected and _parts(missing)[PART_OF[site]] == 0
 
 
-def test_wrong_solutions(lab, data, tmp_pub_dir):
+def _lost_with(lab, data, change):
+    """What a project where everything is solved loses once *change* has altered it: {element name: points}."""
+    grade = _simulate(lab, data, set(SITES), change)
+    return _lost(grade)
+
+
+def test_a_wider_summary_is_not_exact(lab, data, tmp_pub_dir):
+    """A /21 to sum_r2 (plus the /24 of sum_r3) reaches everything but is no exact summary."""
     p, ip = lab.Plan(data), lab.Plan(data).ip
-    # part 2: a /21 to sum_r2 (plus the /24 of sum_r3) reaches everything but is no exact summary
-    model_grade = _simulate(lab, data, {'sum'})
-    assert _parts(model_grade)['part2'] == 10
-    model = Model(lab, data, {'sum'})
-    model.tables['sum_r1'] = [_via(p.sum_block21, ip('sum_r2', 'sum_l12')),
-                              _via(p.sum_r3_net, ip('sum_r3', 'sum_l13'), "eth1")]
+
+    def change(model):
+        model.tables['sum_r1'] = [_via(p.sum_block21, ip('sum_r2', 'sum_l12')),
+                                  _via(p.sum_r3_net, ip('sum_r3', 'sum_l13'), "eth1")]
+    assert _lost_with(lab, data, change) == {'sum_exact_summaries': 4}
+
+
+def test_the_rest_of_lpm_far_stays_with_lpm_b(lab, data, tmp_pub_dir):
+    """A /25 (or any other prefix) to lpm_a holds the server and leaves the other address the grader asks for alone,
+    but moves the neighbours of the server too."""
+    p, ip = lab.Plan(data), lab.Plan(data).ip
+    a, srv, far = ip('lpm_a', 'lpm_la'), ip('lpm_srv', 'lpm_far').ip, p.subnet('lpm_far')
+    host, new = _via(f"{srv}/32", a), _via(p.lpm_new, a)
+
+    def with_routes(*routes):
+        def change(model):
+            model.tables['lpm_r1'] = model.tables['lpm_r1'][:4] + list(routes)
+        return _lost_with(lab, data, change)
+    assert with_routes(host, new) == {}
+    for length in (25, 28, 31):
+        wide = _via(IPv4Network(f"{srv}/{length}", strict=False), a)
+        assert p.lpm_far_other.ip not in IPv4Network(wide['dst']) and IPv4Network(wide['dst']).subnet_of(far)
+        assert with_routes(wide, new) == {'lpm_far_still_via_b': 2, 'lpm_two_routes': 2}
+        assert with_routes(host, wide, new) == {'lpm_far_still_via_b': 2, 'lpm_two_routes': 2}
+
+
+def test_an_error_missed_by_the_single_ping(lab, data, tmp_pub_dir):
+    """A ping the student left running takes the one error per second null_r1 and null_r2 send to null_h1: the
+    single ping of the grader is silent, the series gets the error."""
+    p = lab.Plan(data)
+    unused, quarantined = _a(p.null_unused_host), _a(p.lan_host(p.null_quarantined))
+
+    def silent_once(model):
+        for dest in (unused, quarantined):
+            model.null_outputs[dest] = _ping(dest, False)
+    assert _lost_with(lab, data, silent_once) == {}
+
+    def silent(model):                                  # two blackholes: silence is not the error asked for
+        silent_once(model)
+        model.null_series = dict(model.null_outputs)
+    assert _lost_with(lab, data, silent) == {'null_host_unreachable': 3, 'null_packet_filtered': 2}
+
+    def other_errors(model):                            # the two types exchanged
+        r1, r2 = p.ip('null_r1', 'null_lan').ip, p.ip('null_r2', 'null_l12').ip
+        for dest, source, message in ((unused, r2, 'Packet filtered'),
+                                      (quarantined, r1, 'Destination Host Unreachable')):
+            model.null_outputs[dest] = model.null_series[dest] = _ping(dest, False, (source, message))
+    assert _lost_with(lab, data, other_errors) == {'null_host_unreachable': 3, 'null_packet_filtered': 2}
+
+
+def test_the_series_of_part3_is_registered_on_every_project(lab, data, tmp_pub_dir):
+    for done in (set(), set(SITES)):
+        commands = [key[0] for key in _simulate(lab, data, done).get_tests()[('null_h1', 2)]]
+        assert len(commands) == 2 and all(" -i 0.005 -w 2 " in c for c in commands)
+
+
+@pytest.mark.parametrize('command', ['ip', '/sbin/ip', '/usr/sbin/ip', '/bin/ip'])
+def test_saved_routes_with_the_path_of_ip(lab, data, tmp_pub_dir, command):
+    def change(model):
+        for machine in ('lan_h1', 'bak_r1', 'bak_r2'):
+            key = (machine, INTERFACES_FILES_CMD)
+            assert "    up ip route add " in model.files[key]
+            model.files[key] = model.files[key].replace("    up ip route add ", f"    up {command} route add ")
+    assert _lost_with(lab, data, change) == {}
+
+
+def test_a_saved_route_that_ip_refuses(lab, data, tmp_pub_dir):
+    """`ip route add 10.x.3.10/24` answers "Invalid prefix for given prefix length": ifup adds nothing."""
+    p = lab.Plan(data)
+    lab_net, host = str(p.subnet('lan_lab')), _a(p.ip('lan_x2', 'lan_lab'))
+
+    def change(model):
+        key = ('lan_h1', INTERFACES_FILES_CMD)
+        assert f"route add {lab_net} via" in model.files[key]
+        model.files[key] = model.files[key].replace(f"route add {lab_net} via", f"route add {host}/24 via")
+    assert _lost_with(lab, data, change) == {'lan_route_saved': 2}
+
+
+def test_either_linkdown_setting(lab, data, tmp_pub_dir):
+    """The kernel ignores the routes of a link without carrier when the setting of the interface or the one of
+    `all` is on."""
+    name = "net.ipv4.conf.{}.ignore_routes_with_linkdown"
+
+    def with_values(*values):
+        def change(model):
+            for router, (eth1, every) in zip(('bak_r1', 'bak_r2'), values):
+                model.sysctls[router] = {name.format('eth1'): eth1, name.format('all'): every}
+        return _lost_with(lab, data, change)
+    for values in ((('0', '1'), ('0', '1')), (('1', '0'), ('0', '1')), (('1', '1'), ('1', '1'))):
+        assert with_values(*values) == {}
+    for values in ((('0', '0'), ('0', '0')), (('0', '1'), ('0', '0')), (('1', '0'), ('0', '0'))):
+        assert with_values(*values) == {'bak_ignore_linkdown': 2}
+
+
+def test_the_whole_of_lan3(lab, data, tmp_pub_dir):
+    """Part 8: a host route in place of the blackhole makes every ping work and leaves the rest of the upper half
+    of lan3 without a route."""
+    p, ip = lab.Plan(data), lab.Plan(data).ip
+    gw, lan3, h3 = ip('fix_r3', 'fix_l23'), p.subnet('fix_lan3'), ip('fix_h3', 'fix_lan3').ip
+
+    def with_networks(*networks):
+        def change(model):
+            model.tables['fix_r2'] = model.tables['fix_r2'][:1] + [_via(n, gw, "eth2") for n in networks]
+        return _lost_with(lab, data, change)
+    assert with_networks(f"{h3}/32", p.fix_lan3_low) == {'fix_r2_lan3': 2}
+    for right in ((lan3,), (lan3, p.fix_lan3_low), tuple(lan3.subnets(new_prefix=25)), ("0.0.0.0/0",),
+                  (lan3.supernet(new_prefix=23),)):
+        assert with_networks(*right) == {}
+
+
+def test_interfaces_file_reads_its_directory(lab, data, tmp_pub_dir):
+    """The file the lab gives starts with the `source` line of Debian's own, and its stanzas are still read, with
+    a line added at the end of the file too (`cat` gives the grader a stanza moved to the directory in that same
+    place, after the main file)."""
+    p, ip = lab.Plan(data), lab.Plan(data).ip
     ns = lab.NetScheme(data=data, running_lab_name=_running_name())
-    grade = lab.Grade(net_scheme=ns)
-    while grade.step <= grade.max_step:
-        grade.reset_before_grade()
-        grade.grade()
-        grade.step += 1
-        for (machine, step), cmds in grade.get_tests().items():
-            if step == grade.step:
-                for key in list(cmds):
-                    cmds[key] = model(machine, key[0], step)
-    assert _lost(grade)['sum_exact_summaries'] == 4 and _parts(grade)['part2'] == 6
+    ops = _state_ops(ns, 'initial')
+    for machine in ('lan_h1', 'bak_r1', 'bak_r2'):
+        text = _files(ops, machine)['/etc/network/interfaces']
+        assert text.splitlines()[0] == "source /etc/network/interfaces.d/*"
+    lab_net, gw = p.subnet('lan_lab'), ip('lan_r2', 'lan_lan').ip
+    given, line = _files(ops, 'lan_h1')['/etc/network/interfaces'], f"    up ip route add {lab_net} via {gw}\n"
+    solved = lab._interfaces_file(p, 'lan_h1', gateway=ip('lan_r1', 'lan_lan'),
+                                  routes={'eth0': [f"{lab_net} via {gw}"]})
+    for text in (solved, given + line):
+        assert stanza_has_route(interfaces_routes(text), 'eth0', lab_net, gw)
+    assert not stanza_has_route(interfaces_routes(given), 'eth0', lab_net, gw)
 
 
 # ---------------------------------------------------------------------------
@@ -468,11 +598,9 @@ RUNS = ['untouched', 'final'] + [f'solve_part{n}' for n in range(1, 9)]
 
 
 class TestReplay:
-    """What the grader read on x02 (2026-12-12, Kathara / Docker, base13 / netdev13 1.38, live_review.py):
+    """What the grader read on a test host (2026-12-29, Kathara / Docker, live_review.py):
     tests/mock_data/static_routing2/<run>.json = {"data": the project's data_json, "outputs": {"<machine> <step>":
-    {"<command>": [stdout, exit code]}}, "answers", "total": [points, bonus]}, one fresh project per run.  They
-    were recorded with the BFD bonus (8 points, removed on 2026-12-16): the outputs of its machines are no longer
-    read, and the replays compare the points of the eight parts with the recorded ones."""
+    {"<command>": [stdout, exit code]}}, "answers", "total": [points, bonus]}, one fresh project per run."""
 
     @staticmethod
     def _grade(lab, run):
@@ -507,3 +635,18 @@ class TestReplay:
         expected = POINTS[PART_OF[site]]
         assert {k: v for k, v in _parts(grade).items() if v} == {PART_OF[site]: expected}
         assert _totals(grade) == (captured['total'][0], 0)
+
+    def test_the_series_of_part3(self, lab, tmp_pub_dir):
+        """What it gets live: the error of the type once the routes are there; before, the loop of the unused network
+        (Time to live exceeded) and the replies of the quarantined one, so no line at all."""
+        def series(run):
+            grade, _captured = self._grade(lab, run)
+            outputs = {key[0].split()[6]: out for key, out in grade.get_tests()[('null_h1', 2)].items()}
+            p = lab.Plan(grade.get_data())
+            return (outputs[_a(p.null_unused_host)], outputs[_a(p.lan_host(p.null_quarantined))],
+                    p.ip('null_r2', 'null_l12').ip, p.ip('null_r1', 'null_lan').ip)
+        unused, quarantined, r2, r1 = series('solve_part3')
+        assert unused == (f"From {r2} icmp_seq=1 Destination Host Unreachable\n", 0)
+        assert quarantined == (f"From {r1} icmp_seq=1 Packet filtered\n", 0)
+        unused, quarantined, r2, _r1 = series('untouched')
+        assert unused == (f"From {r2} icmp_seq=1 Time to live exceeded\n", 0) and quarantined == ("", 1)

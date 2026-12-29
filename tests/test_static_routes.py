@@ -223,6 +223,18 @@ class TestInterfacesRoutes:
         assert parse_route_command("route add -net 10.1.0.0/16 gw 10.0.0.1".split()) is None
         assert parse_route_command("ip route add 10.1.0.0/40 via 10.0.0.1".split()) is None
 
+    @pytest.mark.parametrize("ip", ["ip", "/sbin/ip", "/usr/sbin/ip"])
+    def test_the_command_may_be_given_with_its_path(self, ip):
+        route = parse_route_command(f"{ip} route add 10.1.0.0/16 via 10.0.0.1".split())
+        assert route["prefix"] == IPv4Network("10.1.0.0/16") and route["gateway"] == "10.0.0.1"
+        assert parse_route_command(f"{ip}tables route add 10.1.0.0/16 via 10.0.0.1".split()) is None
+
+    def test_a_prefix_with_host_bits_is_no_route(self):
+        """``ip`` refuses it (*Invalid prefix for given prefix length*): ifup does not put it in the table."""
+        assert parse_route_command("ip route add 10.1.3.10/24 via 10.0.0.1".split()) is None
+        assert parse_route_command("ip route add 10.1.3.10 via 10.0.0.1".split())["prefix"] == \
+            IPv4Network("10.1.3.10/32")
+
 
 class TestSysctls:
     def test_command_and_values(self):

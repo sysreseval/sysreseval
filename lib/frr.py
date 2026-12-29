@@ -900,13 +900,29 @@ def _apply_bgp_router_keyword(rb: Dict[str, Any], w: List[str], negated: bool, a
 _STATIC_ROUTE_KEYWORDS = {'tag', 'vrf', 'label', 'table', 'nexthop-vrf', 'color', 'bfd', 'onlink', 'segments'}
 
 
+def _prefix_of_netmask(words: List[str]) -> List[str]:
+    """The words of a static route with ``ADDRESS NETMASK`` at their head turned into ``PREFIX/LENGTH`` (the
+    form FRR prints): ``10.0.4.0 255.255.255.0 10.0.1.2`` → ``10.0.4.0/24 10.0.1.2``; any other words are given
+    back as they are."""
+    if len(words) >= 3 and '/' not in words[0]:
+        try:
+            network = IPv4Network(f"{words[0]}/{words[1]}", strict=False)
+        except ValueError:
+            return list(words)
+        if str(network.netmask) == words[1]:       # not a wildcard mask, which IPv4Network takes too
+            return [str(network)] + list(words[2:])
+    return list(words)
+
+
 def parse_static_route(words: List[str]) -> Dict[str, Any]:
     """The words of an FRR static route after ``ip route`` (``PREFIX NEXTHOP [INTERFACE] [tag N] [DISTANCE]
     [bfd [multi-hop] [source A] [profile NAME]] ...``) → ``{'prefix', 'nexthop', 'interface', 'distance',
     'tag', 'bfd', 'bfd_profile', 'bfd_multihop'}``.  The distance is 1 when the route gives none (FRR's
     default for a static route); *nexthop* is an address, an interface, ``blackhole``, ``reject`` or
     ``Null0``.  FRR 10.3 prints ``ip route 10.99.74.0/24 10.99.71.2 bfd profile fast`` and ``ip route
-    10.99.74.0/24 10.99.72.2 200`` (measured 2026-12-12)."""
+    10.99.74.0/24 10.99.72.2 200`` (measured 2026-12-12).  A file written by hand may hold the older form,
+    with a netmask (``10.99.74.0 255.255.255.0 10.99.71.2``): *prefix* is ``10.99.74.0/24`` for it too."""
+    words = _prefix_of_netmask(words)
     route = {'prefix': words[0] if words else None, 'nexthop': words[1] if len(words) > 1 else None,
              'interface': None, 'distance': 1, 'tag': None, 'bfd': False, 'bfd_profile': None,
              'bfd_multihop': False}
@@ -1216,8 +1232,9 @@ def parse_frr_config(text: str) -> Dict[str, Any]:
                     cfg['access_lists'].setdefault(words[1], []).append(
                         {'seq': seq, 'action': rest[0], 'prefix': rest[1], 'exact': 'exact-match' in rest[2:]})
             elif words[0] == 'ip' and len(words) >= 4 and words[1] == 'route':
-                cfg['static_routes'].append((words[2], words[3]))
-                cfg['static_route_details'].append(parse_static_route(words[2:]))
+                details = parse_static_route(words[2:])
+                cfg['static_routes'].append((details['prefix'], details['nexthop']))
+                cfg['static_route_details'].append(details)
             elif words[0] == 'ipv6' and len(words) >= 4 and words[1] == 'route':
                 cfg['static_routes6'].append((words[2], words[3]))
             elif words[:2] == ['ip', 'prefix-list'] and len(words) >= 5:

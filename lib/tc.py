@@ -17,8 +17,8 @@ and it is what students see.
 
 Formats verified on iproute2 6.19 (fixtures in ``tests/mock_data/tc/``): the ``tc`` text
 output has been stable for years, the kinds covered are netem, tbf, htb, fq_codel, codel,
-cake, sfq, pfifo, bfifo, pfifo_fast, prio, ingress and clsact, the filters u32, fw and
-flower, the actions mirred, gact (drop/pass) and police.  Anything else is kept in the
+cake, sfq, pfifo, bfifo, pfifo_fast, prio, ingress and clsact, the filters u32, fw, flower
+and matchall, the actions mirred, gact (drop/pass) and police.  Anything else is kept in the
 model but not rendered (listed in the ``skipped`` result).
 """
 import json
@@ -47,7 +47,7 @@ _TOKEN_RE = re.compile(r'^[A-Za-z0-9_.:/%+-]+$')
 _DEFAULT_QDISCS = ('noqueue', 'mq')
 RENDERED_QDISCS = ('netem', 'tbf', 'htb', 'fq_codel', 'codel', 'cake', 'sfq', 'pfifo', 'bfifo',
                    'pfifo_head_drop', 'pfifo_fast', 'prio', 'ingress', 'clsact')
-RENDERED_FILTERS = ('u32', 'fw', 'flower')
+RENDERED_FILTERS = ('u32', 'fw', 'flower', 'matchall')
 
 
 # ---------------------------------------------------------------------------
@@ -582,10 +582,16 @@ def ingress_redirect_devices(model, dev: str) -> List[str]:
 class RenderResult:
     commands: List[str] = field(default_factory=list)
     skipped: List[str] = field(default_factory=list)   # human readable, e.g. "eth1: qdisc hfsc"
+    #: the ingress / clsact hooks and their filters, when they are rendered apart (split_ingress)
+    ingress_commands: List[str] = field(default_factory=list)
 
     @property
     def script(self) -> str:
         return '; '.join(self.commands)
+
+    @property
+    def ingress_script(self) -> str:
+        return '; '.join(self.ingress_commands)
 
 
 def _safe_tokens(tokens: List[str], skipped: List[str], where: str) -> List[str]:
@@ -659,6 +665,10 @@ def _render_filter(dev: str, f: Dict[str, Any], where: str, result: RenderResult
         parts.append(f"handle {f.get('handle')} fw")
         if target:
             parts.append(f"classid {target}")
+    elif kind == 'matchall':
+        parts.append('matchall')
+        if target:
+            parts.append(f"classid {target}")
     else:  # flower
         parts.append('flower')
         for key, value in f['keys']:
@@ -683,8 +693,10 @@ def _render_filter(dev: str, f: Dict[str, Any], where: str, result: RenderResult
     return ' '.join(tokens)
 
 
-def render_device(dev: str, data: Dict[str, Any], result: RenderResult) -> None:
-    """Append the ``tc`` commands recreating *data* (one entry of the model) on *dev*."""
+def render_device(dev: str, data: Dict[str, Any], result: RenderResult, split_ingress: bool = False) -> None:
+    """Append the ``tc`` commands recreating *data* (one entry of the model) on *dev*; with
+    *split_ingress*, those of its ingress / clsact hook go to ``result.ingress_commands``."""
+    ingress_commands = result.ingress_commands if split_ingress else result.commands
     qdiscs = data.get('qdiscs', [])
     classes = data.get('classes', [])
     filters = data.get('filters', [])
@@ -697,10 +709,10 @@ def render_device(dev: str, data: Dict[str, Any], result: RenderResult) -> None:
             result.skipped.append(f"{dev}: qdisc {q['kind']}")
             return
         if q['kind'] == 'clsact':
-            result.commands.append(f"tc qdisc add dev {dev} clsact")
+            ingress_commands.append(f"tc qdisc add dev {dev} clsact")
             return
         if q['kind'] == 'ingress':
-            result.commands.append(f"tc qdisc add dev {dev} handle ffff: ingress")
+            ingress_commands.append(f"tc qdisc add dev {dev} handle ffff: ingress")
             return
         where = 'root' if q['parent'] == 'root' else f"parent {q['parent']}"
         tokens = [f"tc qdisc add dev {dev} {where} handle {q['handle']} {q['kind']}"] + _qdisc_param_tokens(q)
@@ -744,7 +756,7 @@ def render_device(dev: str, data: Dict[str, Any], result: RenderResult) -> None:
                 continue
             cmd = _render_filter(dev, f, where, result)
             if cmd:
-                result.commands.append(cmd)
+                ingress_commands.append(cmd)
 
 
 #: Reset of the mirror before a transplant: every eth* qdisc tree and every ifb device.
@@ -755,8 +767,9 @@ MIRROR_RESET_CMD = ('for d in /sys/class/net/*; do d=${d##*/}; case $d in '
 
 
 def render_mirror_script(model: Dict[str, Dict[str, Any]], ifb_links: List[Dict[str, Any]] = None,
-                         devices: List[str] = None) -> RenderResult:
-    """Commands that rebuild *model* on a clone: reset, ifb links, then every device.
+                         devices: List[str] = None, split_ingress: bool = False) -> RenderResult:
+    """Commands that rebuild *model* on a clone: reset, ifb links, then every device
+    (*split_ingress*: the ingress hooks apart, in ``ingress_commands``).
 
     *devices* restricts the rendered interfaces (default: every ``eth*`` of the model);
     ifb devices named in *ifb_links* are created first (and rendered when present in the
@@ -782,7 +795,7 @@ def render_mirror_script(model: Dict[str, Dict[str, Any]], ifb_links: List[Dict[
             result.skipped.append(f"device {dev!r}")
             continue
         if dev in model:
-            render_device(dev, model[dev], result)
+            render_device(dev, model[dev], result, split_ingress)
     return result
 
 
@@ -822,24 +835,31 @@ class TcTransplant:
 
 
 def transplant_tc(grade, src: str, dst: str, devices: List[str] = None,
-                  download_step: int = 1, apply_step: int = 2, timeout: int = 20) -> TcTransplant:
+                  download_step: int = 1, apply_step: int = 2, timeout: int = 20,
+                  ingress_step: int = None) -> TcTransplant:
     """Copy the live ``tc`` tree (and ifb devices) of *src* onto the hidden clone *dst*.
 
     Registers the dump and the ifb listing on *src* at *download_step*; from the grade
     pass that sees them, registers the rendered script on *dst* at *apply_step* (the
     command is a deterministic function of the dump, so its key is stable from then
     on).  Nothing is registered on *dst* while the dump is the empty placeholder, as in
-    :func:`firewall.transplant_ruleset`."""
+    :func:`firewall.transplant_ruleset`.
+
+    *ingress_step*: put the ingress / clsact hooks in place at that later step only, so that
+    what is measured in between does not suffer from them (a redirect to an ifb device left
+    down drops everything the interface receives, the acknowledgements included)."""
     dump = get_tc_dump(grade, src, download_step)
     ifb_out, _ = _test(grade, src, IFB_LINKS_CMD, download_step)
     model = parse_tc_dump(dump)
     links = parse_ifb_links(ifb_out or '')
-    render = render_mirror_script(model, links, devices)
+    render = render_mirror_script(model, links, devices, split_ingress=ingress_step is not None)
     applied, output = False, ''
     if dump.strip():
         script = '( ' + render.script + ' ) 2>&1'
         out, _ = _test(grade, dst, script, apply_step, timeout=timeout)
         applied, output = True, out or ''
+        if render.ingress_commands:
+            _test(grade, dst, '( ' + render.ingress_script + ' ) 2>&1', ingress_step, timeout=timeout)
     return TcTransplant(model=model, ifb_links=links, render=render, applied=applied, output=output)
 
 
@@ -923,12 +943,16 @@ def nft_mark_rules(parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Rules that set the packet mark (``meta mark set N``), with their selectors.
 
     Each entry: ``{'hook', 'table', 'chain', 'mark': int|None, 'saddr': [...], 'daddr': [...],
-    'l4proto': 'tcp'|'udp'|None, 'dport': int|None, 'xt': bool}``.  ``xt`` flags an
-    iptables-nft ``MARK`` target (its value is not visible in the JSON)."""
+    'l4proto': 'tcp'|'udp'|None, 'dport': int|None, 'xt': bool, 'selectors': [(name, op), ...]}``.
+    ``xt`` flags an iptables-nft ``MARK`` target (its value is not visible in the JSON).
+    ``selectors`` names every match of the rule in order, with its operator (``('ip saddr', '==')``,
+    ``('tcp dport', '!=')``, ``('meta l4proto', '==')``): the other keys do not tell a negated match
+    from a plain one, nor a set of ports from no port at all."""
     rules = []
     for rule in parsed.get('rules', []):
         entry = {'hook': rule.get('hook'), 'table': rule.get('table'), 'chain': rule.get('chain'),
-                 'mark': None, 'saddr': [], 'daddr': [], 'l4proto': None, 'dport': None, 'xt': False}
+                 'mark': None, 'saddr': [], 'daddr': [], 'l4proto': None, 'dport': None, 'xt': False,
+                 'selectors': []}
         sets_mark = False
         for expr in rule.get('expr', []):
             if not isinstance(expr, dict):
@@ -949,6 +973,10 @@ def nft_mark_rules(parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
                     continue
                 payload = left.get('payload', {})
                 meta = left.get('meta', {})
+                if payload.get('field'):
+                    entry['selectors'].append((f"{payload.get('protocol')} {payload['field']}", m.get('op', '==')))
+                elif meta.get('key'):
+                    entry['selectors'].append((f"meta {meta['key']}", m.get('op', '==')))
                 if payload.get('protocol') == 'ip' and payload.get('field') == 'saddr':
                     entry['saddr'].extend(nft_addresses(right))
                 elif payload.get('protocol') == 'ip' and payload.get('field') == 'daddr':

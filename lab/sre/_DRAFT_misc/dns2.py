@@ -46,7 +46,8 @@ from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hi
 from SRE.params import sre_docker_image
 from dns import (
     NAMED_LOCAL, NAMED_OPTIONS, NAMED_ROOT_HINTS, NO_HINT_ZONE, REFERENCE_ROOT_HINTS, REFERENCE_UNBOUND_CONF,
-    UNBOUND_DEFAULTS, UNBOUND_IANA_ANCHOR, dig_cmd, dig_query, fqdn, get_named_journal, get_unbound_log,
+    UNBOUND_DEFAULTS, UNBOUND_IANA_ANCHOR, dig_cmd, dig_query, fqdn, get_named_journal, get_named_transfers,
+    get_unbound_log,
     journal_events, listening_sockets, listens_on, nsupdate_cmd, nsupdate_run, owner_key, parse_dig,
     random_tsig_secret, reference_unbound_cmd,
     referral, render_named_options, render_reference_unbound, render_root_hints, render_rpz_zone, render_tsig_key,
@@ -63,7 +64,7 @@ title = tr("DNS 2 : racine privée, résolveur, zones, délégation, secondaires
            "dépannage",
            en="DNS 2: private root, resolver, zones, delegation, secondaries, dynamic updates, views and "
               "troubleshooting")
-lab_version = "1.0"
+lab_version = "1.1"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -1064,6 +1065,8 @@ class Grade(Grade0):
         resolver_up = self._listens('resolver', 'unbound')
         r_partner = dig_query(self, 'h1', ip('resolver'), f"www.{PARTNER} A", timeout=3)
         r_acl = dig_query(self, 'h2', ip('resolver'), f"www.{PARTNER} A", timeout=3)
+        # tld serves every name asked here: only the NS of "." shows that the resolver starts from the root
+        r_root_ns = dig_query(self, 'h1', ip('resolver'), ". NS", timeout=3)
         twice = dig_cmd(ip('resolver'), f"mail.{PARTNER} A", timeout=3, extra=('+noall', '+answer'))
         cache_out, _ = self.test('h1', f"{twice}; sleep 1; {twice}", timeout=12, allow_error=True)
         cache_ttls = [rr.ttl for rr in parse_dig(cache_out).rrs('A') if rr.ttl is not None]
@@ -1071,6 +1074,7 @@ class Grade(Grade0):
         r_ptr = dig_query(self, 'h1', ip('resolver'), f"-x {_ip(d.ips.partner_host)}", timeout=3)
         r_internal = dig_query(self, 'h1', ip('resolver'), f"{internal_name} A", timeout=3)
         r_rpz = dig_query(self, 'h1', ip('resolver'), f"{blocked} A", timeout=3)
+        r_rpz_sub = dig_query(self, 'h1', ip('resolver'), f"sub.{blocked} A", timeout=3)
         rpz_direct = dig_query(self, 'h2', ip('tld'), f"{blocked} A", norecurse=True)
         unbound_log = get_unbound_log(self, 'resolver', step=2)
 
@@ -1092,21 +1096,35 @@ class Grade(Grade0):
         # ---------------- part 3: shop.tp on ns3 and ns4 ----------------------------------------------
         ns4_up = self._listens('ns4', 'named')
         axfr_open = dig_query(self, 'h2', ip('ns3'), f"{SHOP} AXFR", timeout=3)
+        axfr_open_net1 = dig_query(self, 'h1', ip('ns3'), f"{SHOP} AXFR", timeout=3)
         axfr_key = dig_query(self, 'h2', ip('ns3'), f"{SHOP} AXFR", key=transfer_key, timeout=3)
         hand = {m: dig_query(self, 'h2', ip(m), f"{d.hand_label}.{SHOP} A") for m in ('ns3', 'ns4')}
         host = {m: dig_query(self, 'h2', ip(m), f"{d.host_label}.{SHOP} A") for m in ('ns3', 'ns4')}
-        upd_unsigned_ok, _ = nsupdate_run(self, 'h2', ip('ns3'), SHOP,
-                                          [f"update add intruder-{d.probe_token[:6]}.{SHOP}. 60 TXT \"x\""])
+        intruder = {'h2': f"intruder-{d.probe_token[:6]}.{SHOP}.", 'h1': f"intruder1-{d.probe_token[:6]}.{SHOP}."}
+        upd_unsigned_ok, _ = nsupdate_run(self, 'h2', ip('ns3'), SHOP, [f"update add {intruder['h2']} 60 TXT \"x\""])
+        upd_unsigned_net1_ok, _ = nsupdate_run(self, 'h1', ip('ns3'), SHOP,
+                                               [f"update add {intruder['h1']} 60 TXT \"x\""])
         upd_signed_ok, _ = nsupdate_run(self, 'h2', ip('ns3'), SHOP,
                                         [f"update delete {PROBE_RECORD}. TXT",
                                          f"update add {PROBE_RECORD}. 60 TXT \"{d.probe_token}\""], key=ddns_key)
-        self.test('h2', "sleep 2; echo waited", step=2, timeout=6, allow_error=True)
+        # named sends a NOTIFY at most every 5 s (notify-delay): wait until ns4 has the serial of ns3, unless
+        # it does not answer
+        serial_of = {m: f"$(dig +short +time=1 +tries=1 @{ip(m)} {SHOP} SOA 2>&1)" for m in ('ns3', 'ns4')}
+        self.test('h2', f"for i in 1 2 3 4 5 6 7; do a={serial_of['ns3']}; b={serial_of['ns4']}; "
+                        "case \"$b\" in ';;'*|'') break;; esac; [ \"$a\" = \"$b\" ] && break; sleep 1; done; "
+                        "echo waited $i", step=2, timeout=25, allow_error=True)
+        hand_late = dig_query(self, 'h2', ip('ns4'), f"{d.hand_label}.{SHOP} A", step=2)
+        host_late = dig_query(self, 'h2', ip('ns4'), f"{d.host_label}.{SHOP} A", step=2)
         soa_ns3 = dig_query(self, 'h2', ip('ns3'), f"{SHOP} SOA", step=2)
         soa_ns4 = dig_query(self, 'h2', ip('ns4'), f"{SHOP} SOA", step=2)
         probe_ns3 = dig_query(self, 'h2', ip('ns3'), f"{PROBE_RECORD} TXT", step=2)
         probe_ns4 = dig_query(self, 'h2', ip('ns4'), f"{PROBE_RECORD} TXT", step=2)
         journal_ns4 = get_named_journal(self, 'ns4', step=2)
+        transfers_ns4 = get_named_transfers(self, 'ns4', step=2)        # older than the lines of journal_ns4
         nsupdate_run(self, 'h2', ip('ns3'), SHOP, [f"update delete {PROBE_RECORD}. TXT"], key=ddns_key, step=3)
+        # a zone open to unsigned updates took the records of the two attempts: removed the same way
+        for m, name in intruder.items():
+            nsupdate_run(self, m, ip('ns3'), SHOP, [f"update delete {name} TXT"], step=3)
 
         # ---------------- part 4: the views of portal.tp on split ---------------------------------------
         split_up = self._listens('split', 'named')
@@ -1122,6 +1140,7 @@ class Grade(Grade0):
         old_remote = dig_query(self, 'h2', ip('legacy'), f"{OLDSITE} SOA")
         old_www = dig_query(self, 'h2', '127.0.0.1', f"www.{OLDSITE} A", timeout=3)
         old_mx = dig_query(self, 'h2', '127.0.0.1', f"{OLDSITE} MX", timeout=3)
+        old_ns = dig_query(self, 'h2', ip('legacy'), f"{OLDSITE} NS")
         old_mail = dig_query(self, 'h2', '127.0.0.1', f"mail.{OLDSITE} A", timeout=3)
         old_glue = dig_query(self, 'h2', ip('tld'), f"{OLDSITE} NS", norecurse=True)
         self.test('legacy', f"named-checkzone {OLDSITE} {OLDSITE_FILE} 2>&1", allow_error=True)
@@ -1134,6 +1153,7 @@ class Grade(Grade0):
 
         # ---------------- derived facts ------------------------------------------------------------------
         resolver_root = r_partner.ok and _a(r_partner) == {d.partner_www}
+        root_ns_ok = {_norm(v) for v in r_root_ns.rdata('NS')} == {ROOT_NS}
         acl_ok = r_acl.status == 'REFUSED' and resolver_root
         cache_ok = len(cache_ttls) >= 2 and cache_ttls[-1] < cache_ttls[0]
         negative_ok = r_negative.status == 'NXDOMAIN' and bool(r_negative.rrs('SOA', 'authority'))
@@ -1141,6 +1161,9 @@ class Grade(Grade0):
         internal_ok = _a(r_internal) == {_ip(d.ips.internal_host)}
         rpz_blocked = (r_rpz.status == 'NXDOMAIN' and rpz_direct.ok and _a(rpz_direct) == {d.blocked_ip}
                        and resolver_root)
+        # tld answers NXDOMAIN for the subdomain too, with the SOA of partner.tp; the RPZ answers without it
+        rpz_sub_blocked = (r_rpz_sub.status == 'NXDOMAIN'
+                           and not any(_norm(rr.owner) == PARTNER for rr in r_rpz_sub.rrs('SOA', 'authority')))
         rpz_logged = bool(rpz_hits(unbound_log, blocked))
 
         soa_rdata = soa_ns1.rdata('SOA')
@@ -1161,10 +1184,10 @@ class Grade(Grade0):
         ptr_ok = {name: any(_norm(v) == name for v in r.rdata('PTR')) for name, r in ptr.items()}
 
         transfer_key_ok = bool(axfr_key.rrs('SOA')) and axfr_key.error is None
-        transfer_refused = transfer_key_ok and not axfr_open.rrs('SOA')
+        transfer_refused = transfer_key_ok and not axfr_open.rrs('SOA') and not axfr_open_net1.rrs('SOA')
         serials_equal = (soa_ns4.has_flag('aa') and soa_ns3.soa_serial() is not None
                          and soa_ns4.soa_serial() == soa_ns3.soa_serial())
-        ns4_transferred = bool([e for e in journal_events(journal_ns4, 'transfer', SHOP)
+        ns4_transferred = bool([e for e in journal_events(journal_ns4 + transfers_ns4, 'transfer', SHOP)
                                 if e['status'].startswith('success')] or journal_events(journal_ns4, 'transferred', SHOP))
 
         def token_in(result) -> bool:
@@ -1172,8 +1195,10 @@ class Grade(Grade0):
 
         hand_ok = {m: _a(r) == {d.hand_ip} for m, r in hand.items()}
         host_ok = {m: _a(r) == {d.host_ip} for m, r in host.items()}
+        hand_ok['ns4'] = hand_ok['ns4'] or _a(hand_late) == {d.hand_ip}
+        host_ok['ns4'] = host_ok['ns4'] or _a(host_late) == {d.host_ip}
         update_signed = upd_signed_ok and token_in(probe_ns3)
-        update_refused = update_signed and not upd_unsigned_ok
+        update_refused = update_signed and not upd_unsigned_ok and not upd_unsigned_net1_ok
         update_propagated = update_signed and token_in(probe_ns4) and serials_equal
 
         int_ok = _a(int_www) == {_ip(d.ips.portal_www_int)}
@@ -1181,8 +1206,10 @@ class Grade(Grade0):
         only_ok = ext_ok and _a(int_only) == {_ip(d.ips.portal_only)} and ext_only.status == 'NXDOMAIN'
         views_res_ok = _a(ref_int) == {_ip(d.ips.portal_www_int)} and _a(ref_ext) == {d.portal_www_ext}
 
-        old_loaded = old_local.ok and old_local.has_flag('aa')
         old_reachable = old_remote.ok and old_remote.has_flag('aa')
+        # a named that listens on its address only, or an allow-query without localhost, is a right repair too
+        old_loaded = old_reachable or (old_local.ok and old_local.has_flag('aa'))
+        old_ns_ok = {_norm(v) for v in old_ns.rdata('NS')} == {f"ns.{OLDSITE}"}
         old_resolved = (_a(old_www) == {d.oldsite_www} and old_mx.rdata('MX') == [f"10 mail.{OLDSITE}."]
                         and _a(old_mail) == {d.oldsite_mail})
         _, old_glue_map = referral(old_glue)
@@ -1317,10 +1344,11 @@ Sections @@ref:root@@ et @@ref:unbound@@. Sur **`resolver`** (`{resolver_ip}`) :
    `dig www.{partner}` deux fois de suite (comparez les TTL), `dig nexistepas.{partner}`,
    `dig +trace www.{partner}` ; depuis `m2` : `dig @{resolver_ip} www.{partner}`.
 4. Dans un second terminal sur `resolver`, `tcpdump -n -i eth0 port 53 and host {root_ip}`
-   pendant un `unbound-control flush_zone {partner}` puis un `dig www.{partner}` sur `m1` : quel nom
-   le résolveur demande-t-il à la racine ? (minimisation du nom, section @@ref:cache@@)
+   pendant un `unbound-control flush_zone {tld}` (le résolveur oublie tout ce qui est sous `{tld}.`) puis
+   un `dig www.{partner}` sur `m1` : quel nom le résolveur demande-t-il à la racine ? (minimisation du
+   nom, section @@ref:cache@@)
 """).format(resolver_ip=ip('resolver'), root_hints=ROOT_HINTS, root_ns=ROOT_NS, root_ip=ip('root'),
-            unbound_conf=UNBOUND_CONF, net1=d.nets.net1, partner=PARTNER)
+            unbound_conf=UNBOUND_CONF, net1=d.nets.net1, partner=PARTNER, tld=TLD)
             + hint(tr("""
 **Indice 1.** La racine privée et son fichier de *root hints* sont dans la section @@ref:root@@, les options de la
 clause `server:` et les commandes de vérification dans la section @@ref:unbound@@ ; `man unbound.conf`
@@ -1360,9 +1388,10 @@ puis `unbound-checkconf` et `systemctl restart unbound`.
 ```
 {hints}```
 
-Avec la minimisation du nom, la racine ne voit que `A? {tld}.` (et l'amorçage `NS? .`) ; `m2`
-obtient `REFUSED`. La configuration complète de la partie (questions 1 à 3) est à la fin de la
-partie.
+puis la clause `server:` de l'étape 2, `unbound-checkconf` et `systemctl restart unbound`. Avec la
+minimisation du nom, la racine ne voit que `A? {tld}.` (après un redémarrage d'unbound s'y ajoutent
+l'amorçage `NS? .` et l'adresse de `ns.root.`) ; `m2` obtient `REFUSED`. La configuration complète de
+la partie (questions 1 à 3) est à la fin de la partie.
 """).format(root_hints=ROOT_HINTS, hints=ns.root_hints(), tld=TLD)),
         )
         q1 = self.question_form(
@@ -1484,11 +1513,14 @@ et la zone RPZ `{rpz_file}` :
 ```
 {rpz}```
 
+puis `unbound-checkconf` et `systemctl restart unbound`.
+
 Le journal dit `rpz: applied [{rpz_log}] {blocked}. rpz-nxdomain …`. Évaluation depuis la sonde de
-`net1` : `www.{partner}` = `{partner_www}`, `REFUSED` depuis celle de `net2`, TTL décroissant entre
-deux requêtes à une seconde d'intervalle, `NXDOMAIN` avec le `SOA` en `AUTHORITY`, le `PTR` de
-`{partner_host}`, `{internal_name}` = `{internal_ip}`, `{blocked}` en `NXDOMAIN` alors que `tld` le
-sert, et la ligne de journal.
+`net1` : `www.{partner}` = `{partner_www}` et le `NS` de `.` (`ns.root.` : un résolveur qui transfère
+tout à `tld` répond `SERVFAIL`), `REFUSED` depuis celle de `net2`, TTL décroissant entre deux requêtes
+à une seconde d'intervalle, `NXDOMAIN` avec le `SOA` en `AUTHORITY`, le `PTR` de `{partner_host}`,
+`{internal_name}` = `{internal_ip}`, `{blocked}` en `NXDOMAIN` alors que `tld` le sert, `sub.{blocked}`
+bloqué lui aussi (sans le `SOA` de `{partner}`), et la ligne de journal.
 """).format(default_rev=unbound_default_local_zone(d.nets.partner), internal_zone=d.internal_zone,
             internal_tld=INTERNAL_TLD, unbound_conf=UNBOUND_CONF, conf=ns.resolver_conf(), rpz_file=RPZ_FILE,
             rpz=ns.rpz_zone(), rpz_log=RPZ_LOG_NAME, blocked=blocked, partner=PARTNER, partner_www=d.partner_www,
@@ -1499,7 +1531,7 @@ sert, et la ligne de journal.
                                grade=int(resolver_up),
                                description=tr("unbound tourne sur resolver et écoute le port 53"))
         self.add_grade_element(title=no_tr("resolver_root"), max_grade=3, grade_part=part1,
-                               grade=3 * int(resolver_root),
+                               grade=3 * int(resolver_root and root_ns_ok),
                                description=tr("le résolveur résout www.{partner} par la racine privée").format(
                                    partner=PARTNER))
         self.add_grade_element(title=no_tr("resolver_acl"), max_grade=2, grade_part=part1, grade=2 * int(acl_ok),
@@ -1519,9 +1551,10 @@ sert, et la ligne de journal.
         self.add_grade_element(title=no_tr("internal_stub"), max_grade=3, grade_part=part1, grade=3 * int(internal_ok),
                                description=tr("le résolveur résout la zone interne {zone} (stub-zone vers intra)").format(
                                    zone=d.internal_zone))
-        self.add_grade_element(title=no_tr("rpz_blocked"), max_grade=2, grade_part=part1, grade=2 * int(rpz_blocked),
-                               description=tr("{blocked} donne NXDOMAIN au résolveur alors que tld le sert").format(
-                                   blocked=blocked))
+        self.add_grade_element(title=no_tr("rpz_blocked"), max_grade=2, grade_part=part1,
+                               grade=2 * int(rpz_blocked and rpz_sub_blocked),
+                               description=tr("{blocked} et ses sous-domaines sont bloqués par la RPZ du "
+                                              "résolveur").format(blocked=blocked))
         self.add_grade_element(title=no_tr("rpz_log"), max_grade=1, grade_part=part1, grade=int(rpz_logged),
                                description=tr("le journal d'unbound trace le blocage (rpz-log)"))
 
@@ -1608,6 +1641,8 @@ puis `named-checkconf -z` et `systemctl restart named`.
 
 ```
 {rev_zone}```
+
+puis `named-checkconf -z` et `systemctl restart named`.
 """).format(named_local=NAMED_LOCAL, conf=ns.ns1_conf(), zone_file=EXAMPLE_FILE,
             zone=ns._zone(DOMAIN, f"ns1.{DOMAIN}", ns.example_records()), rev_file=ns.reverse_file,
             rev_zone=ns._zone(rev, f"ns1.{DOMAIN}", ns.reverse_records()))),
@@ -1755,14 +1790,31 @@ serial plus grand que celui du fichier, et `rndc thaw {shop}` à la place de `rn
                   ns4_conf=ns.ns4_conf(), shop=SHOP, shop_file=SHOP_FILE, hand=d.hand_label,
                   hand_ip=d.hand_ip, serial=d.serial, next_serial=d.serial + 1), level=3)
             + instructor(tr("""
-**Solution.** `{named_local}` de `ns4` :
+**Solution.** `{named_local}` de `ns3`, puis `rndc reconfig` :
+
+```
+{ns3_conf}```
+
+`{named_local}` de `ns4`, puis `systemctl restart named` :
 
 ```
 {ns4_conf}```
 
-Sans serial incrémenté, le journal de `ns3` dit `zone serial (N) unchanged. zone may fail to transfer
-to secondaries` et `ns4` garde l'ancienne zone. La configuration de `ns3` est à la question suivante.
-""").format(named_local=NAMED_LOCAL, ns4_conf=ns.ns4_conf())),
+Dans `{shop_file}` de `ns3`, la ligne :
+
+```
+{hand}  IN  A  {hand_ip}
+```
+
+puis `rndc reload {shop}` : le journal de `ns3` dit `zone serial (N) unchanged. zone may fail to transfer
+to secondaries` et `ns4` garde l'ancienne zone. Le serial `{serial}` remplacé par `{next_serial}`, un
+nouveau `rndc reload {shop}` envoie le `NOTIFY`, et `ns4` sert l'enregistrement. Si la question suivante
+est déjà faite, la zone est dynamique et `rndc reload` échoue (`dynamic zone`) : `rndc freeze {shop}`,
+éditer, puis `rndc thaw {shop}`.
+""").format(named_local=NAMED_LOCAL, ns3_conf=render_tsig_key(KEY_TRANSFER, d.transfer_secret) +
+                  render_zone_block(SHOP, file=SHOP_FILE, allow_transfer=(f"key {KEY_TRANSFER}",)),
+                  ns4_conf=ns.ns4_conf(), shop=SHOP, shop_file=SHOP_FILE, hand=d.hand_label, hand_ip=d.hand_ip,
+                  serial=d.serial, next_serial=d.serial + 1)),
         )
         self.question_dummy(
             section=self.section(1),
@@ -1788,7 +1840,8 @@ section @@ref:ddns@@ ; le secret de la clé est dans le tableau des valeurs de v
 **Indice 2.**
 
 - `update failed: REFUSED` : requête sans clé, clé que `update-policy` ne nomme pas, `rndc reconfig`
-  oublié ou zone gelée. `NOTAUTH(BADKEY)` : `ns3` ne connaît aucune clé de ce nom.
+  oublié ou zone gelée. `NOTAUTH(BADKEY)` : `ns3` ne connaît aucune clé de ce nom ; `NOTAUTH(BADSIG)` :
+  le secret n'est pas le même des deux côtés.
 - `update-policy` va dans le bloc `zone "{shop}"`, à côté de `allow-transfer` : les deux clés ont chacune
   leur rôle, gardez-les toutes les deux.
 - La zone est à vous **et** à `named` désormais : `rndc reload {shop}` répond `'reload' failed: dynamic
@@ -1808,22 +1861,22 @@ Sur `m1`, en une ligne :
 """).format(named_local=NAMED_LOCAL, ns3_conf=ns.ns3_conf(), cmd=nsupdate_cmd(ip('ns3'), SHOP,
                   ns.host_ops(), key=(KEY_DDNS, d.ddns_secret)).replace(" 2>&1", "")), level=3)
             + instructor(tr("""
-**Solution.** `{named_local}` de `ns3` (questions 1 des deux parties) :
+**Solution.** `{named_local}` de `ns3` (étape 1 des deux questions de cette partie) :
 
 ```
 {ns3_conf}```
 
-puis, depuis `m1` :
+puis `rndc reconfig` et, depuis `m1` :
 
 ```
 {cmd}
 ```
 
-Sans clé : `update failed: REFUSED`. Évaluation : un transfert sans clé refusé et avec la clé
-accepté, `ns4` en `aa` avec le serial de `ns3`, un transfert réussi dans son journal, `{hand}` et
+Sans clé : `update failed: REFUSED`. Évaluation : un transfert sans clé refusé aux deux sondes et avec
+la clé accepté, `ns4` en `aa` avec le serial de `ns3`, un transfert réussi dans son journal, `{hand}` et
 `{host}` servis par les deux serveurs ; la sonde ajoute `{probe}` `TXT "{token}"` avec la clé,
 vérifie l'enregistrement sur `ns3` puis sur `ns4` (NOTIFY + IXFR), et le retire ; une mise à jour non
-signée doit être refusée.
+signée doit être refusée aux deux sondes.
 """).format(named_local=NAMED_LOCAL, ns3_conf=ns.ns3_conf(),
             cmd=nsupdate_cmd(ip('ns3'), SHOP, ns.host_ops(), key=(KEY_DDNS, d.ddns_secret)).replace(" 2>&1", ""),
             hand=d.hand_label, host=d.host_label, probe=PROBE_RECORD, token=d.probe_token)),
@@ -1938,8 +1991,8 @@ systemctl restart named
 ```
 {zone_ext}```
 
-et `{root_hints}` vidé. Évaluation : la sonde de `net1` reçoit `{www_int}` et `{only}`, celle de
-`net2` `{www_ext}` et `NXDOMAIN`, directement et par leurs résolveurs.
+et `{root_hints}` vidé, puis `systemctl restart named`. Évaluation : la sonde de `net1` reçoit
+`{www_int}` et `{only}`, celle de `net2` `{www_ext}` et `NXDOMAIN`, directement et par leurs résolveurs.
 """).format(named_local=NAMED_LOCAL, conf=ns.split_conf(), file_int=PORTAL_INT_FILE,
             zone_int=ns._zone(PORTAL, f"ns.{PORTAL}", ns.portal_records(VIEW_INT)), file_ext=PORTAL_EXT_FILE,
             zone_ext=ns._zone(PORTAL, f"ns.{PORTAL}", ns.portal_records(VIEW_EXT)), root_hints=NAMED_ROOT_HINTS,
@@ -2076,8 +2129,9 @@ Une solution complète : le fichier `{file}` réécrit sans erreur (serial incr�
 ```
 
 Évaluation : la zone chargée (`SOA` `aa` en local sur `legacy`), servie aux autres machines (`SOA`
-`aa` depuis la sonde de `net2`), et `www`, le `MX` et `mail` résolus par le résolveur de cette sonde.
-""").format(file=OLDSITE_FILE, options=NAMED_OPTIONS,
+`aa` depuis la sonde de `net2` : la seconde vaut pour la première), `ns.{oldsite}.` pour seul `NS`, et `www`,
+le `MX` et `mail` résolus par le résolveur de cette sonde.
+""").format(file=OLDSITE_FILE, options=NAMED_OPTIONS, oldsite=OLDSITE,
             cmd=nsupdate_cmd(ip('tld'), TLD, ns.oldsite_glue_ops(), key=(KEY_OLDSITE, d.oldsite_secret))
             .replace(" 2>&1", ""))),
         )
@@ -2088,9 +2142,10 @@ Une solution complète : le fichier `{file}` réécrit sans erreur (serial incr�
                                description=tr("legacy répond aux autres machines pour {oldsite}").format(
                                    oldsite=OLDSITE))
         self.add_grade_element(title=no_tr("oldsite_resolution"), max_grade=5, grade_part=part5,
-                               grade=5 * int(old_resolved and old_glue_map.get(f"ns.{OLDSITE}") == [ip('legacy')]),
-                               description=tr("www, le MX et mail de {oldsite} se résolvent depuis net2").format(
-                                   oldsite=OLDSITE))
+                               grade=5 * int(old_resolved and old_ns_ok
+                                             and old_glue_map.get(f"ns.{OLDSITE}") == [ip('legacy')]),
+                               description=tr("www, le MX et mail de {oldsite} se résolvent depuis net2, et la "
+                                              "zone n'a qu'un NS").format(oldsite=OLDSITE))
 
         # =====================================================================
         # Bonus — une sous-délégation
@@ -2105,7 +2160,7 @@ Section @@ref:subdelegation@@. `{branch}` est servie par `ns6` (`{ns6_ip}`, fich
 L'équipe `{child}` veut son propre serveur, `ns7` (`{ns7_ip}`).
 
 1. Sur `ns7`, créez la zone **`{child}`** : `SOA`, `NS` → `ns.{child}.`, `ns` → `{ns7_ip}`,
-   `www` → `{www}`.
+   `www` → `{www}`, puis `systemctl restart named`.
 2. Sur `ns6`, déléguez `{child}` à `ns.{child}` dans le fichier de `{branch}` (le `NS` et la colle),
    incrémentez le serial, `rndc reload {branch}`.
 3. Depuis `m2` : `dig +norecurse @{ns6_ip} www.{child}` (un renvoi), `dig +trace www.{child}`.
@@ -2155,18 +2210,18 @@ puis `rndc reload {branch}`.
 ```
 {child_zone}```
 
-Sur `ns6`, à ajouter dans `{branch_file}` (serial incrémenté) :
+puis `systemctl restart named`. Sur `ns6`, à ajouter dans `{branch_file}` (serial incrémenté) :
 
 ```
 {label}       IN  NS  ns.{child}.
 ns.{label}    IN  A   {ns7_ip}
 ```
 
-Évaluation : `ns7` en `aa` sur `{child}`, le renvoi de `ns6` avec la colle, et `www.{child}` résolu
-depuis `net2`.
+puis `rndc reload {branch}`. Évaluation : `ns7` en `aa` sur `{child}`, le renvoi de `ns6` avec la
+colle, et `www.{child}` résolu depuis `net2`.
 """).format(named_local=NAMED_LOCAL, child=d.child_zone, child_file=ns.child_file(),
             child_zone=ns._zone(d.child_zone, f"ns.{d.child_zone}", ns.child_records()), branch_file=BRANCH_FILE,
-            label=d.child_label, ns7_ip=ip('ns7'))),
+            branch=BRANCH, label=d.child_label, ns7_ip=ip('ns7'))),
         )
         self.add_grade_element(title=no_tr("child_zone"), max_grade=2, grade_part=bonus, bonus=True,
                                grade=2 * int(child_ok),
@@ -2997,8 +3052,9 @@ Sections @@ref:root@@ et @@ref:unbound@@. Sur **`resolver`** (`{resolver_ip}`) :
    `dig www.{partner}` deux fois de suite (comparez les TTL), `dig nexistepas.{partner}`,
    `dig +trace www.{partner}` ; depuis `m2` : `dig @{resolver_ip} www.{partner}`.
 4. Dans un second terminal sur `resolver`, `tcpdump -n -i eth0 port 53 and host {root_ip}`
-   pendant un `unbound-control flush_zone {partner}` puis un `dig www.{partner}` sur `m1` : quel nom
-   le résolveur demande-t-il à la racine ? (minimisation du nom, section @@ref:cache@@)
+   pendant un `unbound-control flush_zone {tld}` (le résolveur oublie tout ce qui est sous `{tld}.`) puis
+   un `dig www.{partner}` sur `m1` : quel nom le résolveur demande-t-il à la racine ? (minimisation du
+   nom, section @@ref:cache@@)
 """: """
 Sections @@ref:root@@ and @@ref:unbound@@. On **`resolver`** (`{resolver_ip}`):
 
@@ -3011,8 +3067,9 @@ Sections @@ref:root@@ and @@ref:unbound@@. On **`resolver`** (`{resolver_ip}`):
    `dig www.{partner}` twice in a row (compare the TTLs), `dig nexistepas.{partner}`,
    `dig +trace www.{partner}`; from `m2`: `dig @{resolver_ip} www.{partner}`.
 4. In a second terminal on `resolver`, `tcpdump -n -i eth0 port 53 and host {root_ip}`
-   during an `unbound-control flush_zone {partner}` followed by a `dig www.{partner}` on `m1`: which
-   name does the resolver ask the root for? (QNAME minimisation, section @@ref:cache@@)
+   during an `unbound-control flush_zone {tld}` (the resolver forgets everything under `{tld}.`) followed
+   by a `dig www.{partner}` on `m1`: which name does the resolver ask the root for? (QNAME minimisation,
+   section @@ref:cache@@)
 """,
     """
 **Indice 1.** La racine privée et son fichier de *root hints* sont dans la section @@ref:root@@, les options de la
@@ -3083,18 +3140,20 @@ then `unbound-checkconf` and `systemctl restart unbound`.
 ```
 {hints}```
 
-Avec la minimisation du nom, la racine ne voit que `A? {tld}.` (et l'amorçage `NS? .`) ; `m2`
-obtient `REFUSED`. La configuration complète de la partie (questions 1 à 3) est à la fin de la
-partie.
+puis la clause `server:` de l'étape 2, `unbound-checkconf` et `systemctl restart unbound`. Avec la
+minimisation du nom, la racine ne voit que `A? {tld}.` (après un redémarrage d'unbound s'y ajoutent
+l'amorçage `NS? .` et l'adresse de `ns.root.`) ; `m2` obtient `REFUSED`. La configuration complète de
+la partie (questions 1 à 3) est à la fin de la partie.
 """: """
 **Solution.** `{root_hints}`:
 
 ```
 {hints}```
 
-With QNAME minimisation, the root sees only `A? {tld}.` (and the priming query `NS? .`); `m2`
-gets `REFUSED`. The complete configuration of the part (questions 1 to 3) is at the end of the
-part.
+then the `server:` clause of step 2, `unbound-checkconf` and `systemctl restart unbound`. With QNAME
+minimisation, the root sees only `A? {tld}.` (after a restart of unbound, also the priming query
+`NS? .` and the address of `ns.root.`); `m2` gets `REFUSED`. The complete configuration of the part
+(questions 1 to 3) is at the end of the part.
 """,
     "Le cache négatif": "The negative cache",
     """
@@ -3284,11 +3343,14 @@ et la zone RPZ `{rpz_file}` :
 ```
 {rpz}```
 
+puis `unbound-checkconf` et `systemctl restart unbound`.
+
 Le journal dit `rpz: applied [{rpz_log}] {blocked}. rpz-nxdomain …`. Évaluation depuis la sonde de
-`net1` : `www.{partner}` = `{partner_www}`, `REFUSED` depuis celle de `net2`, TTL décroissant entre
-deux requêtes à une seconde d'intervalle, `NXDOMAIN` avec le `SOA` en `AUTHORITY`, le `PTR` de
-`{partner_host}`, `{internal_name}` = `{internal_ip}`, `{blocked}` en `NXDOMAIN` alors que `tld` le
-sert, et la ligne de journal.
+`net1` : `www.{partner}` = `{partner_www}` et le `NS` de `.` (`ns.root.` : un résolveur qui transfère
+tout à `tld` répond `SERVFAIL`), `REFUSED` depuis celle de `net2`, TTL décroissant entre deux requêtes
+à une seconde d'intervalle, `NXDOMAIN` avec le `SOA` en `AUTHORITY`, le `PTR` de `{partner_host}`,
+`{internal_name}` = `{internal_ip}`, `{blocked}` en `NXDOMAIN` alors que `tld` le sert, `sub.{blocked}`
+bloqué lui aussi (sans le `SOA` de `{partner}`), et la ligne de journal.
 """: """
 **Solution.** Before the fix, `dig -x` answers `NXDOMAIN` with `SOA localhost. nobody.invalid.`:
 this is unbound's *default local zone* `{default_rev}`. Before the `stub-zone`, the root answers
@@ -3303,11 +3365,14 @@ and the RPZ zone `{rpz_file}`:
 ```
 {rpz}```
 
+then `unbound-checkconf` and `systemctl restart unbound`.
+
 The log says `rpz: applied [{rpz_log}] {blocked}. rpz-nxdomain …`. Grading from the probe of
-`net1`: `www.{partner}` = `{partner_www}`, `REFUSED` from the one of `net2`, a decreasing TTL between
-two queries one second apart, `NXDOMAIN` with the `SOA` in `AUTHORITY`, the `PTR` of
-`{partner_host}`, `{internal_name}` = `{internal_ip}`, `{blocked}` as `NXDOMAIN` while `tld`
-serves it, and the log line.
+`net1`: `www.{partner}` = `{partner_www}` and the `NS` of `.` (`ns.root.`: a resolver that forwards
+everything to `tld` answers `SERVFAIL`), `REFUSED` from the one of `net2`, a decreasing TTL between two
+queries one second apart, `NXDOMAIN` with the `SOA` in `AUTHORITY`, the `PTR` of `{partner_host}`,
+`{internal_name}` = `{internal_ip}`, `{blocked}` as `NXDOMAIN` while `tld` serves it, `sub.{blocked}`
+blocked too (without the `SOA` of `{partner}`), and the log line.
 """,
     "unbound tourne sur resolver et écoute le port 53": "unbound runs on resolver and listens on port 53",
     "le résolveur résout www.{partner} par la racine privée": "the resolver resolves www.{partner} through the private root",
@@ -3318,7 +3383,7 @@ serves it, and the log line.
     "le résolveur résout l'inverse du réseau privé du partenaire "
                                               "(zone locale par défaut levée)": "the resolver resolves the reverse of the partner's private network (default local zone lifted)",
     "le résolveur résout la zone interne {zone} (stub-zone vers intra)": "the resolver resolves the internal zone {zone} (stub-zone to intra)",
-    "{blocked} donne NXDOMAIN au résolveur alors que tld le sert": "{blocked} gives NXDOMAIN at the resolver while tld serves it",
+    "{blocked} et ses sous-domaines sont bloqués par la RPZ du résolveur": "{blocked} and its subdomains are blocked by the RPZ of the resolver",
     "le journal d'unbound trace le blocage (rpz-log)": "unbound's log records the blocking (rpz-log)",
     "Partie 2 — La zone du site, sa zone inverse et sa délégation": "Part 2 — The site's zone, its reverse zone and its delegation",
     "Les zones de ns1": "The zones of ns1",
@@ -3444,6 +3509,8 @@ then `named-checkconf -z` and `systemctl restart named`.
 
 ```
 {rev_zone}```
+
+puis `named-checkconf -z` et `systemctl restart named`.
 """: """
 **Solution.** `{named_local}`:
 
@@ -3459,6 +3526,8 @@ then `named-checkconf -z` and `systemctl restart named`.
 
 ```
 {rev_zone}```
+
+then `named-checkconf -z` and `systemctl restart named`.
 """,
     "Enregistrer la délégation chez le registre": "Registering the delegation at the registry",
     """
@@ -3658,21 +3727,49 @@ then `rndc reload {shop}`. (If the zone is already dynamic: `rndc freeze {shop}`
 serial greater than the one of the file, and `rndc thaw {shop}` instead of `rndc reload`.)
 """,
     """
-**Solution.** `{named_local}` de `ns4` :
+**Solution.** `{named_local}` de `ns3`, puis `rndc reconfig` :
+
+```
+{ns3_conf}```
+
+`{named_local}` de `ns4`, puis `systemctl restart named` :
 
 ```
 {ns4_conf}```
 
-Sans serial incrémenté, le journal de `ns3` dit `zone serial (N) unchanged. zone may fail to transfer
-to secondaries` et `ns4` garde l'ancienne zone. La configuration de `ns3` est à la question suivante.
+Dans `{shop_file}` de `ns3`, la ligne :
+
+```
+{hand}  IN  A  {hand_ip}
+```
+
+puis `rndc reload {shop}` : le journal de `ns3` dit `zone serial (N) unchanged. zone may fail to transfer
+to secondaries` et `ns4` garde l'ancienne zone. Le serial `{serial}` remplacé par `{next_serial}`, un
+nouveau `rndc reload {shop}` envoie le `NOTIFY`, et `ns4` sert l'enregistrement. Si la question suivante
+est déjà faite, la zone est dynamique et `rndc reload` échoue (`dynamic zone`) : `rndc freeze {shop}`,
+éditer, puis `rndc thaw {shop}`.
 """: """
-**Solution.** `{named_local}` of `ns4`:
+**Solution.** `{named_local}` of `ns3`, then `rndc reconfig`:
+
+```
+{ns3_conf}```
+
+`{named_local}` of `ns4`, then `systemctl restart named`:
 
 ```
 {ns4_conf}```
 
-Without an incremented serial, the log of `ns3` says `zone serial (N) unchanged. zone may fail to transfer
-to secondaries` and `ns4` keeps the old zone. The configuration of `ns3` is in the next question.
+In `{shop_file}` of `ns3`, the line:
+
+```
+{hand}  IN  A  {hand_ip}
+```
+
+then `rndc reload {shop}`: the log of `ns3` says `zone serial (N) unchanged. zone may fail to transfer
+to secondaries` and `ns4` keeps the old zone. Once the serial `{serial}` is replaced with `{next_serial}`,
+another `rndc reload {shop}` sends the `NOTIFY`, and `ns4` serves the record. If the next question is
+already done, the zone is dynamic and `rndc reload` fails (`dynamic zone`): `rndc freeze {shop}`, edit,
+then `rndc thaw {shop}`.
 """,
     "Mises à jour dynamiques de {shop}": "Dynamic updates of {shop}",
     """
@@ -3709,7 +3806,8 @@ section @@ref:ddns@@ ; le secret de la clé est dans le tableau des valeurs de v
 **Indice 2.**
 
 - `update failed: REFUSED` : requête sans clé, clé que `update-policy` ne nomme pas, `rndc reconfig`
-  oublié ou zone gelée. `NOTAUTH(BADKEY)` : `ns3` ne connaît aucune clé de ce nom.
+  oublié ou zone gelée. `NOTAUTH(BADKEY)` : `ns3` ne connaît aucune clé de ce nom ; `NOTAUTH(BADSIG)` :
+  le secret n'est pas le même des deux côtés.
 - `update-policy` va dans le bloc `zone "{shop}"`, à côté de `allow-transfer` : les deux clés ont chacune
   leur rôle, gardez-les toutes les deux.
 - La zone est à vous **et** à `named` désormais : `rndc reload {shop}` répond `'reload' failed: dynamic
@@ -3718,7 +3816,8 @@ section @@ref:ddns@@ ; le secret de la clé est dans le tableau des valeurs de v
 **Hint 2.**
 
 - `update failed: REFUSED`: a request without a key, a key that `update-policy` does not name, a
-  forgotten `rndc reconfig` or a frozen zone. `NOTAUTH(BADKEY)`: `ns3` knows no key of that name.
+  forgotten `rndc reconfig` or a frozen zone. `NOTAUTH(BADKEY)`: `ns3` knows no key of that name;
+  `NOTAUTH(BADSIG)`: the secret is not the same on both sides.
 - `update-policy` goes into the `zone "{shop}"` block, beside `allow-transfer`: each of the two keys has
   its own role, keep them both.
 - The zone now belongs to you **and** to `named`: `rndc reload {shop}` answers `'reload' failed: dynamic
@@ -3748,39 +3847,39 @@ On `m1`, on one line:
 ```
 """,
     """
-**Solution.** `{named_local}` de `ns3` (questions 1 des deux parties) :
+**Solution.** `{named_local}` de `ns3` (étape 1 des deux questions de cette partie) :
 
 ```
 {ns3_conf}```
 
-puis, depuis `m1` :
+puis `rndc reconfig` et, depuis `m1` :
 
 ```
 {cmd}
 ```
 
-Sans clé : `update failed: REFUSED`. Évaluation : un transfert sans clé refusé et avec la clé
-accepté, `ns4` en `aa` avec le serial de `ns3`, un transfert réussi dans son journal, `{hand}` et
+Sans clé : `update failed: REFUSED`. Évaluation : un transfert sans clé refusé aux deux sondes et avec
+la clé accepté, `ns4` en `aa` avec le serial de `ns3`, un transfert réussi dans son journal, `{hand}` et
 `{host}` servis par les deux serveurs ; la sonde ajoute `{probe}` `TXT "{token}"` avec la clé,
 vérifie l'enregistrement sur `ns3` puis sur `ns4` (NOTIFY + IXFR), et le retire ; une mise à jour non
-signée doit être refusée.
+signée doit être refusée aux deux sondes.
 """: """
 **Solution.** `{named_local}` of `ns3` (step 1 of both questions of this part):
 
 ```
 {ns3_conf}```
 
-then, from `m1`:
+then `rndc reconfig` and, from `m1`:
 
 ```
 {cmd}
 ```
 
-Without a key: `update failed: REFUSED`. Grading: a transfer without a key refused and one with the
-key accepted, `ns4` answering `aa` with the serial of `ns3`, a successful transfer in its log, `{hand}`
-and `{host}` served by both servers; the probe adds `{probe}` `TXT "{token}"` with the key,
+Without a key: `update failed: REFUSED`. Grading: a transfer without a key refused to both probes and
+one with the key accepted, `ns4` answering `aa` with the serial of `ns3`, a successful transfer in its
+log, `{hand}` and `{host}` served by both servers; the probe adds `{probe}` `TXT "{token}"` with the key,
 checks the record on `ns3` then on `ns4` (NOTIFY + IXFR), and removes it; an unsigned update must
-be refused.
+be refused to both probes.
 """,
     "un transfert signé avec la clé {key} est accepté par ns3": "a transfer signed with the key {key} is accepted by ns3",
     "un transfert de zone sans clé est refusé par ns3": "a zone transfer without a key is refused by ns3",
@@ -3907,8 +4006,8 @@ systemctl restart named
 ```
 {zone_ext}```
 
-et `{root_hints}` vidé. Évaluation : la sonde de `net1` reçoit `{www_int}` et `{only}`, celle de
-`net2` `{www_ext}` et `NXDOMAIN`, directement et par leurs résolveurs.
+et `{root_hints}` vidé, puis `systemctl restart named`. Évaluation : la sonde de `net1` reçoit
+`{www_int}` et `{only}`, celle de `net2` `{www_ext}` et `NXDOMAIN`, directement et par leurs résolveurs.
 """: """
 **Solution.** `{named_local}`:
 
@@ -3925,8 +4024,9 @@ et `{root_hints}` vidé. Évaluation : la sonde de `net1` reçoit `{www_int}` et
 ```
 {zone_ext}```
 
-and `{root_hints}` emptied. Grading: the probe of `net1` gets `{www_int}` and `{only}`, the one of
-`net2` gets `{www_ext}` and `NXDOMAIN`, directly and through their resolvers.
+and `{root_hints}` emptied, then `systemctl restart named`. Grading: the probe of `net1` gets
+`{www_int}` and `{only}`, the one of `net2` gets `{www_ext}` and `NXDOMAIN`, directly and through their
+resolvers.
 """,
     "named tourne sur split et écoute le port 53": "named runs on split and listens on port 53",
     "depuis net1, split répond {ip} pour www.{portal}": "from net1, split answers {ip} for www.{portal}",
@@ -4077,7 +4177,8 @@ Une solution complète : le fichier `{file}` réécrit sans erreur (serial incr�
 ```
 
 Évaluation : la zone chargée (`SOA` `aa` en local sur `legacy`), servie aux autres machines (`SOA`
-`aa` depuis la sonde de `net2`), et `www`, le `MX` et `mail` résolus par le résolveur de cette sonde.
+`aa` depuis la sonde de `net2` : la seconde vaut pour la première), `ns.{oldsite}.` pour seul `NS`, et `www`,
+le `MX` et `mail` résolus par le résolveur de cette sonde.
 """: """
 A complete solution: the file `{file}` rewritten without errors (serial incremented), readable by
 `bind` (`chown bind:bind`, `chmod 644`), `listen-on {{ any; }};` in `{options}`, no
@@ -4088,11 +4189,12 @@ A complete solution: the file `{file}` rewritten without errors (serial incremen
 ```
 
 Grading: the zone loaded (`SOA` `aa` locally on `legacy`), served to the other machines (`SOA`
-`aa` from the probe of `net2`), and `www`, the `MX` and `mail` resolved by the resolver of that probe.
+`aa` from the probe of `net2`: the second one counts for the first), `ns.{oldsite}.` as the only `NS`, and
+`www`, the `MX` and `mail` resolved by the resolver of that probe.
 """,
     "la zone {oldsite} se charge sur legacy": "the zone {oldsite} loads on legacy",
     "legacy répond aux autres machines pour {oldsite}": "legacy answers the other machines for {oldsite}",
-    "www, le MX et mail de {oldsite} se résolvent depuis net2": "www, the MX and mail of {oldsite} resolve from net2",
+    "www, le MX et mail de {oldsite} se résolvent depuis net2, et la zone n'a qu'un NS": "www, the MX and mail of {oldsite} resolve from net2, and the zone has a single NS",
     "Bonus — Une sous-délégation": "Bonus — A sub-delegation",
     "Déléguer {child} à ns7": "Delegating {child} to ns7",
     """
@@ -4100,7 +4202,7 @@ Section @@ref:subdelegation@@. `{branch}` est servie par `ns6` (`{ns6_ip}`, fich
 L'équipe `{child}` veut son propre serveur, `ns7` (`{ns7_ip}`).
 
 1. Sur `ns7`, créez la zone **`{child}`** : `SOA`, `NS` → `ns.{child}.`, `ns` → `{ns7_ip}`,
-   `www` → `{www}`.
+   `www` → `{www}`, puis `systemctl restart named`.
 2. Sur `ns6`, déléguez `{child}` à `ns.{child}` dans le fichier de `{branch}` (le `NS` et la colle),
    incrémentez le serial, `rndc reload {branch}`.
 3. Depuis `m2` : `dig +norecurse @{ns6_ip} www.{child}` (un renvoi), `dig +trace www.{child}`.
@@ -4109,7 +4211,7 @@ Section @@ref:subdelegation@@. `{branch}` is served by `ns6` (`{ns6_ip}`, file `
 The `{child}` team wants its own server, `ns7` (`{ns7_ip}`).
 
 1. On `ns7`, create the zone **`{child}`**: `SOA`, `NS` → `ns.{child}.`, `ns` → `{ns7_ip}`,
-   `www` → `{www}`.
+   `www` → `{www}`, then `systemctl restart named`.
 2. On `ns6`, delegate `{child}` to `ns.{child}` in the file of `{branch}` (the `NS` and the glue),
    increment the serial, `rndc reload {branch}`.
 3. From `m2`: `dig +norecurse @{ns6_ip} www.{child}` (a referral), `dig +trace www.{child}`.
@@ -4186,15 +4288,15 @@ then `rndc reload {branch}`.
 ```
 {child_zone}```
 
-Sur `ns6`, à ajouter dans `{branch_file}` (serial incrémenté) :
+puis `systemctl restart named`. Sur `ns6`, à ajouter dans `{branch_file}` (serial incrémenté) :
 
 ```
 {label}       IN  NS  ns.{child}.
 ns.{label}    IN  A   {ns7_ip}
 ```
 
-Évaluation : `ns7` en `aa` sur `{child}`, le renvoi de `ns6` avec la colle, et `www.{child}` résolu
-depuis `net2`.
+puis `rndc reload {branch}`. Évaluation : `ns7` en `aa` sur `{child}`, le renvoi de `ns6` avec la
+colle, et `www.{child}` résolu depuis `net2`.
 """: """
 **Solution.** On `ns7`, `{named_local}`: `zone "{child}" {{ type primary; file "{child_file}"; }};` and
 `{child_file}`:
@@ -4202,15 +4304,15 @@ depuis `net2`.
 ```
 {child_zone}```
 
-On `ns6`, to add to `{branch_file}` (serial incremented):
+then `systemctl restart named`. On `ns6`, to add to `{branch_file}` (serial incremented):
 
 ```
 {label}       IN  NS  ns.{child}.
 ns.{label}    IN  A   {ns7_ip}
 ```
 
-Grading: `ns7` answering `aa` for `{child}`, the referral of `ns6` with the glue, and `www.{child}`
-resolved from `net2`.
+then `rndc reload {branch}`. Grading: `ns7` answering `aa` for `{child}`, the referral of `ns6` with the
+glue, and `www.{child}` resolved from `net2`.
 """,
     "ns7 fait autorité sur {child}": "ns7 is authoritative for {child}",
     "ns6 renvoie vers ns.{child} avec la colle": "ns6 refers to ns.{child} with the glue",

@@ -59,8 +59,8 @@ from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hi
 from SRE.params import sre_docker_image
 from dns import (
     NAMED_LOCAL, NAMED_OPTIONS, NAMED_ROOT_HINTS, NO_HINT_ZONE, REFERENCE_ROOT_HINTS, REFERENCE_UNBOUND_CONF,
-    UNBOUND_DEFAULTS, UNBOUND_IANA_ANCHOR, dane_check_cmd, dig_query, dnskey_rdata_from_public, ds_covers_keys,
-    ds_matches, ds_published_tags, ds_rdata, fqdn, is_sep, keytag_of, new_ecdsa_key, normalize_hex_rdata,
+    UNBOUND_DEFAULTS, UNBOUND_IANA_ANCHOR, dane_check_cmd, dig_query, dnskey_rdata_from_public, ds_matches,
+    ds_published_tags, ds_rdata, fqdn, is_sep, keytag_of, new_ecdsa_key, normalize_hex_rdata,
     nsupdate_cmd, owner_key, parse_openssl_dane, parse_ssh_dns_verify, reference_unbound_cmd,
     render_bind_key_files, render_bind_trust_anchors, render_dnssec_policy, render_named_options,
     render_reference_unbound, render_root_hints, render_tsig_key, render_zone_block, render_zone_file,
@@ -76,7 +76,7 @@ tr = make_tr(default_language)
 
 title = tr("DNS 3 : DNSSEC — validation, signature, NSEC3, DANE et SSHFP",
            en="DNS 3: DNSSEC — validation, signing, NSEC3, DANE and SSHFP")
-lab_version = "1.0"
+lab_version = "1.1"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -431,7 +431,8 @@ Côté client : `dig +dnssec +multi NOM` (les `RRSIG`, le drapeau `ad`), `dig +c
 même *bogus*), et **`delv`**, qui refait la validation lui-même à partir d'une ancre au format de BIND
 (`trust-anchors { "." static-key 257 3 13 "…"; };`) : `delv @192.0.2.53 -a FICHIER www.example.org`
 répond `; fully validated`, `; unsigned answer` (zone non signée), ou dit pourquoi la validation
-échoue ; `+vtrace` détaille chaque étape.
+échoue. `+vtrace` détaille chaque étape, et `+cdflag` est nécessaire quand le résolveur interrogé
+valide lui-même (sinon il répond `SERVFAIL`, et `delv` ne dit que `resolution failed: failure`).
 """)
             + info_subtitle(tr("Signer une zone avec BIND 9.20"), tag="signing")
             + tr("""
@@ -470,10 +471,12 @@ zone "example.org" {
 - Vérification : `dig +dnssec @SERVEUR example.org DNSKEY` (drapeau `aa`, la clé `257`) et
   `dig +dnssec @SERVEUR www.example.org` (un `RRSIG` à côté de chaque réponse).
 
-BIND attend avant d'annoncer que le `DS` peut être publié : qu'une nouvelle `DNSKEY` ait eu le temps
-d'atteindre tous les caches (son TTL, plus `publish-safety` et `zone-propagation-delay` : environ deux
-heures avec la politique `default`). Dans une maquette où aucun cache ne connaît encore la zone, on
-peut publier le `DS` sans attendre.
+BIND attend avant d'annoncer que le `DS` peut être publié : que la nouvelle `DNSKEY` et les signatures
+aient eu le temps d'atteindre tous les caches. Pour une zone qu'on vient de signer, c'est `max-zone-ttl`
+plus `zone-propagation-delay`, un peu plus de 24 heures avec la politique `default` (la date
+`SyncPublish` du fichier `.key`, avant laquelle il n'y a pas de `CDS`) ; pour une clé suivante, environ
+deux heures. Dans une maquette où aucun cache ne connaît encore la zone, on peut publier le `DS` sans
+attendre.
 """)
             + info_subtitle(tr("Publier le DS chez le parent"), tag="ds")
             + tr("""
@@ -500,11 +503,12 @@ Vérification : `dig +norecurse @192.0.2.10 example.org DS`. Puis on **prévient
 en place : `rndc dnssec -checkds published example.org` (`-key NNNNN` quand la zone a plusieurs KSK ;
 `withdrawn` quand un `DS` a été retiré). Le gestionnaire de clés note la date (la ligne `DSPublish:` du
 fichier `.state`) : sans elle, il ne fait jamais avancer un roulement de clé (section
-@@ref:rollover@@). Avec `parental-agents` (les serveurs du parent), BIND vérifie la publication
-lui-même, s'il peut les joindre.
+@@ref:rollover@@). BIND 9.20 sait aussi vérifier la publication lui-même, auprès des serveurs du parent
+(ou de ceux que liste `parental-agents`) ; sans `parental-agents`, il lui faut pour cela la validation
+(`dnssec-validation`), coupée sur les serveurs de cette maquette.
 
-Règle d'or : jamais de `DS` qui désigne une clé que la zone ne publie pas, sinon toute la zone devient
-*bogus*.
+Règle d'or : à tout instant, au moins un `DS` du parent doit désigner une clé que la zone publie et qui
+signe ses `DNSKEY`, sinon toute la zone devient *bogus*.
 """)
             + info_subtitle(tr("Prouver la non-existence : NSEC et NSEC3"), tag="nsec")
             + tr("""
@@ -538,7 +542,8 @@ itération et pas de sel** : davantage ne protège guère et coûte cher aux ré
 zones aux itérations élevées comme non signées. L'**opt-out** (drapeau `1`) laisse hors de la chaîne
 les délégations non signées (utile aux gros TLD). Avec BIND :
 `nsec3param iterations 0 optout no salt-length 0;` dans la politique, puis
-`dig @SERVEUR example.org NSEC3PARAM`.
+`dig @SERVEUR example.org NSEC3PARAM`. L'*opt-out* n'y apparaît jamais : il ne se voit que dans les `NSEC3`
+d'un `NXDOMAIN` (`1 1 0 -`).
 """)
             + info_subtitle(tr("Signer à la main"), tag="manual")
             + tr("""
@@ -636,8 +641,8 @@ mémoire ; d'où des étapes séparées par des TTL.
             zone-propagation-delay 10; parent-ds-ttl 60; parent-propagation-delay 10;
         };
 
-La racine elle-même a changé de KSK en 2018 : les résolveurs qui suivent la RFC 5011
-(`auto-trust-anchor-file`) ont appris la nouvelle ancre tout seuls.
+La racine elle-même a changé de KSK en 2018, puis de nouveau depuis (clé 38696) : les résolveurs qui
+suivent la RFC 5011 (`auto-trust-anchor-file`) ont appris chaque nouvelle ancre tout seuls.
 """)
             + info_subtitle(tr("Diagnostiquer une panne DNSSEC"), tag="diagnosis")
             + tr("""
@@ -645,7 +650,7 @@ La racine elle-même a changé de KSK en 2018 : les résolveurs qui suivent la R
    avec : c'est la validation qui échoue. Une autre zone signée valide-t-elle (`ad`) ? Sinon, c'est le
    résolveur lui-même qui est en cause.
 2. **Pourquoi ?** Le journal du résolveur (`val-log-level: 2` : `validation failure` et la raison), ou
-   `delv +vtrace`, qui nomme l'étape qui casse.
+   `delv +cdflag +vtrace`, qui nomme l'étape qui casse.
 3. **Chaque maillon de la zone** :
     - le `DS` du parent (`dig +norecurse @PARENT example.org DS`) correspond-il à une `DNSKEY` de la
       zone (`dig @SERVEUR example.org DNSKEY | dnssec-dsfromkey -2 -f - example.org`) ? Comparez les
@@ -1180,6 +1185,8 @@ class Grade(Grade0):
         roll_dnskey = dig_query(self, 'h2', ip('ns6'), f"{ROLL} DNSKEY", dnssec=True, norecurse=True)
         roll_ds = dig_query(self, 'h2', ip('tld'), f"{ROLL} DS", norecurse=True)
         ref_roll = dig_query(self, 'h2', '127.0.0.1', f"www.{ROLL} A", timeout=3)
+        roll_told_out, _ = self.test('ns6', f"grep -l '^DSPublish:' {KEY_DIR}/K{ROLL}.+*.state 2>/dev/null; true",
+                                     allow_error=True)
 
         # ---------------- derived facts ------------------------------------------------------------------
         partner_ad = (r_partner.ok and r_partner.has_flag('ad') and bool(r_partner.rrs('RRSIG'))
@@ -1191,15 +1198,18 @@ class Grade(Grade0):
         validation_logged = partner_ad and bool(unbound_validation_failures(log_out, BOGUS))
 
         keys_ns1 = [k for k in ns1_dnskey.rdata('DNSKEY') if is_sep(k)]
-        tags_ns1 = {keytag_of(k) for k in keys_ns1}
         zone_signed = (ns1_dnskey.has_flag('aa') and any(k.split()[2] == '13' for k in keys_ns1)
                        and ns1_www.ok and bool(ns1_www.rrs('RRSIG')))
-        nsec3_ok = (ns1_nx.status == 'NXDOMAIN' and bool(ns1_nx.rrs('NSEC3', 'authority'))
+        # opt-out shows in the NSEC3 records only: the flags of NSEC3PARAM are always 0 (RFC 5155, 4.1.2)
+        nsec3_flags = {v.split()[1] for v in ns1_nx.rdata('NSEC3', 'authority')}
+        nsec3_ok = (ns1_nx.status == 'NXDOMAIN' and nsec3_flags == {'0'}
                     and '1 0 0 -' in [' '.join(v.split()) for v in ns1_param.rdata('NSEC3PARAM')])
-        ds_published = ds_covers_keys(example_ds.rdata('DS'), keys_ns1, DOMAIN)
+        # one key with its DS is enough: after a corrected policy, BIND keeps the former key published for hours
+        keys_with_ds = [k for k, ok in ds_matches(example_ds.rdata('DS'), keys_ns1, DOMAIN).items() if ok]
+        ds_published = bool(keys_with_ds)
         chain_ok = ref_example.ok and ref_example.has_flag('ad') and _a(ref_example) == {d.example_www}
         nx_example_ok = ref_example_nx.status == 'NXDOMAIN' and ref_example_nx.has_flag('ad')
-        checkds_ok = bool(ds_published_tags(checkds_out) & tags_ns1)
+        checkds_ok = bool(ds_published_tags(checkds_out) & {keytag_of(k) for k in keys_with_ds})
 
         expected_sshfp = set()
         for line in (web_keys or '').splitlines():
@@ -1226,7 +1236,9 @@ class Grade(Grade0):
         roll_ds_rdatas = roll_ds.rdata('DS')
         ds_swapped = (any(ds_matches(roll_ds_rdatas, new_keys, ROLL).values())
                       and not any(ds_matches(roll_ds_rdatas, [d.dnskey('roll')], ROLL).values()))
-        still_validated = rolled and ref_roll.ok and ref_roll.has_flag('ad') and _a(ref_roll) == {d.roll_www}
+        roll_told = bool(ds_published_tags(roll_told_out) & {keytag_of(k) for k in new_keys})
+        still_validated = (rolled and ds_swapped and roll_told and ref_roll.ok and ref_roll.has_flag('ad')
+                           and _a(ref_roll) == {d.roll_www})
 
         # ---------------- the session ----------------------------------------------------------------------
         self.question_dummy(
@@ -1304,11 +1316,11 @@ et se fait dans l'ordre qu'on veut. La dernière colonne donne les sections du c
 | 5. Dépannage d'une zone signée et d'un résolveur | 13 | @@ref:manual@@, @@ref:diagnosis@@ |
 | Bonus. Un roulement de clé | +8 | @@ref:rollover@@ |
 
-L'évaluation (≈ 30 s) interroge les serveurs tels qu'ils tournent au moment où elle est lancée, depuis
-deux sondes cachées, l'une dans `net1`, l'autre dans `net2`, chacune avec son propre résolveur validant
-(qui ne passe jamais par `resolver` ni par `oldres`) ; elle lit aussi le journal d'unbound sur
-`resolver`, les fichiers d'état des clés de `ns1` et les clés d'hôte de `web`, et lance `ssh` depuis
-`m1`.
+L'évaluation (quelques secondes) interroge les serveurs tels qu'ils tournent au moment où elle est
+lancée, depuis deux sondes cachées, l'une dans `net1`, l'autre dans `net2`, chacune avec son propre
+résolveur validant (qui ne passe jamais par `resolver` ni par `oldres`) ; elle lit aussi le journal
+d'unbound sur `resolver`, les fichiers d'état des clés de `ns1` et de `ns6` et les clés d'hôte de `web`,
+et lance `ssh` depuis `m1`.
 """).format(domain=DOMAIN)
             + instructor(tr("""
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour ce projet.
@@ -1367,7 +1379,9 @@ les deux options d'unbound, les droits du fichier de l'ancre et `delv` dans la s
 
 - Copiez l'ancre, ne la désignez pas dans `/root` : `unbound` ne peut pas y entrer et ne démarre plus
   (`could not apply configuration settings` dans son journal), même si `unbound-checkconf` ne trouve rien.
-  `ls -l {anchor_file}` doit montrer un fichier lisible par tous.
+  `ls -l {anchor_file}` doit montrer un fichier lisible par tous. Après plusieurs échecs, systemd refuse
+  aussi la configuration corrigée (`Start request repeated too quickly`) :
+  `systemctl reset-failed unbound`, puis redémarrez.
 - Un seul changement distingue avant et après : `ad` sur `www.{partner}`. S'il manque, unbound n'a pas lu
   d'ancre : `unbound-checkconf -o trust-anchor-file`, puis `systemctl restart unbound`.
 - `SERVFAIL` pour `www.{bogus}` est le résultat attendu, pas une panne à corriger ; la ligne du journal
@@ -1491,7 +1505,7 @@ signée, depuis `{zone_file}`, déclarée dans `{named_local}`.
    la zone (`dnssec-policy "…";`).
 2. `named-checkconf`, `rndc reconfig`, puis `rndc dnssec -status {domain}` et `ls -l {key_dir} {zone_dir}`.
 3. Depuis `m1` : `dig +dnssec @{ns1_ip} {domain} DNSKEY`, `dig +dnssec @{ns1_ip} www.{domain}`,
-   `dig +dnssec @{ns1_ip} nexistepas.{domain}` (les `NSEC3`) et `dig @{ns1_ip} {domain} NSEC3PARAM`.
+   `dig +dnssec @{ns1_ip} nosuchname.{domain}` (les `NSEC3`) et `dig @{ns1_ip} {domain} NSEC3PARAM`.
 """).format(ns1_ip=ip('ns1'), domain=DOMAIN, zone_file=EXAMPLE_FILE, named_local=NAMED_LOCAL, key_dir=KEY_DIR,
             zone_dir=ZONE_DIR)
             + hint(tr("""
@@ -1507,6 +1521,9 @@ signée, depuis `{zone_file}`, déclarée dans `{named_local}`.
 - Un `NXDOMAIN` avec des `NSEC` au lieu de `NSEC3`, ou une réponse vide à `{domain} NSEC3PARAM` : la zone
   suit une politique sans `nsec3param` (la politique `default`, par exemple).
 - Pas de `RRSIG` dans `dig +dnssec` : il manque `dnssec-policy` dans la zone, ou `rndc reconfig`.
+- Des `NSEC3` qui commencent par `1 1 0` au lieu de `1 0 0` : la zone a été signée avec `optout yes`, et
+  corriger la ligne ne suffit pas. Retirez la ligne `nsec3param`, `rndc reconfig`, remettez-la avec
+  `optout no`, `rndc reconfig`.
 """).format(domain=DOMAIN, zone_file=EXAMPLE_FILE), level=2)
             + hint(tr("""
 **Indice 3.** Sur `ns1`, `{named_local}` en entier :
@@ -1524,7 +1541,8 @@ puis `named-checkconf`, `rndc reconfig`, et quelques secondes plus tard `rndc dn
 
 puis `named-checkconf && rndc reconfig`. BIND crée la clé dans `{key_dir}` et la version signée
 `{zone_file}.signed`. Évaluation : la `DNSKEY` `257` d'algorithme 13 avec `aa` et un `RRSIG` sur `www`,
-un `NXDOMAIN` avec des `NSEC3` en `AUTHORITY`, et le `NSEC3PARAM` `1 0 0 -`.
+un `NXDOMAIN` avec, en `AUTHORITY`, des `NSEC3` sans *opt-out* (`1 0 0 -`, et non `1 1 0 -`), et le
+`NSEC3PARAM` `1 0 0 -` (ses drapeaux restent à `0` même avec *opt-out*).
 """).format(named_local=NAMED_LOCAL, conf=ns.example_policy_conf(), key_dir=KEY_DIR, zone_file=EXAMPLE_FILE)),
         )
         self.question_dummy(
@@ -1538,7 +1556,7 @@ Section @@ref:ds@@. Le registre (`tld`, `{tld_ip}`) délègue déjà `{domain}` 
 2. Publiez-le chez le registre avec `nsupdate` et la clé `{key_registry}` (zone `{tld}.`, TTL 300) ;
    vérifiez avec `dig +norecurse @{tld_ip} {domain} DS`.
 3. Prévenez BIND : `rndc dnssec -checkds published {domain}`, puis `rndc dnssec -status {domain}`.
-4. Depuis `m2`, dont le résolveur valide : `dig www.{domain}` et `dig nexistepas.{domain}` (drapeau
+4. Depuis `m2`, dont le résolveur valide : `dig www.{domain}` et `dig nosuchname.{domain}` (drapeau
    `ad`), `delv -a /shared/root-anchor.bind www.{domain}`.
 """).format(tld_ip=ip('tld'), domain=DOMAIN, key_dir=KEY_DIR, key_registry=KEY_REGISTRY, tld=TLD)
             + hint(tr("""
@@ -1550,11 +1568,13 @@ Section @@ref:ds@@. Le registre (`tld`, `{tld_ip}`) délègue déjà `{domain}` 
 
 - Le `DS` se publie dans la zone du parent, `{tld}.`, au nom `{domain}.`. Un `DS`, ce sont quatre
   valeurs : key tag, `13`, `2`, empreinte. Recopiez-les toutes.
-- Plusieurs fichiers `K{domain}.+013+*.key` dans `{key_dir}` : gardez la clé que sert `ns1`
-  (`dig +multi @… {domain} DNSKEY`).
+- Plusieurs fichiers `K{domain}.+*.key` dans `{key_dir}` : gardez la clé dont
+  `rndc dnssec -status {domain}` donne `goal: omnipresent`, et nommez-la à BIND :
+  `rndc dnssec -checkds -key NNNNN published {domain}`.
 - `SERVFAIL` depuis `m2` après la publication : le `DS` publié ne correspond pas à la clé. Comparez
-  `dig +norecurse @{tld_ip} {domain} DS` et `dnssec-dsfromkey`, et retirez le faux par `update delete`.
-- `m2` montre encore une réponse sans `ad` ? Pendant une minute ou deux, son résolveur se souvient d'une
+  `dig +norecurse @{tld_ip} {domain} DS` et `dnssec-dsfromkey`, et retirez le faux par `update delete` ;
+  le résolveur garde le faux cinq minutes (son TTL).
+- `m2` montre encore une réponse sans `ad` ? Pendant cinq minutes au plus, son résolveur se souvient d'une
   zone sans `DS`, et il garde une heure les réponses déjà reçues : attendez, puis essayez un autre nom de
   `{domain}`.
 """).format(domain=DOMAIN, key_dir=KEY_DIR, tld=TLD, tld_ip=ip('tld')), level=2)
@@ -1585,7 +1605,7 @@ printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update add {domain}. 300 DS <tag
 rndc dnssec -checkds published {domain}
 ```
 
-Évaluation : le `DS` publié par le registre correspond à la `DNSKEY` `257` servie par `ns1` ;
+Évaluation : le `DS` publié par le registre correspond à une `DNSKEY` `257` servie par `ns1` ;
 `www.{domain}` = `{www}` et un nom inexistant résolus **avec `ad`** par le résolveur de la sonde de
 `net2` ; et le fichier `.state` de cette clé porte la ligne `DSPublish:` (écrite par
 `rndc dnssec -checkds published`).
@@ -1596,7 +1616,7 @@ rndc dnssec -checkds published {domain}
                                description=tr("ns1 sert {domain} signée : DNSKEY 257 d'algorithme 13, RRSIG").format(
                                    domain=DOMAIN))
         self.add_grade_element(title=no_tr("nsec3"), max_grade=3, grade_part=part2, grade=3 * int(nsec3_ok),
-                               description=tr("NSEC3 sans itération ni sel (NSEC3PARAM 1 0 0 -)"))
+                               description=tr("NSEC3 sans itération, ni sel, ni opt-out (1 0 0 -)"))
         self.add_grade_element(title=no_tr("ds_published"), max_grade=3, grade_part=part2, grade=3 * int(ds_published),
                                description=tr("le registre publie le DS de la clé de {domain}").format(domain=DOMAIN))
         self.add_grade_element(title=no_tr("chain_validated"), max_grade=4, grade_part=part2, grade=4 * int(chain_ok),
@@ -1606,7 +1626,7 @@ rndc dnssec -checkds published {domain}
                                grade=int(nx_example_ok),
                                description=tr("un nom inexistant de {domain} : NXDOMAIN avec ad").format(domain=DOMAIN))
         self.add_grade_element(title=no_tr("checkds"), max_grade=2, grade_part=part2, grade=2 * int(checkds_ok),
-                               description=tr("BIND sait que le DS est publié (rndc dnssec -checkds)"))
+                               description=tr("le DS est publié et BIND le sait (rndc dnssec -checkds)"))
 
         # =====================================================================
         # Partie 3 — Parcourir une zone signée
@@ -1865,7 +1885,7 @@ Il y a **deux pannes** : une du côté de la zone (sur `legacy`, ou dans ce que 
 clé `{key}` permet de le corriger), une du côté de `oldres`. Trouvez-les et corrigez-les.
 
 Pistes : depuis `m2`, `dig @{oldres_ip} …` avec et sans `+cd`, et
-`delv -a /shared/root-anchor.bind www.{oldsite} +vtrace` (par `isp`) ; `dig +norecurse @{tld_ip} {oldsite} DS` ;
+`delv -a /shared/root-anchor.bind +cdflag +vtrace www.{oldsite}` (par `isp`) ; `dig +norecurse @{tld_ip} {oldsite} DS` ;
 `dig +dnssec @{legacy_ip} {oldsite} DNSKEY` et `… SOA` ; sur `oldres`, `journalctl -u unbound`,
 `unbound-checkconf` et les fichiers de `/etc/unbound/unbound.conf.d/`.
 """).format(legacy_ip=ip('legacy'), oldsite=OLDSITE, signed=OLDSITE_SIGNED, source=OLDSITE_FILE,
@@ -1886,8 +1906,8 @@ oubliées qui masquent la validation dans la section @@ref:validation@@.
 - **Le résolveur**, avec deux noms du registre : `dig @{oldres_ip} www.{partner}` en `SERVFAIL`, c'est
   l'ancre ; `www.{bogus}` servi au lieu de `SERVFAIL`, c'est une option qui affaiblit la validation : sans
   `ad` sur `www.{partner}`, `domain-insecure` ; avec `ad`, `val-permissive-mode`.
-- Après une correction, le résolveur garde l'échec en cache : attendez une minute, ou redémarrez unbound
-  sur `oldres`.
+- Après une correction, un résolveur garde l'échec en cache une minute ou deux, et un `DS` faux cinq
+  minutes (son TTL) : attendez, ou redémarrez unbound sur `oldres`.
 """).format(oldsite=OLDSITE, legacy_ip=ip('legacy'), tld_ip=ip('tld'), oldres_ip=ip('oldres'),
                   partner=PARTNER, bogus=BOGUS), level=2)
             + hint(tr("""
@@ -1964,10 +1984,14 @@ Sur `oldres` : `cp /shared/root-anchor.key {anchor}`, retirer la ligne fautive d
 `unbound-checkconf && systemctl restart unbound`. Évaluation : `www.{oldsite}` validé par le résolveur
 de la sonde de `net2` ; par `oldres`, `www.{partner}` avec `ad` **et** `www.{bogus}` en `SERVFAIL` ;
 puis `www.{oldsite}` avec `ad` par `oldres`.
+
+La zone signée par BIND (`dnssec-policy`, avec `file "{source}"` et `key-directory "{keys}"`) est acceptée
+aussi, à condition de supprimer d'abord l'ancien `{signed}`, que BIND refuse de relire : son journal dit
+`loading from master file … failed: not implemented`, puis `not loaded due to errors`.
 """).format(keys=LEGACY_KEY_DIR, zone_dir=ZONE_DIR, oldsite=OLDSITE, signed_name=OLDSITE_SIGNED.rsplit('/', 1)[1],
             source_name=OLDSITE_FILE.rsplit('/', 1)[1], tld_ip=ip('tld'), tld=TLD, ds=d.ds('oldsite', OLDSITE),
             key=KEY_OLDSITE, secret=d.oldsite_secret, anchor=ANCHOR_FILE, dropin=OLDRES_DROPIN, partner=PARTNER,
-            bogus=BOGUS)),
+            bogus=BOGUS, source=OLDSITE_FILE, signed=OLDSITE_SIGNED)),
         )
         self.add_grade_element(title=no_tr("oldsite_secure"), max_grade=5, grade_part=part5, grade=5 * int(oldsite_ok),
                                description=tr("www.{oldsite} est validé (ad) par un résolveur de net2").format(
@@ -2046,7 +2070,7 @@ rndc dnssec -checkds -key {tag} withdrawn {roll}
 ```
 rndc dnssec -rollover -key {tag} {roll}
 rndc dnssec -status {roll}          # jusqu'à « dnskey: omnipresent » pour la nouvelle clé NOUVELLE
-dnssec-dsfromkey -2 {key_dir}/K{roll}.+013+NOUVELLE.key
+dnssec-dsfromkey -2 {key_dir}/K{roll}.+013+NOUVELLE.key      # cinq chiffres : 00712 pour la clé 712
 printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update delete {roll}. DS' \\
   'update add {roll}. 300 DS <le DS de la nouvelle clé>' send | nsupdate -y hmac-sha256:{key_roll}:{secret}
 rndc dnssec -checkds -key NOUVELLE published {roll}
@@ -2055,7 +2079,8 @@ rndc dnssec -checkds -key {tag} withdrawn {roll}
 
 Évaluation : l'ensemble des `DNSKEY` de `{roll}` est signé par une clé autre que {tag} ; le `DS`
 publié par le registre correspond à une nouvelle clé servie par `ns6` et plus à {tag} ; `www.{roll}` =
-`{www}` reste validé par le résolveur de la sonde de `net2`.
+`{www}` reste validé par le résolveur de la sonde de `net2`, et BIND a noté la publication du nouveau
+`DS` (`DSPublish:` dans le fichier `.state` de la nouvelle clé).
 """).format(tag=roll_tag, roll=ROLL, key_dir=KEY_DIR, tld_ip=ip('tld'), tld=TLD, key_roll=KEY_ROLL,
             secret=d.roll_secret, www=d.roll_www)),
         )
@@ -2067,7 +2092,7 @@ publié par le registre correspond à une nouvelle clé servie par `ns6` et plus
                                               "l'ancienne"))
         self.add_grade_element(title=no_tr("still_validated"), max_grade=3, grade_part=bonus, bonus=True,
                                grade=3 * int(still_validated),
-                               description=tr("www.{roll} reste validé après le roulement").format(roll=ROLL))
+                               description=tr("BIND sait que le DS a changé, et www.{roll} reste validé").format(roll=ROLL))
 
 
 _TRANSLATIONS = {'en': {
@@ -2258,7 +2283,8 @@ Côté client : `dig +dnssec +multi NOM` (les `RRSIG`, le drapeau `ad`), `dig +c
 même *bogus*), et **`delv`**, qui refait la validation lui-même à partir d'une ancre au format de BIND
 (`trust-anchors { "." static-key 257 3 13 "…"; };`) : `delv @192.0.2.53 -a FICHIER www.example.org`
 répond `; fully validated`, `; unsigned answer` (zone non signée), ou dit pourquoi la validation
-échoue ; `+vtrace` détaille chaque étape.
+échoue. `+vtrace` détaille chaque étape, et `+cdflag` est nécessaire quand le résolveur interrogé
+valide lui-même (sinon il répond `SERVFAIL`, et `delv` ne dit que `resolution failed: failure`).
 """: """
 unbound validates as soon as it knows an anchor (its default `module-config` is
 `"validator iterator"`). In the `server:` clause:
@@ -2289,8 +2315,9 @@ server:
 On the client side: `dig +dnssec +multi NAME` (the `RRSIG` records, the `ad` flag), `dig +cd NAME`
 (the data, even *bogus*), and **`delv`**, which does the validation itself from an anchor in BIND's
 format (`trust-anchors { "." static-key 257 3 13 "…"; };`): `delv @192.0.2.53 -a FILE www.example.org`
-answers `; fully validated`, `; unsigned answer` (unsigned zone), or says why the validation fails;
-`+vtrace` details each step.
+answers `; fully validated`, `; unsigned answer` (unsigned zone), or says why the validation fails.
+`+vtrace` details each step, and `+cdflag` is needed when the resolver asked validates itself (otherwise
+it answers `SERVFAIL`, and `delv` only says `resolution failed: failure`).
 """,
     "Signer une zone avec BIND 9.20": "Signing a zone with BIND 9.20",
     """
@@ -2329,10 +2356,12 @@ zone "example.org" {
 - Vérification : `dig +dnssec @SERVEUR example.org DNSKEY` (drapeau `aa`, la clé `257`) et
   `dig +dnssec @SERVEUR www.example.org` (un `RRSIG` à côté de chaque réponse).
 
-BIND attend avant d'annoncer que le `DS` peut être publié : qu'une nouvelle `DNSKEY` ait eu le temps
-d'atteindre tous les caches (son TTL, plus `publish-safety` et `zone-propagation-delay` : environ deux
-heures avec la politique `default`). Dans une maquette où aucun cache ne connaît encore la zone, on
-peut publier le `DS` sans attendre.
+BIND attend avant d'annoncer que le `DS` peut être publié : que la nouvelle `DNSKEY` et les signatures
+aient eu le temps d'atteindre tous les caches. Pour une zone qu'on vient de signer, c'est `max-zone-ttl`
+plus `zone-propagation-delay`, un peu plus de 24 heures avec la politique `default` (la date
+`SyncPublish` du fichier `.key`, avant laquelle il n'y a pas de `CDS`) ; pour une clé suivante, environ
+deux heures. Dans une maquette où aucun cache ne connaît encore la zone, on peut publier le `DS` sans
+attendre.
 """: """
 BIND signs and **re-signs by itself** a zone that is given a policy (`dnssec-policy`):
 
@@ -2367,10 +2396,11 @@ zone "example.org" {
 - Checks: `dig +dnssec @SERVER example.org DNSKEY` (the `aa` flag, the `257` key) and
   `dig +dnssec @SERVER www.example.org` (an `RRSIG` next to each answer).
 
-BIND waits before announcing that the `DS` can be published: for a new `DNSKEY` to have had the time
-to reach every cache (its TTL, plus `publish-safety` and `zone-propagation-delay`: about two hours
-with the `default` policy). In a lab where no cache knows the zone yet, the `DS` can be published
-without waiting.
+BIND waits before announcing that the `DS` can be published: for the new `DNSKEY` and the signatures to
+have had the time to reach every cache. For a zone just signed, this is `max-zone-ttl` plus
+`zone-propagation-delay`, a little over 24 hours with the `default` policy (the `SyncPublish` date of the
+`.key` file, before which there is no `CDS`); for a later key, about two hours. In a lab where no cache
+knows the zone yet, the `DS` can be published without waiting.
 """,
     "Publier le DS chez le parent": "Publishing the DS at the parent",
     """
@@ -2397,11 +2427,12 @@ Vérification : `dig +norecurse @192.0.2.10 example.org DS`. Puis on **prévient
 en place : `rndc dnssec -checkds published example.org` (`-key NNNNN` quand la zone a plusieurs KSK ;
 `withdrawn` quand un `DS` a été retiré). Le gestionnaire de clés note la date (la ligne `DSPublish:` du
 fichier `.state`) : sans elle, il ne fait jamais avancer un roulement de clé (section
-@@ref:rollover@@). Avec `parental-agents` (les serveurs du parent), BIND vérifie la publication
-lui-même, s'il peut les joindre.
+@@ref:rollover@@). BIND 9.20 sait aussi vérifier la publication lui-même, auprès des serveurs du parent
+(ou de ceux que liste `parental-agents`) ; sans `parental-agents`, il lui faut pour cela la validation
+(`dnssec-validation`), coupée sur les serveurs de cette maquette.
 
-Règle d'or : jamais de `DS` qui désigne une clé que la zone ne publie pas, sinon toute la zone devient
-*bogus*.
+Règle d'or : à tout instant, au moins un `DS` du parent doit désigner une clé que la zone publie et qui
+signe ses `DNSKEY`, sinon toute la zone devient *bogus*.
 """: """
 The `DS` is computed from the KSK (or the CSK):
 
@@ -2426,11 +2457,12 @@ Check: `dig +norecurse @192.0.2.10 example.org DS`. Then **tell BIND** that the 
 `rndc dnssec -checkds published example.org` (`-key NNNNN` when the zone has several KSKs;
 `withdrawn` when a `DS` has been removed). The key manager records the date (the `DSPublish:` line
 of the `.state` file): without it, it never moves a key rollover forward (section
-@@ref:rollover@@). With `parental-agents` (the servers of the parent), BIND checks the publication
-itself, if it can reach them.
+@@ref:rollover@@). BIND 9.20 can also check the publication by itself, with the servers of the parent
+(or those that `parental-agents` lists); without `parental-agents` it needs validation for that
+(`dnssec-validation`), off on the servers of this lab.
 
-Golden rule: never a `DS` that points to a key the zone does not publish, otherwise the whole zone
-becomes *bogus*.
+Golden rule: at any time, at least one `DS` of the parent must point to a key that the zone publishes
+and that signs its `DNSKEY` records, otherwise the whole zone becomes *bogus*.
 """,
     "Prouver la non-existence : NSEC et NSEC3": "Proving non-existence: NSEC and NSEC3",
     """
@@ -2464,7 +2496,8 @@ itération et pas de sel** : davantage ne protège guère et coûte cher aux ré
 zones aux itérations élevées comme non signées. L'**opt-out** (drapeau `1`) laisse hors de la chaîne
 les délégations non signées (utile aux gros TLD). Avec BIND :
 `nsec3param iterations 0 optout no salt-length 0;` dans la politique, puis
-`dig @SERVEUR example.org NSEC3PARAM`.
+`dig @SERVEUR example.org NSEC3PARAM`. L'*opt-out* n'y apparaît jamais : il ne se voit que dans les `NSEC3`
+d'un `NXDOMAIN` (`1 1 0 -`).
 """: """
 A server does not sign "this name does not exist" on the fly (it signs once, in advance): it signs a
 **chain** that links the existing names.
@@ -2496,7 +2529,8 @@ dictionary attack remains possible. RFC 9276 recommends **0 iterations and no sa
 protects and costs the resolvers a lot, which treat zones with high iteration counts as unsigned.
 **Opt-out** (flag `1`) leaves the unsigned delegations out of the chain (useful to big TLDs). With
 BIND: `nsec3param iterations 0 optout no salt-length 0;` in the policy, then
-`dig @SERVER example.org NSEC3PARAM`.
+`dig @SERVER example.org NSEC3PARAM`. Opt-out never shows there, only in the `NSEC3` records of an
+`NXDOMAIN` (`1 1 0 -`).
 """,
     "Signer à la main": "Signing by hand",
     """
@@ -2655,8 +2689,8 @@ mémoire ; d'où des étapes séparées par des TTL.
             zone-propagation-delay 10; parent-ds-ttl 60; parent-propagation-delay 10;
         };
 
-La racine elle-même a changé de KSK en 2018 : les résolveurs qui suivent la RFC 5011
-(`auto-trust-anchor-file`) ont appris la nouvelle ancre tout seuls.
+La racine elle-même a changé de KSK en 2018, puis de nouveau depuis (clé 38696) : les résolveurs qui
+suivent la RFC 5011 (`auto-trust-anchor-file`) ont appris chaque nouvelle ancre tout seuls.
 """: """
 Keys are changed when a private key may have leaked, when the algorithm changes, or by policy (a ZSK
 every year…). The principle: at any time, every cache must be able to validate with what it has in
@@ -2686,8 +2720,8 @@ memory; hence steps separated by TTLs.
             zone-propagation-delay 10; parent-ds-ttl 60; parent-propagation-delay 10;
         };
 
-The root itself changed its KSK in 2018: the resolvers that follow RFC 5011
-(`auto-trust-anchor-file`) learnt the new anchor by themselves.
+The root itself changed its KSK in 2018, and again since (key 38696): the resolvers that follow RFC 5011
+(`auto-trust-anchor-file`) learnt each new anchor by themselves.
 """,
     "Diagnostiquer une panne DNSSEC": "Diagnosing a DNSSEC failure",
     """
@@ -2695,7 +2729,7 @@ The root itself changed its KSK in 2018: the resolvers that follow RFC 5011
    avec : c'est la validation qui échoue. Une autre zone signée valide-t-elle (`ad`) ? Sinon, c'est le
    résolveur lui-même qui est en cause.
 2. **Pourquoi ?** Le journal du résolveur (`val-log-level: 2` : `validation failure` et la raison), ou
-   `delv +vtrace`, qui nomme l'étape qui casse.
+   `delv +cdflag +vtrace`, qui nomme l'étape qui casse.
 3. **Chaque maillon de la zone** :
     - le `DS` du parent (`dig +norecurse @PARENT example.org DS`) correspond-il à une `DNSKEY` de la
       zone (`dig @SERVEUR example.org DNSKEY | dnssec-dsfromkey -2 -f - example.org`) ? Comparez les
@@ -2718,7 +2752,7 @@ configuration qui masquent tout (`domain-insecure`, `val-permissive-mode`).
    answer with: it is the validation that fails. Does another signed zone validate (`ad`)? If not, the
    resolver itself is at fault.
 2. **Why?** The journal of the resolver (`val-log-level: 2`: `validation failure` and the reason), or
-   `delv +vtrace`, which names the step that breaks.
+   `delv +cdflag +vtrace`, which names the step that breaks.
 3. **Each link of the zone**:
     - does the `DS` of the parent (`dig +norecurse @PARENT example.org DS`) match a `DNSKEY` of the
       zone (`dig @SERVER example.org DNSKEY | dnssec-dsfromkey -2 -f - example.org`)? Compare the key
@@ -2859,11 +2893,11 @@ et se fait dans l'ordre qu'on veut. La dernière colonne donne les sections du c
 | 5. Dépannage d'une zone signée et d'un résolveur | 13 | @@ref:manual@@, @@ref:diagnosis@@ |
 | Bonus. Un roulement de clé | +8 | @@ref:rollover@@ |
 
-L'évaluation (≈ 30 s) interroge les serveurs tels qu'ils tournent au moment où elle est lancée, depuis
-deux sondes cachées, l'une dans `net1`, l'autre dans `net2`, chacune avec son propre résolveur validant
-(qui ne passe jamais par `resolver` ni par `oldres`) ; elle lit aussi le journal d'unbound sur
-`resolver`, les fichiers d'état des clés de `ns1` et les clés d'hôte de `web`, et lance `ssh` depuis
-`m1`.
+L'évaluation (quelques secondes) interroge les serveurs tels qu'ils tournent au moment où elle est
+lancée, depuis deux sondes cachées, l'une dans `net1`, l'autre dans `net2`, chacune avec son propre
+résolveur validant (qui ne passe jamais par `resolver` ni par `oldres`) ; elle lit aussi le journal
+d'unbound sur `resolver`, les fichiers d'état des clés de `ns1` et de `ns6` et les clés d'hôte de `web`,
+et lance `ssh` depuis `m1`.
 """: """
 **Plan of the lab and marks.** The parts are **independent**: each one works on its own machines
 and can be done in any order. The last column gives the sections of the course useful to each.
@@ -2877,10 +2911,10 @@ and can be done in any order. The last column gives the sections of the course u
 | 5. Troubleshooting a signed zone and a resolver | 13 | @@ref:manual@@, @@ref:diagnosis@@ |
 | Bonus. A key rollover | +8 | @@ref:rollover@@ |
 
-The evaluation (≈ 30 s) queries the servers as they run when it is started, from two hidden probes,
-one in `net1`, the other in `net2`, each with its own validating resolver (which never goes through
-`resolver` nor `oldres`); it also reads the journal of unbound on `resolver`, the state files of the
-keys of `ns1` and the host keys of `web`, and runs `ssh` from `m1`.
+The evaluation (a few seconds) queries the servers as they run when it is started, from two hidden
+probes, one in `net1`, the other in `net2`, each with its own validating resolver (which never goes
+through `resolver` nor `oldres`); it also reads the journal of unbound on `resolver`, the state files of
+the keys of `ns1` and `ns6` and the host keys of `web`, and runs `ssh` from `m1`.
 """,
     """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour ce projet.
@@ -2959,7 +2993,9 @@ options of unbound, the permissions of the anchor file and `delv` in section @@r
 
 - Copiez l'ancre, ne la désignez pas dans `/root` : `unbound` ne peut pas y entrer et ne démarre plus
   (`could not apply configuration settings` dans son journal), même si `unbound-checkconf` ne trouve rien.
-  `ls -l {anchor_file}` doit montrer un fichier lisible par tous.
+  `ls -l {anchor_file}` doit montrer un fichier lisible par tous. Après plusieurs échecs, systemd refuse
+  aussi la configuration corrigée (`Start request repeated too quickly`) :
+  `systemctl reset-failed unbound`, puis redémarrez.
 - Un seul changement distingue avant et après : `ad` sur `www.{partner}`. S'il manque, unbound n'a pas lu
   d'ancre : `unbound-checkconf -o trust-anchor-file`, puis `systemctl restart unbound`.
 - `SERVFAIL` pour `www.{bogus}` est le résultat attendu, pas une panne à corriger ; la ligne du journal
@@ -2969,7 +3005,9 @@ options of unbound, the permissions of the anchor file and `delv` in section @@r
 
 - Copy the anchor, do not point to it in `/root`: `unbound` cannot enter that directory and does not start
   any more (`could not apply configuration settings` in its log), even if `unbound-checkconf` finds nothing.
-  `ls -l {anchor_file}` must show a file that everyone can read.
+  `ls -l {anchor_file}` must show a file that everyone can read. After several failures, systemd refuses the
+  corrected configuration too (`Start request repeated too quickly`): `systemctl reset-failed unbound`, then
+  restart.
 - One change tells before from after: `ad` on `www.{partner}`. If it is missing, unbound has read no
   anchor: `unbound-checkconf -o trust-anchor-file`, then `systemctl restart unbound`.
 - `SERVFAIL` for `www.{bogus}` is the expected result, not a failure to repair; the line of the log
@@ -3126,7 +3164,7 @@ signée, depuis `{zone_file}`, déclarée dans `{named_local}`.
    la zone (`dnssec-policy "…";`).
 2. `named-checkconf`, `rndc reconfig`, puis `rndc dnssec -status {domain}` et `ls -l {key_dir} {zone_dir}`.
 3. Depuis `m1` : `dig +dnssec @{ns1_ip} {domain} DNSKEY`, `dig +dnssec @{ns1_ip} www.{domain}`,
-   `dig +dnssec @{ns1_ip} nexistepas.{domain}` (les `NSEC3`) et `dig @{ns1_ip} {domain} NSEC3PARAM`.
+   `dig +dnssec @{ns1_ip} nosuchname.{domain}` (les `NSEC3`) et `dig @{ns1_ip} {domain} NSEC3PARAM`.
 """: """
 Sections @@ref:signing@@ and @@ref:nsec@@. On **`ns1`** (`{ns1_ip}`), `{domain}` is served,
 unsigned, from `{zone_file}`, declared in `{named_local}`.
@@ -3136,7 +3174,7 @@ unsigned, from `{zone_file}`, declared in `{named_local}`.
    to the zone (`dnssec-policy "…";`).
 2. `named-checkconf`, `rndc reconfig`, then `rndc dnssec -status {domain}` and `ls -l {key_dir} {zone_dir}`.
 3. From `m1`: `dig +dnssec @{ns1_ip} {domain} DNSKEY`, `dig +dnssec @{ns1_ip} www.{domain}`,
-   `dig +dnssec @{ns1_ip} nexistepas.{domain}` (the `NSEC3` records) and `dig @{ns1_ip} {domain} NSEC3PARAM`.
+   `dig +dnssec @{ns1_ip} nosuchname.{domain}` (the `NSEC3` records) and `dig @{ns1_ip} {domain} NSEC3PARAM`.
 """,
     """
 **Indice 1.** Une politique à soi, la ligne qui la donne à la zone et `rndc dnssec -status` sont dans la section
@@ -3154,6 +3192,9 @@ unsigned, from `{zone_file}`, declared in `{named_local}`.
 - Un `NXDOMAIN` avec des `NSEC` au lieu de `NSEC3`, ou une réponse vide à `{domain} NSEC3PARAM` : la zone
   suit une politique sans `nsec3param` (la politique `default`, par exemple).
 - Pas de `RRSIG` dans `dig +dnssec` : il manque `dnssec-policy` dans la zone, ou `rndc reconfig`.
+- Des `NSEC3` qui commencent par `1 1 0` au lieu de `1 0 0` : la zone a été signée avec `optout yes`, et
+  corriger la ligne ne suffit pas. Retirez la ligne `nsec3param`, `rndc reconfig`, remettez-la avec
+  `optout no`, `rndc reconfig`.
 """: """
 **Hint 2.**
 
@@ -3163,6 +3204,9 @@ unsigned, from `{zone_file}`, declared in `{named_local}`.
 - An `NXDOMAIN` with `NSEC` instead of `NSEC3` records, or an empty answer to `{domain} NSEC3PARAM`: the
   zone follows a policy without `nsec3param` (the `default` policy, for example).
 - No `RRSIG` in `dig +dnssec`: `dnssec-policy` is missing in the zone, or `rndc reconfig`.
+- `NSEC3` records that start with `1 1 0` instead of `1 0 0`: the zone was signed with `optout yes`, and
+  correcting the line is not enough. Take the `nsec3param` line out, `rndc reconfig`, put it back with
+  `optout no`, `rndc reconfig`.
 """,
     """
 **Indice 3.** Sur `ns1`, `{named_local}` en entier :
@@ -3187,7 +3231,8 @@ then `named-checkconf`, `rndc reconfig`, and a few seconds later `rndc dnssec -s
 
 puis `named-checkconf && rndc reconfig`. BIND crée la clé dans `{key_dir}` et la version signée
 `{zone_file}.signed`. Évaluation : la `DNSKEY` `257` d'algorithme 13 avec `aa` et un `RRSIG` sur `www`,
-un `NXDOMAIN` avec des `NSEC3` en `AUTHORITY`, et le `NSEC3PARAM` `1 0 0 -`.
+un `NXDOMAIN` avec, en `AUTHORITY`, des `NSEC3` sans *opt-out* (`1 0 0 -`, et non `1 1 0 -`), et le
+`NSEC3PARAM` `1 0 0 -` (ses drapeaux restent à `0` même avec *opt-out*).
 """: """
 **Solution.** `{named_local}`:
 
@@ -3196,7 +3241,8 @@ un `NXDOMAIN` avec des `NSEC3` en `AUTHORITY`, et le `NSEC3PARAM` `1 0 0 -`.
 
 then `named-checkconf && rndc reconfig`. BIND creates the key in `{key_dir}` and the signed version
 `{zone_file}.signed`. Evaluation: the `257` `DNSKEY` of algorithm 13 with `aa` and an `RRSIG` on `www`,
-an `NXDOMAIN` with `NSEC3` records in `AUTHORITY`, and the `NSEC3PARAM` `1 0 0 -`.
+an `NXDOMAIN` with, in `AUTHORITY`, `NSEC3` records without opt-out (`1 0 0 -`, not `1 1 0 -`), and the
+`NSEC3PARAM` `1 0 0 -` (its flags stay at `0` even with opt-out).
 """,
     "Publier le DS de {domain}": "Publishing the DS of {domain}",
     """
@@ -3206,7 +3252,7 @@ Section @@ref:ds@@. Le registre (`tld`, `{tld_ip}`) délègue déjà `{domain}` 
 2. Publiez-le chez le registre avec `nsupdate` et la clé `{key_registry}` (zone `{tld}.`, TTL 300) ;
    vérifiez avec `dig +norecurse @{tld_ip} {domain} DS`.
 3. Prévenez BIND : `rndc dnssec -checkds published {domain}`, puis `rndc dnssec -status {domain}`.
-4. Depuis `m2`, dont le résolveur valide : `dig www.{domain}` et `dig nexistepas.{domain}` (drapeau
+4. Depuis `m2`, dont le résolveur valide : `dig www.{domain}` et `dig nosuchname.{domain}` (drapeau
    `ad`), `delv -a /shared/root-anchor.bind www.{domain}`.
 """: """
 Section @@ref:ds@@. The registry (`tld`, `{tld_ip}`) already delegates `{domain}` to `ns1`, without `DS`.
@@ -3215,7 +3261,7 @@ Section @@ref:ds@@. The registry (`tld`, `{tld_ip}`) already delegates `{domain}
 2. Publish it at the registry with `nsupdate` and the key `{key_registry}` (zone `{tld}.`, TTL 300);
    check with `dig +norecurse @{tld_ip} {domain} DS`.
 3. Tell BIND: `rndc dnssec -checkds published {domain}`, then `rndc dnssec -status {domain}`.
-4. From `m2`, whose resolver validates: `dig www.{domain}` and `dig nexistepas.{domain}` (the `ad`
+4. From `m2`, whose resolver validates: `dig www.{domain}` and `dig nosuchname.{domain}` (the `ad`
    flag), `delv -a /shared/root-anchor.bind www.{domain}`.
 """,
     """
@@ -3230,11 +3276,13 @@ in section @@ref:ds@@; the secret of the TSIG key is in the table of the values 
 
 - Le `DS` se publie dans la zone du parent, `{tld}.`, au nom `{domain}.`. Un `DS`, ce sont quatre
   valeurs : key tag, `13`, `2`, empreinte. Recopiez-les toutes.
-- Plusieurs fichiers `K{domain}.+013+*.key` dans `{key_dir}` : gardez la clé que sert `ns1`
-  (`dig +multi @… {domain} DNSKEY`).
+- Plusieurs fichiers `K{domain}.+*.key` dans `{key_dir}` : gardez la clé dont
+  `rndc dnssec -status {domain}` donne `goal: omnipresent`, et nommez-la à BIND :
+  `rndc dnssec -checkds -key NNNNN published {domain}`.
 - `SERVFAIL` depuis `m2` après la publication : le `DS` publié ne correspond pas à la clé. Comparez
-  `dig +norecurse @{tld_ip} {domain} DS` et `dnssec-dsfromkey`, et retirez le faux par `update delete`.
-- `m2` montre encore une réponse sans `ad` ? Pendant une minute ou deux, son résolveur se souvient d'une
+  `dig +norecurse @{tld_ip} {domain} DS` et `dnssec-dsfromkey`, et retirez le faux par `update delete` ;
+  le résolveur garde le faux cinq minutes (son TTL).
+- `m2` montre encore une réponse sans `ad` ? Pendant cinq minutes au plus, son résolveur se souvient d'une
   zone sans `DS`, et il garde une heure les réponses déjà reçues : attendez, puis essayez un autre nom de
   `{domain}`.
 """: """
@@ -3242,12 +3290,13 @@ in section @@ref:ds@@; the secret of the TSIG key is in the table of the values 
 
 - The `DS` is published in the zone of the parent, `{tld}.`, at the name `{domain}.`. A `DS` is four
   values: key tag, `13`, `2`, digest. Copy them all.
-- Several files `K{domain}.+013+*.key` in `{key_dir}`: keep the key that `ns1` serves
-  (`dig +multi @… {domain} DNSKEY`).
+- Several files `K{domain}.+*.key` in `{key_dir}`: keep the key for which
+  `rndc dnssec -status {domain}` gives `goal: omnipresent`, and name it to BIND:
+  `rndc dnssec -checkds -key NNNNN published {domain}`.
 - `SERVFAIL` from `m2` after the publication: the published `DS` does not match the key. Compare
   `dig +norecurse @{tld_ip} {domain} DS` and `dnssec-dsfromkey`, and remove the wrong one with
-  `update delete`.
-- `m2` still shows an answer without `ad`? For a minute or two, its resolver remembers a zone without a
+  `update delete`; the resolver keeps the wrong one for five minutes (its TTL).
+- `m2` still shows an answer without `ad`? For up to five minutes, its resolver remembers a zone without a
   `DS`, and it keeps for an hour the answers already received: wait, then try another name of `{domain}`.
 """,
     """
@@ -3289,7 +3338,7 @@ printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update add {domain}. 300 DS <tag
 rndc dnssec -checkds published {domain}
 ```
 
-Évaluation : le `DS` publié par le registre correspond à la `DNSKEY` `257` servie par `ns1` ;
+Évaluation : le `DS` publié par le registre correspond à une `DNSKEY` `257` servie par `ns1` ;
 `www.{domain}` = `{www}` et un nom inexistant résolus **avec `ad`** par le résolveur de la sonde de
 `net2` ; et le fichier `.state` de cette clé porte la ligne `DSPublish:` (écrite par
 `rndc dnssec -checkds published`).
@@ -3305,17 +3354,17 @@ printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update add {domain}. 300 DS <tag
 rndc dnssec -checkds published {domain}
 ```
 
-Evaluation: the `DS` published by the registry matches the `257` `DNSKEY` served by `ns1`;
+Evaluation: the `DS` published by the registry matches a `257` `DNSKEY` served by `ns1`;
 `www.{domain}` = `{www}` and a nonexistent name resolved **with `ad`** by the resolver of the probe of
 `net2`; and the `.state` file of this key holds the line `DSPublish:` (written by
 `rndc dnssec -checkds published`).
 """,
     "ns1 sert {domain} signée : DNSKEY 257 d'algorithme 13, RRSIG": "ns1 serves {domain} signed: a 257 DNSKEY of algorithm 13, RRSIG records",
-    "NSEC3 sans itération ni sel (NSEC3PARAM 1 0 0 -)": "NSEC3 without iterations nor salt (NSEC3PARAM 1 0 0 -)",
+    "NSEC3 sans itération, ni sel, ni opt-out (1 0 0 -)": "NSEC3 without iterations, salt nor opt-out (1 0 0 -)",
     "le registre publie le DS de la clé de {domain}": "the registry publishes the DS of the key of {domain}",
     "www.{domain} est validé (ad) par un résolveur de net2": "www.{domain} is validated (ad) by a resolver of net2",
     "un nom inexistant de {domain} : NXDOMAIN avec ad": "a nonexistent name of {domain}: NXDOMAIN with ad",
-    "BIND sait que le DS est publié (rndc dnssec -checkds)": "BIND knows the DS is published (rndc dnssec -checkds)",
+    "le DS est publié et BIND le sait (rndc dnssec -checkds)": "the DS is published and BIND knows it (rndc dnssec -checkds)",
     "Partie 3 — Parcourir une zone signée": "Part 3 — Walking a signed zone",
     "La chaîne NSEC de {partner}": "The NSEC chain of {partner}",
     """
@@ -3687,7 +3736,7 @@ Il y a **deux pannes** : une du côté de la zone (sur `legacy`, ou dans ce que 
 clé `{key}` permet de le corriger), une du côté de `oldres`. Trouvez-les et corrigez-les.
 
 Pistes : depuis `m2`, `dig @{oldres_ip} …` avec et sans `+cd`, et
-`delv -a /shared/root-anchor.bind www.{oldsite} +vtrace` (par `isp`) ; `dig +norecurse @{tld_ip} {oldsite} DS` ;
+`delv -a /shared/root-anchor.bind +cdflag +vtrace www.{oldsite}` (par `isp`) ; `dig +norecurse @{tld_ip} {oldsite} DS` ;
 `dig +dnssec @{legacy_ip} {oldsite} DNSKEY` et `… SOA` ; sur `oldres`, `journalctl -u unbound`,
 `unbound-checkconf` et les fichiers de `/etc/unbound/unbound.conf.d/`.
 """: """
@@ -3715,7 +3764,7 @@ There are **two faults**: one on the side of the zone (on `legacy`, or in what t
 publishes: the key `{key}` lets you fix it), one on the side of `oldres`. Find them and fix them.
 
 Hints: from `m2`, `dig @{oldres_ip} …` with and without `+cd`, and
-`delv -a /shared/root-anchor.bind www.{oldsite} +vtrace` (through `isp`); `dig +norecurse @{tld_ip} {oldsite} DS`;
+`delv -a /shared/root-anchor.bind +cdflag +vtrace www.{oldsite}` (through `isp`); `dig +norecurse @{tld_ip} {oldsite} DS`;
 `dig +dnssec @{legacy_ip} {oldsite} DNSKEY` and `… SOA`; on `oldres`, `journalctl -u unbound`,
 `unbound-checkconf` and the files of `/etc/unbound/unbound.conf.d/`.
 """,
@@ -3738,8 +3787,8 @@ that hide the validation in section @@ref:validation@@.
 - **Le résolveur**, avec deux noms du registre : `dig @{oldres_ip} www.{partner}` en `SERVFAIL`, c'est
   l'ancre ; `www.{bogus}` servi au lieu de `SERVFAIL`, c'est une option qui affaiblit la validation : sans
   `ad` sur `www.{partner}`, `domain-insecure` ; avec `ad`, `val-permissive-mode`.
-- Après une correction, le résolveur garde l'échec en cache : attendez une minute, ou redémarrez unbound
-  sur `oldres`.
+- Après une correction, un résolveur garde l'échec en cache une minute ou deux, et un `DS` faux cinq
+  minutes (son TTL) : attendez, ou redémarrez unbound sur `oldres`.
 """: """
 **Hint 2.** Separate the two failures: the zone is tested from `m2` through `isp`, without `oldres`.
 
@@ -3750,8 +3799,8 @@ that hide the validation in section @@ref:validation@@.
 - **The resolver**, with two names of the registry: `dig @{oldres_ip} www.{partner}` in `SERVFAIL`, it is
   the anchor; `www.{bogus}` served instead of `SERVFAIL`, it is an option that weakens the validation:
   without `ad` on `www.{partner}`, `domain-insecure`; with `ad`, `val-permissive-mode`.
-- After a correction, the resolver keeps the failure in its cache: wait for a minute, or restart unbound
-  on `oldres`.
+- After a correction, a resolver keeps the failure in its cache for a minute or two, and a wrong `DS` for
+  five minutes (its TTL): wait, or restart unbound on `oldres`.
 """,
     """
 **Indice 3.** Ces commandes remettent tout en ordre, quelles que soient les pannes. Sur `legacy`, re-signer, puis
@@ -3821,6 +3870,10 @@ Sur `oldres` : `cp /shared/root-anchor.key {anchor}`, retirer la ligne fautive d
 `unbound-checkconf && systemctl restart unbound`. Évaluation : `www.{oldsite}` validé par le résolveur
 de la sonde de `net2` ; par `oldres`, `www.{partner}` avec `ad` **et** `www.{bogus}` en `SERVFAIL` ;
 puis `www.{oldsite}` avec `ad` par `oldres`.
+
+La zone signée par BIND (`dnssec-policy`, avec `file "{source}"` et `key-directory "{keys}"`) est acceptée
+aussi, à condition de supprimer d'abord l'ancien `{signed}`, que BIND refuse de relire : son journal dit
+`loading from master file … failed: not implemented`, puis `not loaded due to errors`.
 """: """
 A complete repair, whatever the faults: on `legacy`, sign the zone again and reload it; publish at
 the registry the `DS` of the key of `{keys}`; on `oldres`, the anchor of the root, no leftover, and
@@ -3837,6 +3890,10 @@ On `oldres`: `cp /shared/root-anchor.key {anchor}`, remove the faulty line of `{
 `unbound-checkconf && systemctl restart unbound`. Evaluation: `www.{oldsite}` validated by the
 resolver of the probe of `net2`; through `oldres`, `www.{partner}` with `ad` **and** `www.{bogus}` in
 `SERVFAIL`; then `www.{oldsite}` with `ad` through `oldres`.
+
+The zone signed by BIND (`dnssec-policy`, with `file "{source}"` and `key-directory "{keys}"`) is accepted
+too, provided that the former `{signed}` is removed first: BIND refuses to read it again, and its journal
+says `loading from master file … failed: not implemented`, then `not loaded due to errors`.
 """,
     "www.{oldsite} est validé (ad) par un résolveur de net2": "www.{oldsite} is validated (ad) by a resolver of net2",
     "oldres valide : www.{partner} avec ad, www.{bogus} en SERVFAIL": "oldres validates: www.{partner} with ad, www.{bogus} in SERVFAIL",
@@ -3943,7 +4000,7 @@ rndc dnssec -checkds -key {tag} withdrawn {roll}
 ```
 rndc dnssec -rollover -key {tag} {roll}
 rndc dnssec -status {roll}          # jusqu'à « dnskey: omnipresent » pour la nouvelle clé NOUVELLE
-dnssec-dsfromkey -2 {key_dir}/K{roll}.+013+NOUVELLE.key
+dnssec-dsfromkey -2 {key_dir}/K{roll}.+013+NOUVELLE.key      # cinq chiffres : 00712 pour la clé 712
 printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update delete {roll}. DS' \\
   'update add {roll}. 300 DS <le DS de la nouvelle clé>' send | nsupdate -y hmac-sha256:{key_roll}:{secret}
 rndc dnssec -checkds -key NOUVELLE published {roll}
@@ -3952,14 +4009,15 @@ rndc dnssec -checkds -key {tag} withdrawn {roll}
 
 Évaluation : l'ensemble des `DNSKEY` de `{roll}` est signé par une clé autre que {tag} ; le `DS`
 publié par le registre correspond à une nouvelle clé servie par `ns6` et plus à {tag} ; `www.{roll}` =
-`{www}` reste validé par le résolveur de la sonde de `net2`.
+`{www}` reste validé par le résolveur de la sonde de `net2`, et BIND a noté la publication du nouveau
+`DS` (`DSPublish:` dans le fichier `.state` de la nouvelle clé).
 """: """
 **Solution.** The key at the start is {tag}. On `ns6`:
 
 ```
 rndc dnssec -rollover -key {tag} {roll}
 rndc dnssec -status {roll}          # until "dnskey: omnipresent" for the new key NEW
-dnssec-dsfromkey -2 {key_dir}/K{roll}.+013+NEW.key
+dnssec-dsfromkey -2 {key_dir}/K{roll}.+013+NEW.key      # five digits: 00712 for key 712
 printf '%s\\n' 'server {tld_ip}' 'zone {tld}.' 'update delete {roll}. DS' \\
   'update add {roll}. 300 DS <the DS of the new key>' send | nsupdate -y hmac-sha256:{key_roll}:{secret}
 rndc dnssec -checkds -key NEW published {roll}
@@ -3968,12 +4026,13 @@ rndc dnssec -checkds -key {tag} withdrawn {roll}
 
 Evaluation: the set of `DNSKEY` records of `{roll}` is signed by a key other than {tag}; the `DS`
 published by the registry matches a new key served by `ns6` and no longer {tag}; `www.{roll}` =
-`{www}` stays validated by the resolver of the probe of `net2`.
+`{www}` stays validated by the resolver of the probe of `net2`, and BIND has recorded the publication of
+the new `DS` (`DSPublish:` in the `.state` file of the new key).
 """,
     "une nouvelle clé signe les DNSKEY de {roll}": "a new key signs the DNSKEY records of {roll}",
     "le registre publie le DS de la nouvelle clé, et non plus celui de "
                                               "l'ancienne": "the registry publishes the DS of the new key, and no longer the one of the old key",
-    "www.{roll} reste validé après le roulement": "www.{roll} stays validated after the rollover",
+    "BIND sait que le DS a changé, et www.{roll} reste validé": "BIND knows that the DS has changed, and www.{roll} stays validated",
     "- `ds_mismatch` : le registre publie pour `{oldsite}` le `DS` d'une autre clé (tag "
                           "{other}) alors que la zone est signée avec la clé {tag} : la chaîne est cassée, la zone "
                           "est *bogus*. Publier le bon `DS` avec la clé `{key}`.": "- `ds_mismatch`: the registry publishes for `{oldsite}` the `DS` of another key (tag {other}) whereas the zone is signed with the key {tag}: the chain is broken, the zone is *bogus*. Publish the right `DS` with the key `{key}`.",

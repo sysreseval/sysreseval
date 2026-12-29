@@ -1,10 +1,13 @@
 """Offline tests of the IPv6 lab (lab/sre/_DRAFT_misc/ipv6.py): data generation, topology and
 expected configuration, state ops, the two-pass grading contract with synthetic outputs (nothing
-done: 0, everything done: 100), the instructor texts, the English translations and the stripped lab
-file.
+done: 0, everything done: 100), the forms, the instructor texts, the English translations and the
+stripped lab file.
 
 No Docker: the outputs of the containers are rendered from the generated data in the format of
-the real tools (ip, ip -j, dhclient lease file, dhcpd command line, the probe's JSON).
+the real tools (ip, ip -j, dhclient lease file, dhcpd command line, the probe's JSON). The real outputs
+of two evaluations (an untouched project, then the lab after `final`) are also replayed from
+tests/mock_data/ipv6/{untouched,final}.json, as they are and edited: a few lines written as another
+configuration prints them.
 """
 import ast
 import datetime
@@ -29,6 +32,16 @@ from hint_helpers import has_solution  # noqa: E402
 from net_config import get_net_config_from_topology, net_config_entry_family, render_persistent_net_config_entry  # noqa: E402
 
 _LAB_PATH = Path(__file__).parent.parent / 'lab' / 'sre' / '_DRAFT_misc' / 'ipv6.py'
+MOCK = Path(__file__).parent / 'mock_data' / 'ipv6'
+
+PARTS = {'partie1': 12, 'partie2': 23, 'partie3': 16, 'partie4': 24, 'partie5': 15, 'partie6': 10}
+STATIC = {'m1', 'r1', 'r2', 'm2', 'srv'}
+#: the machines each solution state works on, and the parts whose forms it fills: a state sets up the
+#: whole parts its own part needs, but solve_part4, which only sets up the address of srv and radvd
+MACHINES = {1: {'m1', 'r1'}, 2: STATIC, 3: STATIC | {'pc1'}, 4: {'srv', 'r2', 'pc1', 'pc2'}, 5: STATIC, 6: {'r1', 'r2'}}
+FILLED = {1: {1}, 2: {1, 2}, 3: {1, 2, 3}, 4: {4}, 5: {1, 2, 5}, 6: {6}}
+Q_LEASE, Q_FIX = 'f74980f51ef14102', '3dcf79b569c3f0dc'
+CLAMP, WAN_MTU = 'MSS clamping nftables sur r1 et/ou r2', 'MTU des interfaces WAN de r1 et r2 abaissé'
 
 
 @pytest.fixture(scope='module')
@@ -234,9 +247,60 @@ def _simulate(lab, data, tmp_pub_dir, instructor_mode=False, everything=True):
     return grade, ns
 
 
+def _replay(lab, kind, answers=None, edit=None, forms=None):
+    """The grade of a capture. *answers*: the state whose cheat answers fill the forms; *forms*: fields that
+    replace them, {hash: {field: value}}; *edit* (machine, command, stdout) → stdout stands for another
+    configuration."""
+    captured = json.loads((MOCK / f'{kind}.json').read_text())
+    stored = json.loads(captured['data'])
+    stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"   # the lab ran as `srelab`
+    data = lab.Data.from_json(json.dumps(stored))
+    grade = lab.Grade(net_scheme=lab.NetScheme(data=data, running_lab_name=_running_name()))
+    grade.reset_before_grade()
+    grade.grade()
+    filled = dict(grade.get_cheat_answers(answers) or {}) if answers else {}
+    for question, fields in (forms or {}).items():
+        filled[question] = json.dumps({**json.loads(filled.get(question, '{}')), **fields})
+    grade._answers = filled
+    step = 1
+    while True:
+        grade.reset_before_grade()
+        grade.grade()
+        if step > grade.max_step:
+            break
+        for (machine, s), commands in grade.get_tests().items():
+            if s <= step:
+                for key in list(commands):
+                    out, code = captured['outputs'][f'{machine} {s}'][key[0]]
+                    commands[key] = (edit(machine, key[0], out) if edit else out), code
+        step += 1
+    assert not getattr(edit, 'unused', None), "a change of the edit met no command"
+    return grade
+
+
+def _edit(*changes):
+    """An edit of a capture: each (machine, start of the command, regular expression, replacement) must match."""
+    unused = set(range(len(changes)))
+
+    def edit(machine, command, out):
+        for i, (m, start, pattern, replacement) in enumerate(changes):
+            if m == machine and command.startswith(start):
+                out, n = re.subn(pattern, replacement, out, flags=re.M)
+                assert n, (machine, command[:60], pattern)
+                unused.discard(i)
+        return out
+    edit.unused = unused
+    return edit
+
+
 def _totals(grade):
     elements = grade.get_grade_list()
     return sum(e.grade for e in elements), sum(e.max_grade for e in elements)
+
+
+def _lost(grade):
+    """{title: grade} of the elements below their maximum."""
+    return {str(e.title): e.grade for e in grade.get_grade_list() if e.grade != e.max_grade}
 
 
 # ---------------------------------------------------------------------------
@@ -247,6 +311,11 @@ class TestData:
     def test_round_trip(self, lab, data):
         assert lab.Data.from_json(data.to_json()).to_json() == data.to_json()
         assert lab.Data.unpack(data.pack()).to_json() == data.to_json()
+
+    def test_a_project_of_before_keeps_the_written_order(self, lab, data):
+        stored = json.loads(data.to_json())
+        del stored['data']['choice_seed']
+        assert lab.Data.from_json(json.dumps(stored)).choice_seed == 0 != data.choice_seed
 
     def test_prefixes(self, lab, data):
         n6 = data.nets6
@@ -356,9 +425,45 @@ class TestNetScheme:
         assert f'systemctl restart {ipv6.DHCPD6_UNIT}' in _cmds(ops, 1, 'srv')
         assert any('nft -f' in c for c in _cmds(ops, 1, 'r1')) and any('type sit' in c for c in _cmds(ops, 1, 'r2'))
         pc1, pc2 = _cmds(ops, 2, 'pc1'), _cmds(ops, 2, 'pc2')
-        assert len(pc1) == 1 and 'dhclient -6 -S' in pc1[0] and '>/tmp/dhclient6.log 2>&1' in pc1[0]
+        # pc1 has its SLAAC address before its client asks for the DNS
+        assert len(pc1) == 2 and 'mngtmpaddr' in pc1[0]
+        assert 'dhclient -6 -S' in pc1[1] and '>/tmp/dhclient6.log 2>&1' in pc1[1]
         assert len(pc2) == 1 and 'dhclient -6 -D LL' in pc2[0] and 'rm -f /run/dhclient6*.pid /var/lib/dhcp/dhclient6*.leases' in pc2[0]
         assert not any(op for (step, m), op in ops.items() if step > 2)
+
+    @staticmethod
+    def _flat(ops):
+        """[(step, machine, command or (file, content))] of the ops of a state, in order."""
+        return [(step, machine, op if isinstance(op, str) else (op.filename, op.content))
+                for (step, machine), op_list in ops.items() for op in op_list]
+
+    def test_final_is_the_six_parts(self, lab, data, tmp_pub_dir):
+        def ops(name):   # a scheme of its own, as each command of `sre` has
+            return self._flat(_state_ops(lab.NetScheme(data=data, running_lab_name=_running_name()), name))
+        final = ops('final')
+        assert set(final) == {op for part in range(1, 7) for op in ops(f'solve_part{part}')}
+        # each part once: a route added a second time is an error
+        added = [op for op in final if isinstance(op[2], str) and ' add ' in op[2]]
+        assert len(added) == len(set(added)) > 10
+        # radvd.conf of part 3, then the one of part 4 with its two flags
+        radvd = [content for _, machine, op in final if machine == 'r2' and op[0] == '/etc/radvd.conf' for content in op[1:]]
+        assert ['AdvManagedFlag on' in str(c) for c in radvd] == [False, True]
+
+    @pytest.mark.parametrize('part', range(1, 7))
+    def test_each_part_touches_its_machines(self, lab, data, tmp_pub_dir, part):
+        ns = lab.NetScheme(data=data, running_lab_name=_running_name())
+        assert {machine for _, machine in _state_ops(ns, f'solve_part{part}')} == MACHINES[part]
+
+    def test_state_descriptions(self, lab):
+        """Each state says what it sets up, in both languages, with the parts it does again."""
+        for name in [f'solve_part{part}' for part in range(1, 7)] + ['final']:
+            state = getattr(lab.NetScheme, name)
+            assert not state._sre_state_user_allowed
+            assert set(state._sre_state_description) == {'fr', 'en'}
+        for part, filled in FILLED.items():
+            text = _text(getattr(lab.NetScheme, f'solve_part{part}')._sre_state_description, 'en')
+            assert text.startswith(f'Part {part}: solution')
+            assert set(re.findall(r'\d', re.sub(r'dhcpd6|IPv6|6in4|lan1|[mr][12]|pc[12]', '', text))) == {str(p) for p in filled}
 
     def test_user_states(self, lab, data, tmp_pub_dir):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
@@ -436,6 +541,222 @@ class TestGrading:
         by_title = {str(e.title): e.grade for e in grade.get_grade_list()}
         assert by_title['dhcp6_pc2_adresse'] == 0 and by_title['dhcp6_pc2_fixe'] == 0
         assert by_title['dhcp6_reservation'] == 3
+
+
+class TestReplay:
+    """The real outputs of an untouched project and of the lab after `final`."""
+
+    def test_untouched(self, lab, tmp_pub_dir):
+        grade = _replay(lab, 'untouched')
+        assert _totals(grade) == (0, 100)
+
+    def test_final(self, lab, tmp_pub_dir):
+        grade = _replay(lab, 'final', answers='final')
+        assert _lost(grade) == {} and _totals(grade) == (100, 100)
+
+    def test_the_captures_are_whole(self):
+        assert json.loads((MOCK / 'untouched.json').read_text())['total'] == [0, 0]
+        assert json.loads((MOCK / 'final.json').read_text())['total'] == [100, 0]
+
+    @pytest.mark.parametrize('part', range(1, 7))
+    def test_the_answers_of_one_state(self, lab, tmp_pub_dir, part):
+        """A state fills the forms of the parts it sets up, the others are left empty."""
+        grade = _replay(lab, 'final', answers=f'solve_part{part}')
+        lost = _lost(grade)
+        assert {e.grade_part for e in grade.get_grade_list() if str(e.title) in lost} == \
+            set(PARTS) - {f'partie{p}' for p in FILLED[part]}
+        final = grade.get_cheat_answers('final')
+        assert all(final[question] == answer for question, answer in grade.get_cheat_answers(f'solve_part{part}').items())
+
+
+class TestStaticConfiguration:
+    """Part 2: an address counts on its own interface."""
+
+    def test_two_addresses_exchanged_on_r2(self, lab, tmp_pub_dir):
+        edit = _edit(('r2', 'ip a', r'^(    inet6 fd\S+):1::1/64 ', r'\1:X::1/64 '),
+                     ('r2', 'ip a', r'^(    inet6 fd\S+):2::1/64 ', r'\1:1::1/64 '),
+                     ('r2', 'ip a', r'^(    inet6 fd\S+):X::1/64 ', r'\1:2::1/64 '))
+        assert _lost(_replay(lab, 'final', 'final', edit)) == {'route_r2': 2}
+
+    def test_one_more_address(self, lab, tmp_pub_dir):
+        edit = _edit(('r2', 'ip a', r'^(    inet6 )(fd\S+):1::1/64 (.*)$', r'\g<0>\n\1\2:1::99/64 \3'))
+        assert _lost(_replay(lab, 'final', 'final', edit)) == {}
+
+    def test_r1_with_its_lan1_address_only(self, lab, tmp_pub_dir):
+        """The state of r1 after part 1: its address is paid there."""
+        edit = _edit(('r1', 'ip a', r'^    inet6 fd\S+::2/64 scope global $', ''), ('r1', 'ip -6 route', r'^default .*$', ''))
+        assert _lost(_replay(lab, 'final', 'final', edit)) == {'route_r1': 0}
+
+    def test_files_with_the_addresses_on_the_wrong_interface(self, lab, tmp_pub_dir):
+        edit = _edit(('r1', 'cat /etc/network/interfaces', r'^iface eth0 inet6', 'iface ethX inet6'),
+                     ('r1', 'cat /etc/network/interfaces', r'^iface eth1 inet6', 'iface eth0 inet6'),
+                     ('r1', 'cat /etc/network/interfaces', r'^iface ethX inet6', 'iface eth1 inet6'),
+                     ('m1', 'cat /etc/network/interfaces', r'^iface eth0 inet6', 'iface eth1 inet6'))
+        # `cat /etc/network/interfaces.d/*` is empty: left as it is
+        only_files = lambda m, c, out: out if c.endswith('/*') else edit(m, c, out)   # noqa: E731
+        assert _lost(_replay(lab, 'final', 'final', only_files)) == {'route_persistant_m1': 0, 'route_persistant_r1': 0}
+        assert not edit.unused
+
+    def test_files_written_another_way(self, lab, tmp_pub_dir):
+        """The IPv6 stanza first, the prefix length on its own line."""
+        def edit(machine, command, out):
+            if command != 'cat /etc/network/interfaces' or machine not in ('m1', 'r1'):
+                return out
+            blocks = out.strip().split('\n\n')
+            v6 = [re.sub(r'address (\S+)/64', r'address \1\n    netmask 64', b) for b in blocks if 'inet6' in b]
+            assert len(v6) == (1 if machine == 'm1' else 2) and all('netmask 64' in b for b in v6)
+            return '\n\n'.join(v6 + [b for b in blocks if 'inet6' not in b]) + '\n'
+        assert _lost(_replay(lab, 'final', 'final', edit)) == {}
+
+
+class TestDhcpv6:
+    """Part 4: what DHCPv6 brought, not what a hand or part 3 wrote."""
+
+    @staticmethod
+    def _without_server(hand_written):
+        """No dhcpd on srv (parts 1 to 3 done); pc1 and pc2 resolve m1 when *hand_written* (their resolv.conf
+        typed), and pc2 has an address typed by hand."""
+        def edit(machine, command, out):
+            if machine == 'h3' and command.startswith('python3'):
+                probe = json.loads(out)
+                probe['dhcp6'] = {'dyn': [], 'fixe': [], 'info': []}
+                for ra in probe['ra']:
+                    ra.update(managed=False, other=False)
+                return json.dumps(probe)
+            if (machine == 'srv' and 'pidof dhcpd' in command) or (machine == 'pc2' and 'dhclient6' in command):
+                return ''
+            if machine == 'pc2' and command == 'ip -j -6 addr show dev eth0':
+                assert '"dynamic":true,' in out
+                return out.replace('"dynamic":true,', '')
+            if machine in ('pc1', 'pc2') and ('resolv.conf' in command or 'getent' in command) and not hand_written:
+                return ''
+            return out
+        return edit
+
+    def test_resolv_conf_written_by_hand(self, lab, tmp_pub_dir):
+        lost = _lost(_replay(lab, 'final', 'final', self._without_server(True)))
+        assert lost == _lost(_replay(lab, 'final', 'final', self._without_server(False)))
+        assert {'dhcp6_pc1_resolv', 'dhcp6_pc1_dns', 'dhcp6_pc2_dns', 'dhcp6_pc2_route'} <= set(lost)
+        assert set(lost.values()) == {0} and all(title.startswith('dhcp6_') for title in lost)
+
+    def test_name_in_the_hosts_file(self, lab, tmp_pub_dir):
+        """`getent` answers from /etc/hosts too: pc1 has received no DNS server."""
+        edit = _edit(('pc1', 'cat /etc/resolv.conf', r'^(search|nameserver) .*\n', ''))
+        assert _lost(_replay(lab, 'final', 'final', edit)) == {'dhcp6_pc1_resolv': 0, 'dhcp6_pc1_dns': 0}
+
+    def test_pc2_default_route_without_an_address(self, lab, tmp_pub_dir):
+        """The route of pc2 comes with the advertisements of part 3."""
+        edit = _edit(('pc2', 'ip -j -6 addr show dev eth0', r'\{"family":"inet6","local":"fd[^}]*\},', ''),
+                     ('pc2', 'cat /var/lib/dhcp/dhclient6', r'(?s).+', ''), ('pc2', 'cat /etc/resolv.conf', r'(?s).+', ''),
+                     ('pc2', 'timeout 5 getent', r'(?s).+', ''))
+        assert set(_lost(_replay(lab, 'final', 'final', edit))) == \
+            {'dhcp6_pc2_adresse', 'dhcp6_pc2_route', 'dhcp6_pc2_dns', 'dhcp6_pc2_fixe'}
+
+    @pytest.mark.parametrize('duid', ['', ' ', '-'])
+    def test_blank_duid(self, lab, tmp_pub_dir, duid):
+        """128 and the lifetime are in the texts: they earn nothing without the DUID."""
+        captured = json.loads(json.loads((MOCK / 'untouched.json').read_text())['data'])
+        lifetime = str(captured['data']['lease6'])
+        grade = _replay(lab, 'untouched', forms={Q_LEASE: {'duid_pc2': duid, 'prefixlen': '128', 'valid': lifetime}})
+        assert _totals(grade) == (0, 100)
+
+    @pytest.mark.parametrize('notation', [str.upper, lambda duid: duid.replace(':', '-'),
+                                          lambda duid: ':'.join(f'{int(b, 16):x}' for b in duid.split(':'))])
+    def test_notations_of_the_duid(self, lab, tmp_pub_dir, notation):
+        answers = _replay(lab, 'final', 'final').get_cheat_answers('final')
+        duid = json.loads(answers[Q_LEASE])['duid_pc2']
+        assert _lost(_replay(lab, 'final', 'final', forms={Q_LEASE: {'duid_pc2': notation(duid)}})) == {}
+
+
+class TestBlackHole:
+    """Part 5: the declared correction is the one in place."""
+
+    NO_CLAMP = [(r, 'nft list ruleset', r'(?s).+', '') for r in ('r1', 'r2')]
+
+    @staticmethod
+    def _wan_mtu(lab):
+        """`ip link` once the MTU of the operator is set on eth1 of r1 and eth0 of r2."""
+        mtu = json.loads(json.loads((MOCK / 'final.json').read_text())['data'])['data']['wan_mtu']
+        return [(r, 'ip -j -d link show', rf'("ifname":"{dev}","flags":[^]]*\],"mtu":)1500', rf'\g<1>{mtu}')
+                for r, dev in lab.WAN_IFACE.items()]
+
+    def test_answer_alone(self, lab, tmp_pub_dir):
+        for fix in (CLAMP, WAN_MTU):
+            assert _totals(_replay(lab, 'untouched', forms={Q_FIX: {'correctif': fix}})) == (0, 100)
+
+    def test_no_correction(self, lab, tmp_pub_dir):
+        """Pings alone work after part 2; the transfers, which fail then, are left as captured."""
+        lost = _lost(_replay(lab, 'final', 'final', _edit(*self.NO_CLAMP)))
+        assert lost == {'tn_connectivite': 0, 'tn_config': 0, 'tn_q_correctif': 0}
+
+    def test_clamp_on_one_router(self, lab, tmp_pub_dir):
+        assert _lost(_replay(lab, 'final', 'final', _edit(self.NO_CLAMP[0]))) == {}
+
+    def test_mtu_of_the_wan_interfaces(self, lab, tmp_pub_dir):
+        edits = [*self.NO_CLAMP, *self._wan_mtu(lab)]
+        assert _lost(_replay(lab, 'final', 'final', _edit(*edits), {Q_FIX: {'correctif': WAN_MTU}})) == {}
+        assert _lost(_replay(lab, 'final', 'final', _edit(*edits))) == {'tn_q_correctif': 0}
+
+    def test_other_answers(self, lab, tmp_pub_dir):
+        for answer in (WAN_MTU, 'net.ipv4.tcp_mtu_probing sur m1 et m2', 'route avec mtu sur m1 et m2', ''):
+            assert _lost(_replay(lab, 'final', 'final', forms={Q_FIX: {'correctif': answer}})) == {'tn_q_correctif': 0}
+
+    def test_both_corrections(self, lab, tmp_pub_dir):
+        for answer in (CLAMP, WAN_MTU):
+            edit = _edit(*self._wan_mtu(lab))
+            assert _lost(_replay(lab, 'final', 'final', edit, {Q_FIX: {'correctif': answer}})) == {}
+
+
+# ---------------------------------------------------------------------------
+# forms
+# ---------------------------------------------------------------------------
+
+class TestForms:
+    def _forms(self, lab, data, seed):
+        """{(field, language): [stored values]} of the dropdowns of a project with that seed."""
+        data = lab.Data.from_json(data.to_json())
+        data.choice_seed = seed
+        grade = lab.Grade(net_scheme=lab.NetScheme(data=data, running_lab_name=_running_name()))
+        grade.reset_before_grade()
+        grade.grade()
+        forms = {}
+        for question in grade.get_questions_ordered():
+            if not getattr(question, 'fields', None):
+                continue
+            for lang, text in dict(question.description).items():
+                for match in form_spec.FIELD_RE.finditer(text):
+                    chunk = form_spec.parse_field_spec(match[1], match[2])
+                    if chunk.kind == 'select':
+                        forms[(chunk.name, lang)] = [value for _, value in chunk.options]
+        return forms, {k: v for form in grade.get_cheat_answers('final').values() if form.startswith('{')
+                       for k, v in json.loads(form).items()}
+
+    def test_dropdowns_are_shuffled(self, lab, data, tmp_pub_dir):
+        written, answers = self._forms(lab, data, 0)
+        assert len(written) == 2 * 17
+        orders = [self._forms(lab, data, seed)[0] for seed in range(1, 13)]
+        for (name, lang), values in written.items():
+            assert answers[name] in values
+            assert all(sorted(o[(name, lang)]) == sorted(values) for o in orders)
+            assert all(o[(name, 'fr')] == o[(name, 'en')] for o in orders)   # one order for every language
+            assert len({tuple(o[(name, lang)]) for o in orders}) > 1
+
+    def test_the_instructor_texts_print_the_answers(self, lab, data, tmp_pub_dir):
+        grade, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
+        answers = grade.get_cheat_answers('final')
+        checked = 0
+        for question in grade.get_questions_ordered():
+            if not getattr(question, 'fields', None):
+                continue
+            for lang in ('fr', 'en'):
+                text = _text(question.description, lang)
+                printed, labels = form_spec.FIELD_RE.sub('', text), {}
+                for match in form_spec.FIELD_RE.finditer(text):
+                    labels[match[1]] = {v: label for label, v in form_spec.parse_field_spec(match[1], match[2]).options or ()}
+                for name, value in json.loads(answers[question.question_hash]).items():
+                    assert labels[name].get(value, value) in printed, (name, lang)
+                    checked += 1
+        assert checked > 60
 
 
 # ---------------------------------------------------------------------------
@@ -556,3 +877,14 @@ class TestTexts:
         grade, _ = _simulate(module, data, tmp_pub_dir, instructor_mode=True)
         assert _totals(grade) == (100, 100)
         assert not any(has_solution(_text(q.description)) for q in grade.get_questions_ordered())
+
+
+class TestStripped:
+    def test_no_solution_is_left(self):
+        """The file given without its solutions: neither a state, nor its commands, nor an answer."""
+        from strip_instructor import strip_source
+        source = _LAB_PATH.read_bytes()
+        stripped = strip_source(source, full=True).data.decode()
+        for gone in ('instructor(tr(', 'cheat_answers', 'def final', 'def solve_part', 'scope global | grep mngtmpaddr',
+                     'type sit local {local}', 'dhclient -6 -D LL -1', '"msg1": "SOLICIT"'):
+            assert gone in source.decode() and gone not in stripped, gone

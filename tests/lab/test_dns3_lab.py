@@ -8,6 +8,7 @@ of OpenSSL 3.5), several of them read from tests/mock_data/dns/, and are parsed 
 RRSIG records are built from the keys of Data (the DS with ds_rdata); the signatures themselves are not
 verified by the grader, only their key tags count.
 """
+import base64
 import datetime
 import importlib.util
 import re
@@ -144,9 +145,16 @@ class World:
 
     *repaired*: the families of faults of part 5 repaired ('zone', 'resolver'), both when part5 is done;
     *sshfp_extra*: an SSHFP record matching no key of web published too; *m1_client*: m1 configured
-    (default: part4 done)."""
+    (default: part4 done).
 
-    def __init__(self, lab, data, done=(), repaired=(), sshfp_extra=False, m1_client=None, tlsa_other=False):
+    Part 2 done another way: *optout*: the policy says ``optout yes``; *former*: the keys of a first policy that
+    ns1 still publishes, 'ed25519' (a CSK of algorithm 15) or 'ksk+zsk'; *example_ds*: what the registry
+    publishes for example.tp among 'key' (the key in use) and 'other' (a key that ns1 does not serve).
+    The bonus stopped on the way, *roll*: 'rollover' (``-rollover`` alone), 'swapped' (the DS too, BIND not told),
+    'former' (BIND told about the former key only), 'told' (BIND told, the DS not swapped), 'done'."""
+
+    def __init__(self, lab, data, done=(), repaired=(), sshfp_extra=False, m1_client=None, tlsa_other=False,
+                 optout=False, former=None, example_ds=('key',), roll='done'):
         self.lab, self.d, self.done = lab, data, set(done)
         self.repaired = set(repaired) | ({'zone', 'resolver'} if 'part5' in self.done else set())
         self.ip = {m: str(getattr(data.ips, m).ip) for m in (*lab.NET1_MACHINES, *lab.NET2_MACHINES)}
@@ -157,6 +165,12 @@ class World:
         tags = {data.tag(name) for name in lab.KEY_NAMES}
         self.example_key = dns.new_ecdsa_key(tags)
         self.new_roll_key = dns.new_ecdsa_key(tags)
+        self.optout, self.example_ds, self.roll = optout, tuple(example_ds), roll
+        self.former_keys = {
+            None: [],
+            'ed25519': [f"257 3 15 {base64.b64encode(bytes(range(32))).decode()}"],
+            'ksk+zsk': [self.dnskey(dns.new_ecdsa_key(tags)), "256" + self.dnskey(dns.new_ecdsa_key(tags))[3:]],
+        }[former]
         self.web_keys = (_MOCK / 'ssh_host_keys.pub').read_text()
 
     def dnskey(self, key):
@@ -168,9 +182,12 @@ class World:
         if command.startswith('journalctl -u unbound') and 'validation failure' in command:
             return self.unbound_log(), 0
         if command.startswith("grep -l '^DSPublish:'"):
-            if 'part2' in self.done:
-                return f"{self.lab.KEY_DIR}/K{self.lab.DOMAIN}.+013+{dns.keytag_of(self.dnskey(self.example_key)):05d}.state\n", 0
-            return '', 0
+            told = {'ns1': self.dnskey(self.example_key) if 'part2' in self.done else None,
+                    'ns6': {'done': self.dnskey(self.new_roll_key), 'told': self.dnskey(self.new_roll_key),
+                            'former': self.d.dnskey('roll')}.get(self.roll) if 'bonus' in self.done else None}[machine]
+            zone = {'ns1': self.lab.DOMAIN, 'ns6': self.lab.ROLL}[machine]
+            assert f"/K{zone}.+*.state" in command
+            return (f"{self.lab.KEY_DIR}/K{zone}.+013+{dns.keytag_of(told):05d}.state\n" if told else ''), 0
         if command.startswith('cat /etc/ssh/ssh_host_'):
             return self.web_keys, 0
         if command.startswith('timeout 15 ssh -v'):
@@ -253,15 +270,17 @@ class World:
         if qname == dom and qtype == 'DNSKEY':
             if not signed:
                 return ('NOERROR', 'qr aa', [], soa)
-            return ('NOERROR', 'qr aa', [_rr(dom, 'DNSKEY', self.dnskey(self.example_key), 3600),
-                                         _rrsig(dom, 'DNSKEY', tag, dom)], [])
+            return ('NOERROR', 'qr aa', [_rr(dom, 'DNSKEY', key, 3600)
+                                         for key in (self.dnskey(self.example_key), *self.former_keys)]
+                    + [_rrsig(dom, 'DNSKEY', tag, dom)], [])
         if qname == dom and qtype == 'NSEC3PARAM':
             return ('NOERROR', 'qr aa', [_rr(dom, 'NSEC3PARAM', '1 0 0 -')], []) if signed else ('NOERROR', 'qr aa',
                                                                                                 [], soa)
         if qname == f"www.{dom}":
             rrs = [_rr(qname, 'A', d.example_www)] + ([_rrsig(qname, 'A', tag, dom, 3)] if signed else [])
             return ('NOERROR', 'qr aa', rrs, [])
-        authority = soa + ([f"AN4PIJ71DV8VL17AACID3IJV5OPVIQ93.{dom}.\t300\tIN\tNSEC3\t1 0 0 - "
+        # the flags of NSEC3PARAM stay at 0 with opt-out, those of the NSEC3 records do not (seen on BIND 9.20)
+        authority = soa + ([f"AN4PIJ71DV8VL17AACID3IJV5OPVIQ93.{dom}.\t300\tIN\tNSEC3\t1 {int(self.optout)} 0 - "
                             f"21M3KS3NSMVU76CS8IAO0QCS8J7BEO6I NS SOA RRSIG DNSKEY NSEC3PARAM TYPE65534"]
                            if signed else [])
         return ('NXDOMAIN', 'qr aa', [], authority)
@@ -269,21 +288,25 @@ class World:
     def tld(self, qname, qtype):
         lab, d = self.lab, self.d
         if qtype == 'DS' and qname == lab.DOMAIN:
-            if 'part2' in self.done:
-                return ('NOERROR', 'qr aa', [_rr(qname, 'DS', dns.ds_rdata(qname, self.dnskey(self.example_key)))], [])
-            return ('NOERROR', 'qr aa', [], [])
+            published = {'key': self.dnskey(self.example_key), 'other': d.dnskey('other')}
+            return ('NOERROR', 'qr aa', [_rr(qname, 'DS', dns.ds_rdata(qname, published[which]))
+                                         for which in self.example_ds if 'part2' in self.done], [])
         if qtype == 'DS' and qname == lab.ROLL:
-            key = self.dnskey(self.new_roll_key) if 'bonus' in self.done else d.dnskey('roll')
+            swapped = 'bonus' in self.done and self.roll not in ('rollover', 'told')
+            key = self.dnskey(self.new_roll_key) if swapped else d.dnskey('roll')
             return ('NOERROR', 'qr aa', [_rr(qname, 'DS', dns.ds_rdata(qname, key))], [])
         return ('NOERROR', 'qr aa', [], [])
 
     def reference(self, qname, qtype):
         """The probes' own validating resolvers: the end-to-end resolutions."""
         lab, d = self.lab, self.d
-        if qname == f"www.{lab.DOMAIN}":
-            return ('NOERROR', 'qr rd ra ad' if 'part2' in self.done else 'qr rd ra', [_rr(qname, 'A', d.example_www)], [])
         if qname.endswith(f".{lab.DOMAIN}"):
-            return ('NXDOMAIN', 'qr rd ra ad' if 'part2' in self.done else 'qr rd ra', [], [])
+            secure = 'part2' in self.done and 'key' in self.example_ds
+            if 'part2' in self.done and self.example_ds == ('other',):
+                return ('SERVFAIL', 'qr rd ra', [], [])
+            if qname == f"www.{lab.DOMAIN}":
+                return ('NOERROR', 'qr rd ra ad' if secure else 'qr rd ra', [_rr(qname, 'A', d.example_www)], [])
+            return ('NXDOMAIN', 'qr rd ra ad' if secure and not self.optout else 'qr rd ra', [], [])
         if qname == lab.WWW_SRV and qtype == 'SSHFP':
             rrs = []
             if 'part4' in self.done:
@@ -671,6 +694,48 @@ class TestGrading:
         grade = _simulate(lab, data, World(lab, data, PARTS, m1_client=False))
         assert _lost(grade) == {'client_m1'}
 
+    def test_opt_out_is_refused(self, lab, data, tmp_pub_dir):
+        """``optout yes``: `1 0 0 -` in NSEC3PARAM all the same, `1 1 0 -` in the NSEC3 records, and no `ad` on the
+        NXDOMAIN (RFC 5155, 9.2)."""
+        grade = _simulate(lab, data, World(lab, data, PARTS, optout=True))
+        assert _lost(grade) == {'nsec3', 'nx_validated2'}
+
+    @pytest.mark.parametrize('former', ('ed25519', 'ksk+zsk'))
+    def test_the_keys_of_a_former_policy_still_published(self, lab, data, tmp_pub_dir, former):
+        """A policy corrected after the zone was signed: BIND keeps the former keys published for hours, one of them
+        a second 257 key, and the DS of the key in use is the right one."""
+        world = World(lab, data, PARTS, former=former)
+        served = [line for line in world.dig('h1', f"dig @{world.ip['ns1']} {lab.DOMAIN} DNSKEY")[0].splitlines()
+                  if re.search(r'\bDNSKEY\s257\b', line)]
+        assert len(served) == 2
+        assert _lost(_simulate(lab, data, world)) == set()
+
+    def test_a_second_ds_that_matches_no_key(self, lab, data, tmp_pub_dir):
+        """One DS that matches is enough for a resolver, so for the grade (a rollover by double DS has two)."""
+        assert _lost(_simulate(lab, data, World(lab, data, PARTS, example_ds=('other', 'key')))) == set()
+
+    def test_the_ds_of_another_key(self, lab, data, tmp_pub_dir):
+        """The zone is bogus, and BIND was told of a DS that the registry does not publish."""
+        for former in (None, 'ed25519'):
+            grade = _simulate(lab, data, World(lab, data, PARTS, example_ds=('other',), former=former))
+            assert _lost(grade) == {'ds_published', 'chain_validated', 'nx_validated2', 'checkds'}
+
+    def test_checkds_without_a_ds_at_the_registry(self, lab, data, tmp_pub_dir):
+        """``rndc dnssec -checkds published`` writes DSPublish: without asking the registry."""
+        world = World(lab, data, PARTS, example_ds=())
+        assert world('ns1', f"grep -l '^DSPublish:' {lab.KEY_DIR}/K{lab.DOMAIN}.+*.state", 1)[0]
+        assert _lost(_simulate(lab, data, world)) == {'ds_published', 'chain_validated', 'nx_validated2', 'checkds'}
+
+    @pytest.mark.parametrize('roll, lost', (
+        ('rollover', {'ds_swapped', 'still_validated'}),    # the new key alone, its DS nowhere
+        ('swapped', {'still_validated'}),                   # the DS changed, BIND never told
+        ('former', {'still_validated'}),                    # BIND told of the DS of the key that leaves
+        ('told', {'ds_swapped', 'still_validated'}),        # BIND told of a DS that the registry does not publish
+        ('done', set()),
+    ))
+    def test_a_rollover_stopped_on_the_way(self, lab, data, tmp_pub_dir, roll, lost):
+        assert _lost(_simulate(lab, data, World(lab, data, PARTS, roll=roll))) == lost
+
     def test_wrong_answers(self, lab, data, tmp_pub_dir):
         ns = lab.NetScheme(data=data, running_lab_name=_running_name())
         grade = lab.Grade(net_scheme=ns)
@@ -723,14 +788,14 @@ class TestHelpers:
 
 
 MOCK = _REPO / 'tests' / 'mock_data' / 'dns3'
-#: the run of live_review.py → the parts it fills (tests/mock_data/dns3/<run>.json, captured on h04, Podman)
+#: the run of live_review.py → the parts it fills (tests/mock_data/dns3/<run>.json)
 CAPTURED_RUNS = {'untouched': (), 'final': PARTS, 'solve_part1': ('part1',), 'solve_part2': ('part2',),
                  'solve_part3': ('part3',), 'solve_part4': ('part4',), 'solve_part5': ('part5',),
                  'solve_bonus': ('bonus',)}
 
 
 class TestReplay:
-    """The outputs the grader read on real projects (Podman engine, base13 / init13 1.38), replayed through the
+    """The outputs the grader read on real projects (Podman engine, base13 / init13 1.55), replayed through the
     multi-pass grade() with the cheat answers of the state of the run: {"data", "outputs": {"<machine> <step>":
     {"<command>": [stdout, exit code]}}, "total"}."""
 
@@ -755,6 +820,28 @@ class TestReplay:
         expected = {part: ({**POINTS, **BONUS}[part] if part in filled else 0) for part in PARTS}
         assert _part_totals(grade) == expected, _lost(grade)
         assert list(_totals(grade)) == captured['total']
+
+    @pytest.mark.parametrize('machine, old, new, lost', (
+        # the NSEC3 records of a zone signed with ``optout yes``, as BIND 9.20 wrote them
+        ('h1', ' NSEC3 1 0 0 - ', ' NSEC3 1 1 0 - ', {'nsec3'}),
+        # the DS of roll.tp swapped without ``rndc dnssec -checkds``: no DSPublish: line in any .state file
+        ('ns6', None, '', {'still_validated'}),
+        # nothing told on ns1
+        ('ns1', None, '', {'checkds'}),
+    ))
+    def test_final_with_one_output_changed(self, lab, tmp_pub_dir, machine, old, new, lost):
+        data, output, _captured = self._replay(lab, 'final')
+        changed = []
+
+        def altered(m, command, step):
+            out, code = output(m, command, step)
+            if m == machine and (old in out if old else command.startswith("grep -l '^DSPublish:'")):
+                changed.append(command)
+                out = out.replace(old, new) if old else new
+            return out, code
+
+        grade = _simulate(lab, data, altered, answers=('final',))
+        assert len(changed) == 1 and _lost(grade) == lost
 
 
 class TestQuestions:

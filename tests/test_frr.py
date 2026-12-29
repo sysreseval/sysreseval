@@ -2924,10 +2924,18 @@ class TestStaticRoutesWithBfd:
          {'bfd': True, 'bfd_multihop': True, 'bfd_profile': 'p1'}),
         ('10.0.0.0/8 blackhole 250', {'nexthop': 'blackhole', 'distance': 250}),
         ('10.0.0.0/8 10.1.1.1 onlink', {'interface': None, 'distance': 1}),
+        ('10.0.4.0 255.255.255.0 10.1.1.1', {'prefix': '10.0.4.0/24', 'nexthop': '10.1.1.1', 'interface': None}),
+        ('10.0.4.0 255.255.255.0 blackhole 250', {'prefix': '10.0.4.0/24', 'nexthop': 'blackhole', 'distance': 250}),
+        ('10.0.4.1 255.255.255.255 10.1.1.1 eth0 20', {'prefix': '10.0.4.1/32', 'interface': 'eth0', 'distance': 20}),
+        ('10.0.4.0 0.0.0.255 10.1.1.1', {'prefix': '10.0.4.0', 'nexthop': '0.0.0.255'}),   # a wildcard mask
     ])
     def test_parse_static_route(self, words, expected):
         route = parse_static_route(words.split())
         assert {k: route[k] for k in expected} == expected
+
+    def test_the_netmask_form_in_a_file(self):
+        c = parse_frr_config('ip route 10.0.4.0 255.255.255.0 10.1.1.1\nip route 10.0.5.0/24 10.1.1.1\n')
+        assert c['static_routes'] == [('10.0.4.0/24', '10.1.1.1'), ('10.0.5.0/24', '10.1.1.1')]
 
     def test_the_backup_waits_at_its_distance(self):
         routes = parse_frr_route_candidates(json.loads(load('static_route_candidates_bfd.json')))

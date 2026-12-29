@@ -1214,9 +1214,9 @@ def parse_simple_yaml(text: str):
 
     def parse_mapping_from_item(index: int, indent: int, first_item: str):
         """A mapping whose first ``key: value`` sits on the ``- `` line; the other keys are
-        indented by the width of ``- `` (two columns)."""
+        aligned under that first key, however many spaces follow the dash."""
         mapping = {}
-        item_indent = indent + 2
+        item_indent = indent + len(lines[index][1]) - len(first_item)
         key, _, value = first_item.partition(':')
         index += 1
         if value.strip():
@@ -1252,7 +1252,9 @@ def parse_simple_yaml(text: str):
 
 def parse_stubby_yml(text: str) -> dict:
     """The stubby configuration as a dict (:func:`parse_simple_yaml`), with the upstreams
-    normalised under ``upstreams``: ``[{'address', 'port', 'auth_name', 'pins': [...]}]``."""
+    normalised under ``upstreams``: ``[{'address', 'port', 'auth_name', 'pins': [...]}]`` and the
+    names of ``dns_transport_list`` under ``transports``, a list for both ways of writing it
+    (``[]`` when the key is missing: stubby then has its own default, which is not TLS alone)."""
     conf = parse_simple_yaml(text)
     if not isinstance(conf, dict):
         conf = {}
@@ -1269,6 +1271,10 @@ def parse_stubby_yml(text: str) -> dict:
     conf['upstreams'] = upstreams
     listen = conf.get('listen_addresses') or []
     conf['listen'] = [str(a).split('@')[0] for a in listen] if isinstance(listen, list) else []
+    transports = conf.get('dns_transport_list') or []
+    if isinstance(transports, str):   # the flow form: [ GETDNS_TRANSPORT_TLS ]
+        transports = transports.strip('[] ').split(',')
+    conf['transports'] = [str(t).strip(' "\'') for t in transports if str(t).strip()]
     return conf
 
 
@@ -1311,15 +1317,20 @@ def parse_firefox_prefs(text: str) -> dict:
 
 
 def firefox_doh(policies: dict, prefs: dict) -> dict:
-    """``{'enabled', 'url', 'mode', 'source'}`` from a policies dict and the ``network.trr.*``
-    preferences (``mode`` 2 = DoH first, 3 = DoH only)."""
+    """``{'enabled', 'url', 'mode', 'source', 'certificates'}`` from a policies dict and the
+    ``network.trr.*`` preferences (``mode`` 2 = DoH first, 3 = DoH only).  ``Enabled`` of the policy
+    counts when it is the JSON ``true`` (the string ``"false"`` is not); ``certificates`` are the files
+    of ``Certificates.Install``, whatever the source."""
     mode = prefs.get('network.trr.mode')
     uri = prefs.get('network.trr.uri') or prefs.get('network.trr.custom_uri')
-    if policies.get('doh_enabled'):
-        return {'enabled': True, 'url': policies.get('doh_url'), 'mode': mode, 'source': 'policy'}
+    certificates = list(policies.get('certificates') or [])
+    if policies.get('doh_enabled') is True:
+        return {'enabled': True, 'url': policies.get('doh_url'), 'mode': mode, 'source': 'policy',
+                'certificates': certificates}
     if isinstance(mode, int) and mode in (2, 3) and uri:
-        return {'enabled': True, 'url': uri, 'mode': mode, 'source': 'prefs'}
-    return {'enabled': False, 'url': policies.get('doh_url') or uri, 'mode': mode, 'source': None}
+        return {'enabled': True, 'url': uri, 'mode': mode, 'source': 'prefs', 'certificates': certificates}
+    return {'enabled': False, 'url': policies.get('doh_url') or uri, 'mode': mode, 'source': None,
+            'certificates': certificates}
 
 
 # BIND 9.20 (Debian 13) signs a `dnssec-policy` zone inline by default and names the version of
@@ -2009,14 +2020,20 @@ def get_firefox_doh(grade: Grade0, machine: str, step: int = 1, home: str = '/ro
     """DoH configuration of Firefox on *machine* (:func:`firefox_doh`): the policies files of
     Firefox ESR and the ``user.js`` / ``prefs.js`` of the profiles under *home*
     (``~/.mozilla/firefox``, or ``~/.config/mozilla/firefox`` where Firefox 153 ESR creates
-    them when ``~/.mozilla`` does not exist)."""
+    them when ``~/.mozilla`` does not exist).  Where ``/etc/firefox/policies/policies.json`` exists,
+    Firefox reads no other policies file, even when this one is broken."""
     pol, _ = grade.test(machine, "cat /etc/firefox-esr/policies/policies.json "
                                  "/usr/lib/firefox-esr/distribution/policies.json 2>/dev/null", step=step,
                         allow_error=True)
+    # a command of its own: an archive of before keeps the output of the first one
+    system_pol, _ = grade.test(machine, "cat /etc/firefox/policies/policies.json 2>/dev/null", step=step,
+                               allow_error=True)
     prefs, _ = grade.test(machine, f"cat {home}/.mozilla/firefox/*/user.js {home}/.mozilla/firefox/*/prefs.js "
                                    f"{home}/.config/mozilla/firefox/*/user.js "
                                    f"{home}/.config/mozilla/firefox/*/prefs.js "
                                    "2>/dev/null | grep network.trr", step=step, allow_error=True)
+    if (system_pol or '').strip():
+        return firefox_doh(parse_firefox_policies(system_pol), parse_firefox_prefs(prefs))
     # two policies files may be concatenated: keep the first JSON document that parses
     policies = {}
     for chunk in re.split(r'(?<=\})\s*(?=\{)', (pol or '').strip()):
@@ -2046,6 +2063,14 @@ def get_dnssec_status(grade: Grade0, machine: str, zone: str, view: str | None =
 def get_named_journal(grade: Grade0, machine: str, step: int = 1, lines: int = 300) -> list[dict]:
     out, _ = grade.test(machine, f"journalctl -u named --no-pager -n {int(lines)} 2>&1", step=step, allow_error=True)
     return parse_named_journal(out)
+
+
+def get_named_transfers(grade: Grade0, machine: str, step: int = 1, lines: int = 100) -> list[dict]:
+    """The last ``transfer`` events of the whole journal of ``named``: a start of named writes some 60 lines,
+    so a few restarts push an older transfer out of :func:`get_named_journal`."""
+    out, _ = grade.test(machine, f"journalctl -u named --no-pager 2>&1 | grep -F 'transfer of ' | tail -n {int(lines)}",
+                        step=step, allow_error=True)
+    return journal_events(parse_named_journal(out), 'transfer')
 
 
 def get_unbound_log(grade: Grade0, machine: str, step: int = 1, lines: int = 300) -> list[dict]:

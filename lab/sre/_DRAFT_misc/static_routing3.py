@@ -63,7 +63,7 @@ title = tr("Static routing 3: FRR and vtysh (static routes, distances, recursion
            "troubleshooting)",
            fr="Routage statique 3 : FRR et vtysh (routes statiques, distances, récursion, ECMP, BFD, enregistrement, "
               "dépannage)")
-lab_version = "1.0"
+lab_version = "1.1"
 
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -599,9 +599,10 @@ ip route 0.0.0.0/0 198.51.100.2 200           # distance 200: the backup
 `S   0.0.0.0/0 [200/0] …`, without `>*`. A route of distance 255 is never used.
 
 When the interface of the primary goes down (`ip link set eth1 down`, or `shutdown` in FRR), zebra stops using
-the routes through it (`show ip route` marks them `inactive`) and installs the backup at once; when the
-interface comes back, **FRR installs the primary again by itself**, where a route added with `ip route add` would be gone for good (static routing 2). But the
-failure is seen by this router alone: a neighbour whose own link stays up keeps sending its traffic through
+the routes through it (`show ip route` no longer lists them; a default route replaced by a backup default route
+stays listed, marked `inactive`) and installs the backup at once; when the interface comes back, **FRR installs
+the primary again by itself**, where a route added with `ip route add` would be gone for good (static routing 2).
+But the failure is seen by this router alone: a neighbour whose own link stays up keeps sending its traffic through
 it, and a failure further away is not seen at all (section @@ref:bfd@@).
 """)
             + info_subtitle(tr("Recursive next hops and next-hop tracking"), tag="recursive")
@@ -630,7 +631,9 @@ the tracked next hops with the route that resolves each one, or `unresolved`.
 A route whose next hop resolves nowhere stays in the configuration but is **not even listed** by `show ip
 route` (`% Network not in table`): look at `show ip nht`. And beware: the `traditional` defaults of FRR set
 `ip nht resolve-via-default` (`show ip nht`: `Resolve via default: on`): once the router has a default route,
-any next hop resolves through it, even a wrong one.
+any next hop resolves through it, even a wrong one. So does the next hop of a primary route whose interface is
+down: the route stays, through the default route, and its backup never takes over. Name the interface in the
+line of such a primary route (`ip route 198.51.100.0/24 192.0.2.2 eth1`).
 """)
             + info_subtitle(tr("Equal-cost routes (ECMP)"), tag="ecmp")
             + tr("""
@@ -728,7 +731,8 @@ From the daemon to the kernel, on each router of the path, in both directions:
 1. **The configuration**: `show running-config`. Is the route there, with the right next hop and interface? Is
    an interface `shutdown`? Is there a `no ip forwarding`? And in `frr.conf`: is it saved?
 2. **Zebra's table**: `show ip route <prefix>`. Is the route selected (`>`) and installed (`*`)? `inactive`:
-   its interface is down, or its next hop is not on the interface it names. Not listed at all: its next hop resolves nowhere (`show ip
+   its next hop is not on the interface it names, or it is a default route whose interface is down and whose
+   backup took over. Not listed at all: its interface is down, or its next hop resolves nowhere (`show ip
    nht`). A `K>*` route of the same prefix: a route added with `ip route add` hides it.
 3. **The kernel**: `ip route get <destination>` (the next hop really used), `ip -br link` (an interface
    `DOWN`), `sysctl net.ipv4.ip_forward`, `ip neigh` (a next hop that does not answer ARP).
@@ -1029,6 +1033,13 @@ def has_static(cfg: dict, prefix, nexthop, distance: int = None, interface: str 
                for d in cfg.get('static_route_details', []))
 
 
+def only_through(cfg: dict, prefix, *nexthops) -> bool:
+    """Whether the static routes of *prefix* in the configuration *cfg* go through each of *nexthops* and
+    through nothing else."""
+    return ({str(x['nexthop']) for x in cfg.get('static_route_details', []) if _same_prefix(x['prefix'], prefix)}
+            == {str(n) for n in nexthops})
+
+
 def static_set(cfg: dict) -> set:
     """The static routes of a configuration, comparable between the running and the saved one."""
     return {(str(_network(d['prefix']) or d['prefix']), d['nexthop'], d['interface'], d['distance'], d['bfd'],
@@ -1077,9 +1088,11 @@ class Grade(Grade0):
             """FRR's route of *prefix* in the kernel of *m* (``proto static``)."""
             return [r for r in frr_static_routes(main(m)) if _same_prefix(route_prefix(r), prefix)]
 
-        def via(m: str, prefix, gateway) -> bool:
-            """FRR's route of *prefix* is in the kernel of *m*, through *gateway* (one of its next hops)."""
-            return any(str(_a(gateway)) in route_gateways(r) for r in frr_route(m, prefix))
+        def via(m: str, prefix, gateway, alone: bool = True) -> bool:
+            """FRR's route of *prefix* is in the kernel of *m*, through *gateway* and no other next hop
+            (*alone* False: whatever its other next hops)."""
+            hops = [set(route_gateways(r)) for r in frr_route(m, prefix)]
+            return any(h == {str(_a(gateway))} if alone else str(_a(gateway)) in h for h in hops)
 
         def ping(m: str, dest, source=None) -> bool:
             out, _ = self.test(m, _ping_cmd(dest, source), timeout=15, allow_error=True)
@@ -1205,7 +1218,8 @@ States: `solve_part1` to `solve_part8` apply the solution of one site; `final` a
             title=tr("First steps in vtysh (site cli)"),
             hash="1fc2956cbf2e0dc4",
             description=tr("""
-Sections @@ref:frr@@, @@ref:vtysh@@ and @@ref:router@@. `cli_r1` runs FRR, with an empty configuration. Its
+Sections @@ref:frr@@, @@ref:vtysh@@, @@ref:router@@, @@ref:static@@ and @@ref:save@@. `cli_r1` runs FRR, with an
+empty configuration. Its
 `eth0` (`{up}`) leads to the provider `cli_isp`, whose address `{server}` stands for the Internet; its `eth1`,
 towards the LAN of `cli_h1` (`{lan}`), has no address yet.
 
@@ -1300,7 +1314,10 @@ Grading: `cli_lan_address` (2: in the kernel and in FRR's configuration), `cli_l
         sv2 = saved('rib_r1')
         a2, b2 = ip('rib_a', 'rib_la').ip, ip('rib_b', 'rib_lb').ip
         r1_lan2 = str(ip('rib_r1', 'rib_lan').ip)
-        frr2 = [via('rib_r1', p.rib_n1, a2), via('rib_r1', p.rib_n2, b2), via('rib_r1', '0.0.0.0/0', a2)]
+        routes2 = ((p.rib_n1, a2), (p.rib_n2, b2), ('0.0.0.0/0', a2))
+        frr2 = [via('rib_r1', net, gw) for net, gw in routes2]
+        # a next hop too many costs its point of rib_frr_routes, not the two elements that need the routes there
+        there2 = all([via('rib_r1', net, gw, alone=False) for net, gw in routes2])
         by_hand2 = static_routes(main('rib_r1'))
         reach2 = [ping('rib_h1', p.lan_host(p.rib_n1)), ping('rib_h1', p.lan_host(p.rib_n2)),
                   ping('rib_h1', p.server('rib'))]
@@ -1311,9 +1328,9 @@ Grading: `cli_lan_address` (2: in the kernel and in FRR's configuration), `cli_l
         reject2 = nulls2.get(p.rib_n3) == 'unreachable'
         unreachable2 = any(e['from'] == r1_lan2 and e['message'] == 'Destination Host Unreachable'
                            for e in quarantined2['errors'])
-        saved2 = (has_static(sv2, p.rib_n1, a2) and has_static(sv2, p.rib_n2, b2) and has_static(sv2, '0.0.0.0/0', a2)
-                  and (has_static(sv2, p.rib_summary, 'blackhole') or has_static(sv2, p.rib_summary, 'Null0'))
-                  and has_static(sv2, p.rib_n3, 'reject'))
+        saved2 = (all(only_through(sv2, net, gw) for net, gw in routes2)
+                  and (only_through(sv2, p.rib_summary, 'blackhole') or only_through(sv2, p.rib_summary, 'Null0'))
+                  and only_through(sv2, p.rib_n3, 'reject'))
         self.question_dummy(
             section=self.section(0),
             title=tr("FRR and the kernel's table (site rib)"),
@@ -1401,10 +1418,10 @@ FRR's in the kernel), `rib_no_kernel_routes` (2: no route added by hand left, FR
         self.add_grade_element(title=no_tr("rib_frr_routes"), max_grade=3, grade_part=part2, grade=sum(frr2),
                                description=tr("FRR's three routes in the kernel"))
         self.add_grade_element(title=no_tr("rib_no_kernel_routes"), max_grade=2, grade_part=part2,
-                               grade=2 * int(all(frr2) and not by_hand2),
+                               grade=2 * int(there2 and not by_hand2),
                                description=tr("no route added by hand left"))
         self.add_grade_element(title=no_tr("rib_h1_reaches"), max_grade=2, grade_part=part2,
-                               grade=2 * int(all(frr2) and all(reach2)),
+                               grade=2 * int(there2 and all(reach2)),
                                description=tr("rib_h1 reaches the two networks and the server"))
         self.add_grade_element(title=no_tr("rib_blackhole"), max_grade=2, grade_part=part2,
                                grade=2 * int(blackhole2 and silent(unused2)),
@@ -1435,7 +1452,8 @@ FRR's in the kernel), `rib_no_kernel_routes` (2: no route added by hand left, FR
         backup_ok = bool(backup3) and backup3[0]['distance'] == d.flt_distance and not backup3[0]['selected']
         reach3 = ping('flt_h1', srv3)
         saved3 = (any(has_static(sv3, '0.0.0.0/0', isp1, distance=k) for k in range(1, d.flt_distance))
-                  and has_static(sv3, '0.0.0.0/0', isp2, distance=d.flt_distance))
+                  and has_static(sv3, '0.0.0.0/0', isp2, distance=d.flt_distance)
+                  and only_through(sv3, '0.0.0.0/0', isp1, isp2))
         self.question_dummy(
             section=self.section(0),
             title=tr("Floating static routes (site flt)"),
@@ -1521,7 +1539,8 @@ again by itself. Grading: `flt_primary` (3: selected and in the kernel), `flt_ba
         far_cfg = all([has_static(rc4, net, loopback) for net in nets4])
         resolved4 = all([via('rec_r1', net, p2) for net in nets4])
         reach4 = [ping('rec_r1', p.lan_host(net), source=p.lan_host(p.lan('rec'))) for net in nets4]
-        saved4 = has_static(sv4, f"{loopback}/32", p2) and all(has_static(sv4, net, loopback) for net in nets4)
+        saved4 = (only_through(sv4, f"{loopback}/32", p2)
+                  and all(only_through(sv4, net, loopback) for net in nets4))
         self.question_dummy(
             section=self.section(0),
             title=tr("Recursive next hops (site rec)"),
@@ -1634,7 +1653,8 @@ those routes), `rec_reaches` (2), `rec_saved` (2).
         flows5 = [get_route_get(self, 'ecmp_r1', srv5, ipproto="udp", sport=port, dport=ECMP_DPORT).get('gateway')
                   for port in ECMP_FLOWS]
         spread5 = set(flows5) == {str(a5), str(b5)}
-        saved5 = has_static(sv5, far5, a5) and has_static(sv5, far5, b5)
+        saved5 = (has_static(sv5, far5, a5) and has_static(sv5, far5, b5)
+                  and static_set(sv5) == static_set(rc5))
         self.question_dummy(
             section=self.section(0),
             title=tr("Equal-cost routes (site ecmp)"),
@@ -1690,6 +1710,7 @@ configure terminal
  ip route {far} {b}
 end
 write memory
+exit
 sysctl -w {sysctl}=1
 echo '{sysctl} = 1' > /etc/sysctl.d/90-ecmp.conf
 ```
@@ -1738,6 +1759,10 @@ distance), `ecmp_multipath` (3: one kernel route through both), `ecmp_hash_polic
             first = [x for x in routes if _same_prefix(x['prefix'], far) and x['nexthop'] == str(primary) and x['bfd']]
             second = [x for x in routes if _same_prefix(x['prefix'], far) and x['nexthop'] == str(backup)]
             return bool(first and second) and second[0]['distance'] > first[0]['distance']
+
+        def saved_as_running(r: str) -> bool:
+            config = parse_frr_config(running6[r])
+            return static_set(saved6[r]) == static_set(config) and saved6[r]['bfd'] == config['bfd']
 
         def timers(r: str) -> bool:
             peer = peers6[r].get(str(far6[r][1]), {})
@@ -1855,7 +1880,8 @@ write memory
 A cut of {cut} s loses a few replies (3 of 90 at 100 ms × 3, 9 at 200 ms × 5), then the backup answers in about
 40 ms; without BFD the whole cut is lost (39 of 90). Grading: `bfd_sessions_up` (2), `bfd_floating_routes` (3:
 the primary selected, the backup at a higher distance, on both routers), `bfd_timers` (3: the intervals and the
-multiplier of both sessions), `bfd_saved` (2: both routes in `/etc/frr/frr.conf` of both routers),
+multiplier of both sessions), `bfd_saved` (2: both routes in `/etc/frr/frr.conf` of both routers, with the
+profile of the running configuration),
 `bfd_failover` (6: on the hidden copy, at most {lost} lost and at least {slow} replies through the backup).
 """).format(lan1=p.bfd_lan1, lan2=p.bfd_lan2, r1c=far6['bfd_r2'][1], r1b=far6['bfd_r2'][2],
             r2c=far6['bfd_r1'][1], r2b=far6['bfd_r1'][2], profile=BFD_PROFILE, interval=d.bfd_interval,
@@ -1870,7 +1896,7 @@ multiplier of both sessions), `bfd_saved` (2: both routes in `/etc/frr/frr.conf`
                                grade=3 * int(all([timers(r) for r in far6])),
                                description=tr("the timers of the sessions"))
         self.add_grade_element(title=no_tr("bfd_saved"), max_grade=2, grade_part=part6,
-                               grade=2 * int(all([tracked(r, saved6[r]) for r in far6])),
+                               grade=2 * int(all([tracked(r, saved6[r]) and saved_as_running(r) for r in far6])),
                                description=tr("the routes saved in /etc/frr/frr.conf"))
         self.add_grade_element(title=no_tr("bfd_failover"), max_grade=6, grade_part=part6,
                                grade=6 * int(failover), description=tr("the backup takes over within a second"))
@@ -1986,16 +2012,24 @@ applies it without restarting the daemons. Grading: `cfg_integrated` (2: `/etc/f
         table_r2 = main('fix_r2')
         f1 = forward8 and sv_r2['ip_forwarding']
         f2 = link8 and not sv_r3['interfaces'].get('eth0', {}).get('shutdown', False)
-        f3 = via('fix_r1', lan3, r2_l12) and static_set(rc_r1) == static_set(sv_r1)
+        # f3, f5: a new line does not replace the faulty one, which must be gone; lan3 may also stay through r3_l23
+        # alone, resolved by another route
+        f3 = (via('fix_r1', lan3, r2_l12) and static_set(rc_r1) == static_set(sv_r1)
+              and not (has_static(rc_r1, lan3, r2_l12) and has_static(rc_r1, lan3, r3_l23)))
         f4 = (bool(table_r2) and not any(_same_prefix(route_prefix(r), lan1) for r in static_routes(table_r2))
               and via('fix_r2', lan1, r1_l12))
-        f5 = via('fix_r3', lan1, r2_l23) and static_set(rc_r3) == static_set(sv_r3)
+        f5 = (via('fix_r3', lan1, r2_l23) and static_set(rc_r3) == static_set(sv_r3)
+              and not has_static(rc_r3, lan1, r2_l23, interface='eth0'))
         # read on a table that came back: an empty answer must not look like a removed null route
         f6 = (bool(table_r2) and not any(h3 in net for net in null_routes(table_r2))
               and not any(x['nexthop'] in ('Null0', 'blackhole', 'reject') and _network(x['prefix']) is not None
                           and h3 in _network(x['prefix']) for x in sv_r2.get('static_route_details', [])))
         hosts8 = {'fix_h1': h1, 'fix_h2': h2, 'fix_h3': h3}
         pairs8 = [ping(src, dest) for src in hosts8 for name, dest in hosts8.items() if name != src]
+        # the route of fault 4 is given: left there, it costs fix_kernel_route and the pings it breaks, no more
+        by_hand8 = [r for m in TO_CONFIGURE['fix'] for r in static_routes(main(m))
+                    if not (m == 'fix_r2' and _same_prefix(route_prefix(r), lan1)
+                            and route_gateways(r) == [str(p.fix_bad_gateway.ip)])]
         self.question_dummy(
             section=self.section(0),
             title=tr("Troubleshooting with vtysh (site fix)"),
@@ -2082,7 +2116,8 @@ On each of the three routers, `end` and `write memory`.
 Then `write memory` on the three routers. Grading: one element of 2 points per fault (`fix_forwarding`,
 `fix_shutdown`, `fix_r1_next_hop`, `fix_kernel_route`, `fix_r3_interface`, `fix_null_route`), each fixed in the
 running state and in `frr.conf` (the routes of `fix_r1` / `fix_r3`: the running ones saved), and `fix_pings`
-(6: one point per host pinging another).
+(6: one point per host pinging another, none while one of the three routers has a route that you added with
+`ip route add`; the given one of `fix_r2` does not count here).
 """).format(lan1=lan1, lan3=lan3, r3_l23=r3_l23, r2_l12=r2_l12, r2_l23=r2_l23, bad=p.fix_bad_gateway.ip, h3=h3)),
         )
         for key, ok, text in (
@@ -2094,7 +2129,8 @@ running state and in `frr.conf` (the routes of `fix_r1` / `fix_r3`: the running 
                 ("fix_null_route", f6, tr("no null route for fix_h3 on fix_r2, saved"))):
             self.add_grade_element(title=no_tr(key), max_grade=2, grade_part=part8, grade=2 * int(ok),
                                    description=text)
-        self.add_grade_element(title=no_tr("fix_pings"), max_grade=6, grade_part=part8, grade=sum(pairs8),
+        self.add_grade_element(title=no_tr("fix_pings"), max_grade=6, grade_part=part8,
+                               grade=0 if by_hand8 else sum(pairs8),
                                description=tr("the three hosts reach each other"))
 
 
@@ -2352,9 +2388,10 @@ ip route 0.0.0.0/0 198.51.100.2 200           # distance 200: the backup
 `S   0.0.0.0/0 [200/0] …`, without `>*`. A route of distance 255 is never used.
 
 When the interface of the primary goes down (`ip link set eth1 down`, or `shutdown` in FRR), zebra stops using
-the routes through it (`show ip route` marks them `inactive`) and installs the backup at once; when the
-interface comes back, **FRR installs the primary again by itself**, where a route added with `ip route add` would be gone for good (static routing 2). But the
-failure is seen by this router alone: a neighbour whose own link stays up keeps sending its traffic through
+the routes through it (`show ip route` no longer lists them; a default route replaced by a backup default route
+stays listed, marked `inactive`) and installs the backup at once; when the interface comes back, **FRR installs
+the primary again by itself**, where a route added with `ip route add` would be gone for good (static routing 2).
+But the failure is seen by this router alone: a neighbour whose own link stays up keeps sending its traffic through
 it, and a failure further away is not seen at all (section @@ref:bfd@@).
 """: """
 Une route de distance plus grande qu'une autre du même préfixe attend : c'est une route statique **flottante**,
@@ -2369,8 +2406,9 @@ ip route 0.0.0.0/0 198.51.100.2 200           # distance 200 : la route de secou
 secours sous la forme `S   0.0.0.0/0 [200/0] …`, sans `>*`. Une route de distance 255 n'est jamais utilisée.
 
 Quand l'interface de la principale tombe (`ip link set eth1 down`, ou `shutdown` dans FRR), zebra cesse
-d'utiliser les routes qui passent par elle (`show ip route` les marque `inactive`) et installe aussitôt la route
-de secours ; quand l'interface revient, **FRR réinstalle la principale de lui-même**, là où une route ajoutée avec
+d'utiliser les routes qui passent par elle (`show ip route` ne les liste plus ; une route par défaut remplacée par
+une route par défaut de secours reste listée, marquée `inactive`) et installe aussitôt la route de secours ;
+quand l'interface revient, **FRR réinstalle la principale de lui-même**, là où une route ajoutée avec
 `ip route add` aurait disparu pour de bon (routage statique 2). Mais la panne n'est vue que par ce routeur : un
 voisin dont le lien reste actif de son côté continue d'y envoyer son trafic, et une panne plus lointaine
 n'est pas vue du tout (section @@ref:bfd@@).
@@ -2401,7 +2439,9 @@ the tracked next hops with the route that resolves each one, or `unresolved`.
 A route whose next hop resolves nowhere stays in the configuration but is **not even listed** by `show ip
 route` (`% Network not in table`): look at `show ip nht`. And beware: the `traditional` defaults of FRR set
 `ip nht resolve-via-default` (`show ip nht`: `Resolve via default: on`): once the router has a default route,
-any next hop resolves through it, even a wrong one.
+any next hop resolves through it, even a wrong one. So does the next hop of a primary route whose interface is
+down: the route stays, through the default route, and its backup never takes over. Name the interface in the
+line of such a primary route (`ip route 198.51.100.0/24 192.0.2.2 eth1`).
 """: """
 Le prochain saut d'une route doit être sur un lien du routeur : Linux refuse tous les autres.
 
@@ -2428,7 +2468,10 @@ route qui résout chacun d'eux, ou `unresolved`.
 Une route dont le prochain saut ne se résout par aucune route reste dans la configuration mais n'est **même pas
 listée** par `show ip route` (`% Network not in table`) : regardez `show ip nht`. Et attention : les valeurs par
 défaut `traditional` de FRR activent `ip nht resolve-via-default` (`show ip nht` : `Resolve via default: on`) :
-dès que le routeur a une route par défaut, n'importe quel prochain saut se résout par elle, même un faux.
+dès que le routeur a une route par défaut, n'importe quel prochain saut se résout par elle, même un faux. C'est
+aussi le cas du prochain saut d'une route principale dont l'interface est tombée : la route reste, par la route
+par défaut, et sa route de secours ne la remplace jamais. Nommez l'interface dans la ligne d'une telle route
+principale (`ip route 198.51.100.0/24 192.0.2.2 eth1`).
 """,
     "Equal-cost routes (ECMP)": "Routes de même coût (ECMP)",
     """
@@ -2611,7 +2654,8 @@ From the daemon to the kernel, on each router of the path, in both directions:
 1. **The configuration**: `show running-config`. Is the route there, with the right next hop and interface? Is
    an interface `shutdown`? Is there a `no ip forwarding`? And in `frr.conf`: is it saved?
 2. **Zebra's table**: `show ip route <prefix>`. Is the route selected (`>`) and installed (`*`)? `inactive`:
-   its interface is down, or its next hop is not on the interface it names. Not listed at all: its next hop resolves nowhere (`show ip
+   its next hop is not on the interface it names, or it is a default route whose interface is down and whose
+   backup took over. Not listed at all: its interface is down, or its next hop resolves nowhere (`show ip
    nht`). A `K>*` route of the same prefix: a route added with `ip route add` hides it.
 3. **The kernel**: `ip route get <destination>` (the next hop really used), `ip -br link` (an interface
    `DOWN`), `sysctl net.ipv4.ip_forward`, `ip neigh` (a next hop that does not answer ARP).
@@ -2625,9 +2669,10 @@ Du démon au noyau, sur chaque routeur du chemin, dans les deux sens :
    interface ? Une interface est-elle en `shutdown` ? Y a-t-il un `no ip forwarding` ? Et dans `frr.conf` : est-elle
    enregistrée ?
 2. **La table de zebra** : `show ip route <préfixe>`. La route est-elle sélectionnée (`>`) et installée (`*`) ?
-   `inactive` : son interface est tombée, ou son prochain saut n'est pas sur l'interface qu'elle nomme. Pas listée
-   du tout : son prochain saut ne se résout par aucune route (`show ip nht`). Une route `K>*` du même préfixe : une
-   route ajoutée avec `ip route add` la masque.
+   `inactive` : son prochain saut n'est pas sur l'interface qu'elle nomme, ou c'est une route par défaut dont
+   l'interface est tombée et que sa route de secours remplace. Pas listée du tout : son interface est tombée, ou
+   son prochain saut ne se résout par aucune route (`show ip nht`). Une route `K>*` du même préfixe : une route
+   ajoutée avec `ip route add` la masque.
 3. **Le noyau** : `ip route get <destination>` (le prochain saut réellement utilisé), `ip -br link` (une interface
    `DOWN`), `sysctl net.ipv4.ip_forward`, `ip neigh` (un prochain saut qui ne répond pas à ARP).
 4. **Les paquets** : ce qu'affiche `ping`, `traceroute -n`, `tcpdump -ni eth0 icmp`.
@@ -2742,7 +2787,8 @@ jamais coupé. Une évaluation prend environ 20 s quand la partie 6 est faite, q
     "Part 1 — First steps in vtysh (site cli)": "Partie 1 — Premiers pas dans vtysh (site cli)",
     "First steps in vtysh (site cli)": "Premiers pas dans vtysh (site cli)",
     """
-Sections @@ref:frr@@, @@ref:vtysh@@ and @@ref:router@@. `cli_r1` runs FRR, with an empty configuration. Its
+Sections @@ref:frr@@, @@ref:vtysh@@, @@ref:router@@, @@ref:static@@ and @@ref:save@@. `cli_r1` runs FRR, with an
+empty configuration. Its
 `eth0` (`{up}`) leads to the provider `cli_isp`, whose address `{server}` stands for the Internet; its `eth1`,
 towards the LAN of `cli_h1` (`{lan}`), has no address yet.
 
@@ -2755,7 +2801,8 @@ towards the LAN of `cli_h1` (`{lan}`), has no address yet.
 4. A default route through `cli_isp` (`{isp}`), in FRR: `cli_h1` must reach `{server}`.
 5. Save the configuration, and read `/etc/frr/frr.conf`.
 """: """
-Sections @@ref:frr@@, @@ref:vtysh@@ et @@ref:router@@. `cli_r1` fait tourner FRR, avec une configuration vide. Son
+Sections @@ref:frr@@, @@ref:vtysh@@, @@ref:router@@, @@ref:static@@ et @@ref:save@@. `cli_r1` fait tourner FRR,
+avec une configuration vide. Son
 `eth0` (`{up}`) mène au fournisseur d'accès `cli_isp`, dont l'adresse `{server}` représente Internet ; son `eth1`,
 vers le LAN de `cli_h1` (`{lan}`), n'a pas encore d'adresse.
 
@@ -3416,6 +3463,7 @@ configure terminal
  ip route {far} {b}
 end
 write memory
+exit
 sysctl -w {sysctl}=1
 echo '{sysctl} = 1' > /etc/sysctl.d/90-ecmp.conf
 ```
@@ -3434,6 +3482,7 @@ configure terminal
  ip route {far} {b}
 end
 write memory
+exit
 sysctl -w {sysctl}=1
 echo '{sysctl} = 1' > /etc/sysctl.d/90-ecmp.conf
 ```
@@ -3601,7 +3650,8 @@ write memory
 A cut of {cut} s loses a few replies (3 of 90 at 100 ms × 3, 9 at 200 ms × 5), then the backup answers in about
 40 ms; without BFD the whole cut is lost (39 of 90). Grading: `bfd_sessions_up` (2), `bfd_floating_routes` (3:
 the primary selected, the backup at a higher distance, on both routers), `bfd_timers` (3: the intervals and the
-multiplier of both sessions), `bfd_saved` (2: both routes in `/etc/frr/frr.conf` of both routers),
+multiplier of both sessions), `bfd_saved` (2: both routes in `/etc/frr/frr.conf` of both routers, with the
+profile of the running configuration),
 `bfd_failover` (6: on the hidden copy, at most {lost} lost and at least {slow} replies through the backup).
 """: """
 **Solution.** Sur `bfd_r1` (sur `bfd_r2`, la même chose avec `{lan1}`, `{r1c}` et `{r1b}`) :
@@ -3626,7 +3676,8 @@ Une coupure de {cut} s fait perdre quelques réponses (3 sur 90 à 100 ms × 3, 
 reviennent par la route de secours en 40 ms environ ; sans BFD, toute la durée de la coupure est perdue (39 sur
 90). Évaluation : `bfd_sessions_up` (2), `bfd_floating_routes` (3 : la principale sélectionnée, la route de
 secours à une distance plus grande, sur les deux routeurs), `bfd_timers` (3 : les intervalles et le multiplicateur
-des deux sessions), `bfd_saved` (2 : les deux routes dans `/etc/frr/frr.conf` des deux routeurs), `bfd_failover`
+des deux sessions), `bfd_saved` (2 : les deux routes dans `/etc/frr/frr.conf` des deux routeurs, avec le profil de
+la configuration courante), `bfd_failover`
 (6 : sur la copie cachée, au plus {lost} réponses perdues et au moins {slow} réponses par la route de secours).
 """,
     "the BFD session is up on both routers": "la session BFD est active sur les deux routeurs",
@@ -3914,7 +3965,8 @@ Sur chacun des trois routeurs, `end` et `write memory`.
 Then `write memory` on the three routers. Grading: one element of 2 points per fault (`fix_forwarding`,
 `fix_shutdown`, `fix_r1_next_hop`, `fix_kernel_route`, `fix_r3_interface`, `fix_null_route`), each fixed in the
 running state and in `frr.conf` (the routes of `fix_r1` / `fix_r3`: the running ones saved), and `fix_pings`
-(6: one point per host pinging another).
+(6: one point per host pinging another, none while one of the three routers has a route that you added with
+`ip route add`; the given one of `fix_r2` does not count here).
 """: """
 **Solution.** Les six pannes et leur correction :
 
@@ -3933,7 +3985,8 @@ running state and in `frr.conf` (the routes of `fix_r1` / `fix_r3`: the running 
 Puis `write memory` sur les trois routeurs. Évaluation : un élément de 2 points par panne (`fix_forwarding`,
 `fix_shutdown`, `fix_r1_next_hop`, `fix_kernel_route`, `fix_r3_interface`, `fix_null_route`), chacune corrigée
 dans l'état en vigueur et dans `frr.conf` (pour les routes de `fix_r1` / `fix_r3` : celles en vigueur,
-enregistrées), et `fix_pings` (6 : un point par hôte qui joint un autre hôte par ping).
+enregistrées), et `fix_pings` (6 : un point par hôte qui joint un autre hôte par ping, aucun tant que l'un des
+trois routeurs a une route que vous avez ajoutée avec `ip route add` ; celle de `fix_r2`, donnée, ne compte pas ici).
 """,
     "fix_r2 forwards, saved": "fix_r2 retransmet les paquets, correction enregistrée",
     "fix_r3's eth0 up, saved": "eth0 de fix_r3 active, correction enregistrée",

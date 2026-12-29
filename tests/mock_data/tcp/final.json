@@ -1,0 +1,221 @@
+{
+ "answers": {
+  "0b19ead0e09ed943": "{\"debit_mptcp\": \"100\", \"debit_tcp\": \"1\", \"sous_flux\": \"2 : la connexion initiale et un sous-flux par l'autre chemin\", \"routeurs\": \"les deux routeurs voient du trafic MPTCP (option 30)\", \"coupure\": \"le transfert continue sur le sous-flux qui passe par r2, puis réutilise r1 quand il revient\", \"mptcpize\": \"il force les socket() du programme en MPTCP sans le modifier\"}",
+  "27e533326665ba44": "{\"intervalle\": \"20\", \"recvq\": \"le nombre de connexions établies en attente d'accept()\", \"syncookies\": \"répondre aux SYN sans mémoriser d'état quand la file des demi-connexions est pleine\", \"checksum\": \"la carte réseau calcule la somme de contrôle après la capture (offload)\"}",
+  "41cfcb0e090b5bdf": "{\"syn\": \"1\", \"synack\": \"2\", \"ack\": \"3\", \"fin\": \"6\", \"fin_from\": \"m1\", \"mss\": \"1400\", \"wscale\": \"7\", \"sack\": \"oui\"}",
+  "44d6b92858670140": "{\"ferme\": \"un segment RST (Connection refused)\", \"nb_syn\": \"3\", \"intervalle\": \"il double à chaque fois (1 s, 2 s, 4 s…)\"}",
+  "837e301d47789133": "{\"debit_avant\": \"300\", \"debit_apres\": \"1\", \"retrans\": \"80\", \"sack\": \"75\", \"declencheur\": \"trois ACK dupliqués (retransmission rapide) ou l'expiration du RTO\"}",
+  "8f5070b83a3bf841": "{\"zero_win\": \"95\", \"probe\": \"97\", \"port_client\": \"33628\", \"port_serveur\": \"22802\", \"explication\": \"le tampon de réception de serveur1 est plein : nc, suspendu, ne lit plus\"}",
+  "92aa3435a63ff11b": "{\"difference\": \"après une perte, CUBIC remonte vite vers le débit précédent, Reno plus lentement (linéairement)\"}",
+  "93da7c7130ec29db": "{\"algo\": \"cubic\", \"croissance\": \"exponentielle : cwnd double à chaque RTT (slow start)\", \"ssthresh_quand\": \"après la première perte\"}",
+  "a4ee37f1a0764fa6": "{\"etat_serveur\": \"CLOSE-WAIT\", \"etat_client\": \"FIN-WAIT-2\", \"tw_qui\": \"m1, qui a fermé en premier\", \"tw_duree\": \"60 s\"}",
+  "auto_eval_count": 0,
+  "bc0639bf67b3240e": "{\"pourquoi\": \"Nagle accumule les petites écritures tant qu'un segment n'est pas acquitté\", \"nodelay\": \"chaque send() part immédiatement dans son propre segment, tant que la fenêtre de congestion le permet\"}",
+  "c48e6c366f80fba9": "{\"fenetre\": \"reste autour de 10 ko pendant tout le transfert\", \"debit\": \"bien plus faible : borné par fenêtre / RTT (environ 10 ko toutes les 20 ms)\"}"
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"port_open\": 27988, \"port_lazy\": 25738, \"port_closed\": 20380, \"port_filtered\": 20412, \"port_nagle1\": 26984, \"port_nagle2\": 22195, \"port_mptcp_sonde\": 23631, \"port_mptcp_s1\": 23527, \"port_fenetre\": 22802, \"port_pertes\": 29535, \"mtu_s1\": 1440, \"syn_retries_m1\": 2, \"keepalive_time\": 20, \"choice_seed\": 1456901661, \"ips\": {\"m1_a\": \"10.193.236.133/24\", \"m1_c\": \"10.109.188.39/24\", \"r1_a\": \"10.193.236.158/24\", \"r1_b\": \"192.168.113.243/24\", \"serveur1_b\": \"192.168.113.34/24\", \"serveur1_d\": \"172.21.171.94/24\", \"sonde_b\": \"192.168.113.108/24\", \"sonde_d\": \"172.21.171.135/24\", \"r2_c\": \"10.109.188.142/24\", \"r2_d\": \"172.21.171.36/24\"}, \"nets\": {\"a\": \"10.193.236.0/24\", \"b\": \"192.168.113.0/24\", \"c\": \"10.109.188.0/24\", \"d\": \"172.21.171.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review/lab/sre/_DRAFT_misc/tcp.py\"}}",
+ "outputs": {
+  "m1 1": {
+   "cat /root/nagle.py 2>/dev/null": [
+    "import socket\nimport sys\nimport time\n\nHOST = sys.argv[1]\nPORT = int(sys.argv[2])\nMESSAGE = \"HELLO WORLD\" * 10   # une longue chaine de caracteres\n\nwith socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n    s.connect((HOST, PORT))\n    print(\"Debut de l'envoi...\")\n    start_time = time.time()\n\n    # Envoi caractere par caractere, sans pause : on ecrit aussi vite que le CPU le permet\n    for char in MESSAGE:\n        s.sendall(char.encode('utf-8'))\n\n    print(f\"Envoi termine en {time.time() - start_time:.4f} secondes.\")\n",
+    0
+   ],
+   "cat /root/nagle_nodelay.py 2>/dev/null": [
+    "import socket\nimport sys\nimport time\n\nHOST = sys.argv[1]\nPORT = int(sys.argv[2])\nMESSAGE = \"HELLO WORLD\" * 10   # une longue chaine de caracteres\n\nwith socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:\n    s.connect((HOST, PORT))\n    s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)\n    print(\"Debut de l'envoi...\")\n    start_time = time.time()\n\n    # Envoi caractere par caractere, sans pause : on ecrit aussi vite que le CPU le permet\n    for char in MESSAGE:\n        s.sendall(char.encode('utf-8'))\n\n    print(f\"Envoi termine en {time.time() - start_time:.4f} secondes.\")\n",
+    0
+   ],
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n2: eth2@if50: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 0 link-netnsid 0\n    inet 172.17.0.2/16 brd 172.17.255.255 scope global eth2\n       valid_lft forever preferred_lft forever\n43: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.193.236.133/24 scope global eth0\n       valid_lft forever preferred_lft forever\n48: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.109.188.39/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip mptcp endpoint show": [
+    "10.193.236.133 id 1 signal dev eth0 \n10.109.188.39 id 2 signal dev eth1 \n",
+    0
+   ],
+   "ip mptcp limits show": [
+    "add_addr_accepted 2 subflows 2 \n",
+    0
+   ],
+   "ip route": [
+    "default via 172.17.0.1 dev eth2 \n10.109.188.0/24 dev eth1 proto kernel scope link src 10.109.188.39 \n10.193.236.0/24 dev eth0 proto kernel scope link src 10.193.236.133 \n172.17.0.0/16 dev eth2 proto kernel scope link src 172.17.0.2 \n172.21.171.0/24 via 10.109.188.142 dev eth1 \n192.168.113.0/24 via 10.193.236.158 dev eth0 \n",
+    0
+   ],
+   "ls -l /root": [
+    "total 8\n-rw-r--r-- 1 root root 528 Dec 29 15:59 nagle.py\n-rw-r--r-- 1 root root 588 Dec 29 15:59 nagle_nodelay.py\n",
+    0
+   ],
+   "nstat -z | grep -i mptcp": [
+    "MPTcpExtMPCapableSYNRX          0                  0.0\nMPTcpExtMPCapableSYNTX          0                  0.0\nMPTcpExtMPCapableSYNACKRX       0                  0.0\nMPTcpExtMPCapableACKRX          0                  0.0\nMPTcpExtMPCapableFallbackACK    0                  0.0\nMPTcpExtMPCapableFallbackSYNACK 0                  0.0\nMPTcpExtMPCapableSYNTXDrop      0                  0.0\nMPTcpExtMPCapableSYNTXDisabled  0                  0.0\nMPTcpExtMPCapableEndpAttempt    0                  0.0\nMPTcpExtMPFallbackTokenInit     0                  0.0\nMPTcpExtMPTCPRetrans            0                  0.0\nMPTcpExtMPJoinNoTokenFound      0                  0.0\nMPTcpExtMPJoinSynRx             0                  0.0\nMPTcpExtMPJoinSynBackupRx       0                  0.0\nMPTcpExtMPJoinSynAckRx          0                  0.0\nMPTcpExtMPJoinSynAckBackupRx    0                  0.0\nMPTcpExtMPJoinSynAckHMacFailure 0                  0.0\nMPTcpExtMPJoinAckRx             0                  0.0\nMPTcpExtMPJoinAckHMacFailure    0                  0.0\nMPTcpExtMPJoinSynTx             0                  0.0\nMPTcpExtMPJoinSynTxCreatSkErr   0                  0.0\nMPTcpExtMPJoinSynTxBindErr      0                  0.0\nMPTcpExtMPJoinSynTxConnectErr   0                  0.0\nMPTcpExtDSSNotMatching          0                  0.0\nMPTcpExtDSSCorruptionFallback   0                  0.0\nMPTcpExtDSSCorruptionReset      0                  0.0\nMPTcpExtInfiniteMapTx           0                  0.0\nMPTcpExtInfiniteMapRx           0                  0.0\nMPTcpExtDSSNoMatchTCP           0                  0.0\nMPTcpExtDataCsumErr             0                  0.0\nMPTcpExtOFOQueueTail            0                  0.0\nMPTcpExtOFOQueue                0                  0.0\nMPTcpExtOFOMerge                0                  0.0\nMPTcpExtNoDSSInWindow           0                  0.0\nMPTcpExtDuplicateData           0                  0.0\nMPTcpExtAddAddr                 0                  0.0\nMPTcpExtAddAddrTx               0                  0.0\nMPTcpExtAddAddrTxDrop           0                  0.0\nMPTcpExtEchoAdd                 0                  0.0\nMPTcpExtEchoAddTx               0                  0.0\nMPTcpExtEchoAddTxDrop           0                  0.0\nMPTcpExtPortAdd                 0                  0.0\nMPTcpExtAddAddrDrop             0                  0.0\nMPTcpExtMPJoinPortSynRx         0                  0.0\nMPTcpExtMPJoinPortSynAckRx      0                  0.0\nMPTcpExtMPJoinPortAckRx         0                  0.0\nMPTcpExtMismatchPortSynRx       0                  0.0\nMPTcpExtMismatchPortAckRx       0                  0.0\nMPTcpExtRmAddr                  0                  0.0\nMPTcpExtRmAddrDrop              0                  0.0\nMPTcpExtRmAddrTx                0                  0.0\nMPTcpExtRmAddrTxDrop            0                  0.0\nMPTcpExtRmSubflow               0                  0.0\nMPTcpExtMPPrioTx                0                  0.0\nMPTcpExtMPPrioRx                0                  0.0\nMPTcpExtMPFailTx                0                  0.0\nMPTcpExtMPFailRx                0                  0.0\nMPTcpExtMPFastcloseTx           0                  0.0\nMPTcpExtMPFastcloseRx           0                  0.0\nMPTcpExtMPRstTx                 0                  0.0\nMPTcpExtMPRstRx                 0                  0.0\nMPTcpExtRcvPruned               0                  0.0\nMPTcpExtSubflowStale            0                  0.0\nMPTcpExtSubflowRecover          0                  0.0\nMPTcpExtSndWndShared            0                  0.0\nMPTcpExtRcvWndShared            0                  0.0\nMPTcpExtRcvWndConflictUpdate    0                  0.0\nMPTcpExtRcvWndConflict          0                  0.0\nMPTcpExtMPCurrEstab             0                  0.0\nMPTcpExtBlackhole               0                  0.0\nMPTcpExtMPCapableDataFallback   0                  0.0\nMPTcpExtMD5SigFallback          0                  0.0\nMPTcpExtDssFallback             0                  0.0\nMPTcpExtSimultConnectFallback   0                  0.0\nMPTcpExtFallbackFailed          0                  0.0\n",
+    0
+   ],
+   "ss -tanH": [
+    "LISTEN     0      4096       127.0.0.11:39313        0.0.0.0:*\nFIN-WAIT-2 0      0      10.193.236.133:58842 192.168.113.34:25738\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nLISTEN 0      4096      127.0.0.11:39313      0.0.0.0:*   \n",
+    0
+   ],
+   "sysctl -n net.ipv4.ip_local_port_range": [
+    "50000\t59999\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_congestion_control": [
+    "reno\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_syn_retries": [
+    "2\n",
+    0
+   ],
+   "sysctl -n net.mptcp.enabled": [
+    "1\n",
+    0
+   ],
+   "tc qdisc show": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc fq_codel 0: dev eth0 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \nqdisc fq_codel 0: dev eth1 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \nqdisc noqueue 0: dev eth2 root refcnt 2 \n",
+    0
+   ]
+  },
+  "m1 2": {
+   "( ( sleep 1; timeout 8 python3 /root/nagle.py 172.21.171.135 26984; timeout 8 python3 /root/nagle_nodelay.py 172.21.171.135 22195 ) >/tmp/.sre_tcp_N 2>&1 & ( sleep 2; python3 /usr/local/sbin/sre_tcp_probe.py mptcp-client 172.21.171.135 23631 6 ) >/tmp/.sre_tcp_M 2>&1 & wait ); echo \"===N\"; cat /tmp/.sre_tcp_N; echo \"===M\"; cat /tmp/.sre_tcp_M": [
+    "===N\nDebut de l'envoi...\nEnvoi termine en 0.0001 secondes.\nDebut de l'envoi...\nEnvoi termine en 0.0001 secondes.\n===M\n{\"bytes\": 115310472, \"command\": \"mptcp-client\", \"connected\": true, \"connections\": [[\"10.109.188.39\", 51810, \"172.21.171.135\", 23631]], \"error\": null, \"local_addresses\": [\"10.109.188.39\"], \"ok\": true, \"peer_addresses\": [\"172.21.171.135\"], \"samples\": 26, \"subflows\": 1}\n",
+    0
+   ]
+  },
+  "r1 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n41: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc netem state UP group default qlen 1000\n    inet 10.193.236.158/24 scope global eth0\n       valid_lft forever preferred_lft forever\n46: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc netem state UP group default qlen 1000\n    inet 192.168.113.243/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip -br link": [
+    "lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> \neth0             UP             ee:fc:cd:7c:78:42 <BROADCAST,MULTICAST,UP,LOWER_UP> \neth1             UP             ae:96:0f:fb:91:81 <BROADCAST,MULTICAST,UP,LOWER_UP> \n",
+    0
+   ],
+   "tc qdisc show": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc netem 8013: dev eth0 root refcnt 2 limit 1000 delay 100ms loss 5% seed 14538615103261883551\nqdisc netem 8014: dev eth1 root refcnt 2 limit 1000 delay 100ms loss 5% seed 7965327535198807535\n",
+    0
+   ],
+   "tc qdisc show; for d in /sys/class/net/*; do d=${d##*/}; echo \"===CLASS $d\"; tc class show dev $d; echo \"===FILTER $d\"; tc filter show dev $d; echo \"===INGRESS $d\"; tc filter show dev $d ingress 2>/dev/null; done": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc netem 8013: dev eth0 root refcnt 2 limit 1000 delay 100ms loss 5% seed 14538615103261883551\nqdisc netem 8014: dev eth1 root refcnt 2 limit 1000 delay 100ms loss 5% seed 7965327535198807535\n===CLASS eth0\n===FILTER eth0\n===INGRESS eth0\n===CLASS eth1\n===FILTER eth1\n===INGRESS eth1\n===CLASS lo\n===FILTER lo\n===INGRESS lo\n",
+    0
+   ]
+  },
+  "r2 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n40: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 10.109.188.142/24 scope global eth0\n       valid_lft forever preferred_lft forever\n45: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP group default qlen 1000\n    inet 172.21.171.36/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip -br link": [
+    "lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> \neth0             UP             46:ed:e5:6f:d8:8e <BROADCAST,MULTICAST,UP,LOWER_UP> \neth1             UP             ae:57:02:1d:90:69 <BROADCAST,MULTICAST,UP,LOWER_UP> \n",
+    0
+   ],
+   "tc qdisc show": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc fq_codel 0: dev eth0 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \nqdisc fq_codel 0: dev eth1 root refcnt 2 limit 10240p flows 1024 quantum 1514 target 5ms interval 100ms memory_limit 32Mb ecn drop_batch 64 \n",
+    0
+   ]
+  },
+  "serveur1 1": {
+   "ip -4 addr": [
+    "1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    inet 127.0.0.1/8 scope host lo\n       valid_lft forever preferred_lft forever\n44: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1440 qdisc netem state UP group default qlen 1000\n    inet 192.168.113.34/24 scope global eth0\n       valid_lft forever preferred_lft forever\n49: eth1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1440 qdisc netem state UP group default qlen 1000\n    inet 172.21.171.94/24 scope global eth1\n       valid_lft forever preferred_lft forever\n",
+    0
+   ],
+   "ip -j link": [
+    "[{\"ifindex\":1,\"ifname\":\"lo\",\"flags\":[\"LOOPBACK\",\"UP\",\"LOWER_UP\"],\"mtu\":65536,\"qdisc\":\"noqueue\",\"operstate\":\"UNKNOWN\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"loopback\",\"address\":\"00:00:00:00:00:00\",\"broadcast\":\"00:00:00:00:00:00\"},{\"ifindex\":44,\"ifname\":\"eth0\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1440,\"qdisc\":\"netem\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"42:7d:a8:92:ff:9c\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\"},{\"ifindex\":49,\"ifname\":\"eth1\",\"flags\":[\"BROADCAST\",\"MULTICAST\",\"UP\",\"LOWER_UP\"],\"mtu\":1440,\"qdisc\":\"netem\",\"operstate\":\"UP\",\"linkmode\":\"DEFAULT\",\"group\":\"default\",\"txqlen\":1000,\"link_type\":\"ether\",\"address\":\"f6:e2:cd:64:81:73\",\"broadcast\":\"ff:ff:ff:ff:ff:ff\"}]\n",
+    0
+   ],
+   "ip mptcp endpoint show": [
+    "192.168.113.34 id 1 signal dev eth0 \n172.21.171.94 id 2 signal dev eth1 \n",
+    0
+   ],
+   "ip mptcp limits show": [
+    "add_addr_accepted 2 subflows 2 \n",
+    0
+   ],
+   "ip route": [
+    "10.109.188.0/24 via 172.21.171.36 dev eth1 \n10.193.236.0/24 via 192.168.113.243 dev eth0 \n172.21.171.0/24 dev eth1 proto kernel scope link src 172.21.171.94 \n192.168.113.0/24 dev eth0 proto kernel scope link src 192.168.113.34 \n",
+    0
+   ],
+   "ls -l /root": [
+    "total 0\n",
+    0
+   ],
+   "nft list ruleset": [
+    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:34129\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:59807\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 34129 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 59807 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\ntable inet tp {\n\tchain input {\n\t\ttype filter hook input priority filter; policy accept;\n\t\ttcp dport 20412 drop\n\t}\n}\n",
+    0
+   ],
+   "nstat -z | grep -i mptcp": [
+    "MPTcpExtMPCapableSYNRX          0                  0.0\nMPTcpExtMPCapableSYNTX          0                  0.0\nMPTcpExtMPCapableSYNACKRX       0                  0.0\nMPTcpExtMPCapableACKRX          0                  0.0\nMPTcpExtMPCapableFallbackACK    0                  0.0\nMPTcpExtMPCapableFallbackSYNACK 0                  0.0\nMPTcpExtMPCapableSYNTXDrop      0                  0.0\nMPTcpExtMPCapableSYNTXDisabled  0                  0.0\nMPTcpExtMPCapableEndpAttempt    0                  0.0\nMPTcpExtMPFallbackTokenInit     0                  0.0\nMPTcpExtMPTCPRetrans            0                  0.0\nMPTcpExtMPJoinNoTokenFound      0                  0.0\nMPTcpExtMPJoinSynRx             0                  0.0\nMPTcpExtMPJoinSynBackupRx       0                  0.0\nMPTcpExtMPJoinSynAckRx          0                  0.0\nMPTcpExtMPJoinSynAckBackupRx    0                  0.0\nMPTcpExtMPJoinSynAckHMacFailure 0                  0.0\nMPTcpExtMPJoinAckRx             0                  0.0\nMPTcpExtMPJoinAckHMacFailure    0                  0.0\nMPTcpExtMPJoinSynTx             0                  0.0\nMPTcpExtMPJoinSynTxCreatSkErr   0                  0.0\nMPTcpExtMPJoinSynTxBindErr      0                  0.0\nMPTcpExtMPJoinSynTxConnectErr   0                  0.0\nMPTcpExtDSSNotMatching          0                  0.0\nMPTcpExtDSSCorruptionFallback   0                  0.0\nMPTcpExtDSSCorruptionReset      0                  0.0\nMPTcpExtInfiniteMapTx           0                  0.0\nMPTcpExtInfiniteMapRx           0                  0.0\nMPTcpExtDSSNoMatchTCP           0                  0.0\nMPTcpExtDataCsumErr             0                  0.0\nMPTcpExtOFOQueueTail            0                  0.0\nMPTcpExtOFOQueue                0                  0.0\nMPTcpExtOFOMerge                0                  0.0\nMPTcpExtNoDSSInWindow           0                  0.0\nMPTcpExtDuplicateData           0                  0.0\nMPTcpExtAddAddr                 0                  0.0\nMPTcpExtAddAddrTx               0                  0.0\nMPTcpExtAddAddrTxDrop           0                  0.0\nMPTcpExtEchoAdd                 0                  0.0\nMPTcpExtEchoAddTx               0                  0.0\nMPTcpExtEchoAddTxDrop           0                  0.0\nMPTcpExtPortAdd                 0                  0.0\nMPTcpExtAddAddrDrop             0                  0.0\nMPTcpExtMPJoinPortSynRx         0                  0.0\nMPTcpExtMPJoinPortSynAckRx      0                  0.0\nMPTcpExtMPJoinPortAckRx         0                  0.0\nMPTcpExtMismatchPortSynRx       0                  0.0\nMPTcpExtMismatchPortAckRx       0                  0.0\nMPTcpExtRmAddr                  0                  0.0\nMPTcpExtRmAddrDrop              0                  0.0\nMPTcpExtRmAddrTx                0                  0.0\nMPTcpExtRmAddrTxDrop            0                  0.0\nMPTcpExtRmSubflow               0                  0.0\nMPTcpExtMPPrioTx                0                  0.0\nMPTcpExtMPPrioRx                0                  0.0\nMPTcpExtMPFailTx                0                  0.0\nMPTcpExtMPFailRx                0                  0.0\nMPTcpExtMPFastcloseTx           0                  0.0\nMPTcpExtMPFastcloseRx           0                  0.0\nMPTcpExtMPRstTx                 0                  0.0\nMPTcpExtMPRstRx                 0                  0.0\nMPTcpExtRcvPruned               0                  0.0\nMPTcpExtSubflowStale            0                  0.0\nMPTcpExtSubflowRecover          0                  0.0\nMPTcpExtSndWndShared            0                  0.0\nMPTcpExtRcvWndShared            0                  0.0\nMPTcpExtRcvWndConflictUpdate    0                  0.0\nMPTcpExtRcvWndConflict          0                  0.0\nMPTcpExtMPCurrEstab             0                  0.0\nMPTcpExtBlackhole               0                  0.0\nMPTcpExtMPCapableDataFallback   0                  0.0\nMPTcpExtMD5SigFallback          0                  0.0\nMPTcpExtDssFallback             0                  0.0\nMPTcpExtSimultConnectFallback   0                  0.0\nMPTcpExtFallbackFailed          0                  0.0\n",
+    0
+   ],
+   "ss -tanH": [
+    "LISTEN     0      16            0.0.0.0:25738        0.0.0.0:*\nLISTEN     0      4096       127.0.0.11:34129        0.0.0.0:*\nLISTEN     0      16            0.0.0.0:27988        0.0.0.0:*\nCLOSE-WAIT 0      0      192.168.113.34:25738 10.193.236.133:58842\n",
+    0
+   ],
+   "ss -tlnp": [
+    "State  Recv-Q Send-Q Local Address:Port  Peer Address:PortProcess\nLISTEN 0      16           0.0.0.0:25738      0.0.0.0:*    users:((\"python3\",pid=98,fd=3))\nLISTEN 0      4096      127.0.0.11:34129      0.0.0.0:*   \nLISTEN 0      16           0.0.0.0:27988      0.0.0.0:*    users:((\"python3\",pid=87,fd=3))\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_keepalive_intvl": [
+    "5\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_keepalive_probes": [
+    "3\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_keepalive_time": [
+    "20\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_moderate_rcvbuf": [
+    "1\n",
+    0
+   ],
+   "sysctl -n net.ipv4.tcp_rmem": [
+    "4096\t131072\t6291456\n",
+    0
+   ],
+   "sysctl -n net.mptcp.enabled": [
+    "1\n",
+    0
+   ],
+   "tc qdisc show": [
+    "qdisc noqueue 0: dev lo root refcnt 2 \nqdisc netem 8011: dev eth0 root refcnt 2 limit 1000 delay 20ms seed 16749399522557898438\nqdisc netem 8012: dev eth1 root refcnt 2 limit 1000 delay 20ms seed 11952009341323462390\n",
+    0
+   ]
+  },
+  "serveur1 2": {
+   "python3 /usr/local/sbin/sre_tcp_probe.py mptcp-server 23527 15": [
+    "{\"accepted\": 1, \"bytes\": 164691808, \"command\": \"mptcp-server\", \"connections\": [[\"172.21.171.94\", 23527, \"172.21.171.135\", 56276], [\"192.168.113.34\", 23527, \"192.168.113.108\", 44645]], \"error\": null, \"local_addresses\": [\"172.21.171.94\", \"192.168.113.34\"], \"ok\": true, \"peer_addresses\": [\"172.21.171.135\", \"192.168.113.108\"], \"samples\": 59, \"subflows\": 2}\n",
+    0
+   ]
+  },
+  "sonde 1": {
+   "chmod a+r /shared/*.pcap /shared/*.pcapng /shared/*.csv 2>/dev/null; ls -l /shared; true": [
+    "total 2308\n-rw-r--r-- 1 tcpdump tcpdump     984 Dec 29 16:00 connexion.pcap\n-rw-r--r-- 1 root    root        285 Dec 29 16:00 cwnd.csv\n-rw-r--r-- 1 tcpdump tcpdump 2285022 Dec 29 16:00 fenetre.pcap\n-rw-r--r-- 1 tcpdump tcpdump    1114 Dec 29 16:01 keepalive.pcap\n-rw-r--r-- 1 tcpdump tcpdump   64534 Dec 29 16:00 pertes.pcap\n",
+    0
+   ],
+   "head -c 100000 /shared/cwnd.csv 2>/dev/null; true": [
+    "10,64240\n10,64240\n10,64088\n20,64088\n27,15\n16,15\n17,15\n10,8\n8,4\n4,4\n5,4\n6,4\n4,3\n3,3\n4,3\n5,3\n6,3\n7,3\n8,3\n4,4\n4,4\n5,4\n6,4\n7,4\n8,4\n9,4\n9,4\n7,4\n4,4\n5,4\n6,4\n7,4\n8,4\n9,4\n10,4\n11,4\n8,5\n5,5\n6,5\n5,3\n4,3\n5,3\n6,3\n7,3\n7,3\n7,3\n7,3\n8,3\n9,3\n5,4\n4,4\n4,4\n5,4\n6,4\n6,3\n3,3\n3,3\n3,3\n3,2\n2,2\n2,2\n3,2\n4,2\n5,2\n",
+    0
+   ]
+  },
+  "sonde 2": {
+   "( ( python3 /usr/local/sbin/sre_tcp_probe.py sink 26984,22195 12 ) >/tmp/.sre_tcp_S 2>&1 & ( rm -f /tmp/sre_nagle.pcap; timeout 12 tcpdump -ni eth1 -s 128 -w /tmp/sre_nagle.pcap 'tcp port 26984 or tcp port 22195' >/dev/null 2>&1; echo done ) >/tmp/.sre_tcp_C 2>&1 & ( python3 /usr/local/sbin/sre_tcp_probe.py mptcp-server 23631 16 ) >/tmp/.sre_tcp_M 2>&1 & ( sleep 1; python3 /usr/local/sbin/sre_tcp_probe.py mptcp-client 172.21.171.94 23527 6 ) >/tmp/.sre_tcp_K 2>&1 & ( ping -n -c 10 -i 0.2 -w 6 10.193.236.133 ) >/tmp/.sre_tcp_P 2>&1 & wait ); echo \"===S\"; cat /tmp/.sre_tcp_S; echo \"===C\"; cat /tmp/.sre_tcp_C; echo \"===M\"; cat /tmp/.sre_tcp_M; echo \"===K\"; cat /tmp/.sre_tcp_K; echo \"===P\"; cat /tmp/.sre_tcp_P": [
+    "===S\n{\"command\": \"sink\", \"error\": null, \"ok\": true, \"ports\": {\"22195\": {\"bytes\": 110, \"connections\": 1}, \"26984\": {\"bytes\": 110, \"connections\": 1}}}\n===C\ndone\n===M\n{\"accepted\": 1, \"bytes\": 115310472, \"command\": \"mptcp-server\", \"connections\": [[\"172.21.171.135\", 23631, \"10.109.188.39\", 51810], [\"192.168.113.108\", 23631, \"10.193.236.133\", 59827]], \"error\": null, \"local_addresses\": [\"172.21.171.135\", \"192.168.113.108\"], \"ok\": true, \"peer_addresses\": [\"10.109.188.39\", \"10.193.236.133\"], \"samples\": 62, \"subflows\": 2}\n===K\n{\"bytes\": 164691808, \"command\": \"mptcp-client\", \"connected\": true, \"connections\": [[\"172.21.171.135\", 56276, \"172.21.171.94\", 23527]], \"error\": null, \"local_addresses\": [\"172.21.171.135\"], \"ok\": true, \"peer_addresses\": [\"172.21.171.94\"], \"samples\": 26, \"subflows\": 1}\n===P\nPING 10.193.236.133 (10.193.236.133) 56(84) bytes of data.\n64 bytes from 10.193.236.133: icmp_seq=2 ttl=63 time=1122 ms\n64 bytes from 10.193.236.133: icmp_seq=3 ttl=63 time=917 ms\n64 bytes from 10.193.236.133: icmp_seq=4 ttl=63 time=714 ms\n64 bytes from 10.193.236.133: icmp_seq=5 ttl=63 time=510 ms\n64 bytes from 10.193.236.133: icmp_seq=6 ttl=63 time=306 ms\n64 bytes from 10.193.236.133: icmp_seq=7 ttl=63 time=210 ms\n64 bytes from 10.193.236.133: icmp_seq=8 ttl=63 time=210 ms\n64 bytes from 10.193.236.133: icmp_seq=9 ttl=63 time=210 ms\n64 bytes from 10.193.236.133: icmp_seq=10 ttl=63 time=211 ms\n64 bytes from 10.193.236.133: icmp_seq=11 ttl=63 time=210 ms\n\n--- 10.193.236.133 ping statistics ---\n12 packets transmitted, 10 received, 16.6667% packet loss, time 2316ms\nrtt min/avg/max/mdev = 210.268/462.013/1121.542/323.879 ms, pipe 6\n",
+    0
+   ]
+  },
+  "sonde 3": {
+   "tcpdump -nr /tmp/sre_nagle.pcap 2>/dev/null": [
+    "16:01:40.684371 IP 10.109.188.39.56398 > 172.21.171.135.26984: Flags [S], seq 553098055, win 64240, options [mss 1460,sackOK,TS val 644841365 ecr 0,nop,wscale 7], length 0\n16:01:40.694549 IP 172.21.171.135.26984 > 10.109.188.39.56398: Flags [S.], seq 1191108110, ack 553098056, win 65160, options [mss 1460,sackOK,TS val 913720571 ecr 644841365,nop,wscale 7], length 0\n16:01:40.695226 IP 10.109.188.39.56398 > 172.21.171.135.26984: Flags [.], ack 1, win 502, options [nop,nop,TS val 644841386 ecr 913720571], length 0\n16:01:40.695253 IP 10.109.188.39.56398 > 172.21.171.135.26984: Flags [P.], seq 1:2, ack 1, win 502, options [nop,nop,TS val 644841386 ecr 913720571], length 1\n16:01:40.695264 IP 10.109.188.39.56398 > 172.21.171.135.26984: Flags [FP.], seq 2:111, ack 1, win 502, options [nop,nop,TS val 644841386 ecr 913720571], length 109\n16:01:40.705332 IP 172.21.171.135.26984 > 10.109.188.39.56398: Flags [.], ack 2, win 510, options [nop,nop,TS val 913720582 ecr 644841386], length 0\n16:01:40.705721 IP 172.21.171.135.26984 > 10.109.188.39.56398: Flags [F.], seq 1, ack 112, win 510, options [nop,nop,TS val 913720583 ecr 644841386], length 0\n16:01:40.706299 IP 10.109.188.39.56398 > 172.21.171.135.26984: Flags [.], ack 2, win 502, options [nop,nop,TS val 644841397 ecr 913720583], length 0\n16:01:40.708322 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [S], seq 155511966, win 64240, options [mss 1460,sackOK,TS val 3874078478 ecr 0,nop,wscale 7], length 0\n16:01:40.718422 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [S.], seq 3301366133, ack 155511967, win 65160, options [mss 1460,sackOK,TS val 3813752662 ecr 3874078478,nop,wscale 7], length 0\n16:01:40.719051 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [.], ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 0\n16:01:40.719074 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 1:2, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.719083 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 2:3, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.719089 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 3:4, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.719092 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 4:5, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.719095 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 5:6, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.719099 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 6:7, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.719103 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 7:8, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.719106 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 8:9, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.719110 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 9:10, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.719113 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [P.], seq 10:11, ack 1, win 502, options [nop,nop,TS val 3874078489 ecr 3813752662], length 1\n16:01:40.729083 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 2, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729087 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 3, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729091 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 4, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729094 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 5, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729097 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 6, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729101 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 7, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729104 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 8, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729108 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 9, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729111 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 10, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729115 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [.], ack 11, win 510, options [nop,nop,TS val 3813752673 ecr 3874078489], length 0\n16:01:40.729834 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [FP.], seq 11:111, ack 1, win 502, options [nop,nop,TS val 3874078499 ecr 3813752673], length 100\n16:01:40.740067 IP 172.21.171.135.22195 > 10.109.188.39.58962: Flags [F.], seq 1, ack 112, win 510, options [nop,nop,TS val 3813752684 ecr 3874078499], length 0\n16:01:40.740570 IP 10.109.188.39.58962 > 172.21.171.135.22195: Flags [.], ack 2, win 502, options [nop,nop,TS val 3874078510 ecr 3813752684], length 0\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  99.0,
+  0.0
+ ]
+}

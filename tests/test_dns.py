@@ -8,6 +8,7 @@ resolvectl, kdig AXFR over TLS and the XoT journal, rndc dnssec -status during a
 import base64
 import locale
 import re
+import subprocess
 import sys
 from datetime import datetime
 from ipaddress import IPv4Network
@@ -458,6 +459,31 @@ def test_parse_named_journal():
     assert events[3]['peer'] == '10.0.0.2' and events[3]['status'] == 'serial 2026100706' and events[3]['view'] is None
 
 
+def test_named_transfers_whatever_the_restarts(tmp_path):
+    """A transfer older than several starts of named: out of the last 300 lines, still read by get_named_transfers."""
+    prefix = "Dec 29 14:28:31 ns4 named[275]: "
+    transfer = (f"{prefix}0x7f91b0ad7400: transfer of 'shop.tp/IN' from 10.0.0.3#853: connected using 10.0.0.3#853 TSIG t\n"
+                f"{prefix}0x7f91b0ad7400: transfer of 'shop.tp/IN' from 10.0.0.3#853: Transfer status: success\n")
+    journal = tmp_path / 'journal'
+    journal.write_text(transfer + f"{prefix}automatic empty zone: 10.IN-ADDR.ARPA\n" * 400)
+    journalctl = tmp_path / 'journalctl'
+    journalctl.write_text(f'#!/bin/sh\ncase "$*" in *" -n 300"*) tail -n 300 {journal};; *) cat {journal};; esac\n')
+    journalctl.chmod(0o755)
+
+    class Machine:
+        @staticmethod
+        def test(machine, command, step, allow_error):
+            done = subprocess.run(['sh', '-c', command], capture_output=True, text=True,
+                                  env={'PATH': f'{tmp_path}:/usr/bin:/bin'})
+            return done.stdout, done.returncode
+
+    assert dns.journal_events(dns.get_named_journal(Machine, 'ns4'), 'transfer') == []
+    [event] = dns.get_named_transfers(Machine, 'ns4')
+    assert (event['zone'], event['port'], event['status']) == ('shop.tp', 853, 'success')
+    journal.write_text('-- No entries --\n')
+    assert dns.get_named_transfers(Machine, 'ns4') == []
+
+
 # ---------------------------------------------------------------------------
 # stubby.yml, Firefox
 # ---------------------------------------------------------------------------
@@ -491,7 +517,39 @@ def test_parse_simple_yaml():
     assert dns.parse_simple_yaml('a: 1\nb:\n  c: "x # y"  # comment\n  d:\n    - 1\n    - two\ne: yes\nf: "0::1"\n') == \
         {'a': 1, 'b': {'c': 'x # y', 'd': [1, 'two']}, 'e': True, 'f': '0::1'}
     assert dns.parse_simple_yaml('list:\n- x: 1\n  y: 2\n- x: 3\n') == {'list': [{'x': 1, 'y': 2}, {'x': 3}]}
+    assert dns.parse_simple_yaml('list:\n  -   x: 1\n      y: 2\n  -   x: 3\n') == {'list': [{'x': 1, 'y': 2}, {'x': 3}]}
     assert dns.parse_simple_yaml('# only comments\n') == {}
+
+
+def test_stubby_transports_and_spaces_after_the_dash():
+    text = dns.render_stubby_yml('10.0.0.53', 'dns.example.tp')
+    assert dns.parse_stubby_yml(text)['transports'] == ['GETDNS_TRANSPORT_TLS']
+    flow = 'dns_transport_list: [ GETDNS_TRANSPORT_UDP, GETDNS_TRANSPORT_TLS ]\n'
+    assert dns.parse_stubby_yml(flow)['transports'] == ['GETDNS_TRANSPORT_UDP', 'GETDNS_TRANSPORT_TLS']
+    assert dns.parse_stubby_yml('listen_addresses:\n  - 127.0.0.1\n')['transports'] == []
+    wide = ('upstream_recursive_servers:\n  -   address_data: 10.0.0.53\n      tls_port: 853\n'
+            '      tls_auth_name: "dns.example.tp"\n      tls_pubkey_pinset:\n        - digest: "sha256"\n'
+            '          value: abc=\n')
+    assert dns.parse_stubby_yml(wide)['upstreams'] == [
+        {'address': '10.0.0.53', 'port': 853, 'auth_name': 'dns.example.tp', 'pins': ['abc=']}]
+
+
+@pytest.mark.parametrize('esr,system,enabled', [
+    (True, None, True), (False, True, True), (True, False, False), (True, 'broken', False)])
+def test_firefox_reads_etc_firefox_alone_when_it_exists(esr, system, enabled):
+    def policy(doh):
+        if doh in (None, 'broken'):
+            return '{ broken' if doh else ''
+        text = '{"policies": {"Certificates": {"Install": ["/root/ca.tp.pem"]}%s}}'
+        return text % (', "DNSOverHTTPS": {"Enabled": true, "ProviderURL": "https://dns.example.tp/q"}' if doh else '')
+
+    class Grade:
+        def test(self, _machine, command, **_kwargs):
+            if command.startswith('cat /etc/firefox/'):
+                return policy(system), 0
+            return (policy(esr) * 2 if 'firefox-esr' in command else ''), 0
+
+    assert dns.get_firefox_doh(Grade(), 'm1')['enabled'] is enabled
 
 
 def test_firefox_policies_and_prefs():
@@ -505,9 +563,11 @@ def test_firefox_policies_and_prefs():
                                     '"https://dns.example.tp/dns-query");\nuser_pref("x.y", true);\n')
     assert prefs == {'network.trr.mode': 3, 'network.trr.uri': 'https://dns.example.tp/dns-query', 'x.y': True}
     assert dns.firefox_doh(policies, {}) == {'enabled': True, 'url': 'https://dns.example.tp/dns-query', 'mode': None,
-                                             'source': 'policy'}
+                                             'source': 'policy', 'certificates': ['/root/ca.tp.pem']}
     assert dns.firefox_doh({}, prefs) == {'enabled': True, 'url': 'https://dns.example.tp/dns-query', 'mode': 3,
-                                          'source': 'prefs'}
+                                          'source': 'prefs', 'certificates': []}
+    text = '{"policies": {"DNSOverHTTPS": {"Enabled": "false", "ProviderURL": "https://dns.example.tp/dns-query"}}}'
+    assert dns.firefox_doh(dns.parse_firefox_policies(text), {})['enabled'] is False       # a string, not a boolean
     assert dns.firefox_doh({}, {'network.trr.mode': 0})['enabled'] is False
     assert dns.firefox_doh({'doh_enabled': False}, {'network.trr.mode': 3})['enabled'] is False  # no URI
 

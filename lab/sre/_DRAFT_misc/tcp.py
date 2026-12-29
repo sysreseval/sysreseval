@@ -9,7 +9,8 @@ MPTCP et le puits des scripts de Nagle pendant l'évaluation.  `serveur1` porte 
 de 20 ms sur ses deux interfaces (RTT ≈ 20 ms entre `m1` et `serveur1`, pour que Nagle, les
 petites fenêtres et le démarrage lent soient observables) ; `r1` reste libre pour le netem des
 étudiants.  Les captures des étudiants (`/shared/*.pcap`, pcap ou pcapng) sont analysées côté
-hôte par ``lib/pcap_gen.py`` ; l'état ``final`` applique la solution et produit ces captures.
+hôte par ``lib/pcap_gen.py`` ; les états ``solve_partN`` et ``final`` appliquent la solution et
+produisent ces captures.
 Chaque question se termine par sa solution dans un bloc ``instructor()`` (mode enseignant).
 """
 import random
@@ -19,16 +20,17 @@ from ipaddress import IPv4Network
 from typing import Dict
 
 from SRE import params
-from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
+from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc, \
+    shuffled_choices
 from ips import random_ipv4networks, random_ips_from_topology
 from net_config import NetConfigEntry, set_net_config_entry, set_ip_forward, remount_proc_sys
 import tc
 from tcp import (
     KEEPALIVE_SYSCTLS, MPTCP_ENDPOINT_CMD, MPTCP_LIMITS_CMD, SS_TAN_CMD, capture_status, cwnd_log_ok,
     data_segments_per_port, endpoint_for, find_first_fin, find_handshake, find_keepalives, find_retransmissions,
-    find_sack_frames, find_zero_window, find_zero_window_probes, frame_by_number, frame_intervals, frame_ports,
+    find_sack_frames, find_zero_window, find_zero_window_probes, frame_by_number, frame_intervals,
     get_file, get_mptcp_endpoints, get_mptcp_limits, get_sysctls, handshake_frames_ok, has_stream, install_tcp_probe,
-    is_zero_window_frame, is_zero_window_probe, load_pcap, mptcp_config_cmd, netem_cmd, netem_del_cmd, netem_params,
+    load_pcap, mptcp_config_cmd, netem_cmd, netem_del_cmd, netem_params,
     nft_drop_port_cmd, parallel_cmd, parse_cwnd_csv, parse_port_range, parse_probe, parse_tcp_rmem, parse_tcpdump,
     probe_cmd,
     probe_section, reference_nagle_script, setup_lab_tcp_server, subflow_local_addresses, synack_options,
@@ -40,7 +42,7 @@ tr = make_tr(default_language)
 
 title = tr("TCP : connexions, fenêtres, Nagle, congestion, MPTCP",
            en="TCP: connections, windows, Nagle, congestion, MPTCP")
-lab_version = "1.0"
+lab_version = "2.0"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -53,7 +55,7 @@ eval_before_exit = True
 record_sessions = False
 
 DOMAIN = "tp"
-NC_PORT = 2000                      # the handout's `nc -l -p 2000` server on serveur1
+NC_PORT = 2000                      # the `nc -l -p 2000` server of the questions, on serveur1
 CAPTURE_CONNEXION = "connexion.pcap"
 CAPTURE_FENETRE = "fenetre.pcap"
 CAPTURE_PERTES = "pertes.pcap"
@@ -110,6 +112,7 @@ class Data(Data0):
     mtu_s1: int = 1500          # MTU of serveur1's interfaces: MSS announced = mtu - 40
     syn_retries_m1: int = 6     # net.ipv4.tcp_syn_retries on m1: SYNs sent = retries + 1
     keepalive_time: int = 10    # part 6: tcp_keepalive_time to set on serveur1
+    choice_seed: int = 0        # order of the dropdown choices; 0 = as written (projects of before)
 
     @classmethod
     def generate(cls):
@@ -121,9 +124,11 @@ class Data(Data0):
         (data.port_open, data.port_lazy, data.port_closed, data.port_filtered, data.port_nagle1, data.port_nagle2,
          data.port_mptcp_sonde, data.port_mptcp_s1, data.port_fenetre, data.port_pertes) = random.sample(
             range(20000, 30000), 10)
-        data.mtu_s1 = random.randrange(1300, 1501, 20)
+        # below 1500, the MTU of m1: the MSS to read on serveur1 is neither that of m1 nor the example of the course
+        data.mtu_s1 = random.randrange(1300, 1500, 20)
         data.syn_retries_m1 = random.randint(2, 4)
         data.keepalive_time = random.choice([10, 15, 20])
+        data.choice_seed = random.randint(1, 2**31)   # last: the draws above stay those of a given seed
         return data
 
 
@@ -311,9 +316,9 @@ maintient une **fenêtre de congestion** (*cwnd*, en segments dans `ss -ti`) : i
 plus que min(cwnd, rwnd). Au départ (**slow start**), cwnd vaut 10 segments et **double à chaque
 RTT** (un segment de plus par `ACK` reçu) jusqu'au seuil **ssthresh** ; au-delà, en
 **évitement de congestion**, cwnd croît d'un segment par RTT. Une **perte** signale la
-congestion : après une retransmission rapide, ssthresh ← cwnd / 2 et cwnd repart de ssthresh
-(*fast recovery*) ; après un RTO, cwnd repart de 1 (slow start). `ss -ti` n'affiche
-`ssthresh:` qu'après une première perte.
+congestion : après une retransmission rapide, ssthresh ← cwnd / 2 avec Reno (0,7 × cwnd avec CUBIC) et
+cwnd repart de ssthresh (*fast recovery*) ; après un RTO, cwnd repart de 1 (slow start). `ss -ti`
+n'affiche `ssthresh:` qu'après une première perte.
 
 Les algorithmes diffèrent par la façon de faire croître cwnd et de réagir aux pertes :
 **Reno** (le modèle historique : croissance linéaire, division par deux à chaque perte), **CUBIC**
@@ -355,9 +360,9 @@ ip mptcp endpoint show ; ip mptcp limits show
 
 Par défaut un hôte n'accepte aucune adresse annoncée par l'autre (`add_addr_accepted 0` dans
 `limits show`) : sans `limits set`, des *endpoints* `signal` ne créent aucun sous-flux supplémentaire. Avec
-des *endpoints* `signal` des deux côtés et des limites à 2, chaque hôte annonce son autre adresse
-et **ouvre un sous-flux vers l'adresse annoncée par l'autre** : la connexion utilise les deux
-chemins. `ss -tiM` montre les sockets MPTCP (`subflows` : les sous-flux ajoutés à la connexion
+des *endpoints* `signal` des deux côtés et des limites à 2, chaque hôte annonce son autre adresse,
+et le client (`m1`) **ouvre un sous-flux vers l'adresse annoncée par `serveur1`** : la connexion
+utilise les deux chemins. `ss -tiM` montre les sockets MPTCP (`subflows` : les sous-flux ajoutés à la connexion
 initiale ; `subflows_total` : tous), `ss -ti` les sous-flux TCP
 (`tcp-ulp-mptcp`), `nstat -z | grep MPTcp` les compteurs ; `tshark` sur chaque routeur
 (`-Y 'tcp.option_kind == 30'`) montre quel chemin porte quoi.
@@ -409,10 +414,10 @@ initiale ; `subflows_total` : tous), `ss -ti` les sous-flux TCP
   connexion : algorithme de congestion, `cwnd`, `ssthresh`, `rtt`, `mss`, `retrans`),
   `ss -tiM` (sockets MPTCP), `nstat` (compteurs du noyau).
 - `nc -l -p PORT > /dev/null` (serveur qui jette ce qu'il reçoit), `nc -q 1 HOTE PORT`
-  (client qui ferme une seconde après la fin de son entrée), `nc -zv HOTE PORT` (teste juste
-  l'ouverture), `dd if=/dev/urandom bs=1M count=100 | nc …` (100 Mo de données aléatoires),
-  `hexdump -C` (afficher des octets ; `/dev/random` bloque faute d'entropie, `/dev/urandom`
-  jamais), `iperf3 -s` / `iperf3 -c HOTE -t 10` (mesure de débit, `-R` dans l'autre sens).
+  (client qui ferme son sens d'émission à la fin de son entrée, puis quitte quand l'autre côté a
+  fermé), `nc -zv HOTE PORT` (teste juste l'ouverture), `dd if=/dev/urandom bs=1M count=100 | nc …`
+  (100 Mo de données aléatoires), `hexdump -C` (afficher des octets), `iperf3 -s` /
+  `iperf3 -c HOTE -t 10` (mesure de débit, `-R` dans l'autre sens).
 - `tc qdisc add dev eth0 root netem delay 100ms loss 5%` (émulation d'un lien lent et
   peu fiable en sortie de l'interface ; `tc qdisc show`, `tc qdisc del dev eth0 root`),
   `sysctl -w net.ipv4.XXX=…` (`/proc/sys` est monté en écriture sur `m1` et `serveur1`).
@@ -423,7 +428,7 @@ initiale ; `subflows_total` : tous), `ss -ti` les sous-flux TCP
 
     def hosts_file(self, machine: str) -> str:
         """/etc/hosts of *machine*: `m1` and `serveur1` name their addresses of the r1 path
-        (the handout's `nc serveur1 …` goes through r1); the hidden probe is never named."""
+        (`nc serveur1 …` goes through r1); the hidden probe is never named."""
         d = self.data
         lines = [f"127.0.0.1\tlocalhost", f"127.0.1.1\t{machine}",
                  f"{d.ips.m1_a.ip}\tm1 m1_a m1.{DOMAIN}", f"{d.ips.m1_c.ip}\tm1_c",
@@ -490,72 +495,91 @@ initiale ; `subflows_total` : tous), `ss -ti` les sous-flux TCP
         MTU are set again (the students' own runtime changes are lost, like on a reboot)."""
         self._runtime_config()
 
-    @sre_state(user_allowed=False)
-    def final(self):
-        """Reference solution of the six parts, then the experiments producing the captures and
-        the cwnd log that the forms refer to (the frame numbers of the cheat answers are read
-        from these files by grade()).
-
-        Step 1: clean up and configure (reno, port range, MPTCP, keepalive, the two Nagle
-        scripts, r1 without netem and up).  Step 2: connexion.pcap.  Step 3: fenetre.pcap (the
-        receiver stops reading for 8 s).  Step 4: keepalive.pcap (an idle connection to the lazy
-        service).  Step 5: the lossy netem of part 4 on r1.  Step 6: pertes.pcap and cwnd.csv
-        through the lossy path.  Step 7: the files are made readable.  About 70-90 s.
-        """
+    @sre_state(user_allowed=False, description=tr("Partie 1 : solution (capture d'une connexion)",
+                                                  en="Part 1: solution (capture of a connection)"))
+    def solve_part1(self):
         d = self.data
-        s1 = d.ips.serveur1_b.ip
-        files = " ".join(f"/shared/{f}" for f in (CAPTURE_CONNEXION, CAPTURE_FENETRE, CAPTURE_PERTES,
-                                                   CAPTURE_KEEPALIVE, CWND_LOG))
-        # ---- step 1: clean + configure
-        self.cmd('m1', f"pkill -f '[s]re_tcp_probe.py'; rm -f {files}; true")
-        remount_proc_sys(net_scheme=self, machine_name='m1')
-        self.cmd('m1', sysctl_cmd({'net.ipv4.tcp_congestion_control': 'reno', 'net.mptcp.enabled': 1,
-                                   'net.ipv4.ip_local_port_range': f"{PORT_RANGE[0]} {PORT_RANGE[1]}"}))
-        self.cmd('m1', mptcp_config_cmd(self.mptcp_endpoints('m1')))
-        self.file('m1', NAGLE_SCRIPT, reference_nagle_script(nodelay=False))
-        self.file('m1', NODELAY_SCRIPT, reference_nagle_script(nodelay=True))
-        remount_proc_sys(net_scheme=self, machine_name='serveur1')
-        self.cmd('serveur1', "pkill -f '[s]re_tcp_probe.py'; true")
-        self.cmd('serveur1', sysctl_cmd({'net.ipv4.tcp_moderate_rcvbuf': 1, 'net.ipv4.tcp_rmem': '4096 131072 6291456',
-                                         'net.mptcp.enabled': 1, **self.keepalive_sysctls()}))
-        self.cmd('serveur1', mptcp_config_cmd(self.mptcp_endpoints('serveur1')))
-        for dev in ('eth0', 'eth1'):
-            self.cmd('serveur1', netem_cmd(dev, BASE_DELAY_S1_MS))
-            self.cmd('sonde', netem_cmd(dev, BASE_DELAY_SONDE_MS))
-            self.cmd('r1', f"{netem_del_cmd(dev)}; ip link set {dev} up")
-        # ---- step 2: connexion.pcap (handshake, 2 KiB of data, the client closes first)
+        # handshake, 2 KiB of data, the client closes first
         self.cmd('m1', self._capture_cmd(CAPTURE_CONNEXION, d.port_open, 6,
-                                         probe_cmd('client', s1, d.port_open, 2048), head_start=1), step=2, timeout=30)
-        # ---- step 3: fenetre.pcap (the receiver stops reading: zero window, probes)
+                                         probe_cmd('client', d.ips.serveur1_b.ip, d.port_open, 2048), head_start=1),
+                 step=2, timeout=30)
+
+    @sre_state(user_allowed=False, description=tr("Partie 2 : solution (capture d'une fenêtre nulle, autotuning d'origine)",
+                                                  en="Part 2: solution (capture of a zero window, original autotuning)"))
+    def solve_part2(self):
+        d = self.data
+        self.cmd('serveur1', sysctl_cmd({'net.ipv4.tcp_moderate_rcvbuf': 1, 'net.ipv4.tcp_rmem': '4096 131072 6291456'}),
+                 step=3)
+        # the receiver stops reading for 8 s: zero window, probes
         self.cmd('serveur1', probe_cmd('stall-server', d.port_fenetre, 25, 8), step=3, timeout=40)
         self.cmd('m1', self._capture_cmd(CAPTURE_FENETRE, d.port_fenetre, 16,
-                                         probe_cmd('client', s1, d.port_fenetre, 16 * 1024 * 1024), head_start=2),
-                 step=3, timeout=40)
-        # ---- step 4: keepalive.pcap (idle connection to the lazy service: two probes)
-        idle = 2 * d.keepalive_time + 3
-        self.cmd('m1', self._capture_cmd(CAPTURE_KEEPALIVE, d.port_lazy, idle + 4,
-                                         probe_cmd('idle-client', s1, d.port_lazy, idle), head_start=1),
-                 step=4, timeout=idle + 20)
-        # ---- step 5: the lossy r1 of part 4
+                                         probe_cmd('client', d.ips.serveur1_b.ip, d.port_fenetre, 16 * 1024 * 1024),
+                                         head_start=2), step=3, timeout=40)
+
+    @sre_state(user_allowed=False, description=tr("Partie 3 : solution (les deux scripts de Nagle)",
+                                                  en="Part 3: solution (the two Nagle scripts)"))
+    def solve_part3(self):
+        self.file('m1', NAGLE_SCRIPT, reference_nagle_script(nodelay=False), step=4)
+        self.file('m1', NODELAY_SCRIPT, reference_nagle_script(nodelay=True), step=4)
+
+    @sre_state(user_allowed=False, description=tr("Partie 4 : solution (netem sur r1, reno, capture des pertes, cwnd.csv)",
+                                                  en="Part 4: solution (netem on r1, reno, capture of the losses, cwnd.csv)"))
+    def solve_part4(self):
+        d = self.data
         for dev in ('eth0', 'eth1'):
             self.cmd('r1', netem_cmd(dev, NETEM_DELAY_MS, NETEM_LOSS_PCT), step=5)
-        # ---- step 6: pertes.pcap + cwnd.csv through the lossy path
+        self.cmd('m1', sysctl_cmd({'net.ipv4.tcp_congestion_control': 'reno'}), step=5)
+        # pertes.pcap and cwnd.csv through the lossy path
         self.cmd('serveur1', probe_cmd('sink', d.port_pertes, 20), step=6, timeout=40)
+        self.cmd('m1', f"rm -f /shared/{CWND_LOG}", step=6)
         self.cmd('m1', self._capture_cmd(CAPTURE_PERTES, d.port_pertes, 14,
-                                         probe_cmd('client', s1, d.port_pertes, '--seconds', 8,
+                                         probe_cmd('client', d.ips.serveur1_b.ip, d.port_pertes, '--seconds', 8,
                                                    '--cwnd-log', f"/shared/{CWND_LOG}"), head_start=2),
                  step=6, timeout=40)
-        # ---- step 7
-        self.cmd('m1', "chmod a+r /shared/*.pcap /shared/*.csv 2>/dev/null; true", step=7)
+        self.cmd('m1', f"chmod a+r /shared/{CWND_LOG}", step=6)
+
+    @sre_state(user_allowed=False, description=tr("Partie 5 : solution (MPTCP sur m1 et serveur1)",
+                                                  en="Part 5: solution (MPTCP on m1 and serveur1)"))
+    def solve_part5(self):
+        for m in ('m1', 'serveur1'):
+            self.cmd(m, sysctl_cmd({'net.mptcp.enabled': 1}), step=7)
+            self.cmd(m, mptcp_config_cmd(self.mptcp_endpoints(m)), step=7)
+        for dev in ('eth0', 'eth1'):
+            self.cmd('r1', f"ip link set {dev} up", step=7)
+
+    @sre_state(user_allowed=False, description=tr("Partie 6 : solution (keepalive, ports éphémères, capture des sondes)",
+                                                  en="Part 6: solution (keepalive, ephemeral ports, capture of the probes)"))
+    def solve_part6(self):
+        d = self.data
+        self.cmd('serveur1', sysctl_cmd(self.keepalive_sysctls()), step=8)
+        self.cmd('m1', sysctl_cmd({'net.ipv4.ip_local_port_range': f"{PORT_RANGE[0]} {PORT_RANGE[1]}"}), step=8)
+        # an idle connection to the lazy service: two probes, with time for the ones that the netem of part 4 drops
+        idle = 2 * d.keepalive_time + 3 * KEEPALIVE_INTVL
+        self.cmd('m1', self._capture_cmd(CAPTURE_KEEPALIVE, d.port_lazy, idle + 4,
+                                         probe_cmd('idle-client', d.ips.serveur1_b.ip, d.port_lazy, idle), head_start=1),
+                 step=9, timeout=idle + 20)
+
+    @sre_state(user_allowed=False, description=tr("Solution complète : les six parties",
+                                                  en="Complete solution: the six parts"))
+    def final(self):
+        """The states of the six parts. Their steps are numbered through the parts: the captures of parts 1 and 2 are
+        made before the netem of part 4. grade() reads the frame numbers of the cheat answers in these captures."""
+        for dev in ('eth0', 'eth1'):
+            # the path of the captures of parts 1 and 2, as it was given
+            self.cmd('r1', f"{netem_del_cmd(dev)}; ip link set {dev} up")
+        for solve in (self.solve_part1, self.solve_part2, self.solve_part3, self.solve_part4, self.solve_part5,
+                      self.solve_part6):
+            solve()
 
     @staticmethod
     def _capture_cmd(filename: str, port: int, seconds: int, traffic_cmd: str, head_start: int = 1) -> str:
-        """One shell on m1: a bounded tcpdump of `tcp port PORT` into /shared/FILENAME in the
+        """One shell on m1: a bounded tcpdump of `tcp port PORT` into a new /shared/FILENAME in the
         background, the traffic after *head_start* seconds, then wait for the capture to end
-        (SIGTERM from `timeout`: tcpdump flushes the file)."""
+        (SIGTERM from `timeout`: tcpdump flushes the file) and make it readable."""
         pcap = f"/shared/{filename}"
-        return (f"( timeout {int(seconds)} tcpdump -ni eth0 -s 128 -w {pcap} tcp port {int(port)} >/dev/null 2>&1 & "
-                f"sleep {int(head_start)}; {traffic_cmd} >/dev/null 2>&1; wait ); true")
+        return (f"rm -f {pcap}; "
+                f"( timeout {int(seconds)} tcpdump -ni eth0 -s 128 -w {pcap} tcp port {int(port)} >/dev/null 2>&1 & "
+                f"sleep {int(head_start)}; {traffic_cmd} >/dev/null 2>&1; wait ); chmod a+r {pcap}")
 
 
 # ---------------------------------------------------------------------------
@@ -583,13 +607,19 @@ def _num(s):
     return float(m.group(0).replace(',', '.')) if m else None
 
 
-def _first(numbers) -> str:
-    """The first frame number of a scan result as a cheat answer (``''`` when none)."""
-    return str(numbers[0]) if numbers else ''
-
-
 def _in_range(value, low, high) -> bool:
     return value is not None and low <= value <= high
+
+
+def _connection_intervals(frames, numbers, port) -> list:
+    """Seconds between the successive frames of *numbers* that leave from *port*, each connection apart: the
+    time between the probes of two connections of a same file is no interval of the keepalive timer."""
+    by_client = {}
+    for n in numbers:
+        f = frame_by_number(frames, n)
+        if f['src_port'] == port:
+            by_client.setdefault((f['dst_ip'], f['dst_port']), []).append(n)
+    return [interval for mine in by_client.values() for interval in frame_intervals(frames, mine)]
 
 
 class Grade(Grade0):
@@ -728,7 +758,7 @@ class Grade(Grade0):
 | service of `serveur1` that never closes, keepalive enabled (parts 1 and 6) | TCP port **`{d.port_lazy}`** |
 | closed port of `serveur1` (nobody listens) | **`{d.port_closed}`** |
 | filtered port of `serveur1` (`nftables` drops the `SYN`s) | **`{d.port_filtered}`** |
-| the handout's `nc -l -p` server (parts 2 and 4) | port **`{NC_PORT}`** |
+| the `nc -l -p` server of the questions (parts 2 and 4) | port **`{NC_PORT}`** |
 | `tcp_keepalive_time` to set on `serveur1` (part 6) | **`{d.keepalive_time}`** s (`intvl` {KEEPALIVE_INTVL}, `probes` {KEEPALIVE_PROBES}) |
 | `ip_local_port_range` to set on `m1` (part 6) | **`{PORT_RANGE[0]} {PORT_RANGE[1]}`** |
 """)
@@ -788,11 +818,12 @@ projet : MTU de `serveur1` **{mtu}** (MSS annoncé {mss}), `tcp_syn_retries` de 
 `sonde` est sur `b` (`{sonde_b}`) et sur `d` (`{sonde_d}`), avec des *endpoints* MPTCP `signal` et
 un délai de 10 ms.
 
-- L'état `final` (onglet *Appliquer une configuration*) applique toute la solution (reno, plage
-  de ports, MPTCP, keepalive, les deux scripts de Nagle, le `netem` de `r1`) puis produit les
-  captures `connexion.pcap`, `fenetre.pcap`, `keepalive.pcap`, `pertes.pcap` et le journal
-  `cwnd.csv` avec les services de la sonde-script (`/usr/local/sbin/sre_tcp_probe.py`) ;
-  les numéros de trame de ses réponses sont lus dans ces fichiers (environ 70 à 90 s).
+- L'état `final` (onglet *Appliquer une configuration*) applique toute la solution, partie par
+  partie : les deux scripts de Nagle, le `netem` de `r1`, reno, MPTCP, keepalive, la plage de
+  ports, et les captures `connexion.pcap`, `fenetre.pcap`, `pertes.pcap`, `keepalive.pcap` et le
+  journal `cwnd.csv`, faits avec `/usr/local/sbin/sre_tcp_probe.py` ; les numéros de trame de ses
+  réponses sont lus dans ces fichiers (environ une minute et demie). Les états `solve_part1` à
+  `solve_part6` font de même pour une seule partie ; aucun n'a besoin des autres.
 - L'évaluation (≈ 25 s) lit les `sysctl`, `ip mptcp endpoint/limits show`, le `tc` de `r1` et les
   deux scripts ; puis, en parallèle : la sonde ouvre deux puits et capture sur `d` pendant que
   `m1` exécute `nagle.py` puis `nagle_nodelay.py` vers elle (comptage des segments de données),
@@ -810,23 +841,13 @@ un délai de 10 ms.
         # Partie 1 — Établissement et fin de connexion
         # =====================================================================
         part1 = self.add_grade_part(no_tr("partie1"), tr("Partie 1 — Établissement et fin de connexion, états"))
-        hs_cheat = find_handshake(cx_frames, server_ip=s1_b, server_port=d.port_open)
-        fin_cheat = find_first_fin(cx_frames, server_ip=s1_b, server_port=d.port_open)
-        opts_cheat = synack_options(cx_frames, server_ip=s1_b, server_port=d.port_open) or {}
-        q1_answers = {"urandom": "/dev/random", "syn": str(hs_cheat[0]) if hs_cheat else '',
-                      "synack": str(hs_cheat[1]) if hs_cheat else '', "ack": str(hs_cheat[2]) if hs_cheat else '',
-                      "fin": str(fin_cheat['frame_num']) if fin_cheat else '', "fin_from": "m1",
-                      "mss": str(opts_cheat.get('mss') or ''), "wscale": str(opts_cheat.get('wscale') or ''),
-                      "sack": "oui" if opts_cheat.get('sack_permitted') else "non"}
+        first_fin = find_first_fin(cx_frames, server_ip=s1_b, server_port=d.port_open)
+        opts = synack_options(cx_frames, server_ip=s1_b, server_port=d.port_open) or {}
         q1 = self.question_form(
             section=self.section(0),
             title=tr("Capture d'une connexion vers serveur1"),
             hash="41cfcb0e090b5bdf",
             description=tr("""
-**0.** Sous Linux, `/dev/random` et `/dev/urandom` sont des générateurs pseudo-aléatoires ;
-regardez-les avec `hexdump -C /dev/urandom | head` (Ctrl-C pour arrêter). Lequel peut se
-bloquer faute d'entropie ? @@{{urandom:>/dev/random|/dev/urandom|aucun des deux}}@@
-
 **1.** Sur `m1`, lancez une capture des segments échangés avec le service `{port}` de `serveur1` :
 
 ```
@@ -886,21 +907,19 @@ Sur chaque ligne, l'émetteur est à gauche du `>` et les drapeaux sont entre cr
 `[S.]` pour `SYN, ACK`, `[.]` pour `ACK` seul, un `F` pour `FIN`. Les options sont à la fin de la ligne,
 dans `options [...]`.
 """).format(port=d.port_open), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - numéro de la trame `SYN` : @@{syn:[0-9]+}@@ ; de la trame `SYN, ACK` : @@{synack:[0-9]+}@@ ; de la trame `ACK` qui termine l'ouverture : @@{ack:[0-9]+}@@
 - numéro de la première trame portant `FIN` : @@{fin:[0-9]+}@@, envoyée par @@{fin_from:>m1|serveur1}@@
 - options du `SYN, ACK` de `serveur1` : MSS @@{mss:[0-9]+}@@ octets, facteur d'échelle de fenêtre (*window scale*, valeur du décalage) @@{wscale:[0-9]+}@@, SACK permis @@{sack:>oui|non}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Les numéros sont dans la première colonne de Wireshark ou de `tcpdump -#` ; l'émetteur
 d'une trame, dans sa colonne *Source*. Les trois options se lisent sur la trame `SYN, ACK` : `mss`,
 `wscale` et `sackOK` dans `tcpdump` ; Wireshark écrit le décalage puis, entre parenthèses, le
-multiplicateur : gardez le premier. Le générateur qui peut bloquer est nommé à la fin de la section
-@@ref:tools@@.
+multiplicateur : gardez le premier.
 """))
             + instructor(tr("""
-**Solution.** `/dev/random` bloque (sur les noyaux récents seulement avant que le réservoir soit
-initialisé). Dans la capture faite avec le filtre `tcp port {port}` : trame 1 `SYN` (`m1` → `serveur1`,
+**Solution.** Dans la capture faite avec le filtre `tcp port {port}` : trame 1 `SYN` (`m1` → `serveur1`,
 options `mss 1460, sackOK, TS, wscale 7`), trame 2 `SYN, ACK` (`mss {mss}` car la MTU de
 `serveur1` est {mtu}, `sackOK`, `TS`, `wscale 7` : `tcp_rmem` max 6 Mo), trame 3 `ACK` ; puis la
 ligne (`PSH, ACK`, 8 octets), suivie aussitôt de la première trame `FIN`, qui vient de **`m1`** : `nc`
@@ -910,15 +929,25 @@ L'évaluation vérifie dans le fichier que les trames indiquées ont ces drapeau
 (`ack = seq + 1`), que le `FIN` indiqué est le premier du flux et que les options lues sont celles
 du `SYN, ACK` du fichier.
 """).format(port=d.port_open, mss=d.mtu_s1 - 40, mtu=d.mtu_s1)),
-            cheat_answers={"final": q1_answers},
+            cheat_answers={
+                "final": {
+                    **dict(zip(("syn", "synack", "ack"), map(str, find_handshake(
+                        cx_frames, server_ip=s1_b, server_port=d.port_open) or ("", "", "")))),
+                    "fin": str(first_fin['frame_num']) if first_fin else '', "fin_from": "m1",
+                    "mss": str(opts.get('mss') or ''), "wscale": str(opts.get('wscale') or ''),
+                    "sack": "oui" if opts.get('sack_permitted') else "non"},
+                "solve_part1": {
+                    **dict(zip(("syn", "synack", "ack"), map(str, find_handshake(
+                        cx_frames, server_ip=s1_b, server_port=d.port_open) or ("", "", "")))),
+                    "fin": str(first_fin['frame_num']) if first_fin else '', "fin_from": "m1",
+                    "mss": str(opts.get('mss') or ''), "wscale": str(opts.get('wscale') or ''),
+                    "sack": "oui" if opts.get('sack_permitted') else "non"}},
         )
         hs = handshake_frames_ok(cx_frames, q1.get("syn"), q1.get("synack"), q1.get("ack"),
                                  server_ip=s1_b, server_port=d.port_open)
         fin_frame = frame_by_number(cx_frames, q1.get("fin"))
-        first_fin = find_first_fin(cx_frames, server_ip=s1_b, server_port=d.port_open)
         fin_ok = fin_frame is not None and bool(fin_frame['flags'] & 0x01) and first_fin is not None \
             and fin_frame['frame_num'] == first_fin['frame_num']
-        opts = synack_options(cx_frames, server_ip=s1_b, server_port=d.port_open) or {}
         self.add_grade_element(
             title=no_tr("capture_connexion"), max_grade=2, grade_part=part1,
             grade=int(cap_cx is not None) + int(has_stream(cx_frames, server_ip=s1_b, server_port=d.port_open)),
@@ -946,14 +975,7 @@ du `SYN, ACK` du fichier.
                   + int(bool(opts) and (_norm(q1.get("sack")) == "oui") == bool(opts.get('sack_permitted'))),
             description=tr("options du SYN-ACK de serveur1 lues dans la capture : MSS = MTU − 40 ({mss}), échelle de fenêtre, SACK").format(mss=d.mtu_s1 - 40),
         )
-        self.add_grade_element(
-            title=no_tr("urandom"), max_grade=1, grade_part=part1, scope=CHOICE_SCOPE,
-            grade=int(_norm(q1.get("urandom")) == "/dev/random"),
-            description=tr("/dev/random peut bloquer, /dev/urandom jamais"),
-        )
 
-        q12_answers = {"ferme": "un segment RST (Connection refused)", "nb_syn": str(d.syn_retries_m1 + 1),
-                       "intervalle": "il double à chaque fois (1 s, 2 s, 4 s…)"}
         q12 = self.question_form(
             section=self.section(0),
             title=tr("Port fermé, port filtré"),
@@ -1009,11 +1031,11 @@ time nc -zv serveur1 {filtered}
 Pour le premier port, regardez la trame qui revient de `serveur1` ; pour le second, comptez les lignes
 `[S]` et lisez le temps au début de chacune.
 """).format(closed=d.port_closed, filtered=d.port_filtered), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - réponse de `serveur1` à un `SYN` sur le port fermé : @@{ferme:>un segment RST (Connection refused)|un segment SYN, ACK|un message ICMP port unreachable|rien du tout}@@
 - nombre total de segments `SYN` envoyés par `m1` vers le port filtré : @@{nb_syn:[0-9]+}@@
 - intervalle entre deux `SYN` successifs : @@{intervalle:>il double à chaque fois (1 s, 2 s, 4 s…)|constant, une seconde|aléatoire}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** La réponse du port fermé se lit dans la capture (les drapeaux de la trame de `serveur1`) et
 dans le message de `nc`. Le nombre de `SYN` se compte dans la capture du port filtré, et se vérifie avec
@@ -1027,7 +1049,11 @@ refused`). Port filtré : rien ne revient ; `m1` retransmet le `SYN` après 1 s,
 environ {duration} s (`Connection timed out`). L'évaluation compare le nombre à la valeur tirée
 (`tcp_syn_retries` + 1) et vérifie que le paramètre de `m1` n'a pas changé.
 """).format(retries=d.syn_retries_m1, syns=d.syn_retries_m1 + 1, duration=2 ** (d.syn_retries_m1 + 1) - 1)),
-            cheat_answers={"final": q12_answers},
+            cheat_answers={"final": {"ferme": "un segment RST (Connection refused)", "nb_syn": str(d.syn_retries_m1 + 1),
+                                     "intervalle": "il double à chaque fois (1 s, 2 s, 4 s…)"},
+                           "solve_part1": {"ferme": "un segment RST (Connection refused)",
+                                           "nb_syn": str(d.syn_retries_m1 + 1),
+                                           "intervalle": "il double à chaque fois (1 s, 2 s, 4 s…)"}},
         )
         retries_unchanged = _int(m1_sys.get('net.ipv4.tcp_syn_retries')) == d.syn_retries_m1
         self.add_grade_element(
@@ -1046,8 +1072,6 @@ environ {duration} s (`Connection timed out`). L'évaluation compare le nombre �
             description=tr("backoff exponentiel des retransmissions de SYN"),
         )
 
-        q13_answers = {"etat_serveur": "CLOSE-WAIT", "etat_client": "FIN-WAIT-2",
-                       "tw_qui": "m1, qui a fermé en premier", "tw_duree": "60 s"}
         q13 = self.question_form(
             section=self.section(0),
             title=tr("États d'une connexion : ss -tan"),
@@ -1093,10 +1117,10 @@ ss -tano | grep {open}
 et tout de suite la même commande `ss` sur `serveur1`. L'état est dans la première colonne ; avec `-o`,
 `timer:(…)` donne le temps qu'il reste à l'entrée : relancez `ss` pour le voir décroître.
 """).format(lazy=d.port_lazy, open=d.port_open), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - état sur `serveur1` de la connexion vers `{lazy}` après la fermeture côté `m1` : @@{{etat_serveur:>CLOSE-WAIT|FIN-WAIT-2|TIME-WAIT|ESTAB|LAST-ACK}}@@ ; état sur `m1` : @@{{etat_client:>FIN-WAIT-2|CLOSE-WAIT|TIME-WAIT|ESTAB|LAST-ACK}}@@
 - après la connexion vers `{open}` fermée des deux côtés, qui garde une entrée `TIME-WAIT` ? @@{{tw_qui:>m1, qui a fermé en premier|serveur1, qui a fermé en dernier|les deux machines}}@@ pendant @@{{tw_duree:>60 s|2 s|10 minutes|jusqu'au redémarrage}}@@
-""").format(lazy=d.port_lazy, open=d.port_open)
+""").format(lazy=d.port_lazy, open=d.port_open), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Les deux états sont dans la première colonne de `ss -tan`, sur la ligne du port `{lazy}` de
 chaque machine. Pour `TIME-WAIT`, cherchez quelle machine a encore une ligne après la fermeture
@@ -1110,7 +1134,10 @@ minutes). Vers
 `{open}` : `m1` ferme en premier et passe par `FIN-WAIT-1`, `FIN-WAIT-2` puis **`TIME-WAIT`
 pendant 60 s** (2 × MSL) ; `serveur1` passe par `CLOSE-WAIT` et `LAST-ACK` et ne garde rien.
 """).format(lazy=d.port_lazy, open=d.port_open)),
-            cheat_answers={"final": q13_answers},
+            cheat_answers={"final": {"etat_serveur": "CLOSE-WAIT", "etat_client": "FIN-WAIT-2",
+                                     "tw_qui": "m1, qui a fermé en premier", "tw_duree": "60 s"},
+                           "solve_part1": {"etat_serveur": "CLOSE-WAIT", "etat_client": "FIN-WAIT-2",
+                                           "tw_qui": "m1, qui a fermé en premier", "tw_duree": "60 s"}},
         )
         self.add_grade_element(
             title=no_tr("etats_close_wait"), max_grade=2, grade_part=part1, scope=CHOICE_SCOPE,
@@ -1127,13 +1154,8 @@ pendant 60 s** (2 × MSL) ; `serveur1` passe par `CLOSE-WAIT` et `LAST-ACK` et n
         # Partie 2 — Fenêtre de réception
         # =====================================================================
         part2 = self.add_grade_part(no_tr("partie2"), tr("Partie 2 — Fenêtre de réception, fenêtre nulle"))
-        zero_cheat = find_zero_window(fen_frames, src_ip=s1_b)
-        probes_cheat = find_zero_window_probes(fen_frames, src_ip=m1_a)
-        probe_ports = frame_ports(fen_frames, probes_cheat[0]) if probes_cheat else None
-        q2_answers = {"zero_win": _first(zero_cheat), "probe": _first(probes_cheat),
-                      "port_client": str(probe_ports[0]) if probe_ports else '',
-                      "port_serveur": str(probe_ports[1]) if probe_ports else '',
-                      "explication": "le tampon de réception de serveur1 est plein : nc, suspendu, ne lit plus"}
+        zero_frames = find_zero_window(fen_frames, src_ip=s1_b)
+        probe_frames = [frame_by_number(fen_frames, n) for n in find_zero_window_probes(fen_frames, src_ip=m1_a)]
         q2 = self.question_form(
             section=self.section(0),
             title=tr("Fenêtre nulle et sondes de fenêtre nulle"),
@@ -1207,11 +1229,11 @@ tshark -r /shared/fenetre.pcap -Y 'tcp.analysis.zero_window_probe || tcp.analysi
 La première colonne est le numéro de la trame ; les ports sont ceux de part et d'autre du `→` après
 `TCP`.
 """).format(nc=NC_PORT), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - numéro d'une trame de `serveur1` annonçant une fenêtre nulle (`win 0`) : @@{zero_win:[0-9]+}@@
 - numéro d'une trame *Zero Window Probe* (ou *Keep-Alive*) envoyée par `m1` pendant que la fenêtre est nulle : @@{probe:[0-9]+}@@ ; port source de ce segment : @@{port_client:[0-9]+}@@, port destination : @@{port_serveur:[0-9]+}@@
 - pourquoi la fenêtre tombe-t-elle à zéro ? @@{explication:>le tampon de réception de serveur1 est plein : nc, suspendu, ne lit plus|le réseau est saturé entre m1 et serveur1|m1 a épuisé sa fenêtre de congestion|serveur1 a fermé la connexion}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Prenez une trame de la liste `tcp.analysis.zero_window` (source `serveur1`), puis une trame
 de la liste des sondes (source `m1`) : les deux ports sont ceux de cette seconde trame. Pour la dernière
@@ -1224,16 +1246,26 @@ d'émettre et envoie des sondes (segment vide à `seq = ack − 1`, Wireshark : 
 *ZeroWindowProbe*) à intervalles doublés, que `serveur1` acquitte avec `win 0` (*ZeroWindowProbeAck*) ;
 au `fg`, `serveur1` envoie un *Window Update* et le transfert repart. L'évaluation vérifie dans le
 fichier que la trame de fenêtre nulle vient de `serveur1` avec `win 0`, que la sonde vient de `m1`,
-porte au plus un octet et suit une fenêtre nulle (`seq` = dernier acquittement ou − 1), et que les
-ports sont ceux de cette trame. Dans la capture de l'état `final` : fenêtre nulle en trame
-{zero}, sonde en trame {probe}.
-""").format(zero=_first(zero_cheat) or '?', probe=_first(probes_cheat) or '?')),
-            cheat_answers={"final": q2_answers},
+porte au plus un octet et suit une fenêtre nulle (`seq` = dernier acquittement − 1 pour un segment
+vide), et que les ports sont ceux de cette sonde. Dans la capture de l'état `final` : fenêtre nulle
+en trame {zero}, sonde en trame {probe}.
+""").format(zero=next(iter(zero_frames), '?'), probe=probe_frames[0]['frame_num'] if probe_frames else '?')),
+            cheat_answers={
+                "final": {
+                    "zero_win": str(next(iter(zero_frames), '')),
+                    "probe": str(probe_frames[0]['frame_num']) if probe_frames else '',
+                    "port_client": str(probe_frames[0]['src_port']) if probe_frames else '',
+                    "port_serveur": str(probe_frames[0]['dst_port']) if probe_frames else '',
+                    "explication": "le tampon de réception de serveur1 est plein : nc, suspendu, ne lit plus"},
+                "solve_part2": {
+                    "zero_win": str(next(iter(zero_frames), '')),
+                    "probe": str(probe_frames[0]['frame_num']) if probe_frames else '',
+                    "port_client": str(probe_frames[0]['src_port']) if probe_frames else '',
+                    "port_serveur": str(probe_frames[0]['dst_port']) if probe_frames else '',
+                    "explication": "le tampon de réception de serveur1 est plein : nc, suspendu, ne lit plus"}},
         )
-        probe_n = _int(q2.get("probe"))
-        probe_frame = frame_by_number(fen_frames, probe_n)
-        probe_ok = probe_frame is not None and probe_frame['src_ip'] == str(m1_a) \
-            and is_zero_window_probe(fen_frames, probe_n)
+        # the frame given, when it is one of the probes of the capture
+        probe_frame = next((f for f in probe_frames if f['frame_num'] == _int(q2.get("probe"))), None)
         self.add_grade_element(
             title=no_tr("capture_fenetre"), max_grade=2, grade_part=part2,
             grade=int(cap_fen is not None) + int(has_stream(fen_frames, server_ip=s1_b)),
@@ -1241,12 +1273,12 @@ ports sont ceux de cette trame. Dans la capture de l'état `final` : fenêtre nu
         )
         self.add_grade_element(
             title=no_tr("trame_fenetre_nulle"), max_grade=3, grade_part=part2,
-            grade=3 * int(is_zero_window_frame(fen_frames, q2.get("zero_win"), src_ip=s1_b)),
+            grade=3 * int(_int(q2.get("zero_win")) in zero_frames),
             description=tr("la trame indiquée est un segment de serveur1 annonçant une fenêtre nulle"),
         )
         self.add_grade_element(
             title=no_tr("trame_zero_window_probe"), max_grade=4, grade_part=part2,
-            grade=4 * int(probe_ok),
+            grade=4 * int(probe_frame is not None),
             description=tr("la trame indiquée est une sonde de fenêtre nulle de m1"),
         )
         self.add_grade_element(
@@ -1261,8 +1293,6 @@ ports sont ceux de cette trame. Dans la capture de l'état `final` : fenêtre nu
             description=tr("la fenêtre nulle vient du tampon de réception plein (application suspendue)"),
         )
 
-        q22_answers = {"fenetre": "reste autour de 10 ko pendant tout le transfert",
-                       "debit": "bien plus faible : borné par fenêtre / RTT (environ 10 ko toutes les 20 ms)"}
         q22 = self.question_form(
             section=self.section(0),
             title=tr("Fenêtre fixe : sans autotuning"),
@@ -1275,8 +1305,9 @@ sysctl -w net.ipv4.tcp_moderate_rcvbuf=0
 sysctl -w net.ipv4.tcp_rmem="4096 10240 10240"
 ```
 
-Refaites le transfert de la question précédente (serveur `nc -l -p {nc}`, `dd … | nc`, capture)
-sans suspendre le serveur ; regardez la fenêtre annoncée par `serveur1` (*Window Scaling* dans
+Refaites le transfert de la question précédente (serveur `nc -l -p {nc}`, `dd … | nc`) sans suspendre
+le serveur, avec une capture dans **un autre fichier**, `/shared/fixe.pcap` : l'évaluation lit encore
+`/shared/fenetre.pcap`. Regardez la fenêtre annoncée par `serveur1` (*Window Scaling* dans
 *Graphiques des flux TCP*) et le débit (*Graphiques d'E/S*). Quelles sont les différences ?
 
 Remettez ensuite la configuration d'origine (l'évaluation le vérifie) :
@@ -1310,7 +1341,11 @@ sysctl -w net.ipv4.tcp_rmem="4096 10240 10240"
 nc -l -p {nc} > /dev/null
 ```
 
-Sur `m1`, dans deux terminaux, le transfert puis, pendant qu'il dure, la fenêtre :
+Sur `m1`, dans trois terminaux, la capture, le transfert puis, pendant qu'il dure, la fenêtre :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/fixe.pcap tcp port {nc}
+```
 
 ```
 dd if=/dev/urandom bs=1M count=2 | nc -q 1 serveur1 {nc}
@@ -1320,34 +1355,39 @@ dd if=/dev/urandom bs=1M count=2 | nc -q 1 serveur1 {nc}
 watch -n 0.5 "ss -ti dst serveur1"
 ```
 
-Enfin sur `serveur1`, les valeurs d'origine :
+Enfin, la capture arrêtée par Ctrl-C, les valeurs d'origine sur `serveur1` :
 
 ```
 sysctl -w net.ipv4.tcp_moderate_rcvbuf=1
 sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
 ```
 
-Relancez alors `nc -l` et refaites le transfert avec `count=100`, pour avoir le temps de lire la
-fenêtre ; `dd` affiche le débit de chacun des deux.
+Relancez alors `nc -l` et refaites le transfert avec `count=1000`, pour avoir le temps de lire la
+fenêtre : 100 Mo peuvent passer en une seconde. `dd` affiche le débit de chacun des deux.
 """).format(nc=NC_PORT), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - la fenêtre de réception annoncée par `serveur1` @@{fenetre:>reste autour de 5 ko pendant tout le transfert>>>reste autour de 10 ko pendant tout le transfert|grandit jusqu'à plusieurs Mo comme avant|est nulle en permanence}@@
 - le débit du transfert est @@{debit:>bien plus faible : borné par fenêtre / RTT (environ 5 ko toutes les 20 ms)>>>bien plus faible : borné par fenêtre / RTT (environ 10 ko toutes les 20 ms)|identique : la fenêtre ne joue pas sur le débit|plus élevé : les segments sont plus petits}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** La fenêtre se lit dans *Window Scaling* de Wireshark, ou dans `snd_wnd:` de `ss -ti` sur
 `m1` ; le débit, dans *Graphiques d'E/S* ou dans la durée du transfert. Le calcul qui relie les deux est
 dans la section @@ref:flow-control@@.
 """))
             + instructor(tr("""
-**Solution.** Avec `tcp_rmem` max = 10240 le facteur d'échelle annoncé tombe à 0 et la fenêtre reste
-bornée à quelques ko, environ la moitié du tampon ; `m1` ne peut avoir en vol plus que cette fenêtre par
-aller-retour : le débit est limité à fenêtre / RTT ≈ 5 ko / 20 ms ≈ 2 Mbit/s, bien moins qu'avec le
-réglage d'origine (100 Mo en quelques secondes ; produit délai × bande passante). L'évaluation vérifie `tcp_moderate_rcvbuf = 1` et un
-`tcp_rmem` max ≥ 1 Mo sur `serveur1`, une fois les deux réponses données (ce sont aussi les valeurs
-par défaut du noyau).
+**Solution.** La capture va dans `/shared/fixe.pcap`, que l'évaluation ne lit pas : celle de la question
+précédente reste en place. Avec `tcp_rmem` max = 10240 le facteur d'échelle annoncé passe de 7 à 2 et la
+fenêtre reste bornée à un peu moins de 5 ko, environ la moitié du tampon ; `m1` ne peut avoir en vol plus
+que cette fenêtre par aller-retour : le débit est limité à fenêtre / RTT ≈ 5 ko / 20 ms ≈ 2 Mbit/s, bien
+moins qu'avec le réglage d'origine (100 Mo en quelques secondes ; produit délai × bande passante).
+L'évaluation vérifie `tcp_moderate_rcvbuf = 1` et un `tcp_rmem` max ≥ 1 Mo sur `serveur1`, une fois les
+deux réponses données (ce sont aussi les valeurs par défaut du noyau).
 """)),
-            cheat_answers={"final": q22_answers},
+            cheat_answers={
+                "final": {"fenetre": "reste autour de 10 ko pendant tout le transfert",
+                          "debit": "bien plus faible : borné par fenêtre / RTT (environ 10 ko toutes les 20 ms)"},
+                "solve_part2": {"fenetre": "reste autour de 10 ko pendant tout le transfert",
+                                "debit": "bien plus faible : borné par fenêtre / RTT (environ 10 ko toutes les 20 ms)"}},
         )
         rmem = parse_tcp_rmem(s1_sys.get('net.ipv4.tcp_rmem') or '')
         self.add_grade_element(
@@ -1368,8 +1408,6 @@ par défaut du noyau).
         # Partie 3 — Algorithme de Nagle
         # =====================================================================
         part3 = self.add_grade_part(no_tr("partie3"), tr("Partie 3 — L'algorithme de Nagle"))
-        q3_answers = {"pourquoi": "Nagle accumule les petites écritures tant qu'un segment n'est pas acquitté",
-                      "nodelay": "chaque send() part immédiatement dans son propre segment"}
         q3 = self.question_form(
             section=self.section(0),
             title=tr("Nagle et TCP_NODELAY"),
@@ -1450,10 +1488,10 @@ python3 /root/nagle_nodelay.py serveur1 {nc}
 
 Comparez le nombre de lignes dont `length` n'est pas 0, et leur taille.
 """).format(nc=NC_PORT), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - sans `TCP_NODELAY`, les 110 octets partent en deux segments parce que @@{pourquoi:>Nagle accumule les petites écritures tant qu'un segment n'est pas acquitté|le serveur demande de gros segments|le noyau attend que le tampon d'émission soit plein|le script est trop lent}@@
 - avec `TCP_NODELAY`, @@{nodelay:>chaque send() part immédiatement dans son propre segment, tant que la fenêtre de congestion le permet|les segments sont plus gros|rien ne change|l'envoi est plus lent}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** La règle de Nagle et l'effet de l'option sont dans la section @@ref:nagle@@. Comparez le
 nombre et la **taille** des segments des deux captures plutôt que leurs heures : sans l'option, le second
@@ -1469,10 +1507,16 @@ chacun) — la fenêtre de congestion initiale de dix segments — puis, à l'ar
 les cent octets restants en un seul segment : onze segments. Le script écrit ses 110 octets en
 0,2 ms : sur un réseau sans latence le résultat serait le même. L'évaluation exécute les deux
 scripts de `/root` depuis `m1` vers la sonde cachée (adresse `{sonde}`, délai de 10 ms, ports {p1}
-et {p2}) et compte les segments de données capturés : au plus 4 pour `nagle.py`, au moins 8 (et
+et {p2}) et compte les segments de données capturés : de 2 à 4 pour `nagle.py`, au moins 8 (et
 trois fois plus) pour `nagle_nodelay.py`. Les scripts de référence sont ceux de l'énoncé.
 """).format(sonde=sonde_d, p1=d.port_nagle1, p2=d.port_nagle2)),
-            cheat_answers={"final": q3_answers},
+            cheat_answers={
+                "final": {"pourquoi": "Nagle accumule les petites écritures tant qu'un segment n'est pas acquitté",
+                          "nodelay": "chaque send() part immédiatement dans son propre segment, tant que la fenêtre "
+                                     "de congestion le permet"},
+                "solve_part3": {"pourquoi": "Nagle accumule les petites écritures tant qu'un segment n'est pas acquitté",
+                                "nodelay": "chaque send() part immédiatement dans son propre segment, tant que la "
+                                           "fenêtre de congestion le permet"}},
         )
         self.add_grade_element(
             title=no_tr("scripts_nagle"), max_grade=2, grade_part=part3,
@@ -1481,8 +1525,8 @@ trois fois plus) pour `nagle_nodelay.py`. Les scripts de référence sont ceux d
         )
         self.add_grade_element(
             title=no_tr("segments_nagle"), max_grade=4, grade_part=part3,
-            grade=4 * int(1 <= seg_nagle <= 4),
-            description=tr("nagle.py vers la sonde : au plus 4 segments de données (Nagle : 1 puis 109 octets)"),
+            grade=4 * int(2 <= seg_nagle <= 4),
+            description=tr("nagle.py vers la sonde : de 2 à 4 segments de données (Nagle : 1 puis 109 octets)"),
         )
         self.add_grade_element(
             title=no_tr("segments_nodelay"), max_grade=4, grade_part=part3,
@@ -1499,8 +1543,6 @@ trois fois plus) pour `nagle_nodelay.py`. Les scripts de référence sont ceux d
         # Partie 4 — Contrôle de congestion
         # =====================================================================
         part4 = self.add_grade_part(no_tr("partie4"), tr("Partie 4 — Contrôle de congestion"))
-        q41_answers = {"algo": "cubic", "croissance": "exponentielle : cwnd double à chaque RTT (slow start)",
-                       "ssthresh_quand": "après la première perte"}
         q41 = self.question_form(
             section=self.section(0),
             title=tr("cwnd et ssthresh avec ss -ti"),
@@ -1559,11 +1601,11 @@ head -60 /shared/cwnd.csv
 Suivez la ligne qui change d'un passage à l'autre : comparez chaque valeur à la précédente, et cherchez à
 quel moment la seconde colonne se remplit.
 """), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - algorithme de congestion par défaut (`sysctl net.ipv4.tcp_congestion_control`) : @@{algo:[a-z0-9]+}@@
 - au début du transfert, `cwnd` croît de façon @@{croissance:>exponentielle : cwnd double à chaque RTT (slow start)|linéaire : un segment par RTT|constante : cwnd ne bouge pas}@@
 - `ssthresh` apparaît dans `ss -ti` @@{ssthresh_quand:>après la première perte|dès l'ouverture de la connexion|jamais sur ce réseau}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Le nom de l'algorithme est ce que répond `sysctl`, à lire avant d'y toucher dans la suite
 de la partie. Pour la croissance, faites le rapport et la différence de deux valeurs successives de
@@ -1576,7 +1618,11 @@ section @@ref:congestion@@.
 vide. L'évaluation lit `/shared/cwnd.csv` (au moins dix échantillons dont la
 valeur de `cwnd` varie ; une ligne `cwnd,ssthresh` ou `cwnd,` par échantillon).
 """)),
-            cheat_answers={"final": q41_answers},
+            cheat_answers={"final": {"algo": "cubic", "croissance": "exponentielle : cwnd double à chaque RTT (slow start)",
+                                     "ssthresh_quand": "après la première perte"},
+                           "solve_part4": {"algo": "cubic",
+                                           "croissance": "exponentielle : cwnd double à chaque RTT (slow start)",
+                                           "ssthresh_quand": "après la première perte"}},
         )
         cwnd_samples = parse_cwnd_csv(cwnd_text)
         self.add_grade_element(
@@ -1595,10 +1641,8 @@ valeur de `cwnd` varie ; une ligne `cwnd,ssthresh` ou `cwnd,` par échantillon).
             description=tr("slow start exponentiel, ssthresh après la première perte"),
         )
 
-        retrans_cheat = find_retransmissions(pertes_frames, src_ip=m1_a)
-        sack_cheat = find_sack_frames(pertes_frames, src_ip=s1_b)
-        q42_answers = {"debit_avant": "300", "debit_apres": "1", "retrans": _first(retrans_cheat),
-                       "sack": _first(sack_cheat), "declencheur": "trois ACK dupliqués (retransmission rapide) ou l'expiration du RTO"}
+        retrans_frames = find_retransmissions(pertes_frames, src_ip=m1_a)
+        sack_frames = find_sack_frames(pertes_frames, src_ip=s1_b)
         q42 = self.question_form(
             section=self.section(0),
             title=tr("Un lien lent et perdant : netem sur r1"),
@@ -1671,11 +1715,11 @@ tshark -r /shared/pertes.pcap -Y 'tcp.options.sack.count > 0 && ip.src == {s1}' 
 
 La première colonne des deux listes est le numéro de la trame.
 """).format(nc=NC_PORT, m1=m1_a, s1=s1_b), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - débit `iperf3` de `m1` vers `serveur1` en Mbit/s : sans perturbation @@{debit_avant:[0-9.,]+}@@, avec le `netem` de `r1` @@{debit_apres:[0-9.,]+}@@
 - numéro d'une trame de `m1` qui retransmet des données : @@{retrans:[0-9]+}@@ ; numéro d'une trame de `serveur1` portant un bloc SACK : @@{sack:[0-9]+}@@
 - ce qui déclenche une retransmission : @@{declencheur:>trois ACK dupliqués (retransmission rapide) ou l'expiration du RTO|uniquement l'expiration du RTO|une demande explicite du récepteur|un segment RST}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Les deux débits sont ceux de la ligne `receiver` d'`iperf3`, à écrire en Mbit/s : `iperf3`
 passe de lui-même aux kbit/s, convertissez. Les deux trames se prennent dans les listes données par
@@ -1693,9 +1737,16 @@ au plus, `ssthresh` apparaît, `retrans` et `lost` grimpent dans `ss -ti`. L'év
 RTT de la sonde vers `m1` à travers `r1` (≥ 150 ms attendu) et vérifie dans `pertes.pcap` que la
 trame indiquée répète des octets déjà envoyés par `m1` et que l'autre porte un bloc SACK de
 `serveur1`. Capture de l'état `final` : retransmission en trame {retrans}, SACK en trame {sack}.
-""").format(retrans=_first(retrans_cheat) or '?', sack=_first(sack_cheat) or '?',
+Déclencheur : trois `ACK` dupliqués (retransmission rapide) ou l'expiration du RTO.
+""").format(retrans=next(iter(retrans_frames), '?'), sack=next(iter(sack_frames), '?'),
             avant_min=DEBIT_AVANT_MBITS[0], avant_max=DEBIT_AVANT_MBITS[1])),
-            cheat_answers={"final": q42_answers},
+            cheat_answers={
+                "final": {"debit_avant": "300", "debit_apres": "1", "retrans": str(next(iter(retrans_frames), '')),
+                          "sack": str(next(iter(sack_frames), '')),
+                          "declencheur": "trois ACK dupliqués (retransmission rapide) ou l'expiration du RTO"},
+                "solve_part4": {"debit_avant": "300", "debit_apres": "1", "retrans": str(next(iter(retrans_frames), '')),
+                                "sack": str(next(iter(sack_frames), '')),
+                                "declencheur": "trois ACK dupliqués (retransmission rapide) ou l'expiration du RTO"}},
         )
         netem_r1 = {dev: netem_params(tc_r1, dev) for dev in ('eth0', 'eth1')}
         netem_points = 0
@@ -1719,7 +1770,6 @@ trame indiquée répète des octets déjà envoyés par `m1` et que l'autre port
             grade=int(_in_range(avant, *DEBIT_AVANT_MBITS)) + int(apres is not None and 0 < apres < 10),
             description=tr("débits mesurés sans et avec perturbation"),
         )
-        retrans_n, sack_n = _int(q42.get("retrans")), _int(q42.get("sack"))
         self.add_grade_element(
             title=no_tr("capture_pertes"), max_grade=2, grade_part=part4,
             grade=int(cap_pertes is not None) + int(has_stream(pertes_frames, server_ip=s1_b)),
@@ -1727,12 +1777,12 @@ trame indiquée répète des octets déjà envoyés par `m1` et que l'autre port
         )
         self.add_grade_element(
             title=no_tr("trame_retransmission"), max_grade=3, grade_part=part4,
-            grade=3 * int(retrans_n is not None and retrans_n in find_retransmissions(pertes_frames, src_ip=m1_a)),
+            grade=3 * int(_int(q42.get("retrans")) in retrans_frames),
             description=tr("la trame indiquée est une retransmission de m1 (octets déjà envoyés)"),
         )
         self.add_grade_element(
             title=no_tr("trame_sack"), max_grade=2, grade_part=part4,
-            grade=2 * int(sack_n is not None and sack_n in find_sack_frames(pertes_frames, src_ip=s1_b)),
+            grade=2 * int(_int(q42.get("sack")) in sack_frames),
             description=tr("la trame indiquée est un acquittement de serveur1 portant un bloc SACK"),
         )
         self.add_grade_element(
@@ -1741,7 +1791,6 @@ trame indiquée répète des octets déjà envoyés par `m1` et que l'autre port
             description=tr("retransmission rapide sur trois ACK dupliqués, sinon RTO"),
         )
 
-        q43_answers = {"difference": "après une perte, CUBIC remonte vite vers le débit précédent, Reno plus lentement (linéairement)"}
         q43 = self.question_form(
             section=self.section(0),
             title=tr("Reno à la place de CUBIC"),
@@ -1786,9 +1835,9 @@ sysctl net.ipv4.tcp_congestion_control
 La boucle finit par `reno`, la valeur à laisser en place. Pour voir la remontée de `cwnd`, refaites avec
 chaque algorithme l'enregistrement de la question précédente dans un autre fichier (`/root/reno.csv`…).
 """), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - différence entre CUBIC et Reno sur ce lien : @@{difference:>après une perte, CUBIC remonte vite vers le débit précédent, Reno plus lentement (linéairement)|aucune : seul le réseau compte|Reno est bien plus rapide que CUBIC|Reno ne retransmet jamais}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Comparez, dans les deux enregistrements de `cwnd`, la forme de la remontée après une
 baisse ; la règle de croissance de chaque algorithme est dans la section @@ref:congestion@@.
@@ -1800,7 +1849,11 @@ pertes, `cwnd` n'est que de quelques segments avec les deux, et les débits (150
 d'un essai à l'autre que d'un algorithme à l'autre ; BBR, qui ne se règle pas
 sur les pertes, fait nettement mieux (de quelques Mbit/s à quelques dizaines). L'évaluation lit `net.ipv4.tcp_congestion_control` sur `m1`.
 """)),
-            cheat_answers={"final": q43_answers},
+            cheat_answers={
+                "final": {"difference": "après une perte, CUBIC remonte vite vers le débit précédent, Reno plus "
+                                        "lentement (linéairement)"},
+                "solve_part4": {"difference": "après une perte, CUBIC remonte vite vers le débit précédent, Reno plus "
+                                              "lentement (linéairement)"}},
         )
         self.add_grade_element(
             title=no_tr("reno_m1"), max_grade=2, grade_part=part4,
@@ -1817,11 +1870,6 @@ sur les pertes, fait nettement mieux (de quelques Mbit/s à quelques dizaines). 
         # Partie 5 — Multipath TCP
         # =====================================================================
         part5 = self.add_grade_part(no_tr("partie5"), tr("Partie 5 — Multipath TCP"))
-        q5_answers = {"debit_mptcp": "100", "debit_tcp": "1",
-                      "sous_flux": "2 : la connexion initiale et un sous-flux par l'autre chemin",
-                      "routeurs": "les deux routeurs voient du trafic MPTCP (option 30)",
-                      "coupure": "le transfert continue sur le sous-flux qui passe par r2, puis réutilise r1 quand il revient",
-                      "mptcpize": "il force les socket() du programme en MPTCP sans le modifier"}
         q5 = self.question_form(
             section=self.section(0),
             title=tr("MPTCP : mise en place, agrégation, résilience"),
@@ -1904,13 +1952,13 @@ ip link set eth0 up
 en regardant le débit qu'`iperf3` affiche chaque seconde. Enfin `iperf3 -c serveur1 -t 10`, sans
 `mptcpize`.
 """).format(m1_a=m1_a, m1_c=m1_c, s1_b=s1_b, s1_d=s1_d), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - débit `iperf3` en Mbit/s : avec `mptcpize` @@{debit_mptcp:[0-9.,]+}@@, sans @@{debit_tcp:[0-9.,]+}@@
 - nombre de sous-flux de la connexion MPTCP (`ss -tiM`, `subflows_total`) : @@{sous_flux:>2 : la connexion initiale et un sous-flux par l'autre chemin|1 : MPTCP n'utilise qu'un chemin à la fois|4 : un par couple d'adresses}@@
 - avec `tshark` : @@{routeurs:>les deux routeurs voient du trafic MPTCP (option 30)|seul r1 voit du trafic|seul r2 voit du trafic}@@
 - quand l'interface de `r1` tombe : @@{coupure:>le transfert continue sur le sous-flux qui passe par r2, puis réutilise r1 quand il revient|le transfert s'arrête définitivement|iperf3 doit être relancé à la main|le transfert continue mais ne revient jamais sur r1}@@
 - rôle de `mptcpize run` : @@{mptcpize:>il force les socket() du programme en MPTCP sans le modifier|il chiffre les sous-flux|il charge le module noyau mptcp|il crée les endpoints}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Les débits sont ceux des lignes `receiver`. Dans `ss -tiM`, `subflows:` ne compte que les
 sous-flux ajoutés à la connexion initiale, `subflows_total:` les compte tous ; `ss -tan` montre l'adresse
@@ -1920,7 +1968,7 @@ fait `mptcpize` est dans la section @@ref:mptcp@@.
             + instructor(tr("""
 **Solution.** Avec `net.mptcp.enabled = 1`, des *endpoints* `signal` sur les deux adresses et des
 limites à 2 de chaque côté, la connexion initiale (`m1` → `serveur1` par `r1`) annonce les autres
-adresses (`ADD_ADDR`) et chaque hôte ouvre un sous-flux vers l'adresse annoncée par l'autre
+adresses (`ADD_ADDR`) et `m1` ouvre un sous-flux vers l'adresse annoncée par `serveur1`
 (`MP_JOIN`, par `r2`) : `ss -tiM` montre `subflows:1` et `subflows_total:2`, les deux routeurs voient
 l'option 30. Avec le `netem` de `r1`, l'ordonnanceur envoie presque tout par `r2` : le débit MPTCP
 (de quelques dizaines à plusieurs centaines de Mbit/s selon le poste) est très supérieur à celui du TCP simple par `r1` (< 1 Mbit/s). Quand `r1` tombe, le
@@ -1934,7 +1982,19 @@ ses deux adresses (donc les deux chemins et les *endpoints* de `m1`) ; et fait o
 une connexion MPTCP vers un serveur lancé sur `serveur1` ({port_s1}) : `serveur1` doit voir au
 moins deux sous-flux.
 """).format(sonde_d=sonde_d, sonde_b=sonde_b, port_s1=d.port_mptcp_s1)),
-            cheat_answers={"final": q5_answers},
+            cheat_answers={
+                "final": {"debit_mptcp": "100", "debit_tcp": "1",
+                          "sous_flux": "2 : la connexion initiale et un sous-flux par l'autre chemin",
+                          "routeurs": "les deux routeurs voient du trafic MPTCP (option 30)",
+                          "coupure": "le transfert continue sur le sous-flux qui passe par r2, puis réutilise r1 quand "
+                                     "il revient",
+                          "mptcpize": "il force les socket() du programme en MPTCP sans le modifier"},
+                "solve_part5": {"debit_mptcp": "100", "debit_tcp": "1",
+                                "sous_flux": "2 : la connexion initiale et un sous-flux par l'autre chemin",
+                                "routeurs": "les deux routeurs voient du trafic MPTCP (option 30)",
+                                "coupure": "le transfert continue sur le sous-flux qui passe par r2, puis réutilise r1 "
+                                           "quand il revient",
+                                "mptcpize": "il force les socket() du programme en MPTCP sans le modifier"}},
         )
         ep_m1_a, ep_m1_c = endpoint_for(ep_m1, m1_a), endpoint_for(ep_m1, m1_c)
         ep_s1_b, ep_s1_d = endpoint_for(ep_s1, s1_b), endpoint_for(ep_s1, s1_d)
@@ -1990,10 +2050,6 @@ moins deux sous-flux.
         # Partie 6 — Compléments
         # =====================================================================
         part6 = self.add_grade_part(no_tr("partie6"), tr("Partie 6 — Compléments : keepalive, ports, file d'attente, offload"))
-        q6_answers = {"intervalle": str(d.keepalive_time),
-                      "recvq": "le nombre de connexions établies en attente d'accept()",
-                      "syncookies": "répondre aux SYN sans mémoriser d'état quand la file des demi-connexions est pleine",
-                      "checksum": "la carte réseau calcule la somme de contrôle après la capture (offload)"}
         q6 = self.question_form(
             section=self.section(0),
             title=tr("Keepalive, ports éphémères, file d'attente, offload"),
@@ -2033,9 +2089,12 @@ regardant `ss -tan` : d'où viennent maintenant les ports source ?
   fichier, et tout échange remet le délai à zéro.
 - Les sondes partent de `serveur1`, c'est lui qui a activé `SO_KEEPALIVE` : elles portent le port source
   `{lazy}`. La réponse de `m1` qui suit chacune n'en est pas une.
+- Le `netem` de `r1` jette toujours 5 % des paquets : quand une sonde ou sa réponse s'y perd, `serveur1`
+  en renvoie une {intvl} s plus tard. Un intervalle de {intvl} s, ou plus long de {intvl} s, vient de là :
+  refaites la capture.
 - La plage de ports ne vaut que pour les connexions suivantes ; `sysctl net.ipv4.ip_local_port_range`
   doit afficher vos deux bornes.
-""").format(lazy=d.port_lazy), level=2)
+""").format(lazy=d.port_lazy, intvl=KEEPALIVE_INTVL), level=2)
             + hint(tr("""
 **Indice 3.** Sur `serveur1` :
 
@@ -2067,12 +2126,12 @@ ss -tan
 """).format(lazy=d.port_lazy, open=d.port_open, ka=d.keepalive_time, intvl=KEEPALIVE_INTVL,
                   probes=KEEPALIVE_PROBES, wait=2 * d.keepalive_time + 10, low=PORT_RANGE[0],
                   high=PORT_RANGE[1]), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - intervalle observé entre deux sondes keepalive de `serveur1` (en secondes) : @@{intervalle:[0-9]+}@@
 - *Recv-Q* d'un socket `LISTEN` dans `ss -ltn` : @@{recvq:>le nombre de connexions établies en attente d'accept()|le nombre d'octets reçus non lus|le nombre de SYN reçus depuis le démarrage}@@
 - les SYN cookies servent à @@{syncookies:>répondre aux SYN sans mémoriser d'état quand la file des demi-connexions est pleine|chiffrer la poignée de main|authentifier le client par un cookie HTTP}@@
 - *Checksum: incorrect* sur les segments émis par `m1` : @@{checksum:>la carte réseau calcule la somme de contrôle après la capture (offload)|les segments sont corrompus par netem|Wireshark ne sait pas calculer les sommes TCP}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** L'intervalle est la différence entre les heures de deux sondes successives de `serveur1` ;
 la section @@ref:extras@@ dit lequel des trois paramètres le fixe quand l'autre bout répond. *Recv-Q*,
@@ -2083,18 +2142,32 @@ les SYN cookies et la somme de contrôle y ont chacun leur paragraphe.
 échange ; comme `m1` répond, la suivante repart {ka} s plus tard (l'intervalle `intvl` ne joue
 qu'en l'absence de réponse) : intervalle observé **{ka} s**. L'évaluation lit les trois sysctl de
 `serveur1` et cherche dans `keepalive.pcap` au moins deux sondes de `serveur1` (segments vides à
-`seq = ack − 1`) ; les ports source de `m1` tombent dans {low}–{high} (`ip_local_port_range` lu
-sur `m1`). *Recv-Q* d'un `LISTEN` : connexions établies pas encore acceptées (*Send-Q* : la
-taille maximale de cette file) ; SYN cookies : état codé dans le numéro de séquence du `SYN, ACK`
+`seq = ack − 1`) ; elle accepte {ka} s, à 2 s près, ou l'intervalle de deux sondes d'une même connexion du
+fichier, qu'une perte dans le `netem` de `r1` ramène à {intvl} s ou allonge d'autant. Les ports source de
+`m1` tombent dans {low}–{high} (`ip_local_port_range` lu sur `m1`). *Recv-Q* d'un `LISTEN` : connexions
+établies pas encore acceptées (*Send-Q* : la taille maximale de cette file) ; SYN cookies : état codé dans le numéro de séquence du `SYN, ACK`
 contre les inondations de `SYN` ; somme de contrôle : capturée avant son calcul par la carte
 (*checksum offload*).
-""").format(ka=d.keepalive_time, low=PORT_RANGE[0], high=PORT_RANGE[1])),
-            cheat_answers={"final": q6_answers},
+""").format(ka=d.keepalive_time, intvl=KEEPALIVE_INTVL, low=PORT_RANGE[0], high=PORT_RANGE[1])),
+            cheat_answers={
+                "final": {"intervalle": str(d.keepalive_time),
+                          "recvq": "le nombre de connexions établies en attente d'accept()",
+                          "syncookies": "répondre aux SYN sans mémoriser d'état quand la file des demi-connexions est pleine",
+                          "checksum": "la carte réseau calcule la somme de contrôle après la capture (offload)"},
+                "solve_part6": {"intervalle": str(d.keepalive_time),
+                                "recvq": "le nombre de connexions établies en attente d'accept()",
+                                "syncookies": "répondre aux SYN sans mémoriser d'état quand la file des demi-connexions "
+                                              "est pleine",
+                                "checksum": "la carte réseau calcule la somme de contrôle après la capture (offload)"}},
         )
         ka_values = {name: _int(s1_sys.get(name)) for name in KEEPALIVE_SYSCTLS}
         ka_probes = find_keepalives(ka_frames, src_ip=s1_b)
-        ka_intervals = frame_intervals(ka_frames, ka_probes)
-        interval_ok = _in_range(_num(q6.get("intervalle")), d.keepalive_time - 2, d.keepalive_time + 2)
+        ka_intervals = _connection_intervals(ka_frames, ka_probes, d.port_lazy)
+        # keepalive_time, or what the file shows: the netem of part 4 loses probes and answers, and the next
+        # probe then leaves KEEPALIVE_INTVL seconds later
+        interval = _num(q6.get("intervalle"))
+        interval_ok = _in_range(interval, d.keepalive_time - 2, d.keepalive_time + 2) \
+            or any(_in_range(interval, i - 1, i + 1) for i in ka_intervals)
         port_range = parse_port_range(m1_sys.get('net.ipv4.ip_local_port_range') or '')
         self.add_grade_element(
             title=no_tr("keepalive_serveur1"), max_grade=3, grade_part=part6,
@@ -2107,7 +2180,7 @@ contre les inondations de `SYN` ; somme de contrôle : capturée avant son calcu
         self.add_grade_element(
             title=no_tr("capture_keepalive"), max_grade=2, grade_part=part6,
             grade=int(len(ka_probes) >= 2) + int(len(ka_probes) >= 2 and interval_ok),
-            description=tr("/shared/keepalive.pcap : au moins deux sondes keepalive de serveur1 ; intervalle relevé = tcp_keepalive_time"),
+            description=tr("/shared/keepalive.pcap : au moins deux sondes keepalive de serveur1 ; intervalle relevé entre deux d'entre elles"),
         )
         self.add_grade_element(
             title=no_tr("ports_ephemeres_m1"), max_grade=1, grade_part=part6,
@@ -2128,6 +2201,13 @@ contre les inondations de `SYN` ; somme de contrôle : capturée avant son calcu
 
 _TRANSLATIONS = {'en': {
     "TCP : connexions, fenêtres, Nagle, congestion, MPTCP": "TCP: connections, windows, Nagle, congestion, MPTCP",
+    "Partie 1 : solution (capture d'une connexion)": "Part 1: solution (capture of a connection)",
+    "Partie 2 : solution (capture d'une fenêtre nulle, autotuning d'origine)": "Part 2: solution (capture of a zero window, original autotuning)",
+    "Partie 3 : solution (les deux scripts de Nagle)": "Part 3: solution (the two Nagle scripts)",
+    "Partie 4 : solution (netem sur r1, reno, capture des pertes, cwnd.csv)": "Part 4: solution (netem on r1, reno, capture of the losses, cwnd.csv)",
+    "Partie 5 : solution (MPTCP sur m1 et serveur1)": "Part 5: solution (MPTCP on m1 and serveur1)",
+    "Partie 6 : solution (keepalive, ports éphémères, capture des sondes)": "Part 6: solution (keepalive, ephemeral ports, capture of the probes)",
+    "Solution complète : les six parties": "Complete solution: the six parts",
     """**Sommaire**
 """: """**Contents**
 """,
@@ -2398,9 +2478,9 @@ maintient une **fenêtre de congestion** (*cwnd*, en segments dans `ss -ti`) : i
 plus que min(cwnd, rwnd). Au départ (**slow start**), cwnd vaut 10 segments et **double à chaque
 RTT** (un segment de plus par `ACK` reçu) jusqu'au seuil **ssthresh** ; au-delà, en
 **évitement de congestion**, cwnd croît d'un segment par RTT. Une **perte** signale la
-congestion : après une retransmission rapide, ssthresh ← cwnd / 2 et cwnd repart de ssthresh
-(*fast recovery*) ; après un RTO, cwnd repart de 1 (slow start). `ss -ti` n'affiche
-`ssthresh:` qu'après une première perte.
+congestion : après une retransmission rapide, ssthresh ← cwnd / 2 avec Reno (0,7 × cwnd avec CUBIC) et
+cwnd repart de ssthresh (*fast recovery*) ; après un RTO, cwnd repart de 1 (slow start). `ss -ti`
+n'affiche `ssthresh:` qu'après une première perte.
 
 Les algorithmes diffèrent par la façon de faire croître cwnd et de réagir aux pertes :
 **Reno** (le modèle historique : croissance linéaire, division par deux à chaque perte), **CUBIC**
@@ -2422,8 +2502,8 @@ maintains a **congestion window** (*cwnd*, in segments in `ss -ti`): it never se
 more than min(cwnd, rwnd). At the start (**slow start**), cwnd is 10 segments and **doubles every
 RTT** (one more segment per `ACK` received) up to the threshold **ssthresh**; beyond it, in
 **congestion avoidance**, cwnd grows by one segment per RTT. A **loss** signals
-congestion: after a fast retransmit, ssthresh ← cwnd / 2 and cwnd restarts from ssthresh
-(*fast recovery*); after an RTO, cwnd restarts from 1 (slow start). `ss -ti` shows
+congestion: after a fast retransmit, ssthresh ← cwnd / 2 with Reno (0.7 × cwnd with CUBIC) and cwnd
+restarts from ssthresh (*fast recovery*); after an RTO, cwnd restarts from 1 (slow start). `ss -ti` shows
 `ssthresh:` only after a first loss.
 
 The algorithms differ in how they grow cwnd and react to losses:
@@ -2466,9 +2546,9 @@ ip mptcp endpoint show ; ip mptcp limits show
 
 Par défaut un hôte n'accepte aucune adresse annoncée par l'autre (`add_addr_accepted 0` dans
 `limits show`) : sans `limits set`, des *endpoints* `signal` ne créent aucun sous-flux supplémentaire. Avec
-des *endpoints* `signal` des deux côtés et des limites à 2, chaque hôte annonce son autre adresse
-et **ouvre un sous-flux vers l'adresse annoncée par l'autre** : la connexion utilise les deux
-chemins. `ss -tiM` montre les sockets MPTCP (`subflows` : les sous-flux ajoutés à la connexion
+des *endpoints* `signal` des deux côtés et des limites à 2, chaque hôte annonce son autre adresse,
+et le client (`m1`) **ouvre un sous-flux vers l'adresse annoncée par `serveur1`** : la connexion
+utilise les deux chemins. `ss -tiM` montre les sockets MPTCP (`subflows` : les sous-flux ajoutés à la connexion
 initiale ; `subflows_total` : tous), `ss -ti` les sous-flux TCP
 (`tcp-ulp-mptcp`), `nstat -z | grep MPTcp` les compteurs ; `tshark` sur chaque routeur
 (`-Y 'tcp.option_kind == 30'`) montre quel chemin porte quoi.
@@ -2497,9 +2577,9 @@ ip mptcp endpoint show ; ip mptcp limits show
 
 By default a host accepts no address announced by the other one (`add_addr_accepted 0` in
 `limits show`): without `limits set`, `signal` *endpoints* create no extra subflow. With
-`signal` *endpoints* on both sides and limits at 2, each host announces its other address
-and **opens a subflow towards the address announced by the other one**: the connection uses both
-paths. `ss -tiM` shows the MPTCP sockets (`subflows`: the subflows added to the initial
+`signal` *endpoints* on both sides and limits at 2, each host announces its other address,
+and the client (`m1`) **opens a subflow towards the address announced by `serveur1`**: the connection
+uses both paths. `ss -tiM` shows the MPTCP sockets (`subflows`: the subflows added to the initial
 connection; `subflows_total`: all of them), `ss -ti` the TCP subflows
 (`tcp-ulp-mptcp`), `nstat -z | grep MPTcp` the counters; `tshark` on each router
 (`-Y 'tcp.option_kind == 30'`) shows which path carries what.
@@ -2577,10 +2657,10 @@ connection; `subflows_total`: all of them), `ss -ti` the TCP subflows
   connexion : algorithme de congestion, `cwnd`, `ssthresh`, `rtt`, `mss`, `retrans`),
   `ss -tiM` (sockets MPTCP), `nstat` (compteurs du noyau).
 - `nc -l -p PORT > /dev/null` (serveur qui jette ce qu'il reçoit), `nc -q 1 HOTE PORT`
-  (client qui ferme une seconde après la fin de son entrée), `nc -zv HOTE PORT` (teste juste
-  l'ouverture), `dd if=/dev/urandom bs=1M count=100 | nc …` (100 Mo de données aléatoires),
-  `hexdump -C` (afficher des octets ; `/dev/random` bloque faute d'entropie, `/dev/urandom`
-  jamais), `iperf3 -s` / `iperf3 -c HOTE -t 10` (mesure de débit, `-R` dans l'autre sens).
+  (client qui ferme son sens d'émission à la fin de son entrée, puis quitte quand l'autre côté a
+  fermé), `nc -zv HOTE PORT` (teste juste l'ouverture), `dd if=/dev/urandom bs=1M count=100 | nc …`
+  (100 Mo de données aléatoires), `hexdump -C` (afficher des octets), `iperf3 -s` /
+  `iperf3 -c HOTE -t 10` (mesure de débit, `-R` dans l'autre sens).
 - `tc qdisc add dev eth0 root netem delay 100ms loss 5%` (émulation d'un lien lent et
   peu fiable en sortie de l'interface ; `tc qdisc show`, `tc qdisc del dev eth0 root`),
   `sysctl -w net.ipv4.XXX=…` (`/proc/sys` est monté en écriture sur `m1` et `serveur1`).
@@ -2602,10 +2682,10 @@ connection; `subflows_total`: all of them), `ss -ti` the TCP subflows
   connection: congestion algorithm, `cwnd`, `ssthresh`, `rtt`, `mss`, `retrans`),
   `ss -tiM` (MPTCP sockets), `nstat` (kernel counters).
 - `nc -l -p PORT > /dev/null` (a server that discards what it receives), `nc -q 1 HOST PORT`
-  (a client that closes one second after the end of its input), `nc -zv HOST PORT` (only tests
-  the opening), `dd if=/dev/urandom bs=1M count=100 | nc …` (100 MB of random data),
-  `hexdump -C` (shows bytes; `/dev/random` blocks for lack of entropy, `/dev/urandom`
-  never), `iperf3 -s` / `iperf3 -c HOST -t 10` (throughput measurement, `-R` for the other direction).
+  (a client that closes its sending direction at the end of its input, then quits once the other side
+  has closed), `nc -zv HOST PORT` (only tests the opening), `dd if=/dev/urandom bs=1M count=100 | nc …`
+  (100 MB of random data), `hexdump -C` (shows bytes), `iperf3 -s` /
+  `iperf3 -c HOST -t 10` (throughput measurement, `-R` for the other direction).
 - `tc qdisc add dev eth0 root netem delay 100ms loss 5%` (emulation of a slow and
   unreliable link at the output of the interface; `tc qdisc show`, `tc qdisc del dev eth0 root`),
   `sysctl -w net.ipv4.XXX=…` (`/proc/sys` is mounted writable on `m1` and `serveur1`).
@@ -2679,7 +2759,7 @@ with `m1`, needed to observe Nagle and the windows) and the MTU of the interface
 1. **Connection establishment and termination**: capture of a connection to a service of
    `serveur1`, options of the `SYN`, closing, states (`ss -tan`), closed port, filtered port;
 2. **Receive window**: zero window and probes, autotuning and fixed window;
-3. **Nagle's algorithm**: the handout's script with and without `TCP_NODELAY`;
+3. **Nagle's algorithm**: the given script with and without `TCP_NODELAY`;
 4. **Congestion control**: `cwnd` / `ssthresh` with `ss -ti`, a slow and lossy link
    (`netem` on `r1`), Reno versus CUBIC, retransmissions and SACK in a capture;
 5. **Multipath TCP**: activation, *endpoints* and limits, aggregation over both paths,
@@ -2707,11 +2787,12 @@ projet : MTU de `serveur1` **{mtu}** (MSS annoncé {mss}), `tcp_syn_retries` de 
 `sonde` est sur `b` (`{sonde_b}`) et sur `d` (`{sonde_d}`), avec des *endpoints* MPTCP `signal` et
 un délai de 10 ms.
 
-- L'état `final` (onglet *Appliquer une configuration*) applique toute la solution (reno, plage
-  de ports, MPTCP, keepalive, les deux scripts de Nagle, le `netem` de `r1`) puis produit les
-  captures `connexion.pcap`, `fenetre.pcap`, `keepalive.pcap`, `pertes.pcap` et le journal
-  `cwnd.csv` avec les services de la sonde-script (`/usr/local/sbin/sre_tcp_probe.py`) ;
-  les numéros de trame de ses réponses sont lus dans ces fichiers (environ 70 à 90 s).
+- L'état `final` (onglet *Appliquer une configuration*) applique toute la solution, partie par
+  partie : les deux scripts de Nagle, le `netem` de `r1`, reno, MPTCP, keepalive, la plage de
+  ports, et les captures `connexion.pcap`, `fenetre.pcap`, `pertes.pcap`, `keepalive.pcap` et le
+  journal `cwnd.csv`, faits avec `/usr/local/sbin/sre_tcp_probe.py` ; les numéros de trame de ses
+  réponses sont lus dans ces fichiers (environ une minute et demie). Les états `solve_part1` à
+  `solve_part6` font de même pour une seule partie ; aucun n'a besoin des autres.
 - L'évaluation (≈ 25 s) lit les `sysctl`, `ip mptcp endpoint/limits show`, le `tc` de `r1` et les
   deux scripts ; puis, en parallèle : la sonde ouvre deux puits et capture sur `d` pendant que
   `m1` exécute `nagle.py` puis `nagle_nodelay.py` vers elle (comptage des segments de données),
@@ -2728,11 +2809,12 @@ project: MTU of `serveur1` **{mtu}** (announced MSS {mss}), `tcp_syn_retries` of
 `sonde` is on `b` (`{sonde_b}`) and on `d` (`{sonde_d}`), with MPTCP `signal` *endpoints* and
 a 10 ms delay.
 
-- The state `final` (the *Apply Configuration* tab) applies the whole solution (reno, port
-  range, MPTCP, keepalive, the two Nagle scripts, the `netem` of `r1`) then produces the
-  captures `connexion.pcap`, `fenetre.pcap`, `keepalive.pcap`, `pertes.pcap` and the log
-  `cwnd.csv` with the services of the probe script (`/usr/local/sbin/sre_tcp_probe.py`);
-  the frame numbers of its answers are read from these files (about 70 to 90 s).
+- The state `final` (the *Apply Configuration* tab) applies the whole solution, part by part: the
+  two Nagle scripts, the `netem` of `r1`, reno, MPTCP, keepalive, the port range, and the captures
+  `connexion.pcap`, `fenetre.pcap`, `pertes.pcap`, `keepalive.pcap` and the log `cwnd.csv`, made
+  with `/usr/local/sbin/sre_tcp_probe.py`; the frame numbers of its answers are read from these
+  files (about a minute and a half). The states `solve_part1` to `solve_part6` do the same for one
+  part alone; none needs the others.
 - The evaluation (≈ 25 s) reads the `sysctl`s, `ip mptcp endpoint/limits show`, the `tc` of `r1` and the
   two scripts; then, in parallel: the probe opens two sinks and captures on `d` while
   `m1` runs `nagle.py` then `nagle_nodelay.py` towards it (count of the data segments),
@@ -2746,10 +2828,6 @@ a 10 ms delay.
     "Partie 1 — Établissement et fin de connexion, états": "Part 1 — Connection establishment and termination, states",
     "Capture d'une connexion vers serveur1": "Capturing a connection to serveur1",
     """
-**0.** Sous Linux, `/dev/random` et `/dev/urandom` sont des générateurs pseudo-aléatoires ;
-regardez-les avec `hexdump -C /dev/urandom | head` (Ctrl-C pour arrêter). Lequel peut se
-bloquer faute d'entropie ? @@{{urandom:>/dev/random|/dev/urandom|aucun des deux}}@@
-
 **1.** Sur `m1`, lancez une capture des segments échangés avec le service `{port}` de `serveur1` :
 
 ```
@@ -2769,10 +2847,6 @@ Arrêtez la capture (Ctrl-C) et ouvrez `/shared/connexion.pcap` dans Wireshark.
 lisez les options annoncées par `serveur1` dans son `SYN, ACK` (le MSS s'explique par la MTU de
 ses interfaces : `ip link` sur `serveur1`).
 """: """
-**0.** Under Linux, `/dev/random` and `/dev/urandom` are pseudo-random generators;
-look at them with `hexdump -C /dev/urandom | head` (Ctrl-C to stop). Which one can
-block for lack of entropy? @@{{urandom:>/dev/random|/dev/urandom|neither of them>>>aucun des deux}}@@
-
 **1.** On `m1`, start a capture of the segments exchanged with the service `{port}` of `serveur1`:
 
 ```
@@ -2882,17 +2956,14 @@ in `options [...]`.
 **Indice 1.** Les numéros sont dans la première colonne de Wireshark ou de `tcpdump -#` ; l'émetteur
 d'une trame, dans sa colonne *Source*. Les trois options se lisent sur la trame `SYN, ACK` : `mss`,
 `wscale` et `sackOK` dans `tcpdump` ; Wireshark écrit le décalage puis, entre parenthèses, le
-multiplicateur : gardez le premier. Le générateur qui peut bloquer est nommé à la fin de la section
-@@ref:tools@@.
+multiplicateur : gardez le premier.
 """: """
 **Hint 1.** The numbers are in the first column of Wireshark or of `tcpdump -#`; the sender of a frame,
 in its *Source* column. The three options are read on the `SYN, ACK` frame: `mss`, `wscale` and `sackOK`
-in `tcpdump`; Wireshark writes the shift then, in parentheses, the multiplier: keep the first one. The
-generator that can block is named at the end of section @@ref:tools@@.
+in `tcpdump`; Wireshark writes the shift then, in parentheses, the multiplier: keep the first one.
 """,
     """
-**Solution.** `/dev/random` bloque (sur les noyaux récents seulement avant que le réservoir soit
-initialisé). Dans la capture faite avec le filtre `tcp port {port}` : trame 1 `SYN` (`m1` → `serveur1`,
+**Solution.** Dans la capture faite avec le filtre `tcp port {port}` : trame 1 `SYN` (`m1` → `serveur1`,
 options `mss 1460, sackOK, TS, wscale 7`), trame 2 `SYN, ACK` (`mss {mss}` car la MTU de
 `serveur1` est {mtu}, `sackOK`, `TS`, `wscale 7` : `tcp_rmem` max 6 Mo), trame 3 `ACK` ; puis la
 ligne (`PSH, ACK`, 8 octets), suivie aussitôt de la première trame `FIN`, qui vient de **`m1`** : `nc`
@@ -2902,8 +2973,7 @@ L'évaluation vérifie dans le fichier que les trames indiquées ont ces drapeau
 (`ack = seq + 1`), que le `FIN` indiqué est le premier du flux et que les options lues sont celles
 du `SYN, ACK` du fichier.
 """: """
-**Solution.** `/dev/random` blocks (on recent kernels, only before the pool has been
-initialised). In the capture made with the filter `tcp port {port}`: frame 1 `SYN` (`m1` → `serveur1`,
+**Solution.** In the capture made with the filter `tcp port {port}`: frame 1 `SYN` (`m1` → `serveur1`,
 options `mss 1460, sackOK, TS, wscale 7`), frame 2 `SYN, ACK` (`mss {mss}` because the MTU of
 `serveur1` is {mtu}, `sackOK`, `TS`, `wscale 7`: `tcp_rmem` max 6 MB), frame 3 `ACK`; then the
 line (`PSH, ACK`, 8 bytes), followed at once by the first `FIN` frame, which comes from **`m1`**: `nc`
@@ -2918,7 +2988,6 @@ those of the `SYN, ACK` of the file.
     "numéros de séquence et d'acquittement des trois trames cohérents (ack = seq + 1)": "sequence and acknowledgement numbers of the three frames consistent (ack = seq + 1)",
     "la première trame FIN de la connexion, envoyée par m1 (nc ferme en premier)": "the first FIN frame of the connection, sent by m1 (nc closes first)",
     "options du SYN-ACK de serveur1 lues dans la capture : MSS = MTU − 40 ({mss}), échelle de fenêtre, SACK": "options of the SYN-ACK of serveur1 read in the capture: MSS = MTU − 40 ({mss}), window scale, SACK",
-    "/dev/random peut bloquer, /dev/urandom jamais": "/dev/random may block, /dev/urandom never",
     "Port fermé, port filtré": "Closed port, filtered port",
     """
 **1.** Depuis `m1`, en capturant (`tcpdump -ni eth0 tcp port {closed}`), essayez le port fermé :
@@ -3323,9 +3392,9 @@ d'émettre et envoie des sondes (segment vide à `seq = ack − 1`, Wireshark : 
 *ZeroWindowProbe*) à intervalles doublés, que `serveur1` acquitte avec `win 0` (*ZeroWindowProbeAck*) ;
 au `fg`, `serveur1` envoie un *Window Update* et le transfert repart. L'évaluation vérifie dans le
 fichier que la trame de fenêtre nulle vient de `serveur1` avec `win 0`, que la sonde vient de `m1`,
-porte au plus un octet et suit une fenêtre nulle (`seq` = dernier acquittement ou − 1), et que les
-ports sont ceux de cette trame. Dans la capture de l'état `final` : fenêtre nulle en trame
-{zero}, sonde en trame {probe}.
+porte au plus un octet et suit une fenêtre nulle (`seq` = dernier acquittement − 1 pour un segment
+vide), et que les ports sont ceux de cette sonde. Dans la capture de l'état `final` : fenêtre nulle
+en trame {zero}, sonde en trame {probe}.
 """: """
 **Solution.** During the suspension, `nc` no longer reads its socket: the receive buffer of
 `serveur1` fills up, the announced window decreases down to `win 0` (*Zero Window*); `m1` stops
@@ -3333,9 +3402,9 @@ sending and sends probes (an empty segment at `seq = ack − 1`, Wireshark: *TCP
 *ZeroWindowProbe*) at doubling intervals, which `serveur1` acknowledges with `win 0` (*ZeroWindowProbeAck*);
 at the `fg`, `serveur1` sends a *Window Update* and the transfer resumes. The evaluation checks in the
 file that the zero window frame comes from `serveur1` with `win 0`, that the probe comes from `m1`,
-carries at most one byte and follows a zero window (`seq` = last acknowledgement or − 1), and that the
-ports are those of this frame. In the capture of the state `final`: zero window in frame
-{zero}, probe in frame {probe}.
+carries at most one byte and follows a zero window (`seq` = last acknowledgement − 1 for an empty
+segment), and that the ports are those of this probe. In the capture of the state `final`: zero
+window in frame {zero}, probe in frame {probe}.
 """,
     "/shared/fenetre.pcap : une capture lisible d'un transfert vers serveur1": "/shared/fenetre.pcap: a readable capture of a transfer to serveur1",
     "la trame indiquée est un segment de serveur1 annonçant une fenêtre nulle": "the frame given is a segment of serveur1 announcing a zero window",
@@ -3351,8 +3420,9 @@ sysctl -w net.ipv4.tcp_moderate_rcvbuf=0
 sysctl -w net.ipv4.tcp_rmem="4096 10240 10240"
 ```
 
-Refaites le transfert de la question précédente (serveur `nc -l -p {nc}`, `dd … | nc`, capture)
-sans suspendre le serveur ; regardez la fenêtre annoncée par `serveur1` (*Window Scaling* dans
+Refaites le transfert de la question précédente (serveur `nc -l -p {nc}`, `dd … | nc`) sans suspendre
+le serveur, avec une capture dans **un autre fichier**, `/shared/fixe.pcap` : l'évaluation lit encore
+`/shared/fenetre.pcap`. Regardez la fenêtre annoncée par `serveur1` (*Window Scaling* dans
 *Graphiques des flux TCP*) et le débit (*Graphiques d'E/S*). Quelles sont les différences ?
 
 Remettez ensuite la configuration d'origine (l'évaluation le vérifie) :
@@ -3369,8 +3439,9 @@ sysctl -w net.ipv4.tcp_moderate_rcvbuf=0
 sysctl -w net.ipv4.tcp_rmem="4096 10240 10240"
 ```
 
-Do the transfer of the previous question again (server `nc -l -p {nc}`, `dd … | nc`, capture)
-without suspending the server; look at the window announced by `serveur1` (*Window Scaling* in
+Run the transfer of the previous question again (server `nc -l -p {nc}`, `dd … | nc`) without suspending
+the server, with a capture in **another file**, `/shared/fixe.pcap`: the evaluation still reads
+`/shared/fenetre.pcap`. Look at the window announced by `serveur1` (*Window Scaling* in
 *TCP Stream Graphs*) and at the throughput (*I/O Graphs*). What are the differences?
 
 Then put the original configuration back (the evaluation checks it):
@@ -3416,7 +3487,11 @@ sysctl -w net.ipv4.tcp_rmem="4096 10240 10240"
 nc -l -p {nc} > /dev/null
 ```
 
-Sur `m1`, dans deux terminaux, le transfert puis, pendant qu'il dure, la fenêtre :
+Sur `m1`, dans trois terminaux, la capture, le transfert puis, pendant qu'il dure, la fenêtre :
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/fixe.pcap tcp port {nc}
+```
 
 ```
 dd if=/dev/urandom bs=1M count=2 | nc -q 1 serveur1 {nc}
@@ -3426,15 +3501,15 @@ dd if=/dev/urandom bs=1M count=2 | nc -q 1 serveur1 {nc}
 watch -n 0.5 "ss -ti dst serveur1"
 ```
 
-Enfin sur `serveur1`, les valeurs d'origine :
+Enfin, la capture arrêtée par Ctrl-C, les valeurs d'origine sur `serveur1` :
 
 ```
 sysctl -w net.ipv4.tcp_moderate_rcvbuf=1
 sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
 ```
 
-Relancez alors `nc -l` et refaites le transfert avec `count=100`, pour avoir le temps de lire la
-fenêtre ; `dd` affiche le débit de chacun des deux.
+Relancez alors `nc -l` et refaites le transfert avec `count=1000`, pour avoir le temps de lire la
+fenêtre : 100 Mo peuvent passer en une seconde. `dd` affiche le débit de chacun des deux.
 """: """
 **Hint 3.** On `serveur1`:
 
@@ -3444,7 +3519,11 @@ sysctl -w net.ipv4.tcp_rmem="4096 10240 10240"
 nc -l -p {nc} > /dev/null
 ```
 
-On `m1`, in two terminals, the transfer then, while it lasts, the window:
+On `m1`, in three terminals, the capture, the transfer then, while it lasts, the window:
+
+```
+tcpdump -ni eth0 -s 128 -w /shared/fixe.pcap tcp port {nc}
+```
 
 ```
 dd if=/dev/urandom bs=1M count=2 | nc -q 1 serveur1 {nc}
@@ -3454,15 +3533,15 @@ dd if=/dev/urandom bs=1M count=2 | nc -q 1 serveur1 {nc}
 watch -n 0.5 "ss -ti dst serveur1"
 ```
 
-Finally on `serveur1`, the original values:
+Finally, once the capture is stopped with Ctrl-C, the original values on `serveur1`:
 
 ```
 sysctl -w net.ipv4.tcp_moderate_rcvbuf=1
 sysctl -w net.ipv4.tcp_rmem="4096 131072 6291456"
 ```
 
-Then start `nc -l` again and run the transfer with `count=100`, to have time to read the window; `dd`
-prints the rate of each of the two.
+Then start `nc -l` again and run the transfer with `count=1000`, to have time to read the window: 100 MB
+may pass in one second. `dd` prints the rate of each of the two.
 """,
     """
 - la fenêtre de réception annoncée par `serveur1` @@{fenetre:>reste autour de 5 ko pendant tout le transfert>>>reste autour de 10 ko pendant tout le transfert|grandit jusqu'à plusieurs Mo comme avant|est nulle en permanence}@@
@@ -3481,19 +3560,21 @@ the rate, in *I/O Graphs* or in the duration of the transfer. The computation th
 section @@ref:flow-control@@.
 """,
     """
-**Solution.** Avec `tcp_rmem` max = 10240 le facteur d'échelle annoncé tombe à 0 et la fenêtre reste
-bornée à quelques ko, environ la moitié du tampon ; `m1` ne peut avoir en vol plus que cette fenêtre par
-aller-retour : le débit est limité à fenêtre / RTT ≈ 5 ko / 20 ms ≈ 2 Mbit/s, bien moins qu'avec le
-réglage d'origine (100 Mo en quelques secondes ; produit délai × bande passante). L'évaluation vérifie `tcp_moderate_rcvbuf = 1` et un
-`tcp_rmem` max ≥ 1 Mo sur `serveur1`, une fois les deux réponses données (ce sont aussi les valeurs
-par défaut du noyau).
+**Solution.** La capture va dans `/shared/fixe.pcap`, que l'évaluation ne lit pas : celle de la question
+précédente reste en place. Avec `tcp_rmem` max = 10240 le facteur d'échelle annoncé passe de 7 à 2 et la
+fenêtre reste bornée à un peu moins de 5 ko, environ la moitié du tampon ; `m1` ne peut avoir en vol plus
+que cette fenêtre par aller-retour : le débit est limité à fenêtre / RTT ≈ 5 ko / 20 ms ≈ 2 Mbit/s, bien
+moins qu'avec le réglage d'origine (100 Mo en quelques secondes ; produit délai × bande passante).
+L'évaluation vérifie `tcp_moderate_rcvbuf = 1` et un `tcp_rmem` max ≥ 1 Mo sur `serveur1`, une fois les
+deux réponses données (ce sont aussi les valeurs par défaut du noyau).
 """: """
-**Solution.** With `tcp_rmem` max = 10240 the announced scale factor drops to 0 and the window stays
-bounded to a few kB, about half of the buffer; `m1` cannot have more than this window in flight per
-round trip: the throughput is limited to window / RTT ≈ 5 kB / 20 ms ≈ 2 Mbit/s, much less than with the
-original setting (100 MB in a few seconds; bandwidth-delay product). The evaluation checks `tcp_moderate_rcvbuf = 1` and a
-`tcp_rmem` max ≥ 1 MB on `serveur1`, once both answers are given (these are also the kernel's
-default values).
+**Solution.** The capture goes to `/shared/fixe.pcap`, which the evaluation does not read: that of the
+previous question stays in place. With `tcp_rmem` max = 10240 the announced scale factor goes from 7 to 2
+and the window stays bounded to a little less than 5 kB, about half of the buffer; `m1` cannot have more
+than this window in flight per round trip: the throughput is limited to window / RTT ≈ 5 kB / 20 ms ≈
+2 Mbit/s, much less than with the original setting (100 MB in a few seconds; bandwidth-delay product). The
+evaluation checks `tcp_moderate_rcvbuf = 1` and a `tcp_rmem` max ≥ 1 MB on `serveur1`, once both answers
+are given (these are also the kernel's default values).
 """,
     "effet d'un tampon de réception fixe de 10 ko : fenêtre bornée, débit = fenêtre / RTT": "effect of a fixed 10 kB receive buffer: bounded window, throughput = window / RTT",
     "serveur1 : autotuning rétabli après l'expérience de la fenêtre fixe (question répondue ; tcp_moderate_rcvbuf = 1, tcp_rmem max ≥ 1 Mo)": "serveur1: autotuning restored after the fixed-window experiment (question answered; tcp_moderate_rcvbuf = 1, tcp_rmem max ≥ 1 MB)",
@@ -3553,14 +3634,14 @@ MESSAGE = "HELLO WORLD" * 10   # a long character string
 
 with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
     s.connect((HOST, PORT))
-    print("Debut de l'envoi...")
+    print("Sending...")
     start_time = time.time()
 
     # Send character by character, without pause: we write as fast as the CPU allows
     for char in MESSAGE:
         s.sendall(char.encode('utf-8'))
 
-    print(f"Envoi termine en {{time.time() - start_time:.4f}} secondes.")
+    print(f"Sent in {{time.time() - start_time:.4f}} seconds.")
 ```
 
 Start `nc -l -p {nc} > /dev/null` on `serveur1`, a capture of `tcp port {nc}` on `m1`, then
@@ -3674,7 +3755,7 @@ chacun) — la fenêtre de congestion initiale de dix segments — puis, à l'ar
 les cent octets restants en un seul segment : onze segments. Le script écrit ses 110 octets en
 0,2 ms : sur un réseau sans latence le résultat serait le même. L'évaluation exécute les deux
 scripts de `/root` depuis `m1` vers la sonde cachée (adresse `{sonde}`, délai de 10 ms, ports {p1}
-et {p2}) et compte les segments de données capturés : au plus 4 pour `nagle.py`, au moins 8 (et
+et {p2}) et compte les segments de données capturés : de 2 à 4 pour `nagle.py`, au moins 8 (et
 trois fois plus) pour `nagle_nodelay.py`. Les scripts de référence sont ceux de l'énoncé.
 """: """
 **Solution.** Without the option, Nagle sends the first byte at once then accumulates the following ones:
@@ -3686,11 +3767,11 @@ each) — the initial congestion window of ten segments — then, when the first
 the remaining hundred bytes in a single segment: eleven segments. The script writes its 110 bytes in
 0.2 ms: on a network without latency the result would be the same. The evaluation runs the two
 scripts of `/root` from `m1` towards the hidden probe (address `{sonde}`, 10 ms delay, ports {p1}
-and {p2}) and counts the data segments captured: at most 4 for `nagle.py`, at least 8 (and
-three times as many) for `nagle_nodelay.py`. The reference scripts are those of the handout.
+and {p2}) and counts the data segments captured: from 2 to 4 for `nagle.py`, at least 8 (and
+three times as many) for `nagle_nodelay.py`. The reference scripts are those of the question.
 """,
     "/root/nagle.py (sans TCP_NODELAY) et /root/nagle_nodelay.py (avec) sur m1": "/root/nagle.py (without TCP_NODELAY) and /root/nagle_nodelay.py (with it) on m1",
-    "nagle.py vers la sonde : au plus 4 segments de données (Nagle : 1 puis 109 octets)": "nagle.py to the probe: at most 4 data segments (Nagle: 1 then 109 bytes)",
+    "nagle.py vers la sonde : de 2 à 4 segments de données (Nagle : 1 puis 109 octets)": "nagle.py to the probe: from 2 to 4 data segments (Nagle: 1 then 109 bytes)",
     "nagle_nodelay.py vers la sonde : au moins 8 segments de données (un par send() jusqu'à la fenêtre de congestion)": "nagle_nodelay.py to the probe: at least 8 data segments (one per send() up to the congestion window)",
     "ce que font Nagle et TCP_NODELAY": "what Nagle and TCP_NODELAY do",
     "Partie 4 — Contrôle de congestion": "Part 4 — Congestion control",
@@ -3999,6 +4080,7 @@ au plus, `ssthresh` apparaît, `retrans` et `lost` grimpent dans `ss -ti`. L'év
 RTT de la sonde vers `m1` à travers `r1` (≥ 150 ms attendu) et vérifie dans `pertes.pcap` que la
 trame indiquée répète des octets déjà envoyés par `m1` et que l'autre porte un bloc SACK de
 `serveur1`. Capture de l'état `final` : retransmission en trame {retrans}, SACK en trame {sack}.
+Déclencheur : trois `ACK` dupliqués (retransmission rapide) ou l'expiration du RTO.
 """: """
 **Solution.** Undisturbed, iperf3 gives from a few tens to several hundred Mbit/s depending on the
 workstation (the evaluation accepts from {avant_min} to {avant_max}). With 100 ms and 5% losses in each direction (RTT ≈ 220 ms, about 10% of
@@ -4008,6 +4090,7 @@ at most, `ssthresh` appears, `retrans` and `lost` climb in `ss -ti`. The evaluat
 RTT from the probe to `m1` through `r1` (≥ 150 ms expected) and checks in `pertes.pcap` that the
 frame given repeats bytes already sent by `m1` and that the other one carries a SACK block from
 `serveur1`. Capture of the state `final`: retransmission in frame {retrans}, SACK in frame {sack}.
+Trigger: three duplicate `ACK`s (fast retransmit) or the expiry of the RTO.
 """,
     "r1 : netem delay 100ms loss 5% en sortie de eth0 et de eth1": "r1: netem delay 100ms loss 5% at the output of eth0 and of eth1",
     "RTT mesuré à travers r1 d'au moins 150 ms (délai effectif dans les deux sens)": "RTT measured through r1 of at least 150 ms (actual delay in both directions)",
@@ -4300,7 +4383,7 @@ is in section @@ref:mptcp@@.
     """
 **Solution.** Avec `net.mptcp.enabled = 1`, des *endpoints* `signal` sur les deux adresses et des
 limites à 2 de chaque côté, la connexion initiale (`m1` → `serveur1` par `r1`) annonce les autres
-adresses (`ADD_ADDR`) et chaque hôte ouvre un sous-flux vers l'adresse annoncée par l'autre
+adresses (`ADD_ADDR`) et `m1` ouvre un sous-flux vers l'adresse annoncée par `serveur1`
 (`MP_JOIN`, par `r2`) : `ss -tiM` montre `subflows:1` et `subflows_total:2`, les deux routeurs voient
 l'option 30. Avec le `netem` de `r1`, l'ordonnanceur envoie presque tout par `r2` : le débit MPTCP
 (de quelques dizaines à plusieurs centaines de Mbit/s selon le poste) est très supérieur à celui du TCP simple par `r1` (< 1 Mbit/s). Quand `r1` tombe, le
@@ -4316,7 +4399,7 @@ moins deux sous-flux.
 """: """
 **Solution.** With `net.mptcp.enabled = 1`, `signal` *endpoints* on both addresses and
 limits at 2 on each side, the initial connection (`m1` → `serveur1` through `r1`) announces the other
-addresses (`ADD_ADDR`) and each host opens a subflow towards the address announced by the other one
+addresses (`ADD_ADDR`) and `m1` opens a subflow towards the address announced by `serveur1`
 (`MP_JOIN`, through `r2`): `ss -tiM` shows `subflows:1` and `subflows_total:2`, both routers see
 option 30. With the `netem` of `r1`, the scheduler sends almost everything through `r2`: the MPTCP throughput
 (from a few tens to several hundred Mbit/s depending on the workstation) is far higher than that of plain TCP through `r1` (< 1 Mbit/s). When `r1` goes down, the
@@ -4397,6 +4480,9 @@ to set.
   fichier, et tout échange remet le délai à zéro.
 - Les sondes partent de `serveur1`, c'est lui qui a activé `SO_KEEPALIVE` : elles portent le port source
   `{lazy}`. La réponse de `m1` qui suit chacune n'en est pas une.
+- Le `netem` de `r1` jette toujours 5 % des paquets : quand une sonde ou sa réponse s'y perd, `serveur1`
+  en renvoie une {intvl} s plus tard. Un intervalle de {intvl} s, ou plus long de {intvl} s, vient de là :
+  refaites la capture.
 - La plage de ports ne vaut que pour les connexions suivantes ; `sysctl net.ipv4.ip_local_port_range`
   doit afficher vos deux bornes.
 """: """
@@ -4408,6 +4494,9 @@ to set.
   and any exchange starts the delay again.
 - The probes leave from `serveur1`, which enabled `SO_KEEPALIVE`: they carry the source port `{lazy}`.
   The answer of `m1` that follows each one is not a probe.
+- The `netem` of `r1` still drops 5% of the packets: when a probe or its answer is lost there, `serveur1`
+  sends another one {intvl} s later. An interval of {intvl} s, or one longer by {intvl} s, comes from that:
+  make the capture again.
 - The range of ports only holds for the next connections; `sysctl net.ipv4.ip_local_port_range` must show
   your two bounds.
 """,
@@ -4493,9 +4582,10 @@ the SYN cookies and the checksum each have their paragraph there.
 échange ; comme `m1` répond, la suivante repart {ka} s plus tard (l'intervalle `intvl` ne joue
 qu'en l'absence de réponse) : intervalle observé **{ka} s**. L'évaluation lit les trois sysctl de
 `serveur1` et cherche dans `keepalive.pcap` au moins deux sondes de `serveur1` (segments vides à
-`seq = ack − 1`) ; les ports source de `m1` tombent dans {low}–{high} (`ip_local_port_range` lu
-sur `m1`). *Recv-Q* d'un `LISTEN` : connexions établies pas encore acceptées (*Send-Q* : la
-taille maximale de cette file) ; SYN cookies : état codé dans le numéro de séquence du `SYN, ACK`
+`seq = ack − 1`) ; elle accepte {ka} s, à 2 s près, ou l'intervalle de deux sondes d'une même connexion du
+fichier, qu'une perte dans le `netem` de `r1` ramène à {intvl} s ou allonge d'autant. Les ports source de
+`m1` tombent dans {low}–{high} (`ip_local_port_range` lu sur `m1`). *Recv-Q* d'un `LISTEN` : connexions
+établies pas encore acceptées (*Send-Q* : la taille maximale de cette file) ; SYN cookies : état codé dans le numéro de séquence du `SYN, ACK`
 contre les inondations de `SYN` ; somme de contrôle : capturée avant son calcul par la carte
 (*checksum offload*).
 """: """
@@ -4503,14 +4593,15 @@ contre les inondations de `SYN` ; somme de contrôle : capturée avant son calcu
 exchange; since `m1` answers, the next one leaves {ka} s later (the interval `intvl` only
 matters when there is no answer): observed interval **{ka} s**. The evaluation reads the three sysctls of
 `serveur1` and looks in `keepalive.pcap` for at least two probes of `serveur1` (empty segments at
-`seq = ack − 1`); the source ports of `m1` fall within {low}–{high} (`ip_local_port_range` read
-on `m1`). *Recv-Q* of a `LISTEN`: established connections not yet accepted (*Send-Q*: the
-maximum size of that queue); SYN cookies: the state encoded in the sequence number of the `SYN, ACK`
+`seq = ack − 1`); it accepts {ka} s, within 2 s, or the interval of two probes of one connection of the
+file, which a loss in the `netem` of `r1` brings down to {intvl} s or makes longer by as much. The source
+ports of `m1` fall within {low}–{high} (`ip_local_port_range` read on `m1`). *Recv-Q* of a `LISTEN`:
+established connections not yet accepted (*Send-Q*: the maximum size of that queue); SYN cookies: the state encoded in the sequence number of the `SYN, ACK`
 against `SYN` floods; checksum: captured before the card computes it
 (*checksum offload*).
 """,
     "serveur1 : tcp_keepalive_time = {ka}, intvl = {intvl}, probes = {probes}": "serveur1: tcp_keepalive_time = {ka}, intvl = {intvl}, probes = {probes}",
-    "/shared/keepalive.pcap : au moins deux sondes keepalive de serveur1 ; intervalle relevé = tcp_keepalive_time": "/shared/keepalive.pcap: at least two keepalive probes of serveur1; interval noted = tcp_keepalive_time",
+    "/shared/keepalive.pcap : au moins deux sondes keepalive de serveur1 ; intervalle relevé entre deux d'entre elles": "/shared/keepalive.pcap: at least two keepalive probes of serveur1; interval noted between two of them",
     "m1 : net.ipv4.ip_local_port_range = {low} {high}": "m1: net.ipv4.ip_local_port_range = {low} {high}",
     "Recv-Q d'un LISTEN, SYN cookies, checksum offload": "Recv-Q of a LISTEN, SYN cookies, checksum offload",
     "/shared/keepalive.pcap : {n} sonde(s) keepalive de serveur1 trouvée(s), intervalles {i}": "/shared/keepalive.pcap: {n} keepalive probe(s) of serveur1 found, intervals {i}",
