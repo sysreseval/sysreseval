@@ -6,6 +6,7 @@ Run with:
 """
 import errno
 import os
+import random
 import signal
 import stat
 import sys
@@ -33,6 +34,36 @@ for _mod in [
         sys.modules[_mod] = MagicMock()
 sys.modules['Kathara.manager.Kathara'].Kathara = MagicMock()
 sys.modules['Kathara.model.Lab'].Lab = MagicMock()
+
+
+# The random draws.  Every test file starts from a seed of its own, made of the seed of the run and of the name of the
+# file: what a file draws does not depend on the files that ran before it (many fix the seed of the shared generator and
+# leave it so), and another run draws something else.  SRE_TEST_SEED=<the seed a run names> replays its draws, for the
+# whole suite or for one whole file (`SRE_TEST_SEED=… make test FILE=…`).
+SEED_VARIABLE = 'SRE_TEST_SEED'
+_run_seed = os.environ.get(SEED_VARIABLE) or str(random.SystemRandom().randrange(10 ** 9))
+
+
+def pytest_configure(config):
+    random.seed(_run_seed)      # what a file would draw while it is imported
+
+
+def pytest_report_header(config):
+    return f"random draws: {SEED_VARIABLE}={_run_seed}"
+
+
+def pytest_terminal_summary(terminalreporter):
+    if terminalreporter.stats.get('failed') or terminalreporter.stats.get('error'):
+        terminalreporter.write_line(f"random draws of this run: {SEED_VARIABLE}={_run_seed}")
+
+
+@pytest.fixture(autouse=True, scope='module')
+def draws_of_the_file(request):
+    """Autouse and of the module: set up before the other fixtures of the file, so one that fixes its own seed
+    keeps its values."""
+    tests, path = Path(__file__).parent, Path(request.node.path)
+    name = path.relative_to(tests).as_posix() if path.is_relative_to(tests) else path.name
+    random.seed(f"{_run_seed} {name}")
 
 
 @pytest.fixture(autouse=True)
