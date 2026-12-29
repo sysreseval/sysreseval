@@ -400,17 +400,19 @@ class TestGrade:
             hashes[fault], = [q.question_hash for q in questions if f"{d.place(fault)}`" in q.description.resolve('en')]
         assert len(set(hashes.values())) == 6
 
-    def test_a_ticket_does_not_tell_its_fault(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('language', ['en', 'fr'])
+    def test_a_ticket_does_not_tell_its_fault(self, lab, data, tmp_pub_dir, language):
         """The three titles are the same words, and the place of a ticket says nothing."""
         for tickets in (lab.TICKETS[:3], lab.TICKETS[3:]):
             d = _with_tickets(lab, data, tickets)
-            texts = [keep_fragments(q.description.resolve('en'), instructor=False, hints=0) + q.title.resolve('en')
+            texts = [keep_fragments(q.description.resolve(language), instructor=False, hints=0) + q.title.resolve(language)
                      for q in _simulate(lab, d, _nothing, answers=None).get_questions_ordered()]
             for fault in tickets:
                 text, = [t for t in texts if f'{d.place(fault)}`' in t]
                 assert not {d.spare_old_name, str(d.ips.former.ip), d.spare_wrong_secret} & set(re.findall(r'[\w.:-]+', text)), fault
 
-    def test_what_a_student_reads(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('language', ['en', 'fr'])
+    def test_what_a_student_reads(self, lab, data, tmp_pub_dir, language):
         """The solutions and the one typed answer are for the instructor, a hint is shown once it is taken, and no placeholder is
         left in a text."""
         for tickets in (lab.TICKETS[:3], lab.TICKETS[3:]):
@@ -419,7 +421,7 @@ class TestGrade:
                 patch.setattr(params, 'instructor_mode_marker_filename', lambda name: __file__)     # a project in instructor mode
                 grade = _simulate(lab, d, _nothing, answers=None)
             set_instructor_context(False)
-            texts = {q.question_hash: q.description.resolve('en') for q in grade.get_questions_ordered()}
+            texts = {q.question_hash: q.description.resolve(language) for q in grade.get_questions_ordered()}
             assert [h for h, text in texts.items() if 'Solution.' not in text] == [next(iter(texts))]      # the first one presents the session
             assert d.code_word in ''.join(texts.values())
             for question, text in texts.items():
@@ -430,7 +432,8 @@ class TestGrade:
                     if 'Solution.' in text:
                         assert hint_levels(shown) == list(range(1, taken + 1)), question
 
-    def test_what_a_solution_types(self, lab, data, tmp_pub_dir):
+    @pytest.mark.parametrize('language', ['en', 'fr'])
+    def test_what_a_solution_types(self, lab, data, tmp_pub_dir, language):
         """A disk comes a moment after the login, and `mount` says nothing of a missing disk when its line has nofail; a discovery without
         `-o new` starts the records of the server again from nothing, those of the other questions included."""
         logins, discoveries = 0, 0
@@ -440,7 +443,7 @@ class TestGrade:
                 grade = _simulate(lab, _with_tickets(lab, data, tickets), _nothing, answers=None)
             set_instructor_context(False)
             for question in grade.get_questions_ordered():
-                text = question.description.resolve('en')
+                text = question.description.resolve(language)
                 for block in re.findall(r'(?ms)^```\n(.*?)^```', text):
                     lines = block.splitlines()
                     for line, following in zip(lines, lines[1:] + ['']):
@@ -473,13 +476,43 @@ class TestGrade:
         assert set(re.findall(r'@@ref:(\w+)@@', text)) <= set(re.findall(r'tag="(\w+)"', text))
 
     def test_the_languages(self, lab):
-        assert lab._TRANSLATIONS == {} and lab.default_language == 'en'
+        assert set(lab._TRANSLATIONS) == {'fr'} and lab.default_language == 'en'
+        assert lab.title.resolve('fr').startswith('iSCSI : disques par le réseau, ')
 
-    def test_the_states_that_the_questions_name(self, lab, data, tmp_pub_dir):
-        questions = ' '.join(' '.join(q.description.resolve('en').split()) for q in _simulate(lab, data, _nothing, answers=None).get_questions_ordered())
-        described = [getattr(lab.NetScheme, state)._sre_state_description.resolve('en') for state in (*RESTARTED, 'cut_san_b')]
-        quoted = set(re.findall(r'\*(Start [a-z ]+ again as at the beginning|The network san_b fails[^*]*)\*', questions))
-        assert quoted and all(any(text.startswith(name) for text in described) for name in quoted)
+    def test_both_languages_type_the_same_commands(self, lab, data, tmp_pub_dir):
+        """The blocks of code of a question, hints and solution included, are the same but for the words that stand for a value."""
+        def blocks(text):
+            return re.sub(r'\bNOM\b', 'NAME', re.sub(r'\bVALEUR\b', 'VALUE', '\n'.join(re.findall(r'(?ms)^```\n(.*?)^```', text))))
+
+        for tickets in (lab.TICKETS[:3], lab.TICKETS[3:]):
+            with pytest.MonkeyPatch.context() as patch:
+                patch.setattr(params, 'instructor_mode_marker_filename', lambda name: __file__)     # with the solutions
+                grade = _simulate(lab, _with_tickets(lab, data, tickets), _nothing, answers=None)
+            set_instructor_context(False)
+            texts = [q.description for q in grade.get_questions_ordered()]
+            assert sum(bool(blocks(text.resolve('en'))) for text in texts) >= 15
+            for text in texts:
+                assert blocks(text.resolve('fr')) == blocks(text.resolve('en'))
+
+    @pytest.mark.parametrize('language, cut, again', [
+        ('en', 'The network san_b fails under db for 45 seconds', 'Start ... again'),
+        ('fr', 'Le réseau san_b tombe en panne sous db pendant 45 secondes', 'Recommencer avec ...')])
+    def test_the_states_that_the_questions_name(self, lab, data, tmp_pub_dir, language, cut, again):
+        def words(text):
+            return ' '.join(text.resolve(language).split())
+
+        questions = ' '.join(words(q.description) for q in _simulate(lab, data, _nothing, answers=None).get_questions_ordered())
+        assert f'**{cut}**' in questions and f'*{again}*' in questions
+        assert words(lab.NetScheme.cut_san_b._sre_state_description).startswith(cut)
+        for state in RESTARTED:
+            described = words(getattr(lab.NetScheme, state)._sre_state_description)
+            assert re.match(re.escape(again).replace(r'\.\.\.', '[a-z, ]+'), described), state
+
+    @pytest.mark.parametrize('language, quoted', [('en', 'How long a failure lasts'), ('fr', 'Combien de temps dure une panne')])
+    def test_the_paragraph_that_a_question_names(self, lab, data, tmp_pub_dir, language, quoted):
+        questions = ' '.join(q.description.resolve(language) for q in _simulate(lab, data, _nothing, answers=None).get_questions_ordered())
+        course = lab.NetScheme(data=data, running_lab_name=_running_name()).informations.resolve(language)
+        assert f'*{quoted}*' in questions and re.search(rf'(?m)^###.* {quoted}$', course)
 
 
 class TestReplay:

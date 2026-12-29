@@ -225,7 +225,8 @@
       "en"
     ],
     "iscsi.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "isis-ipv6-sr-bfd.py": [
       "fr",
@@ -831,7 +832,8 @@
     "fr": "NFS : exports, montages, identités, NFSv4, Kerberos, pannes et réparations"
   },
   "iscsi.py": {
-    "en": "iSCSI: disks over the network, CHAP, multipath, growth and repairs"
+    "en": "iSCSI: disks over the network, CHAP, multipath, growth and repairs",
+    "fr": "iSCSI : disques par le réseau, CHAP, multipath, agrandissement et réparations"
   },
   "file-services.py": {
     "en": "File services: Samba, FTP and TFTP / PXE",
