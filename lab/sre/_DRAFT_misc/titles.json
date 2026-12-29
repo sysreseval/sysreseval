@@ -256,10 +256,12 @@
       "en"
     ],
     "lan-attacks2.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "lan-attacks3.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "ldap.py": [
       "fr",
@@ -768,8 +770,14 @@
     "en": "LAN attacks: ARP, MITM, rogue DHCP, ICMP redirect and defences",
     "fr": "Attaques LAN : ARP, homme du milieu, DHCP pirate, redirect ICMP et parades"
   },
-  "lan-attacks2.py": "Switch attacks and defences",
-  "lan-attacks3.py": "IPv6 LAN attacks and defences",
+  "lan-attacks2.py": {
+    "en": "Switch attacks and defences",
+    "fr": "Attaques et parades sur les switchs"
+  },
+  "lan-attacks3.py": {
+    "en": "IPv6 LAN attacks and defences",
+    "fr": "Attaques et défenses sur un LAN IPv6"
+  },
   "scan-hardening.py": {
     "en": "Scanning and hardening: nmap, NSE scripts and attack surface reduction",
     "fr": "Scan et durcissement : nmap, scripts NSE et réduction de la surface d'attaque"
