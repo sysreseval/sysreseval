@@ -514,7 +514,8 @@
       "fr"
     ],
     "wifi.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "wireguard.py": [
       "fr",
@@ -606,7 +607,8 @@
     "fr": "VRRP et keepalived : redondance de la passerelle"
   },
   "wifi.py": {
-    "en": "Wi-Fi: access points, WPA2, WPA3, 802.1X, several networks"
+    "en": "Wi-Fi: access points, WPA2, WPA3, 802.1X, several networks",
+    "fr": "Wi-Fi : points d'accès, WPA2, WPA3, 802.1X, plusieurs réseaux"
   },
   "@subtitle ip-transport": {
     "en": "IP, transport and quality of service",
