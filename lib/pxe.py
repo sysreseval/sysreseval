@@ -6,6 +6,8 @@ iPXE do, and measures what it downloads.  The grader runs it on a hidden machine
 run the same program as ``pxe-boot-test``.
 
 - :func:`install_pxe_probe` copies both probes into a machine (and the students' command);
+  :func:`pxe_probe_files` gives the same files to a lab that writes them elsewhere (the guest of
+  ``lib/uml.py``);
 - :func:`pxe_boot` / :func:`pxe_boot_command` / :func:`parse_pxe_boot` run it and give one
   :class:`PxeClient` per client played (``bios``, ``uefi``, ``uefi-bc``, ``ipxe``);
 - :func:`boot_file_bytes` / :func:`boot_file_sha256` / :func:`boot_file_command`: a stand-in for
@@ -21,7 +23,7 @@ import re
 import shlex
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from SRE.lib_sre import Grade0, NetScheme0
 from dhcp import DHCP_PROBE_PATH
@@ -152,20 +154,24 @@ class PxeClient:
         return self.kernel_args.split()
 
 
-def install_pxe_probe(net_scheme: NetScheme0, machine: str, command_iface: Optional[str] = None,
-                      step: int = 1) -> None:
-    """Copy ``lib/dhcp_probe.py`` and ``lib/pxe_probe.py`` to *machine*.  With *command_iface* the
-    students' command :data:`PXE_TEST_COMMAND` is written too, playing the boots on that
+def pxe_probe_files(command_iface: Optional[str] = None) -> List[Tuple[str, str, int]]:
+    """``(path, content, mode)`` of what plays a boot: ``lib/dhcp_probe.py``, ``lib/pxe_probe.py`` and, with
+    *command_iface*, the students' command :data:`PXE_TEST_COMMAND`, which plays the boots on that
     interface."""
     here = Path(__file__)
-    net_scheme.file(machine, DHCP_PROBE_PATH, here.with_name('dhcp_probe.py').read_text(), permissions=0o755,
-                    step=step)
-    net_scheme.file(machine, PXE_PROBE_PATH, here.with_name('pxe_probe.py').read_text(), permissions=0o755,
-                    step=step)
+    files = [(DHCP_PROBE_PATH, here.with_name('dhcp_probe.py').read_text(), 0o755),
+             (PXE_PROBE_PATH, here.with_name('pxe_probe.py').read_text(), 0o755)]
     if command_iface:
-        wrapper = (f'#!/bin/sh\n# Plays a network boot on {command_iface}: see --help.\n'
-                   f'exec python3 {PXE_PROBE_PATH} --iface {command_iface} "$@"\n')
-        net_scheme.file(machine, PXE_TEST_COMMAND, wrapper, permissions=0o755, step=step)
+        files.append((PXE_TEST_COMMAND, f'#!/bin/sh\n# Plays a network boot on {command_iface}: see --help.\n'
+                                        f'exec python3 {PXE_PROBE_PATH} --iface {command_iface} "$@"\n', 0o755))
+    return files
+
+
+def install_pxe_probe(net_scheme: NetScheme0, machine: str, command_iface: Optional[str] = None,
+                      step: int = 1) -> None:
+    """Write the files of :func:`pxe_probe_files` on *machine*."""
+    for path, content, mode in pxe_probe_files(command_iface):
+        net_scheme.file(machine, path, content, permissions=mode, step=step)
 
 
 def pxe_boot_command(iface: str, clients: Iterable[str] = PXE_CLIENTS, wait: float = 3.0) -> str:

@@ -18,7 +18,7 @@ NAMESPACE ?= sysreseval
 VERSION_base12 := 1.38
 VERSION_init12 := 1.38
 VERSION_mongo13 := 1.56
-VERSION_storage13 := 1.59
+VERSION_storage13 := 1.60
 # What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
@@ -54,6 +54,8 @@ VERSION_storage13 := 1.59
 # storage13 1.58: Kerberos client, autofs, tlshd, quotas and tcpdump in the guest, which may have network interfaces, for
 # the NFS lab (lab/sre/_DRAFT_misc/nfs.py)
 # storage13 1.59: nginx of nginx.org in the guest, for the QUIC lab (lab/sre/_DRAFT_misc/quic.py: quic_bpf)
+# storage13 1.60: cifs-utils, smbclient, curl, lftp, tftp-hpa and ipxe in the guest, for the file services lab
+# (lab/sre/_DRAFT_misc/file-services.py: mount.cifs)
 
 IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 storage13 base12 init12
 
@@ -154,10 +156,10 @@ ad13: init13
 mongo13: init13
 	$(BUILD)
 
-# The LVM lab (lvm.py): /usr/local/lib/sre-guest holds the User Mode Linux kernel of Debian 13 (the
-# package of the day of the build) and the system it runs, a Debian 13 made in stages of the same Dockerfile (lvm2,
-# mdadm, cryptsetup, the NFS server...): device-mapper, md and nfsd of a kernel of their own, in a machine without
-# any privilege.  amd64 only (Debian builds that kernel for no other architecture of ours).
+# The labs lvm.py, nfs.py, quic.py and file-services.py: /usr/local/lib/sre-guest holds the User Mode Linux kernel of
+# Debian 13 (the package of the day of the build) and the system it runs, a Debian 13 made in stages of the same
+# Dockerfile (lvm2, mdadm, cryptsetup, the NFS server, mount.cifs...): device-mapper, md, nfsd and cifs of a kernel of
+# their own, in a machine without any privilege.  amd64 only (Debian builds that kernel for no other architecture of ours).
 storage13: base13
 	$(BUILD)
 

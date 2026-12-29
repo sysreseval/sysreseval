@@ -896,6 +896,16 @@ class TestLibrary:
         assert scheme.files[('probe', pxe.DHCP_PROBE_PATH)][0] == (_REPO / 'lib' / 'dhcp_probe.py').read_text()
         assert Path(pxe.DHCP_PROBE_PATH).parent == Path(pxe.PXE_PROBE_PATH).parent   # the probe imports the other
 
+    def test_the_files_for_a_lab_that_writes_them_itself(self):
+        """pxe_probe_files() is what install_pxe_probe() writes, with and without the command of the students."""
+        for iface in (None, 'eth1'):
+            scheme = FakeScheme()
+            pxe.install_pxe_probe(scheme, 'ws1', command_iface=iface, step=3)
+            files = pxe.pxe_probe_files(iface)
+            assert scheme.files == {('ws1', path): (content, mode, 3) for path, content, mode in files}
+            assert [path for path, _, _ in files] == [pxe.DHCP_PROBE_PATH, pxe.PXE_PROBE_PATH, pxe.PXE_TEST_COMMAND][:len(files)]
+            assert len(files) == (3 if iface else 2)
+
     def test_the_command_of_the_students(self):
         scheme = FakeScheme()
         pxe.install_pxe_probe(scheme, 'ws1', command_iface='eth1', step=2)

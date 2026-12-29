@@ -4,13 +4,17 @@ states, its texts (course, hints, solutions), and the real outputs of eight eval
 through the multi-pass grade() like run_tests() does (tests/mock_data/file_services/: an untouched
 project, `final`, and each solve state alone on a project of its own), then changed one at a time:
 an access that should be refused and is not, a firewall that lets too much through, a boot that
-loops.
+loops.  ws1 is the guest of a kernel of its own (lib/uml.py): what it is given is read in the scripts
+that run there.
 """
+import base64
 import copy
 import datetime
 import importlib.util
 import json
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,6 +32,7 @@ import ftp  # noqa: E402
 import pxe  # noqa: E402
 import pxe_probe  # noqa: E402
 import samba  # noqa: E402
+import uml  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'file-services.py'
 MOCK = _REPO / 'tests' / 'mock_data' / 'file_services'
@@ -119,6 +124,18 @@ def _files(ops, machine):
     return {op.filename: op.content.decode() for op in ops.get(machine, []) if hasattr(op, 'filename')}
 
 
+def _scripts(ops, machine='ws1'):
+    """The bash scripts these operations run in the guest of *machine*, one after the other."""
+    found = [re.match(r'echo ([A-Za-z0-9+/=]+) \| \S*sre-guest run ', command) for command in _cmds(ops, machine)]
+    return '\n'.join(base64.b64decode(m[1]).decode() for m in found if m)
+
+
+def _guest_files(script):
+    """{path: (content, mode)} of what uml.write_file() writes in a script."""
+    found = re.findall(r'^echo ([A-Za-z0-9+/=]+) \| base64 -d > (\S+)\nchmod (\d+) ', script, re.M)
+    return {path: (base64.b64decode(content).decode(), int(mode, 8)) for content, path, mode in found}
+
+
 def _simulate(lab, data, outputs):
     """Multi-pass grade() like run_tests(); *outputs*: (machine, command, step) → (stdout, code)."""
     grade = lab.Grade(net_scheme=_scheme(lab, data))
@@ -189,11 +206,12 @@ class TestModule:
         assert _en(lab.title) == 'File services: Samba, FTP and TFTP / PXE'
         assert _fr(lab.title) == 'Services de fichiers : Samba, FTP et TFTP / PXE'
 
-    def test_engines(self, lab):
-        """mount.cifs needs a real root: a machine of the Podman engine is rootless even when privileged."""
-        assert lab.container_engines == ('kathara', 'kathara-kvm')
+    def test_every_engine(self, lab):
+        """mount.cifs needs the root of a kernel: ws1 has its own, so the lab refuses no engine."""
+        assert not hasattr(lab, 'container_engines')
 
     def test_attributes(self, lab):
+        assert lab.allow_user_states                                             # restart_ws1
         assert lab.allow_self_grade and lab.no_mark_on_self_grade and lab.eval_before_exit
         assert not lab.shared_path and not lab.export_kathara_project
         assert not getattr(lab, 'allow_save_restore', False) and not hasattr(lab, 'hint_penalties')
@@ -310,15 +328,23 @@ class TestScheme:
             'dmz': {'fw1': 1, 'ftp1': 0},
             'bootnet': {'boot1': 0, 'ws1': 1, 'probe': 1}}
         assert not set(lab.NetScheme._topology) & set(specs)          # a network never has the name of a machine
-        assert all(spec['image'] == lab.IMAGE for spec in specs.values())
+        assert all(spec['image'] == lab.IMAGE for name, spec in specs.items() if name != 'ws1')
         assert params.docker_image_short_name(lab.IMAGE) == 'identity13'
+        assert params.docker_image_short_name(specs['ws1']['image']) == 'storage13'
 
     def test_who_runs_systemd_and_who_is_privileged(self, lab):
         specs = lab.NetScheme._machine_specs
         for name in lab.SERVERS:
             assert specs[name]['privileged'] and specs[name]['entrypoint'] == '/sbin/init', name
-        assert specs['ws1']['privileged'] and 'entrypoint' not in specs['ws1']      # mount.cifs
-        assert not specs['fw1'].get('privileged') and not specs['probe'].get('privileged')
+        for name in ('ws1', 'fw1', 'probe'):
+            assert not specs[name].get('privileged') and 'entrypoint' not in specs[name], name
+
+    def test_ws1_is_a_guest(self, lab, data, ns):
+        """The terminal of a student opens in the guest, which takes over the two interfaces."""
+        assert {key: value for key, value in lab.NetScheme._machine_specs['ws1'].items() if key != 'color'} == uml.GUEST_MACHINE
+        config = json.loads(_files(_state_ops(ns, 'initial'), 'ws1')[uml.CONF_PATH])
+        assert config['nets'] == lab.WS1_NETS == ['eth0', 'eth1'] and not config['disks']
+        assert {f"eth{index['ws1']}" for index in lab.NetScheme._topology.values() if 'ws1' in index} == set(lab.WS1_NETS)
 
     def test_what_a_student_cannot_open(self, lab):
         specs = lab.NetScheme._machine_specs
@@ -330,8 +356,8 @@ class TestScheme:
         specs = lab.NetScheme._machine_specs
         assert set(lab.SERVER_WEIGHTS) == set(lab.SERVERS)
         assert all(specs[name]['weight'] == weight for name, weight in lab.SERVER_WEIGHTS.items())
-        assert all(specs[name]['weight'] == 1 for name in ('ws1', 'fw1', 'probe'))
-        assert ns.get_weight() == sum(lab.SERVER_WEIGHTS.values()) + 3 == 79
+        assert all(specs[name]['weight'] == 1 for name in ('fw1', 'probe')) and specs['ws1']['weight'] == uml.GUEST_WEIGHT
+        assert ns.get_weight() == sum(lab.SERVER_WEIGHTS.values()) + 2 + uml.GUEST_WEIGHT == 128
 
     def test_the_boot_interface_is_the_one_on_bootnet(self, lab):
         index = lab.NetScheme._topology['bootnet']
@@ -372,8 +398,8 @@ def _fault_present(lab, d, ops, fault):
 class TestStates:
     def test_names_and_who_may_apply_them(self, lab):
         mine = set(lab.NetScheme.get_state_methods()) - set(params.lifecycle_state_names)
-        assert mine == set(STATE_MACHINES) | {'final'}
-        assert not lab.NetScheme.get_user_allowed_states()
+        assert mine == set(STATE_MACHINES) | {'final', 'restart_ws1'}
+        assert set(lab.NetScheme.get_user_allowed_states()) == {'restart_ws1'}
         for state in sorted(mine):
             assert _en(getattr(lab.NetScheme, state)._sre_state_description), state
 
@@ -381,7 +407,7 @@ class TestStates:
         description = lab.NetScheme.solve_part3._sre_state_description
         assert _en(description) == 'Part 3: solution (vsftpd on ftp1, the firewall of fw1)'
         assert _fr(description) == 'Partie 3 : solution (vsftpd sur ftp1, le pare-feu de fw1)'
-        for state in sorted(set(STATE_MACHINES) | {'final'}):
+        for state in sorted(set(STATE_MACHINES) | {'final', 'restart_ws1'}):
             description = getattr(lab.NetScheme, state)._sre_state_description
             assert _fr(description) != _en(description) and not _english_left(_fr(description)), state
 
@@ -411,8 +437,9 @@ class TestStates:
         ops = _state_ops(ns, 'initial')
         assert samba.SMB_CONF not in _files(ops, 'smb1')
         assert not any('smbpasswd' in c or 'useradd' in c or 'groupadd' in c for c in _cmds(ops, 'smb1'))
-        assert lab.credentials_file(data) not in _files(ops, 'ws1')
-        assert not any('fstab' in c or 'mount ' in c or 'smbclient' in c for c in _cmds(ops, 'ws1'))
+        assert lab.credentials_file(data) not in _guest_files(_scripts(ops))
+        assert not re.search(r'^(?!echo ).*(?:fstab|mount |smbclient)', _scripts(ops), re.M)
+        assert data.passwords[data.nas_user] not in _scripts(ops)
         assert ftp.VSFTPD_CONF not in _files(ops, 'ftp1')
         assert not any('systemctl' in c and 'vsftpd' in c for c in _cmds(ops, 'ftp1'))
         assert pxe.TFTPD_DEFAULT not in _files(ops, 'boot1')
@@ -449,7 +476,8 @@ class TestStates:
 
     def test_the_test_tools(self, lab, data, ns):
         ops = _state_ops(ns, 'initial')
-        probe, ws1 = _files(ops, 'probe'), _files(ops, 'ws1')
+        script, probe = _scripts(ops), _files(ops, 'probe')
+        ws1 = {path: content for path, (content, _) in _guest_files(script).items()}
         assert {pxe.PXE_PROBE_PATH, pxe.DHCP_PROBE_PATH, samba.SMB_PROBE_PATH, lab.CA_ON_PROBE} <= set(probe)
         assert pxe.PXE_TEST_COMMAND not in probe and samba.SMB_PROBE_PATH not in ws1
         assert f'--iface {lab.BOOT_IFACE} ' in ws1[pxe.PXE_TEST_COMMAND] and ws1[lab.CA_ON_WS] == data.ca_cert
@@ -457,12 +485,56 @@ class TestStates:
         for name in ('smb1', 'nas', 'fix1', 'vault1', 'ftp1', 'boot1'):
             assert re.search(rf'^{re.escape(str(getattr(data.ips, name).ip))} {name}\b', hosts, re.M), name
         assert f'{data.ips.ftp1.ip} ftp1 {data.ftp_name}\n' in hosts      # the name of the certificate
+        assert hosts.startswith('127.0.0.1 localhost\n127.0.1.1 ws1\n') and hosts.count('localhost') == 1
+        for path, content, mode in pxe.pxe_probe_files(lab.BOOT_IFACE):
+            assert _guest_files(script)[path] == (content, mode) and mode == 0o755, path
+        assert f'useradd -m -u {data.local_uid} -g {data.local_uid} -s /bin/bash {data.local_user}\n' in script
         assert 'PRIVATE KEY' not in ''.join(probe.values()) + ''.join(ws1.values())
+
+    def test_the_addresses_of_ws1(self, lab, data, ns):
+        """The guest has both, and the route to the network behind the firewall."""
+        files = _guest_files(_scripts(_state_ops(ns, 'initial')))
+        office, boot = (files[f'/etc/systemd/network/20-{iface}.network'][0] for iface in lab.WS1_NETS)
+        assert f'Address={data.ips.ws1}\n' in office and f'Address={data.ips.ws1_boot}\n' in boot
+        assert f'Destination={data.nets.dmz}\n' in office and f'Gateway={data.ips.fw1_office.ip}\n' in office
+        assert 'Gateway' not in boot
+
+    def test_ws1_starts_again_as_at_the_beginning(self, ns):
+        """The state of the students: ws1 alone, a system disk of its own again, then what `initial` gave it."""
+        again, first = _state_ops(ns, 'restart_ws1'), _state_ops(ns, 'initial')
+        assert set(again) == {'ws1'} and _scripts(again) == _scripts(first)
+        assert f'{uml.TOOL_PATH} reset' in _cmds(again, 'ws1') and f'{uml.TOOL_PATH} reset' not in _cmds(first, 'ws1')
+
+    def test_the_commands_of_a_machine_fit_in_one_environment_string(self, lab, ns):
+        """exetests hands the commands of a batch over in one variable: 128 KiB at most (MAX_ARG_STRLEN)."""
+        for state in lab.NetScheme.get_state_methods():
+            for machine, ops in _state_ops(ns, state).items():
+                assert sum(len(c.encode()) + 16 for c in _cmds({machine: ops}, machine)) < 100 * 1024, (state, machine)
+
+    @pytest.mark.skipif(not shutil.which('bash'), reason='no bash')
+    def test_the_scripts_of_ws1_are_bash(self, lab, data):
+        for script in (lab.given_ws1(data), lab.solve_ws1(data)):
+            done = subprocess.run(['bash', '-n'], input=script, capture_output=True, text=True)
+            assert (done.returncode, done.stderr) == (0, '')
+
+    @pytest.mark.skipif(not shutil.which('sed'), reason='no sed')
+    def test_the_solution_of_ws1_twice_leaves_one_line(self, lab, data, tmp_path):
+        """solve_part2 on an fstab that has a wrong line for the mount point: that line alone is replaced."""
+        fstab = tmp_path / 'fstab'
+        fstab.write_text(f'/dev/ubda / ext4 defaults 0 1\n//nas/x {data.mount_point} cifs guest 0 0\n')
+        lines = [line for line in lab.solve_ws1(data).splitlines() if '/etc/fstab' in line]
+        assert len(lines) == 2
+        script = '\n'.join(lines).replace('/etc/fstab', str(fstab)).replace('sed -i ', "sed -i.old ")
+        for _ in range(2):
+            subprocess.run(['sh', '-ec', script], check=True)
+            assert fstab.read_text() == '/dev/ubda / ext4 defaults 0 1\n' + lab.fstab_line(data).strip() + '\n'
 
     def test_no_secret_of_the_authority_reaches_a_machine(self, data, ns):
         for state in ('initial', 'final'):
             for machine, ops in _state_ops(ns, state).items():
                 assert data.ca_key not in ''.join(_files({machine: ops}, machine).values()), (state, machine)
+                guest = _guest_files(_scripts({machine: ops}, machine))
+                assert not any('PRIVATE KEY' in content for content, _ in guest.values()), (state, machine)
 
     @pytest.mark.parametrize('family, field', [('SMB_FAULTS', 'smb_fault'), ('FTP_FAULTS', 'ftp_fault'),
                                                ('TFTP_FAULTS', 'tftp_fault')])
@@ -504,7 +576,10 @@ class TestStates:
         for content in part4.values():
             assert content in lab.boot1_solution(data)
         assert lab.fstab_line(data).strip() in lab.ws1_solution(data)
-        assert any(lab.fstab_line(data).strip() in c for c in _cmds(_state_ops(ns, 'solve_part2'), 'ws1'))
+        part2 = _scripts(_state_ops(ns, 'solve_part2'))
+        assert lab.fstab_line(data).strip() in part2
+        content, mode = _guest_files(part2)[lab.credentials_file(data)]
+        assert content == samba.render_credentials(data.nas_user, data.passwords[data.nas_user]) and mode == 0o600
 
 
 # ---------------------------------------------------------------------------
@@ -797,6 +872,11 @@ class TestGrading:
         # the last step only removes what the evaluation wrote
         assert all(c.startswith('rm -') or ' rm -rf ' in c for _, step, c in commands if step == 3)
         assert not [c for machine, _, c in commands if machine in ('fw1', 'vault1')]   # graded from outside
+        # ws1 is read in its guest, which a test may have to start again
+        assert len([c for machine, _, c in commands if machine == 'ws1']) == 5
+        for (machine, _), cmds in tests.items():
+            if machine == 'ws1':
+                assert all(c.startswith(f'{uml.TOOL_PATH} run ') and t == uml.TEST_TIMEOUT for c, t in cmds)
 
     def test_the_tests_depend_on_the_data_only(self, lab, data, tmp_pub_dir, cheap_keys):
         def commands(d):
@@ -882,7 +962,7 @@ class TestReplay:
             for field in drawn:
                 drawn[field].add(getattr(data, field))
         assert drawn['smb_fault'] == set(lab.SMB_FAULTS) and drawn['tftp_fault'] == set(lab.TFTP_FAULTS)
-        assert drawn['ftp_fault'] == set(lab.FTP_FAULTS) - {'shell'}
+        assert drawn['ftp_fault'] == set(lab.FTP_FAULTS)
 
     # ---- one thing changed in the outputs of `final` ----
 

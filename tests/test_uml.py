@@ -212,9 +212,32 @@ class TestTool:
 
     def test_the_interfaces_on_the_command_line(self, tool, monkeypatch):
         monkeypatch.setattr(tool, 'take_over', lambda name: f'06:00:00:00:00:0{name[-1]}')
-        assert tool.interfaces({'nets': []}) == [f'vec0:transport=raw,ifname={tool.INNER},depth=64,mac={tool.GUEST_MAC}']
+        own = f'bpffile={tool.FILTER}'
+        assert tool.interfaces({'nets': []}) == [f'vec0:transport=raw,ifname={tool.INNER},depth=64,mac={tool.GUEST_MAC},{own}']
         assert tool.interfaces({'nets': ['eth0', 'eth1']})[1:] == [
-            'vec1:transport=raw,ifname=eth0,depth=64,mac=06:00:00:00:00:00', 'vec2:transport=raw,ifname=eth1,depth=64,mac=06:00:00:00:00:01']
+            f'vec1:transport=raw,ifname=eth0,depth=64,mac=06:00:00:00:00:00,{own}',
+            f'vec2:transport=raw,ifname=eth1,depth=64,mac=06:00:00:00:00:01,{own}']
+
+    def test_a_capture_in_the_guest_shows_a_packet_once(self, tool):
+        """The socket of an interface is also given what the machine sends, the packets of the guest: the filter drops them."""
+        steps = [struct.unpack_from('=HBBI', tool.INCOMING, at) for at in range(0, len(tool.INCOMING), 8)]
+
+        def kept(packet_type):
+            value, at = None, 0
+            while True:
+                code, yes, no, k = steps[at]
+                at += 1
+                if code == 0x30:                                      # load a byte: SKF_AD_OFF + SKF_AD_PKTTYPE
+                    assert k == 2 ** 32 - 0x1000 + 4
+                    value = packet_type
+                elif code == 0x15:                                    # jump when equal
+                    at += yes if value == k else no
+                else:
+                    assert code == 0x06                               # return: the length kept
+                    return k
+
+        assert [kept(t) >= 65535 for t in (0, 1, 2, 3)] == [True] * 4     # to us, broadcast, multicast, to somebody else
+        assert kept(4) == 0                                               # PACKET_OUTGOING
 
     def test_a_configuration_written_before_there_were_networks(self, tool):
         conf = json.loads(Path(tool.CONF).read_text())

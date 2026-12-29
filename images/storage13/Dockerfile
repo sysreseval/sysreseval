@@ -4,13 +4,14 @@ ARG PARENT_VERSION=${VERSION}
 ARG NAMESPACE=sysreseval
 
 #
-# Storage image (the labs lvm.py, nfs.py and quic.py of lab/sre/_DRAFT_misc), on top of base13: a small Linux system
-# ("the guest") that a lab machine runs with a kernel of its own, User Mode Linux, as an ordinary process.
+# Storage image (the labs lvm.py, nfs.py, quic.py and file-services.py of lab/sre/_DRAFT_misc), on top of base13: a
+# small Linux system ("the guest") that a lab machine runs with a kernel of its own, User Mode Linux, as an ordinary
+# process.
 #
-# Why: LVM, device-mapper, md and the NFS server belong to the kernel, which all the machines of a host share: volume
-# groups of the same name would meet, what a project leaves active would outlive it, the disks of the host would be in
-# reach, and the rootless machines of the Podman engine have none of it.  A User Mode Linux kernel is a program: no
-# KVM, no privileged machine, the same thing with every engine.
+# Why: LVM, device-mapper, md, the NFS server and the mounts of a file server's shares belong to the kernel, which all
+# the machines of a host share: volume groups of the same name would meet, what a project leaves active would outlive
+# it, the disks of the host would be in reach, and the rootless machines of the Podman engine have none of it.  A User
+# Mode Linux kernel is a program: no KVM, no privileged machine, the same thing with every engine.
 #
 # What the image adds to base13, in /usr/local/lib/sre-guest:
 #   - linux.uml: the kernel of Debian's package user-mode-linux;
@@ -18,7 +19,9 @@ ARG NAMESPACE=sysreseval
 #     file of its own): Debian 13 with systemd, lvm2 and thin-provisioning-tools, mdadm, cryptsetup, the tools of ext4
 #     and XFS, the NFS client and server with what goes with them (Kerberos client, autofs, tlshd, quotas), tcpdump,
 #     sshd, nginx (that of nginx.org, as in base13: its quic_bpf loads an eBPF program, which a rootless machine may
-#     not do), and the modules of that kernel this needs.
+#     not do), the clients of the file services (mount.cifs, which a rootless machine may not run either, smbclient,
+#     lftp, tftp, curl) with the iPXE boot programs, by which a test client recognises what a boot server gives, and
+#     the modules of that kernel this needs.
 # Nothing starts by itself: lib/uml.py writes the program that starts a guest (lib/uml_guest.py) on the machine.
 #
 # amd64 only: Debian builds user-mode-linux for no other architecture we use.
@@ -34,10 +37,10 @@ ARG NAMESPACE=sysreseval
 # ----------------------------------------------------------------------------------------------------------------------
 FROM debian:13 AS kernel
 ARG DEBIAN_FRONTEND="noninteractive"
-# The modules kept: device-mapper and md, NFS, SMB, overlay and FUSE, the ciphers and TLS, quotas, the packet sockets of
-# tcpdump, the UDP sockets as ss reads them, IPv6, and every module one of them needs (modules.dep: dm-crypt needs
-# encrypted-keys, of security/keys); the other 100 MB (netfilter, SCSI, cluster file systems...) are of no use to a
-# guest whose only devices are its disks and its network interfaces.
+# The modules kept: device-mapper and md, NFS, SMB (and the UTF-8 table of its file names), overlay and FUSE, the
+# ciphers and TLS, quotas, the packet sockets of tcpdump, the UDP sockets as ss reads them, IPv6, and every module one
+# of them needs (modules.dep: dm-crypt needs encrypted-keys, of security/keys); the other 100 MB (netfilter, SCSI,
+# cluster file systems...) are of no use to a guest whose only devices are its disks and its network interfaces.
 RUN set -e; arch=$(dpkg --print-architecture); \
     if [ "$arch" != amd64 ]; then \
         echo "storage13: amd64 only (Debian has no user-mode-linux on $arch)" >&2; exit 1; \
@@ -51,13 +54,15 @@ RUN set -e; arch=$(dpkg --print-architecture); \
     to=/out/modules/$release; mkdir -p "$to/kernel"; cp "$from"/modules.* "$to/"; \
     cd "$from"; \
     for d in arch crypto lib drivers/md fs/autofs fs/configfs fs/fuse fs/lockd fs/netfs fs/nfs fs/nfs_common fs/nfsd \
-             fs/overlayfs fs/quota fs/smb net/ipv4/udp_diag.ko net/ipv6/ipv6.ko net/packet net/sunrpc net/tls \
+             fs/nls/nls_utf8.ko fs/overlayfs fs/quota fs/smb \
+             net/ipv4/udp_diag.ko net/ipv6/ipv6.ko net/packet net/sunrpc net/tls \
              drivers/block/loop.ko drivers/net/dummy.ko drivers/net/veth.ko; do \
         if [ -e "kernel/$d" ]; then find "kernel/$d" -name '*.ko'; fi; \
     done | sort -u > /tmp/wanted; \
     awk 'NR == FNR { wanted[$1] = 1; next } { sub(/:$/, "", $1) } $1 in wanted { for (i = 1; i <= NF; i++) print $i }' \
         /tmp/wanted modules.dep | sort -u > /tmp/kept; \
-    grep -q encrypted-keys /tmp/kept; xargs cp --parents -t "$to" < /tmp/kept; \
+    for m in encrypted-keys cifs nls_utf8; do grep -q "/$m\.ko" /tmp/kept; done; \
+    xargs cp --parents -t "$to" < /tmp/kept; \
     mkdir -p /lib/modules; ln -s "$to" "/lib/modules/$release"; depmod -a "$release"; \
     echo "$release" > /out/kernel/release; du -sh /out/*
 
@@ -99,7 +104,9 @@ RUN set -e; \
         lvm2 thin-provisioning-tools mdadm cryptsetup-bin systemd-cryptsetup \
         e2fsprogs xfsprogs parted fdisk \
         nfs-kernel-server nfs-common rpcbind krb5-user autofs ktls-utils openssl quota tcpdump \
+        cifs-utils smbclient curl lftp tftp-hpa ipxe \
         procps psmisc less nano vim-tiny bash-completion man-db file rsync /tmp/nginx/nginx_*.deb; \
+    test -x /sbin/mount.cifs; test -f /usr/lib/ipxe/undionly.kpxe; test -f /usr/lib/ipxe/ipxe.efi; \
     nginx -V 2>&1 | grep -q -- --with-http_v3_module; rm -f /etc/nginx/conf.d/default.conf; \
     apt-get clean; rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/cache/debconf/*-old /var/log/*.log /var/log/apt
 COPY --from=kernel /out/modules /usr/lib/modules

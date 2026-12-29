@@ -27,7 +27,9 @@ file too, in a tmpfs of its own (/dev/shm is 64 MB in a machine).  Its first net
 pair, opened as a raw socket: a tap device would be lost at a reboot of the guest (the kernel executes itself again), and
 the machines of some engines have none.  The next ones (vec1 for eth0...) are raw sockets on the interfaces of the
 machine.  They have a hardware address of their own: with that of the machine, whose kernel sees the same frames, a machine
-that forwards (Kathara's do) would send every packet of its guest a second time.
+that forwards (Kathara's do) would send every packet of its guest a second time.  The kernel gives such a socket what the
+machine sends as well as what it receives, the packets of the guest itself included: a filter leaves those out (INCOMING),
+or a capture in the guest would show each of them twice.
 """
 import base64
 import contextlib
@@ -61,6 +63,11 @@ MACHINE_ADDRESS, GUEST_ADDRESS = "169.254.7.1", "169.254.7.2"
 MACHINE_MAC, GUEST_MAC = "02:53:52:45:00:01", "02:53:52:45:00:02"
 BOOT_TIMEOUT = 90
 STOP_TIMEOUT = 25
+# A program of the classic packet filter, as the kernel of the guest reads it from a file: the type of the packet, dropped
+# when it is PACKET_OUTGOING (4), else kept whole.
+INCOMING = b"".join(struct.pack("=HBBI", *step) for step in (
+    (0x30, 0, 0, 0xfffff000 + 4), (0x15, 0, 1, 4), (0x06, 0, 0, 0), (0x06, 0, 0, 0x40000)))
+FILTER = f"{WORK}/incoming.bpf"
 MCONSOLE_MAGIC, MCONSOLE_VERSION, MCONSOLE_MAX = 0xcafebabe, 2, 512
 
 
@@ -193,7 +200,8 @@ def interfaces(conf):
     """The interfaces of the guest on the command line of its kernel: vec0 leads to the machine, vec1... to the networks
     of the lab."""
     found = [(INNER, GUEST_MAC)] + [(name, take_over(name)) for name in conf["nets"]]
-    return [f"vec{i}:transport=raw,ifname={name},depth=64,mac={mac}" for i, (name, mac) in enumerate(found)]
+    return [f"vec{i}:transport=raw,ifname={name},depth=64,mac={mac},bpffile={FILTER}"
+            for i, (name, mac) in enumerate(found)]
 
 
 def start_kernel(conf):
@@ -204,6 +212,8 @@ def start_kernel(conf):
     if not os.path.exists(KEY):
         must("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "machine", "-f", KEY)
     link()
+    with open(FILTER, "wb") as f:
+        f.write(INCOMING)
     disks = []
     for letter, size in sorted(conf["disks"].items()):
         make_disk(letter, size)

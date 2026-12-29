@@ -11,14 +11,14 @@ encrypted.
 English first (``default_language = "en"``), its French in ``_TRANSLATIONS['fr']``. No form: every
 point is read on a machine or measured by the hidden machine ``probe``, which plays the clients.
 
-Machines (image ``identity13``, version 1.46 or later):
+Machines (image ``identity13``, version 1.46 or later; ``ws1``: ``storage13``, version 1.60 or later):
 
 ==========  ======================================================  ==========================
 machine     role                                                    kind
 ==========  ======================================================  ==========================
 ``smb1``    part 1: the Samba server the student configures         systemd
 ``nas``     part 2: a Samba server that is given (no terminal)      systemd
-``ws1``     part 2: the Linux client; the test client of the lab    privileged (``mount.cifs``)
+``ws1``     part 2: the Linux client; the test client of the lab    a guest (``lib/uml.py``)
 ``ftp1``    part 3: vsftpd                                          systemd
 ``fw1``     part 3: the router in front of ``ftp1``, nftables       plain
 ``boot1``   part 4: DHCP (given), TFTP and HTTP boot server         systemd
@@ -53,7 +53,8 @@ directory, the boot file names, the URL of the script, the kernel argument; the 
 
 States: ``initial`` (the accounts and services that are given, the faults, the CA, the test
 tools); ``solve_part1`` … ``solve_part5`` and ``solve_bonus`` (one part each, not for students);
-``final`` (all of them: 72 + 6).
+``final`` (all of them: 72 + 6); ``restart_ws1``, the only one for the students: ``ws1`` as it was at the
+start.
 
 Grading: behavioural. ``probe`` opens SMB sessions as each account (lib/samba.py), transfers files
 by FTP with curl and reads the dialogue (lib/ftp.py), plays the boot of a BIOS PC, of a UEFI PC
@@ -64,8 +65,10 @@ writes have names derived from the instance and are removed by a later step.
 
 Measured on the image (Debian 13: Samba 4.22, vsftpd 3.0.5, tftpd-hpa 5.2, iPXE 1.21.1, ISC DHCP
 4.4.3, nginx 1.30, curl 8.14): ``mount.cifs`` fails in a machine that is not privileged ("Unable
-to apply new capability set"), and a privileged machine of the Podman engine is rootless: the
-lab asks for a Kathara engine (``container_engines``).
+to apply new capability set"), and a privileged machine of the Podman engine is rootless: ``ws1``
+is a small Debian 13 with a **kernel of its own** (User Mode Linux, ``lib/uml.py``), which mounts what
+it wants, reboots, and is the same with every engine. The servers need nothing of the sort: they run
+in rootless machines too, the FTP helper of ``fw1`` included.
 """
 import hashlib
 import random
@@ -78,6 +81,7 @@ from SRE.params import sre_docker_image
 import ftp
 import pxe
 import samba
+import uml
 from firewall import probe_tcp_verdict
 from ips import random_ipv4networks
 from net_config import set_ip_forward, set_net_config_entry
@@ -92,22 +96,19 @@ title = tr("File services: Samba, FTP and TFTP / PXE", fr="Services de fichiers 
 lab_version = "1.0"
 shared_path = False
 allow_self_grade = True
+allow_user_states = True              # only "Start ws1 again" (restart_ws1)
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
 eval_interval_without_exam_mode = 180
 eval_before_exit = True
 # The Kathara export would reveal the grader's hidden machine.
 export_kathara_project = False
-# mount.cifs needs the real root of the host: a privileged machine of the Podman engine is rootless.
-container_engines = ("kathara", "kathara-kvm")
 
 IMAGE = sre_docker_image("identity13")
 # What a machine holds once it is configured and evaluated, measured on a real project at 3.9 MiB a unit of weight:
 # a Samba server 50 to 66 MiB, the boot server 45, the FTP server 31; a machine without systemd 1 to 2.
 SERVER_WEIGHTS = {"smb1": 14, "nas": 14, "fix1": 14, "vault1": 14, "boot1": 12, "ftp1": 8}
 SERVER = {"image": IMAGE, "privileged": True, "entrypoint": "/sbin/init"}
-# mount.cifs drops to a capability set that a machine without privileges cannot take
-CLIENT = {"image": IMAGE, "privileged": True, "weight": 1}
 PLAIN = {"image": IMAGE, "weight": 1}
 SERVERS = ("smb1", "nas", "ftp1", "boot1", "fix1", "vault1")
 HOST_NAMES = ("smb1", "nas", "fix1", "vault1", "ws1", "fw1", "ftp1", "boot1")
@@ -161,6 +162,7 @@ DHCPD_CONF = "/etc/dhcp/dhcpd.conf"
 DHCPD_DEFAULT = "/etc/default/isc-dhcp-server"
 DHCPD_UNIT = "isc-dhcp-server"
 BOOT_IFACE = "eth1"                 # the interface of ws1 and of probe on bootnet
+WS1_NETS = ["eth0", BOOT_IFACE]     # the interfaces the guest of ws1 takes over: office, bootnet
 CONSOLE_ARGUMENT = "console=ttyS0"
 
 FIX_SHARES = ("delivery", "handover", "exchange", "transit")
@@ -580,14 +582,39 @@ def vault_conf(d, hardened: bool = False) -> str:
     return samba.render_smb_conf(shares, VAULT_HARDENING if hardened else None)
 
 
-def hosts_file(d, machine: str) -> str:
-    """/etc/hosts of a client: the servers by name (there is no DNS in the lab)."""
-    lines = ["127.0.0.1 localhost", f"127.0.1.1 {machine}"]
+def server_names(d) -> str:
+    """The lines of /etc/hosts of a client: the servers by name (there is no DNS in the lab)."""
+    lines = []
     for name in ("smb1", "nas", "fix1", "vault1"):
         lines.append(f"{getattr(d.ips, name).ip} {name}")
     lines.append(f"{d.ips.ftp1.ip} ftp1 {d.ftp_name}")
     lines.append(f"{d.ips.boot1.ip} boot1")
     return "\n".join(lines) + "\n"
+
+
+def given_ws1(d) -> str:
+    """What the guest of ws1 is given (a bash script): its addresses, the names of the servers, the CA, the local account
+    of part 2, the boot test."""
+    return (uml.network_script({"eth0": [str(d.ips.ws1)], BOOT_IFACE: [str(d.ips.ws1_boot)]},
+                               routes=[("eth0", str(d.nets.dmz), str(d.ips.fw1_office.ip))],
+                               hosts="127.0.1.1 ws1\n" + server_names(d))
+            + uml.write_file(CA_ON_WS, d.ca_cert)
+            + "\n".join(_unix_account(d.local_user, uid=d.local_uid)) + "\n"
+            + "".join(uml.write_file(path, content, mode) for path, content, mode in pxe.pxe_probe_files(BOOT_IFACE)))
+
+
+def solve_ws1(d) -> str:
+    """Part 2 on the guest of ws1 (a bash script, which may run twice)."""
+    nas = d.ips.nas.ip
+    auth = f"'{d.nas_user}%{d.passwords[d.nas_user]}'"
+    return (f"timeout 20 smbclient //{nas}/{wanted_volume(d)[0]} -U {auth} -c 'get {d.nas_file} /root/{d.nas_file}'\n"
+            f"timeout 20 smbclient //{nas}/{d.nas_inbox} -U {auth} -c 'put /root/{d.nas_file} {d.nas_upload}'\n"
+            + uml.write_file(credentials_file(d), samba.render_credentials(d.nas_user, d.passwords[d.nas_user]), 0o600)
+            + f"mkdir -p {d.mount_point}\n"
+            f"sed -i '\\|[[:space:]]{d.mount_point}[[:space:]]|d' /etc/fstab\n"
+            f"echo '{fstab_line(d).strip()}' >> /etc/fstab\n"
+            "systemctl daemon-reload\n"
+            f"mountpoint -q {d.mount_point} || timeout 30 mount {d.mount_point}\n")
 
 
 # ---------------------------------------------------------------------------
@@ -1011,7 +1038,7 @@ class NetScheme(NetScheme0):
     _machine_specs = {
         "smb1": {**SERVER, "weight": SERVER_WEIGHTS["smb1"], "color": "lightyellow"},
         "nas": {**SERVER, "weight": SERVER_WEIGHTS["nas"], "color": "lightgrey", "allow_connection": False},     # given: its smb.conf would be part 1
-        "ws1": {**CLIENT, "color": "lightgreen"},
+        "ws1": {**uml.GUEST_MACHINE, "color": "lightgreen"},        # mount.cifs asks for a kernel of its own
         "ftp1": {**SERVER, "weight": SERVER_WEIGHTS["ftp1"], "color": "lightyellow"},
         "fw1": {**PLAIN, "color": "lightsalmon"},
         "boot1": {**SERVER, "weight": SERVER_WEIGHTS["boot1"], "color": "lightyellow"},
@@ -1046,7 +1073,6 @@ class NetScheme(NetScheme0):
         to_dmz = [(d.nets.dmz, d.ips.fw1_office.ip)]
         for name in ("smb1", "nas", "fix1", "vault1"):
             set_net_config_entry(self, name, [([getattr(d.ips, name)], [])])
-        set_net_config_entry(self, "ws1", [([d.ips.ws1], to_dmz), ([d.ips.ws1_boot], [])])
         set_net_config_entry(self, "probe", [([d.ips.probe], to_dmz), ([d.ips.probe_boot], [])])
         set_net_config_entry(self, "fw1", [([d.ips.fw1_office], []), ([d.ips.fw1_dmz], [])])
         set_net_config_entry(self, "ftp1", [([d.ips.ftp1], [(IPv4Network("0.0.0.0/0"), d.ips.fw1_dmz.ip)])])
@@ -1063,11 +1089,7 @@ class NetScheme(NetScheme0):
 
     def _initial_clients(self):
         d = self.data
-        # ws1: the names of the servers, the CA, the local account of part 2, the boot test
-        self.file("ws1", "/etc/hosts", hosts_file(d, "ws1"))
-        self.file("ws1", CA_ON_WS, d.ca_cert)
-        self._cmds("ws1", _unix_account(d.local_user, uid=d.local_uid))
-        pxe.install_pxe_probe(self, "ws1", command_iface=BOOT_IFACE)
+        self._start_ws1()
         # probe: the CA and the grader's probes
         self.file("probe", CA_ON_PROBE, d.ca_cert)
         pxe.install_pxe_probe(self, "probe")
@@ -1075,6 +1097,10 @@ class NetScheme(NetScheme0):
         # fw1: the restrictive ruleset part 3 completes
         self.file("fw1", NFT_CONF, fw_ruleset(d), permissions=0o755)
         self.cmd("fw1", f"nft -f {NFT_CONF}")
+
+    def _start_ws1(self, fresh=False):
+        uml.start_guest(self, "ws1", disks={}, nets=WS1_NETS, fresh=fresh)
+        uml.guest_script(self, "ws1", given_ws1(self.data))
 
     def _initial_nas(self):
         d = self.data
@@ -1164,20 +1190,7 @@ class NetScheme(NetScheme0):
         self.cmd("smb1", ENABLE_QUIETLY.format(unit=samba.SMBD_UNIT))
 
     def _solve_part2(self):
-        d = self.data
-        nas = d.ips.nas.ip
-        auth = f"'{d.nas_user}%{d.passwords[d.nas_user]}'"
-        volume = wanted_volume(d)[0]
-        self.cmd("ws1", f"timeout 20 smbclient //{nas}/{volume} -U {auth} "
-                        f"-c 'get {d.nas_file} /root/{d.nas_file}'", timeout=40)
-        self.cmd("ws1", f"timeout 20 smbclient //{nas}/{d.nas_inbox} -U {auth} "
-                        f"-c 'put /root/{d.nas_file} {d.nas_upload}'", timeout=40)
-        self.file("ws1", credentials_file(d), samba.render_credentials(d.nas_user, d.passwords[d.nas_user]),
-                  permissions=0o600)
-        self.cmd("ws1", f"mkdir -p {d.mount_point}")
-        self.cmd("ws1", f"sed -i '\\|[[:space:]]{d.mount_point}[[:space:]]|d' /etc/fstab; "
-                        f"echo '{fstab_line(d).strip()}' >> /etc/fstab")
-        self.cmd("ws1", f"mountpoint -q {d.mount_point} || timeout 30 mount {d.mount_point}", timeout=50)
+        uml.guest_script(self, "ws1", solve_ws1(self.data))
 
     def _solve_part3(self):
         d = self.data
@@ -1219,6 +1232,11 @@ class NetScheme(NetScheme0):
         d = self.data
         self.file("vault1", samba.SMB_CONF, vault_conf(d, hardened=True))
         self.cmd("vault1", ENABLE_QUIETLY.format(unit=samba.SMBD_UNIT))
+
+    @sre_state(user_allowed=True, description=tr("Start ws1 again as at the beginning (your work on ws1 for part 2 is lost).",
+                                                 fr="Recommencer avec ws1 comme au début (votre travail sur ws1 pour la partie 2 est perdu)."))
+    def restart_ws1(self):
+        self._start_ws1(fresh=True)
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (the accounts and the two shares of smb1)",
                                                   fr="Partie 1 : solution (les comptes et les deux partages de smb1)"))
@@ -1504,6 +1522,9 @@ class Grade(Grade0):
         def run(machine, command, step=1, timeout=15):
             return self.test(machine, command, step=step, timeout=timeout, allow_error=True)[0]
 
+        def on_ws1(command):        # in its guest, which the first command starts again when a student shut it down
+            return run("ws1", uml.guest_cmd(command), timeout=uml.TEST_TIMEOUT)
+
         # ------------------------------------------------------------------
         # every test is registered here, on every pass (no short-circuit)
         # ------------------------------------------------------------------
@@ -1551,12 +1572,12 @@ class Grade(Grade0):
         # ---- part 2: ws1 and nas ----
         mount_check = check_name(d, "p2-mount")
         work_file = f"{nas_dir(d.nas_work)}/{mount_check}"
-        fetched_out = run("ws1", f"cat /root/{d.nas_file} 2>/dev/null")
-        mounts = samba.parse_findmnt(run("ws1", samba.findmnt_cmd()))
-        fstab = samba.parse_fstab(run("ws1", "cat /etc/fstab 2>/dev/null"))
-        credentials = samba.parse_cifs_credentials(run("ws1", samba.cifs_credentials_cmd(d.mount_point)))
-        run("ws1", f"mountpoint -q {d.mount_point} && timeout 10 runuser -u {d.local_user} -- sh -c "
-                   f"'printf \"%s\\n\" {nonce(d, 'p2-mount')} > {d.mount_point}/{mount_check}'; true", timeout=20)
+        fetched_out = on_ws1(f"cat /root/{d.nas_file} 2>/dev/null")
+        mounts = samba.parse_findmnt(on_ws1(samba.findmnt_cmd()))
+        fstab = samba.parse_fstab(on_ws1("cat /etc/fstab 2>/dev/null"))
+        credentials = samba.parse_cifs_credentials(on_ws1(samba.cifs_credentials_cmd(d.mount_point)))
+        on_ws1(f"mountpoint -q {d.mount_point} && timeout 10 runuser -u {d.local_user} -- sh -c "
+               f"'printf \"%s\\n\" {nonce(d, 'p2-mount')} > {d.mount_point}/{mount_check}'; true")
         uploaded_out = run("nas", f"cat {nas_dir(d.nas_inbox)}/{d.nas_upload} 2>/dev/null")
         through_mount = run("nas", f"cat {work_file} 2>/dev/null; echo \"OWNER $(stat -c %U {work_file} 2>/dev/null)\"",
                             step=2)
@@ -1650,6 +1671,9 @@ your instance:
 - The parts are independent: do them in any order. Each is configured on its own machine.
 - `ws1` knows every server by its name (`/etc/hosts`) and has the clients: `smbclient`, `mount.cifs`,
   `curl`, `lftp`, `tftp`, `tcpdump`. It is on the office network {office} and on the boot network.
+- `ws1` is a small Debian system with a **kernel of its own**: you may `reboot` it, and its terminal comes
+  back by itself after some ten seconds. If it is beyond repair, the state *Start ws1 again as at the
+  beginning* gives you a new one.
 - Nothing is typed in this tab: the evaluation connects to your servers from a client of its own, as
   each account, and looks at what really happens. A refusal only counts together with the access it
   protects. The evaluation writes a few files named `sre-check-...` and removes them.
@@ -1664,7 +1688,8 @@ solutions. A hidden machine, `probe` (on the office and on the boot networks), p
 smbclient sessions as each account, curl transfers whose FTP dialogue is read, a fake PXE client
 (`lib/pxe_probe.py`, the same program as `pxe-boot-test` on `ws1`), and a capture of its own SMB
 traffic for the bonus. `nas` has no terminal because its `smb.conf` would be the answer of part 1.
-The lab needs a Kathara engine: `mount.cifs` does not work in a rootless machine.
+`ws1` is the guest of a User Mode Linux kernel (`lib/uml.py`): `mount.cifs` does not work in a rootless
+machine, and the lab runs with every engine. Its state `restart_ws1` is the only one the students may apply.
 """)),
         )
 
@@ -1819,6 +1844,8 @@ there is `{user}`, password `{password}`. Everything is done on **`ws1`**.
    group), files with the mode `{fmode}` and directories with the mode `{dmode}`. The password is not
    in `/etc/fstab`: it is in a credentials file that only root can read.
 
+Then prove that the mount is permanent: `reboot` `ws1`, and the share must be mounted again without you.
+
 Sections @@ref:smb-client@@ and @@ref:cifs-mount@@.
 """).format(ip=nas, user=d.nas_user, password=pw[d.nas_user], comment=comment, file=d.nas_file,
             inbox=d.nas_inbox, upload=d.nas_upload, work=d.nas_work, mount_point=d.mount_point,
@@ -1840,6 +1867,8 @@ credentials file and the `/etc/fstab` line are in section @@ref:cifs-mount@@.
   uid and the gid of `{local}` (`id {local}`).
 - Final test: `su {local} -c 'touch {mount_point}/try.txt'` must work, and
   `smbclient //nas/{work} -U {user} -c ls` must show the file.
+- After a `reboot`, `findmnt -t cifs` must show the mount again. If it does not, run `mount -a`: its
+  message says what is wrong in the line.
 """).format(user=d.nas_user, file=d.nas_file, upload=d.nas_upload, inbox=d.nas_inbox,
             mount_point=d.mount_point, local=d.local_user, work=d.nas_work), level=2)
             + hint(tr("""
@@ -3147,6 +3176,8 @@ directory "works" and leaves a hole.
 Réparez la cause, pas le symptôme : un partage ouvert à tout le monde ou un serveur libéré de son
 répertoire « fonctionne » et laisse un trou.
 """,
+    "Start ws1 again as at the beginning (your work on ws1 for part 2 is lost).":
+        "Recommencer avec ws1 comme au début (votre travail sur ws1 pour la partie 2 est perdu).",
     "Part 1: solution (the accounts and the two shares of smb1)": "Partie 1 : solution (les comptes et les deux partages de smb1)",
     "Part 2: solution (the file fetched and sent back, the permanent mount of ws1)": "Partie 2 : solution (le fichier récupéré et renvoyé, le montage permanent de ws1)",
     "Part 3: solution (vsftpd on ftp1, the firewall of fw1)": "Partie 3 : solution (vsftpd sur ftp1, le pare-feu de fw1)",
@@ -3376,6 +3407,9 @@ your instance:
 - The parts are independent: do them in any order. Each is configured on its own machine.
 - `ws1` knows every server by its name (`/etc/hosts`) and has the clients: `smbclient`, `mount.cifs`,
   `curl`, `lftp`, `tftp`, `tcpdump`. It is on the office network {office} and on the boot network.
+- `ws1` is a small Debian system with a **kernel of its own**: you may `reboot` it, and its terminal comes
+  back by itself after some ten seconds. If it is beyond repair, the state *Start ws1 again as at the
+  beginning* gives you a new one.
 - Nothing is typed in this tab: the evaluation connects to your servers from a client of its own, as
   each account, and looks at what really happens. A refusal only counts together with the access it
   protects. The evaluation writes a few files named `sre-check-...` and removes them.
@@ -3401,6 +3435,9 @@ besoin. Les machines de votre instance :
 - `ws1` connaît chaque serveur par son nom (`/etc/hosts`) et dispose des clients : `smbclient`,
   `mount.cifs`, `curl`, `lftp`, `tftp`, `tcpdump`. `ws1` est sur le réseau de bureau {office} et sur
   le réseau de démarrage.
+- `ws1` est un petit système Debian avec un **noyau à lui** : vous pouvez le redémarrer (`reboot`), et son
+  terminal revient tout seul au bout d'une dizaine de secondes. S'il n'est plus réparable, l'état
+  *Recommencer avec ws1 comme au début* vous en donne un neuf.
 - Rien n'est à saisir dans cet onglet : l'évaluation se connecte à vos serveurs depuis un client à
   elle, sous chaque compte, et regarde ce qui se passe réellement. Un refus ne compte qu'avec l'accès
   qu'il protège. L'évaluation écrit quelques fichiers nommés `sre-check-...` et les supprime.
@@ -3413,15 +3450,17 @@ solutions. A hidden machine, `probe` (on the office and on the boot networks), p
 smbclient sessions as each account, curl transfers whose FTP dialogue is read, a fake PXE client
 (`lib/pxe_probe.py`, the same program as `pxe-boot-test` on `ws1`), and a capture of its own SMB
 traffic for the bonus. `nas` has no terminal because its `smb.conf` would be the answer of part 1.
-The lab needs a Kathara engine: `mount.cifs` does not work in a rootless machine.
+`ws1` is the guest of a User Mode Linux kernel (`lib/uml.py`): `mount.cifs` does not work in a rootless
+machine, and the lab runs with every engine. Its state `restart_ws1` is the only one the students may apply.
 """: """
 **Pour l'enseignant.** Les états `solve_part1` ... `solve_part5`, `solve_bonus` et `final` appliquent
 les solutions. Une machine cachée, `probe` (sur le réseau de bureau et sur le réseau de démarrage),
 joue les clients : des sessions smbclient sous chaque compte, des transferts curl dont le dialogue FTP
 est lu, un faux client PXE (`lib/pxe_probe.py`, le même programme que `pxe-boot-test` sur `ws1`), et
 une capture de son propre trafic SMB pour le bonus. `nas` n'a pas de terminal parce que son `smb.conf`
-serait la réponse de la partie 1. Le TP a besoin d'un moteur Kathara : `mount.cifs` ne fonctionne pas
-dans une machine rootless.
+serait la réponse de la partie 1. `ws1` est l'invité d'un noyau User Mode Linux (`lib/uml.py`) :
+`mount.cifs` ne fonctionne pas dans une machine rootless, et le TP tourne avec tous les moteurs. Son état
+`restart_ws1` est le seul que les étudiants peuvent appliquer.
 """,
     "Part 1 - Samba: accounts and shares": "Partie 1 - Samba : comptes et partages",
     "A Samba server for a team": "Un serveur Samba pour une équipe",
@@ -3595,6 +3634,8 @@ there is `{user}`, password `{password}`. Everything is done on **`ws1`**.
    group), files with the mode `{fmode}` and directories with the mode `{dmode}`. The password is not
    in `/etc/fstab`: it is in a credentials file that only root can read.
 
+Then prove that the mount is permanent: `reboot` `ws1`, and the share must be mounted again without you.
+
 Sections @@ref:smb-client@@ and @@ref:cifs-mount@@.
 """: """
 `nas` ({ip}) est un serveur de fichiers qui fonctionne déjà ; vous ne pouvez pas y ouvrir de terminal.
@@ -3608,6 +3649,9 @@ Votre compte y est `{user}`, mot de passe `{password}`. Tout se fait sur **`ws1`
    (utilisateur et groupe), les fichiers avec le mode `{fmode}` et les répertoires avec le mode
    `{dmode}`. Le mot de passe n'est pas dans `/etc/fstab` : il est dans un fichier d'identifiants que
    seul root peut lire.
+
+Prouvez ensuite que le montage est permanent : redémarrez `ws1` (`reboot`), et le partage doit être de
+nouveau monté sans vous.
 
 Sections @@ref:smb-client@@ et @@ref:cifs-mount@@.
 """,
@@ -3633,6 +3677,8 @@ section @@ref:cifs-mount@@.
   uid and the gid of `{local}` (`id {local}`).
 - Final test: `su {local} -c 'touch {mount_point}/try.txt'` must work, and
   `smbclient //nas/{work} -U {user} -c ls` must show the file.
+- After a `reboot`, `findmnt -t cifs` must show the mount again. If it does not, run `mount -a`: its
+  message says what is wrong in the line.
 """: """
 **Indice 2.**
 
@@ -3645,6 +3691,8 @@ section @@ref:cifs-mount@@.
   montrer l'uid et le gid de `{local}` (`id {local}`).
 - Test final : `su {local} -c 'touch {mount_point}/try.txt'` doit réussir, et
   `smbclient //nas/{work} -U {user} -c ls` doit montrer le fichier.
+- Après un `reboot`, `findmnt -t cifs` doit montrer de nouveau le montage. Sinon, lancez `mount -a` : son
+  message dit ce qui ne va pas dans la ligne.
 """,
     """
 **Hint 3.** The share to find is `{volume}`:

@@ -17,7 +17,7 @@
     "docker.py": 147,
     "dos.py": 9,
     "evpn-mpls.py": 116,
-    "file-services.py": 79,
+    "file-services.py": 128,
     "forward-proxy.py": 23,
     "git1.py": 5,
     "git2.py": 7,
@@ -97,10 +97,6 @@
     "wireguard.py": 42
   },
   "@engines": {
-    "file-services.py": [
-      "kathara",
-      "kathara-kvm"
-    ],
     "isp-access.py": [
       "kathara",
       "kathara-kvm"
