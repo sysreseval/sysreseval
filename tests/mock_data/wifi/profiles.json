@@ -1,0 +1,48 @@
+[
+ {
+  "block": true,
+  "servers": {
+   "right": {
+    "ran": true,
+    "accepted": true,
+    "refused": false,
+    "status": 0
+   },
+   "stranger": {
+    "ran": true,
+    "accepted": false,
+    "refused": true,
+    "status": 252
+   },
+   "other name": {
+    "ran": true,
+    "accepted": false,
+    "refused": true,
+    "status": 252
+   }
+  }
+ },
+ {
+  "block": true,
+  "servers": {
+   "right": {
+    "ran": true,
+    "accepted": true,
+    "refused": false,
+    "status": 0
+   },
+   "stranger": {
+    "ran": true,
+    "accepted": true,
+    "refused": false,
+    "status": 0
+   },
+   "other name": {
+    "ran": true,
+    "accepted": true,
+    "refused": false,
+    "status": 0
+   }
+  }
+ }
+]

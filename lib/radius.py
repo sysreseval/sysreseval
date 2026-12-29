@@ -363,10 +363,13 @@ def render_ldap_module(server: str, identity: str, password: str, base_dn: str, 
 
 
 def render_eap_module(certificate_file: str, private_key_file: str, ca_file: str,
-                      default_eap_type: str = "peap", check_cert_cn: Optional[str] = None) -> str:
+                      default_eap_type: str = "peap", check_cert_cn: Optional[str] = None,
+                      tunneled_reply: bool = False) -> str:
     """A complete ``mods-available/eap``: one ``tls-common`` (the server certificate and the CA
     trusted for client certificates, *check_cert_cn* e.g. ``%{User-Name}`` for EAP-TLS), the ``md5``,
-    ``tls``, ``ttls``, ``peap`` and ``mschapv2`` methods."""
+    ``tls``, ``ttls``, ``peap`` and ``mschapv2`` methods.  *tunneled_reply*: what ``users`` gives an account
+    inside the tunnel (a VLAN) goes to the access point."""
+    inner = "yes" if tunneled_reply else "no"
     cn = f"\t\tcheck_cert_cn = {check_cert_cn}\n" if check_cert_cn else ""
     return f"""eap {{
 	default_eap_type = {default_eap_type}
@@ -401,14 +404,14 @@ def render_eap_module(certificate_file: str, private_key_file: str, ca_file: str
 		tls = tls-common
 		default_eap_type = mschapv2
 		copy_request_to_tunnel = no
-		use_tunneled_reply = no
+		use_tunneled_reply = {inner}
 		virtual_server = "inner-tunnel"
 	}}
 	peap {{
 		tls = tls-common
 		default_eap_type = mschapv2
 		copy_request_to_tunnel = no
-		use_tunneled_reply = no
+		use_tunneled_reply = {inner}
 		virtual_server = "inner-tunnel"
 	}}
 	mschapv2 {{

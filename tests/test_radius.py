@@ -165,6 +165,13 @@ def test_render_huntgroup():
     assert render_huntgroup("devices", [("NAS-IP-Address", "==", "192.0.2.1")]) == "devices\tNAS-IP-Address == 192.0.2.1\n"
 
 
+def test_the_reply_of_the_tunnel_goes_to_the_access_point_on_demand():
+    plain = render_eap_module("/c/s.crt", "/c/s.key", "/c/ca.crt")
+    asked = render_eap_module("/c/s.crt", "/c/s.key", "/c/ca.crt", tunneled_reply=True)
+    assert plain.count("use_tunneled_reply = no") == 2 and "use_tunneled_reply = yes" not in plain
+    assert asked.count("use_tunneled_reply = yes") == 2 and "use_tunneled_reply = no" not in asked
+
+
 def test_render_modules_and_site():
     ldap = render_ldap_module("ldap.corp.lan", "cn=radius,dc=corp,dc=lan", "pw", "dc=corp,dc=lan",
                               "ou=people,dc=corp,dc=lan", "ou=groups,dc=corp,dc=lan")

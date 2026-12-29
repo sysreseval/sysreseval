@@ -1,0 +1,715 @@
+{
+ "clients": {
+  "tkip": {
+   "in": true,
+   "seconds": 1.6,
+   "reason": "",
+   "status": {
+    "bssid": "02:5a:10:20:10:00",
+    "freq": "2412",
+    "ssid": "old",
+    "id": "0",
+    "mode": "station",
+    "pairwise_cipher": "TKIP",
+    "group_cipher": "TKIP",
+    "key_mgmt": "WPA-PSK",
+    "wpa_state": "COMPLETED",
+    "ip_address": "10.0.0.51",
+    "p2p_device_address": "02:5a:10:20:20:01",
+    "address": "02:5a:10:20:20:01",
+    "uuid": "94850b11-0424-51fe-80de-ddd6d03781fe"
+   },
+   "ping": {
+    "gw": 5
+   },
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "rsn on old": {
+   "in": false,
+   "seconds": null,
+   "reason": "NOT_IN",
+   "status": {
+    "wpa_state": "SCANNING",
+    "ip_address": "10.0.0.52",
+    "p2p_device_address": "02:5a:10:20:20:02",
+    "address": "02:5a:10:20:20:02",
+    "uuid": "0b15630e-f8d5-5f29-bbd0-9e1fbb5b4a9c"
+   },
+   "ping": {},
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "sae": {
+   "in": true,
+   "seconds": 1.9,
+   "reason": "",
+   "status": {
+    "bssid": "02:5a:10:20:10:10",
+    "freq": "2437",
+    "ssid": "main",
+    "id": "0",
+    "mode": "station",
+    "wifi_generation": "4",
+    "pairwise_cipher": "CCMP",
+    "group_cipher": "CCMP",
+    "key_mgmt": "SAE",
+    "pmf": "2",
+    "mgmt_group_cipher": "BIP",
+    "sae_group": "19",
+    "sae_h2e": "0",
+    "sae_pk": "0",
+    "wpa_state": "COMPLETED",
+    "ip_address": "10.1.0.53",
+    "p2p_device_address": "02:5a:10:20:20:03",
+    "address": "02:5a:10:20:20:03",
+    "uuid": "46f278f4-c864-5a4b-9da5-b1fe182fa501"
+   },
+   "ping": {
+    "gw": 5
+   },
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "wpa2 on main": {
+   "in": false,
+   "seconds": null,
+   "reason": "NOT_IN",
+   "status": {
+    "wpa_state": "SCANNING",
+    "ip_address": "10.1.0.54",
+    "p2p_device_address": "02:5a:10:20:20:04",
+    "address": "02:5a:10:20:20:04",
+    "uuid": "01baeaae-af1b-5280-b7e2-13d38e3e3006"
+   },
+   "ping": {},
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "wpa2 legacy": {
+   "in": true,
+   "seconds": 1.7,
+   "reason": "",
+   "status": {
+    "bssid": "02:5a:10:20:10:20",
+    "freq": "2437",
+    "ssid": "legacy",
+    "id": "0",
+    "mode": "station",
+    "wifi_generation": "4",
+    "pairwise_cipher": "CCMP",
+    "group_cipher": "CCMP",
+    "key_mgmt": "WPA2-PSK",
+    "wpa_state": "COMPLETED",
+    "ip_address": "10.2.0.55",
+    "p2p_device_address": "02:5a:10:20:20:05",
+    "address": "02:5a:10:20:20:05",
+    "uuid": "b9bb7ee9-1620-5dc2-b0e6-050f501edb33"
+   },
+   "ping": {
+    "gw": 5
+   },
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "sae legacy": {
+   "in": true,
+   "seconds": 1.9,
+   "reason": "",
+   "status": {
+    "bssid": "02:5a:10:20:10:20",
+    "freq": "2437",
+    "ssid": "legacy",
+    "id": "0",
+    "mode": "station",
+    "wifi_generation": "4",
+    "pairwise_cipher": "CCMP",
+    "group_cipher": "CCMP",
+    "key_mgmt": "SAE",
+    "pmf": "1",
+    "mgmt_group_cipher": "BIP",
+    "sae_group": "19",
+    "sae_h2e": "0",
+    "sae_pk": "0",
+    "wpa_state": "COMPLETED",
+    "ip_address": "10.2.0.56",
+    "p2p_device_address": "02:5a:10:20:20:06",
+    "address": "02:5a:10:20:20:06",
+    "uuid": "2dd6ca09-082b-5671-9b4f-1870dc071060"
+   },
+   "ping": {
+    "gw": 5
+   },
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "corp ok": {
+   "in": true,
+   "seconds": 2.0,
+   "reason": "",
+   "status": {
+    "bssid": "02:5a:10:20:10:30",
+    "freq": "2462",
+    "ssid": "corp",
+    "id": "0",
+    "mode": "station",
+    "wifi_generation": "4",
+    "pairwise_cipher": "CCMP",
+    "group_cipher": "CCMP",
+    "key_mgmt": "WPA2/IEEE 802.1X/EAP",
+    "wpa_state": "COMPLETED",
+    "ip_address": "10.3.0.57",
+    "p2p_device_address": "02:5a:10:20:20:07",
+    "address": "02:5a:10:20:20:07",
+    "Supplicant PAE state": "AUTHENTICATED",
+    "suppPortStatus": "Authorized",
+    "EAP state": "SUCCESS",
+    "selectedMethod": "25 (EAP-PEAP)",
+    "eap_tls_version": "TLSv1.2",
+    "EAP TLS cipher": "ECDHE-RSA-AES256-GCM-SHA384",
+    "tls_session_reused": "0",
+    "EAP-PEAPv1 Phase2 method": "MSCHAPV2",
+    "eap_session_id": "197a62efaf24517317c6017d481139046cf347bedd0a78bf1f6825b319cfd92eade638cfe165d1338cabe4abde5c6789cfcffb908e44e26f7ac72adacb0e97f071",
+    "uuid": "15987890-a6ad-551b-bc2d-2b2c6cda00e2"
+   },
+   "ping": {
+    "gw": 5
+   },
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "corp name": {
+   "in": false,
+   "seconds": null,
+   "reason": "AUTH_FAILED",
+   "status": {
+    "wpa_state": "DISCONNECTED",
+    "ip_address": "10.3.0.58",
+    "p2p_device_address": "02:5a:10:20:20:08",
+    "address": "02:5a:10:20:20:08",
+    "uuid": "179a248a-07ce-53e2-a907-6ec0098061e6"
+   },
+   "ping": {},
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "nowhere": {
+   "in": false,
+   "seconds": null,
+   "reason": "NOT_HEARD",
+   "status": {
+    "wpa_state": "SCANNING",
+    "ip_address": "10.1.0.59",
+    "p2p_device_address": "02:5a:10:20:20:09",
+    "address": "02:5a:10:20:20:09",
+    "uuid": "7c75dc56-dbe8-51ed-a3bd-eda441b4b501"
+   },
+   "ping": {},
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "open": {
+   "in": true,
+   "seconds": 1.6,
+   "reason": "",
+   "status": {
+    "bssid": "02:5a:10:20:10:40",
+    "freq": "2462",
+    "ssid": "open",
+    "id": "0",
+    "mode": "station",
+    "wifi_generation": "4",
+    "pairwise_cipher": "NONE",
+    "group_cipher": "NONE",
+    "key_mgmt": "NONE",
+    "wpa_state": "COMPLETED",
+    "ip_address": "10.4.0.60",
+    "p2p_device_address": "02:5a:10:20:20:0a",
+    "address": "02:5a:10:20:20:0a",
+    "uuid": "038a4bc5-2431-5c1a-a7f3-2f2ab3029ca7"
+   },
+   "ping": {
+    "gw": 5
+   },
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  },
+  "sae wrong": {
+   "in": false,
+   "seconds": null,
+   "reason": "NOT_IN",
+   "status": {
+    "wpa_state": "SCANNING",
+    "ip_address": "10.1.0.61",
+    "p2p_device_address": "02:5a:10:20:20:0b",
+    "address": "02:5a:10:20:20:0b",
+    "uuid": "2d242676-6727-58fe-a463-a0d5bbc6a47a"
+   },
+   "ping": {},
+   "scan": [
+    [
+     "02:5a:10:20:10:50",
+     2412,
+     -42,
+     "[WPA-PSK-CCMP+TKIP][WPA2-PSK-CCMP+TKIP][ESS]",
+     "mixed"
+    ],
+    [
+     "02:5a:10:20:10:10",
+     2437,
+     -42,
+     "[WPA2-SAE-CCMP][ESS]",
+     "main"
+    ],
+    [
+     "02:5a:10:20:10:20",
+     2437,
+     -42,
+     "[WPA2-PSK+SAE-CCMP][ESS]",
+     "legacy"
+    ],
+    [
+     "02:5a:10:20:10:30",
+     2462,
+     -42,
+     "[WPA2-EAP-CCMP][ESS]",
+     "corp"
+    ],
+    [
+     "02:5a:10:20:10:00",
+     2412,
+     -42,
+     "[WPA-PSK-TKIP][ESS]",
+     "old"
+    ],
+    [
+     "02:5a:10:20:10:40",
+     2462,
+     -42,
+     "[ESS]",
+     "open"
+    ]
+   ]
+  }
+ }
+}

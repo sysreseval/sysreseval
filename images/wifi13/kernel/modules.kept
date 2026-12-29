@@ -1,0 +1,9 @@
+# The directories of modules kept beside those of storage13
+drivers/net/wireless
+net/802
+net/8021q
+net/bridge
+net/llc
+net/mac80211
+net/rfkill
+net/wireless

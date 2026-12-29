@@ -300,8 +300,8 @@ image_weights = {
     "mongo13": 45,                  # systemd and one mongod: 160 to 190 MiB; the MongoDB lab gives each machine its own
                                     # weight
     "storage13": 50,                # a guest system under a kernel of its own (lib/uml.py): 115 to 185 MiB measured in
-    "wifi13": 33,                   # the same with 128 MiB for its guest: a radio, hostapd or wpa_supplicant
                                     # projects just solved, some 200 for a guest used for long
+    "wifi13": 33,                   # the same with 128 MiB for its guest: a radio, hostapd or wpa_supplicant
 }
 
 
