@@ -135,7 +135,8 @@ RUN set -e; \
     apt-get clean; rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/cache/debconf/*-old /var/log/*.log /var/log/apt; mandb -q || true
 
 # ----------------------------------------------------------------------------------------------------------------------
-# its disk: the smallest file that leaves the guest some room (a file of a Docker layer keeps no hole)
+# its disk: the smallest file that leaves the guest some room (a file of a Docker layer keeps no hole).  No machine id, that of
+# D-Bus included, which systemd would take at the first boot: every guest would have the same, and the same address on its bridges.
 # ----------------------------------------------------------------------------------------------------------------------
 FROM guest AS disk
 ARG VERSION
@@ -144,7 +145,7 @@ COPY --from=guest / /tree
 RUN set -e; cd /tree; \
     rm -rf .dockerenv dev proc sys run tmp; mkdir -p dev proc sys run; mkdir -m 1777 tmp; \
     echo guest > etc/hostname; printf '127.0.0.1 localhost\n127.0.1.1 guest\n' > etc/hosts; \
-    rm -f etc/resolv.conf; : > etc/resolv.conf; : > etc/machine-id; echo "sre/storage13:${VERSION} (guest)" > etc/sre_version; \
+    rm -f etc/resolv.conf; : > etc/resolv.conf; : > etc/machine-id; rm -f var/lib/dbus/machine-id; echo "sre/storage13:${VERSION} (guest)" > etc/sre_version; \
     size=$(du -sm --apparent-size . | cut -f1); used=$(du -sm . | cut -f1); [ "$used" -gt "$size" ] && size=$used; \
     mke2fs -q -t ext4 -L root -m 0 -J size=8 -N 40000 -d /tree /root.img "$((size + size / 20 + GUEST_FREE_MB))M"; \
     e2fsck -fn /root.img; chmod 644 /root.img; ls -l /root.img; dumpe2fs -h /root.img 2>/dev/null | grep -E 'Block count|Free blocks'

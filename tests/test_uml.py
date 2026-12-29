@@ -322,6 +322,11 @@ class TestImage:
         assert lists() == ['end']
         assert text.count('more modules.kept') == text.count('more modules.required') == 1
 
+    def test_each_guest_makes_its_own_machine_id(self):
+        """systemd takes the id of D-Bus when /etc/machine-id is empty: one id, hence one address of bridge, for every guest."""
+        text = (_REPO / 'images' / 'storage13' / 'Dockerfile').read_text()
+        assert ': > etc/machine-id; rm -f var/lib/dbus/machine-id;' in text
+
 
 class TestPodmanImage:
     """images/podman13: the guest of storage13 with Podman."""
