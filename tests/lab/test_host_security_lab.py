@@ -313,7 +313,8 @@ class TestGrade:
         hashes = re.findall(r'hash="([0-9a-f]{16})"', text)
         assert len(calls) == len(hashes) == len(set(hashes)) and {DAY, WEEK, NIGHT} <= set(hashes)
 
-    def test_what_a_student_reads(self, lab, tmp_pub_dir):
+    @pytest.mark.parametrize('language', ['en', 'fr'])
+    def test_what_a_student_reads(self, lab, tmp_pub_dir, language):
         """The solutions and the typed answers are for the instructor, a hint is shown once it is taken, no placeholder is left."""
         name = _running_name()
         marker = Path(params.instructor_mode_marker_filename(name))
@@ -324,7 +325,7 @@ class TestGrade:
             grade = _simulate(lab, d, _nothing, answers=None)
             solved = 0
             for q in grade.get_questions_ordered():
-                text = q.description.resolve('en')
+                text = q.description.resolve(language)
                 assert not re.search(r'(?<![$\w])\{[a-z_]\w*\}', text), q.question_hash
                 solved += 'Solution.' in text
                 for taken in range(4):
@@ -347,7 +348,26 @@ class TestGrade:
         assert bool(lab._program(typed, '/usr/bin/tee')) is right
 
     def test_the_languages(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
+        assert lab.title.resolve('fr').startswith('Un hôte qui se surveille lui-même : ')
+
+    @pytest.mark.parametrize('language, played, again', [
+        ('en', ['a day of work on audit', 'a week on integrity'], 'Start part {} again'),
+        ('fr', ['une journée de travail sur audit', 'une semaine sur integrity'], 'Recommencer la partie {}')])
+    def test_the_states_have_the_name_that_the_questions_quote(self, lab, tmp_pub_dir, language, played, again):
+        def words(text):
+            return ' '.join(text.resolve(language).split())
+
+        grade = _simulate(lab, lab.Data.generate(), _nothing, answers=None)
+        questions = ' '.join(words(q.description) for q in grade.get_questions_ordered())
+        for state, name in zip(('office_day', 'quiet_week'), played):
+            described = words(getattr(lab.NetScheme, state)._sre_state_description)
+            assert name in described and f'*{name}*' in questions
+            quoted = re.search(r'\*(\w+ \d ?: [^*]*' + re.escape(name) + r')\*', questions).group(1)
+            assert described.startswith(quoted), quoted
+        assert f"*{again.format('N')}*" in questions
+        for n in range(1, 7):
+            assert words(getattr(lab.NetScheme, f'restart_part{n}')._sre_state_description).startswith(again.format(n))
 
 
 class TestReplay:

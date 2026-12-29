@@ -214,7 +214,8 @@
       "en"
     ],
     "host-security.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "icmp-tunnel.py": [
       "en",
@@ -760,7 +761,8 @@
     "fr": "Scan et durcissement : nmap, scripts NSE et réduction de la surface d'attaque"
   },
   "host-security.py": {
-    "en": "A host that watches itself: audit, AppArmor, file integrity"
+    "en": "A host that watches itself: audit, AppArmor, file integrity",
+    "fr": "Un hôte qui se surveille lui-même : audit, AppArmor, intégrité des fichiers"
   },
   "suricata-fail2ban.py": {
     "en": "Suricata and fail2ban: intrusion detection and prevention",

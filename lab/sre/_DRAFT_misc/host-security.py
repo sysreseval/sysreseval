@@ -28,7 +28,7 @@ look at: ``office_day`` (part 1) and ``quiet_week`` (part 3); played from outsid
 ``restart_part1`` to ``restart_part6`` give one machine back.  ``final`` (and one ``solve_...`` state per part and per bonus)
 applies the reference solution; every question ends with its solution, shown to the instructor only.
 
-Written in English first.
+Written in English first, its French in ``_TRANSLATIONS['fr']``.
 """
 
 import base64
@@ -55,7 +55,8 @@ from sysadmin import marked_cmd, parse_marked, parse_snapshot, same, stat_cmd
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("A host that watches itself: audit, AppArmor, file integrity")
+title = tr("A host that watches itself: audit, AppArmor, file integrity",
+           fr="Un hôte qui se surveille lui-même : audit, AppArmor, intégrité des fichiers")
 lab_version = "1.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -1143,12 +1144,14 @@ Manual pages: `audit.rules(7)`, `auditctl(8)`, `ausearch(8)`, `auditd.conf(5)`, 
 
     # -- the scenarios, for the students
 
-    @sre_state(user_allowed=True, description=tr("Part 1: play a day of work on audit (a few seconds)."))
+    @sre_state(user_allowed=True, description=tr("Part 1: play a day of work on audit (a few seconds).",
+                                                 fr="Partie 1 : jouer une journée de travail sur audit (quelques secondes)."))
     def office_day(self):
         uml.guest_script(self, "audit", day_script(self.data))
 
     @sre_state(user_allowed=True, multi_pass=True,
-               description=tr("Part 3: play a week on integrity, once its reference is on vault."))
+               description=tr("Part 3: play a week on integrity, once its reference is on vault.",
+                              fr="Partie 3 : jouer une semaine sur integrity, une fois sa référence sur vault."))
     def quiet_week(self):
         d = self.data
         reference = self.cmd("vault", uml.guest_cmd(hs.aide_db_cmd(VAULT_REFERENCE)), allow_error=True, timeout=uml.COMMAND_TIMEOUT)[0]
@@ -1156,28 +1159,34 @@ Manual pages: `audit.rules(7)`, `auditctl(8)`, `ausearch(8)`, `auditd.conf(5)`, 
         uml.guest_script(self, "integrity", week_script(d) if ready else
                          _write({NEWS: WEEK_NOT_PLAYED}, 0o644, "admin:admin"), step=2)
 
-    @sre_state(user_allowed=True, description=tr("Start part 1 again: the machine audit as at the beginning."))
+    @sre_state(user_allowed=True, description=tr("Start part 1 again: the machine audit as at the beginning.",
+                                                 fr="Recommencer la partie 1 : la machine audit comme au début."))
     def restart_part1(self):
         self._start("audit", fresh=True)
 
-    @sre_state(user_allowed=True, description=tr("Start part 2 again: the machine confine as at the beginning."))
+    @sre_state(user_allowed=True, description=tr("Start part 2 again: the machine confine as at the beginning.",
+                                                 fr="Recommencer la partie 2 : la machine confine comme au début."))
     def restart_part2(self):
         self._start("confine", fresh=True)
 
-    @sre_state(user_allowed=True, description=tr("Start part 3 again: the machine integrity as at the beginning, its reference on vault removed."))
+    @sre_state(user_allowed=True, description=tr("Start part 3 again: the machine integrity as at the beginning, its reference on vault removed.",
+                                                 fr="Recommencer la partie 3 : la machine integrity comme au début, sa référence sur vault supprimée."))
     def restart_part3(self):
         uml.guest_script(self, "vault", "rm -f /srv/references/*\n")
         self._start("integrity", fresh=True)
 
-    @sre_state(user_allowed=True, description=tr("Start part 4 again: the machine posture as at the beginning."))
+    @sre_state(user_allowed=True, description=tr("Start part 4 again: the machine posture as at the beginning.",
+                                                 fr="Recommencer la partie 4 : la machine posture comme au début."))
     def restart_part4(self):
         self._start("posture", fresh=True)
 
-    @sre_state(user_allowed=True, description=tr("Start part 5 again: the machine breach as at the beginning."))
+    @sre_state(user_allowed=True, description=tr("Start part 5 again: the machine breach as at the beginning.",
+                                                 fr="Recommencer la partie 5 : la machine breach comme au début."))
     def restart_part5(self):
         self._start("breach", fresh=True)
 
-    @sre_state(user_allowed=True, description=tr("Start part 6 again: the machine refused as at the beginning."))
+    @sre_state(user_allowed=True, description=tr("Start part 6 again: the machine refused as at the beginning.",
+                                                 fr="Recommencer la partie 6 : la machine refused comme au début."))
     def restart_part6(self):
         self._start("refused", fresh=True)
 
@@ -1195,48 +1204,59 @@ Manual pages: `audit.rules(7)`, `auditctl(8)`, `ausearch(8)`, `auditd.conf(5)`, 
         d = self.data
         uml.guest_script(self, "integrity", solve_integrity(d) + (solve_nightly(d) if nightly else ""))
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (the rules, the retention; answers typed)."))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (the rules, the retention; answers typed).",
+                                                  fr="Partie 1 : solution (les règles, la conservation du journal ; réponses saisies)."))
     def solve_part1(self):
         self._solve_audit(day=True)
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (the profile of the service)."))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (the profile of the service).",
+                                                  fr="Partie 2 : solution (le profil du service)."))
     def solve_part2(self):
         uml.guest_script(self, "confine", solve_confine(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (the reference, the week, the repair; answers typed)."))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (the reference, the week, the repair; answers typed).",
+                                                  fr="Partie 3 : solution (la référence, la semaine, la réparation ; réponses saisies)."))
     def solve_part3(self):
         self._solve_integrity()
 
-    @sre_state(user_allowed=False, description=tr("Part 4: solution (four findings, two tests left out)."))
+    @sre_state(user_allowed=False, description=tr("Part 4: solution (four findings, two tests left out).",
+                                                  fr="Partie 4 : solution (quatre constats, deux tests écartés)."))
     def solve_part4(self):
         uml.guest_script(self, "posture", solve_posture(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 5: solution (answers typed, the machine cleaned)."))
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (answers typed, the machine cleaned).",
+                                                  fr="Partie 5 : solution (réponses saisies, la machine nettoyée)."))
     def solve_part5(self):
         uml.guest_script(self, "breach", solve_breach(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Part 6: solution (the profile repaired)."))
+    @sre_state(user_allowed=False, description=tr("Part 6: solution (the profile repaired).",
+                                                  fr="Partie 6 : solution (le profil réparé)."))
     def solve_part6(self):
         uml.guest_script(self, "refused", solve_refused(self.data))
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the audit log sent to vault)."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the audit log sent to vault).",
+                                                  fr="Bonus : solution (le journal d'audit envoyé à vault)."))
     def solve_bonus_remote(self):
         uml.guest_script(self, "vault", solve_remote_vault(self.data))
         uml.guest_script(self, "audit", solve_remote_audit(self.data), step=2)
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the check of the night), with part 3."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the check of the night), with part 3.",
+                                                  fr="Bonus : solution (la vérification de la nuit), avec la partie 3."))
     def solve_bonus_nightly(self):
         self._solve_integrity(nightly=True)
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the profile of the helper), with part 2."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the profile of the helper), with part 2.",
+                                                  fr="Bonus : solution (le profil du programme auxiliaire), avec la partie 2."))
     def solve_bonus_helper(self):
         uml.guest_script(self, "confine", solve_confine(self.data, helper_profile=True))
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (the rules locked), with part 1."))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (the rules locked), with part 1.",
+                                                  fr="Bonus : solution (les règles verrouillées), avec la partie 1."))
     def solve_bonus_locked(self):
         self._solve_audit(locked=True)
 
-    @sre_state(user_allowed=False, description=tr("Reference solution: every part and every bonus, answers typed."))
+    @sre_state(user_allowed=False, description=tr("Reference solution: every part and every bonus, answers typed.",
+                                                  fr="Solution de référence : toutes les parties et tous les bonus, réponses saisies."))
     def final(self):
         d = self.data
         self._solve_audit(remote=True, locked=True, day=True)
@@ -2298,4 +2318,1872 @@ def _reference_in_report(report: str, digest: str) -> bool:
     return base64.b64encode(bytes.fromhex(words[0])).decode() in re.sub(r"\s+", "", report)
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "A host that watches itself: audit, AppArmor, file integrity": "Un hôte qui se surveille lui-même : audit, AppArmor, intégrité des fichiers",
+    "**Contents**\n": """**Sommaire**
+""",
+    "What a host can say about itself": "Ce qu'un hôte peut dire de lui-même",
+    """
+
+A firewall and good passwords keep people out. This lab is about what comes next: a program has a flaw, or an account was
+stolen, and somebody **is** on the machine. Four tools of any Linux system answer four questions:
+
+| question | tool | what it does |
+|----------|------|--------------|
+| who did what, and when? | **auditd** | the kernel records the system calls that rules describe |
+| what may this program touch? | **AppArmor** | the kernel refuses what the profile of the program does not allow |
+| which files changed? | **AIDE** | compares the files with a reference made when all was well |
+| what is badly set? | **Lynis** | reads the settings and suggests repairs |
+
+None of them stops everything, and root can switch each of them off. Two habits make them useful all the same: keep what
+they produce **somewhere else** (a log or a reference that stays on the machine belongs to whoever becomes root there), and
+**look at it**.
+""": """
+
+Un pare-feu et de bons mots de passe empêchent d'entrer. Ce TP porte sur la suite : un programme a une faille, ou un compte a
+été volé, et quelqu'un **est** sur la machine. Quatre outils, présents sur tout système Linux, répondent à quatre questions :
+
+| question | outil | ce qu'il fait |
+|----------|-------|---------------|
+| qui a fait quoi, et quand ? | **auditd** | le noyau enregistre les appels système que des règles décrivent |
+| à quoi ce programme peut-il toucher ? | **AppArmor** | le noyau refuse ce que le profil du programme ne permet pas |
+| quels fichiers ont changé ? | **AIDE** | compare les fichiers à une référence faite quand tout allait bien |
+| qu'est-ce qui est mal réglé ? | **Lynis** | lit les réglages et propose des corrections |
+
+Aucun n'arrête tout, et root peut désactiver chacun d'eux. Deux habitudes les rendent utiles malgré cela : garder **ailleurs**
+ce qu'ils produisent (un journal ou une référence qui reste sur la machine appartient à celui qui y devient root), et
+**le lire**.
+""",
+    "The audit: who is who": "L'audit : qui est qui",
+    """
+
+The kernel writes an event when a system call matches a rule; the daemon `auditd` stores it in `/var/log/audit/audit.log`.
+Each event tells who made the call, with several identities:
+
+| field | meaning |
+|-------|---------|
+| `auid` | the account that **logged in** (*audit uid*, or *login uid*). It never changes afterwards, not even through `sudo` or `su` |
+| `uid` | the account that the process runs as |
+| `euid` | the one whose rights it has (*effective*): 0 in a program that is setuid root, whoever started it |
+| `ses` | the number of the session, the same from the login to the logout |
+
+If `carol` logs in and types `sudo cat /etc/shadow`, the program `cat` has `uid=0`, `euid=0` and still `auid=` the number of
+`carol`. That is what makes the audit worth more than a list of commands.
+
+A service was started by no login: its `auid` is **unset**, which is written `unset`, `-1` or `4294967295` (the largest
+number of 32 bits, hence *greater* than any other). Accounts of people have numbers from 1000 on (`UID_MIN` of
+`/etc/login.defs`), so "a person" is written with two conditions:
+
+```
+-F auid>=1000 -F auid!=unset
+```
+""": """
+
+Le noyau écrit un événement quand un appel système correspond à une règle ; le démon `auditd` le range dans
+`/var/log/audit/audit.log`. Chaque événement dit qui a fait l'appel, avec plusieurs identités :
+
+| champ | signification |
+|-------|---------------|
+| `auid` | le compte qui **s'est connecté** (*audit uid*, ou *login uid*). Il ne change plus ensuite, même avec `sudo` ou `su` |
+| `uid` | le compte sous lequel le processus s'exécute |
+| `euid` | celui dont il a les droits (*effective*) : 0 dans un programme setuid root, quel que soit celui qui l'a lancé |
+| `ses` | le numéro de la session, le même de la connexion à la déconnexion |
+
+Si `carol` se connecte et tape `sudo cat /etc/shadow`, le programme `cat` a `uid=0`, `euid=0` et toujours, dans `auid=`, le numéro
+de `carol`. C'est ce qui donne à l'audit plus de valeur qu'à une liste de commandes.
+
+Un service n'a été lancé par aucune connexion : son `auid` n'est **pas défini**, ce qui s'écrit `unset`, `-1` ou `4294967295` (le
+plus grand nombre de 32 bits, donc *plus grand* que tous les autres). Les comptes des personnes ont des numéros à partir de 1000
+(`UID_MIN` de `/etc/login.defs`) : « une personne » s'écrit donc avec deux conditions :
+
+```
+-F auid>=1000 -F auid!=unset
+```
+""",
+    "Writing audit rules": "Écrire des règles d'audit",
+    """
+
+A rule of system calls has a list and an action (`-a always,exit`), conditions that must **all** hold (`-F`), system calls
+(`-S`) and a key (`-k`), a word of your choice that finds the events again:
+
+```
+-a always,exit -F arch=b64 -S execve,execveat -F euid=33 -k web-programs
+-a always,exit -F arch=b64 -F dir=/srv/www -F perm=wa -F auid>=1000 -F auid!=unset -k web-by-hand
+-a always,exit -F arch=b64 -F path=/etc/fstab -F perm=wa -k mounts
+```
+
+- `execve` and `execveat` are the calls that **start a program**;
+- `path=` is one file, `dir=` a directory with all that is below it;
+- `perm=` chooses the accesses: `r` read, `w` write (creating, renaming and deleting too), `x` execute, `a` attributes (owner,
+  rights);
+- `arch=b64`: the numbers of the calls depend on the architecture. Put it first.
+
+A **watch** is a short form for a path, without other conditions: `-w /etc/fstab -p wa -k mounts` is the third rule above. It
+works for a directory as well.
+
+The kernel reads the rules in order and stops at the **first one that matches**. A `-a never,exit` rule placed before another
+one makes an exception.
+
+**Trying**: type `auditctl` followed by the rule (quotes around `>`: `-F 'auid>=1000'`). `auditctl -l` lists the rules
+in the kernel, in its own spelling (`-1` for `unset`, the calls that `perm=` stands for); `auditctl -D` removes them all.
+These rules are gone at the next boot.
+
+**Keeping**: write the rules, without the word `auditctl` and without quotes, in a file of `/etc/audit/rules.d` whose name
+ends with `.rules`. `augenrules --load` puts all these files together, in the order of their names, in
+`/etc/audit/audit.rules`, and loads the result; the boot does the same. Never write in `audit.rules` itself.
+
+**The log** is ruled by `/etc/audit/auditd.conf`: `max_log_file` is the size of a file in MiB, `num_logs` how many files are
+kept, `max_log_file_action = ROTATE` what happens when one is full. `systemctl restart auditd` applies the change.
+""": """
+
+Une règle d'appels système a une liste et une action (`-a always,exit`), des conditions qui doivent être **toutes** vraies (`-F`),
+des appels système (`-S`) et une clé (`-k`), un mot de votre choix qui permet de retrouver les événements :
+
+```
+-a always,exit -F arch=b64 -S execve,execveat -F euid=33 -k web-programs
+-a always,exit -F arch=b64 -F dir=/srv/www -F perm=wa -F auid>=1000 -F auid!=unset -k web-by-hand
+-a always,exit -F arch=b64 -F path=/etc/fstab -F perm=wa -k mounts
+```
+
+- `execve` et `execveat` sont les appels qui **lancent un programme** ;
+- `path=` désigne un seul fichier, `dir=` un répertoire avec tout ce qu'il contient, à toute profondeur ;
+- `perm=` choisit les accès : `r` lire, `w` écrire (créer, renommer et supprimer aussi), `x` exécuter, `a` changer les attributs
+  (propriétaire, droits) ;
+- `arch=b64` : les numéros des appels dépendent de l'architecture. Mettez cette condition en premier.
+
+Une **surveillance** (*watch*) est une forme courte pour un chemin, sans autre condition : `-w /etc/fstab -p wa -k mounts` est la
+troisième règle ci-dessus. Elle fonctionne aussi pour un répertoire.
+
+Le noyau lit les règles dans l'ordre et s'arrête à la **première qui correspond**. Une règle `-a never,exit` placée avant une
+autre fait une exception.
+
+**Essayer** : tapez `auditctl` suivi de la règle (avec des apostrophes autour de `>` : `-F 'auid>=1000'`). `auditctl -l` liste les
+règles du noyau, écrites à sa façon (`-1` pour `unset`, les appels que `perm=` représente) ; `auditctl -D` les supprime toutes.
+Ces règles disparaissent au démarrage suivant.
+
+**Conserver** : écrivez les règles, sans le mot `auditctl` ni les apostrophes, dans un fichier de `/etc/audit/rules.d` dont le nom
+se termine par `.rules`. `augenrules --load` réunit tous ces fichiers, dans l'ordre de leurs noms, dans
+`/etc/audit/audit.rules`, et charge le résultat ; le démarrage fait de même. N'écrivez jamais dans `audit.rules` lui-même.
+
+**Le journal** est réglé par `/etc/audit/auditd.conf` : `max_log_file` est la taille d'un fichier en Mio, `num_logs` le nombre de
+fichiers conservés, `max_log_file_action = ROTATE` ce qui se passe quand l'un d'eux est plein. `systemctl restart auditd` applique
+le changement.
+""",
+    "Reading the audit log": "Lire le journal d'audit",
+    """
+
+An event has several lines (*records*) with the same number: `SYSCALL` (who, which program, which key), `EXECVE` (the words of
+the command), `CWD`, `PATH` (the files), `PROCTITLE`. `ausearch` puts them together:
+
+```
+ausearch -i -k mounts                       # by key; -i turns numbers into names
+ausearch -i -k mounts -ts today             # since midnight; or: -ts recent (10 minutes), -ts 02/14/2027 08:30:00
+ausearch -i -ua carol                       # an account, in any of its identities
+ausearch -i -m USER_LOGIN -sv yes           # logins that succeeded; -sv no: those that failed
+ausearch -i --session 12                    # all that a session did
+ausearch -i -if /tmp/other.log -k mounts    # another file than the log of the machine
+```
+
+In a `SYSCALL` record, `exe=` is the full path of the program that made the call, `comm=` its short name. A file that is
+changed may appear under its name with `nametype=CREATE`: many programs write a new file and rename it.
+
+`aureport` makes tables: `aureport -l -i` (logins), `aureport -x --summary` (programs), `aureport -f -i` (files), `aureport -k
+--summary` (keys). It takes `-if FILE` too. Add `--failed` or `--success`.
+
+The times are those of the machine. Here every machine is in UTC.
+""": """
+
+Un événement a plusieurs lignes (des *enregistrements*) qui portent le même numéro : `SYSCALL` (qui, quel programme, quelle clé),
+`EXECVE` (les mots de la commande), `CWD`, `PATH` (les fichiers), `PROCTITLE`. `ausearch` les réunit :
+
+```
+ausearch -i -k mounts                       # par clé ; -i remplace les numéros par des noms
+ausearch -i -k mounts -ts today             # depuis minuit ; ou : -ts recent (10 minutes), -ts 02/14/2027 08:30:00
+ausearch -i -ua carol                       # un compte, dans n'importe laquelle de ses identités
+ausearch -i -m USER_LOGIN -sv yes           # les connexions réussies ; -sv no : celles qui ont échoué
+ausearch -i --session 12                    # tout ce qu'une session a fait
+ausearch -i -if /tmp/other.log -k mounts    # un autre fichier que le journal de la machine
+```
+
+Dans un enregistrement `SYSCALL`, `exe=` est le chemin complet du programme qui a fait l'appel, `comm=` son nom court. Un fichier
+modifié peut apparaître sous son nom avec `nametype=CREATE` : beaucoup de programmes écrivent un nouveau fichier, puis le renomment.
+
+`aureport` fait des tableaux : `aureport -l -i` (connexions), `aureport -x --summary` (programmes), `aureport -f -i` (fichiers),
+`aureport -k --summary` (clés). Il accepte aussi `-if FICHIER`. Ajoutez `--failed` ou `--success`.
+
+Les heures sont celles de la machine. Ici, toutes les machines sont en UTC.
+""",
+    "AppArmor: what a program may touch": "AppArmor : à quoi un programme peut toucher",
+    """
+
+The rights of files depend on the **account**: a web service may read all that its account may read, `/etc/passwd` and the
+badly protected files of others included. A **profile** of AppArmor depends on the **program**: it lists what this program may
+do, and the kernel refuses the rest, root included. Both checks apply: a profile never gives a right that the account does not
+have.
+
+A profile is a text file of `/etc/apparmor.d`, named by habit after the path of the program, with dots:
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+/usr/local/bin/thermo {
+  include <abstractions/base>            # what nearly every program needs: the C library...
+  include <abstractions/python>          # a program in Python
+
+  network inet stream,                   # TCP over IPv4
+  capability net_bind_service,           # a port below 1024
+
+  /usr/local/bin/thermo r,               # a script is read by its interpreter
+  /etc/thermo.conf r,
+  /srv/thermo/pages/** r,
+  owner /var/lib/thermo/* rw,
+  /usr/bin/dash ix,
+  include if exists <local/usr.local.bin.thermo>
+}
+```
+
+- `r` read, `w` write, `a` append only, `k` lock, `m` map a library; `owner`: only files that belong to the account.
+- `*` is any text **without** `/`, `**` any text **with** it: `/srv/thermo/pages/*` leaves out the files of the directories below.
+- **Starting another program** needs a letter that says under which profile it runs: `ix` (*inherit*) under this same profile,
+  `Px` under the profile of its own, `Cx` under a *child* profile written inside this one, `Ux` under none: `Ux` opens the cage.
+  A shell script needs `rix`: its interpreter reads it. A profile must also be able to **read** the program it begins with; for a
+  script with a profile of its own, this is the interpreter (`/usr/bin/dash rix`), else it dies with `Segmentation fault`.
+- Rules end with a comma. `deny` refuses, and **wins** over every rule that allows. What it refuses is **not in the log**, unless one
+  writes `audit deny`.
+- The files of `/etc/apparmor.d/local` hold additions of the site; the profile includes them.
+
+**The modes**: in *enforce*, what is not allowed is refused; in *complain*, all is allowed and what is missing is written in the
+log. `aa-status` shows the profiles, and the processes of each.
+
+| | |
+|---|---|
+| load a profile, or load it again after a change | `apparmor_parser -r /etc/apparmor.d/usr.local.bin.thermo` |
+| change the mode | `aa-complain FILE`, `aa-enforce FILE` |
+| remove from the kernel | `apparmor_parser -R FILE` |
+| load every profile at each boot | `systemctl enable apparmor` |
+| the profile of a process | `cat /proc/PID/attr/current`, `ps -eZ` |
+
+A profile applies to the programs **started after it was loaded**: start the service again.
+""": """
+
+Les droits des fichiers dépendent du **compte** : un service web peut lire tout ce que son compte peut lire, y compris
+`/etc/passwd` et les fichiers mal protégés des autres. Un **profil** d'AppArmor dépend du **programme** : il liste ce que ce
+programme peut faire, et le noyau refuse le reste, même à root. Les deux contrôles s'appliquent : un profil ne donne jamais un
+droit que le compte n'a pas.
+
+Un profil est un fichier texte de `/etc/apparmor.d`, nommé par habitude d'après le chemin du programme, avec des points :
+
+```
+abi <abi/4.0>,
+include <tunables/global>
+
+/usr/local/bin/thermo {
+  include <abstractions/base>            # ce dont presque tout programme a besoin : la bibliothèque C...
+  include <abstractions/python>          # un programme en Python
+
+  network inet stream,                   # TCP sur IPv4
+  capability net_bind_service,           # un port inférieur à 1024
+
+  /usr/local/bin/thermo r,               # un script est lu par son interpréteur
+  /etc/thermo.conf r,
+  /srv/thermo/pages/** r,
+  owner /var/lib/thermo/* rw,
+  /usr/bin/dash ix,
+  include if exists <local/usr.local.bin.thermo>
+}
+```
+
+- `r` lire, `w` écrire, `a` ajouter à la fin seulement, `k` verrouiller, `m` charger une bibliothèque ; `owner` : seulement les
+  fichiers qui appartiennent au compte.
+- `*` est un texte quelconque **sans** `/`, `**` un texte quelconque **avec** : `/srv/thermo/pages/*` écarte les fichiers des
+  sous-répertoires.
+- **Lancer un autre programme** demande une lettre qui dit sous quel profil il s'exécute : `ix` (*inherit*) sous ce même profil,
+  `Px` sous son propre profil, `Cx` sous un profil *enfant* écrit à l'intérieur de celui-ci, `Ux` sous aucun : `Ux` ouvre la cage.
+  Un script shell a besoin de `rix` : son interpréteur le lit. Un profil doit aussi pouvoir **lire** le programme par lequel il
+  commence ; pour un script qui a son propre profil, c'est l'interpréteur (`/usr/bin/dash rix`), sinon il meurt avec
+  `Segmentation fault`.
+- Les règles se terminent par une virgule. `deny` refuse, et **l'emporte** sur toutes les règles qui autorisent. Ce qu'il refuse
+  n'est **pas dans le journal**, sauf si l'on écrit `audit deny`.
+- Les fichiers de `/etc/apparmor.d/local` contiennent les ajouts du site ; le profil les inclut.
+
+**Les modes** : en *enforce*, ce qui n'est pas autorisé est refusé ; en *complain*, tout est autorisé et ce qui manque est écrit
+dans le journal. `aa-status` montre les profils, et les processus de chacun.
+
+| | |
+|---|---|
+| charger un profil, ou le recharger après une modification | `apparmor_parser -r /etc/apparmor.d/usr.local.bin.thermo` |
+| changer de mode | `aa-complain FICHIER`, `aa-enforce FICHIER` |
+| retirer du noyau | `apparmor_parser -R FICHIER` |
+| charger tous les profils à chaque démarrage | `systemctl enable apparmor` |
+| le profil d'un processus | `cat /proc/PID/attr/current`, `ps -eZ` |
+
+Un profil s'applique aux programmes **lancés après son chargement** : redémarrez le service.
+""",
+    "Writing a profile, step by step": "Écrire un profil, étape par étape",
+    """
+
+1. `aa-autodep /usr/local/bin/thermo` writes a first, nearly empty profile in *complain* mode (or write the file yourself, with
+   `flags=(complain)` before the brace).
+2. Start the service again and make it do **everything** it does in a normal day: each page, each program it starts.
+3. Read what was missing. With auditd at work, the messages of AppArmor are in its log:
+
+```
+grep 'apparmor="ALLOWED"' /var/log/audit/audit.log      # complain: allowed, would be refused
+grep 'apparmor="DENIED"' /var/log/audit/audit.log       # enforce: refused
+```
+
+4. Add the rules: by hand, or with `aa-logprof`, which reads the log and asks about each message. The letter between parentheses is the
+   key to press (`h` = `ix`, `a` = allow the proposal in brackets, `d` = deny, `s` = save), a number chooses another proposal.
+   **Read before you press**: the first proposal is often an *abstraction* made for another kind of program, much wider than what you need;
+   take the line with the path, and replace a file by its directory in the profile afterwards. For the network it proposes the
+   ports of one connection: write `network inet stream,` yourself.
+5. `aa-enforce`, start the service again, test everything again, **and** test what must be refused.
+
+In a message, `profile=` is the profile, `name=` the file, `requested_mask=` the access that was asked (`c` = create: the rule
+wants `w`), `denied_mask=` the one refused. A capability has `capname=` instead.
+`ausearch -m AVC` does not find these messages: use `grep`.
+""": """
+
+1. `aa-autodep /usr/local/bin/thermo` écrit un premier profil, presque vide, en mode *complain* (ou écrivez le fichier vous-même,
+   avec `flags=(complain)` avant l'accolade).
+2. Redémarrez le service et faites-lui faire **tout** ce qu'il fait dans une journée normale : chaque page, chaque programme qu'il
+   lance.
+3. Lisez ce qui manquait. Quand auditd fonctionne, les messages d'AppArmor sont dans son journal :
+
+```
+grep 'apparmor="ALLOWED"' /var/log/audit/audit.log      # complain : autorisé, serait refusé
+grep 'apparmor="DENIED"' /var/log/audit/audit.log       # enforce : refusé
+```
+
+4. Ajoutez les règles : à la main, ou avec `aa-logprof`, qui lit le journal et pose une question par message. La lettre entre
+   parenthèses est la touche à presser (`h` = `ix`, `a` = autoriser la proposition entre crochets, `d` = refuser, `s` =
+   enregistrer), un numéro choisit une autre proposition. **Lisez avant de presser** : la première proposition est souvent une
+   *abstraction* faite pour un autre genre de programme, bien plus large que ce qu'il vous faut ; prenez la ligne qui contient le
+   chemin, puis remplacez dans le profil le fichier par son répertoire. Pour le réseau, il propose les ports d'une seule
+   connexion : écrivez vous-même `network inet stream,`.
+5. `aa-enforce`, redémarrez le service, testez tout de nouveau, **et** testez ce qui doit être refusé.
+
+Dans un message, `profile=` est le profil, `name=` le fichier, `requested_mask=` l'accès demandé (`c` = créer : la règle demande
+`w`), `denied_mask=` celui qui est refusé. Une capacité a `capname=` à la place.
+`ausearch -m AVC` ne trouve pas ces messages : utilisez `grep`.
+""",
+    "AIDE: which files changed": "AIDE : quels fichiers ont changé",
+    """
+
+AIDE goes through the files that its configuration names, and writes what it sees of them (owner, rights, size, hash of the
+content) in a **reference**. Later, it does so again and shows the differences.
+
+```
+# /etc/aide/aide.conf
+database_in=file:/var/lib/aide/aide.db              # the reference that a check reads
+database_out=file:/var/lib/aide/aide.db.new         # where --init writes
+
+Strict = p+u+g+s+m+sha256                           # a group of attributes, with a name of your choice
+/etc Strict                                         # a path (a regular expression) and what is watched of it
+/opt/thermo Strict
+!/opt/thermo/tmp                                    # left out
+```
+
+`p` rights, `u` owner, `g` group, `s` size, `m` date of the content, `sha256` hash. **The hash matters**: whoever replaces a
+file can give it the same size and the same date.
+
+```
+aide --config /etc/aide/aide.conf --config-check
+aide --config /etc/aide/aide.conf --init            # then: mv aide.db.new aide.db
+aide --config /etc/aide/aide.conf --check
+```
+
+- `--init` writes to `database_out`: the new reference is used only once you have renamed it. A check never changes anything.
+- Leave out what changes all the time (caches, sessions): a report of a hundred lines is not read.
+- In a report, `f++++` is a new file, `f----` a file that is gone; `f = ... mc. H` a changed one, each letter an attribute that
+  differs. The details are below, old value on the left, new value on the right.
+- After changes that you made or accept, make a new reference; else each check shows them again.
+
+**Whoever is root can make the reference again** after their changes: the check then finds nothing. The reference must be kept
+where the machine cannot change it, and brought back for a check: `database_in` names the copy.
+""": """
+
+AIDE parcourt les fichiers que sa configuration nomme, et écrit ce qu'il en voit (propriétaire, droits, taille, empreinte du
+contenu) dans une **référence**. Plus tard, il recommence et montre les différences.
+
+```
+# /etc/aide/aide.conf
+database_in=file:/var/lib/aide/aide.db              # la référence que lit une vérification
+database_out=file:/var/lib/aide/aide.db.new         # là où --init écrit
+
+Strict = p+u+g+s+m+sha256                           # un groupe d'attributs, avec un nom de votre choix
+/etc Strict                                         # un chemin (une expression régulière) et ce qui en est surveillé
+/opt/thermo Strict
+!/opt/thermo/tmp                                    # écarté
+```
+
+`p` droits, `u` propriétaire, `g` groupe, `s` taille, `m` date du contenu, `sha256` empreinte. **L'empreinte compte** : celui qui
+remplace un fichier peut lui donner la même taille et la même date.
+
+```
+aide --config /etc/aide/aide.conf --config-check
+aide --config /etc/aide/aide.conf --init            # puis : mv aide.db.new aide.db
+aide --config /etc/aide/aide.conf --check
+```
+
+- `--init` écrit dans `database_out` : la nouvelle référence ne sert qu'une fois renommée par vous. Une vérification ne change
+  jamais rien.
+- Écartez ce qui change tout le temps (caches, sessions) : personne ne lit un rapport de cent lignes.
+- Dans un rapport, `f++++` est un nouveau fichier, `f----` un fichier disparu ; `f = ... mc. H` un fichier modifié, chaque lettre
+  étant un attribut qui diffère. Les détails sont en dessous, l'ancienne valeur à gauche, la nouvelle à droite.
+- Après des changements que vous avez faits ou que vous acceptez, faites une nouvelle référence ; sinon chaque vérification les
+  montre de nouveau.
+
+**Celui qui est root peut refaire la référence** après ses changements : la vérification ne trouve alors rien. La référence doit
+être gardée là où la machine ne peut pas la modifier, et rapportée pour une vérification : `database_in` nomme cette copie.
+""",
+    "Lynis: what is badly set": "Lynis : ce qui est mal réglé",
+    """
+
+`lynis audit system --quick` runs some 250 tests on the settings of a machine and changes nothing. A whole audit takes two to
+three minutes here; a few tests take one second:
+
+```
+lynis audit system --quick --tests "SSH-7408 TIME-3104"
+lynis show details SSH-7408                         # what this test saw in the last audit
+```
+
+The screen shows the summary; `/var/log/lynis-report.dat` has one line per suggestion, `/var/log/lynis.log` each step
+of each test.
+
+**A suggestion is not an order.** Some do not apply to a machine, some are repaired another way, some would break it. The policy
+of the organisation decides. What was decided not to apply is written in `/etc/lynis/custom.prf`, one line per test, and does not
+come back in each report:
+
+```
+skip-test=TIME-3104
+```
+
+Three places where settings are easy to get wrong:
+
+- **kernel settings** (`sysctl`): `sysctl -w name=value` changes the running kernel, a file of `/etc/sysctl.d` ending with
+  `.conf` the next boots. Both are needed; `sysctl -p FILE` applies a file.
+- **modules**: `install NAME /bin/false` in a file of `/etc/modprobe.d` ending with `.conf` makes the loading of a module fail.
+- **umask**: `UMASK` of `/etc/login.defs` is applied at each login by `pam_umask`, which then gives the group the rights of the owner when
+  this group has the name of the account, as is usual on Debian (its option `nousergroups`, in `/etc/pam.d/common-session`, prevents
+  this). `/etc/profile` and the files of `/etc/profile.d` come later. The only proof is to log in: `su - carol -c umask`.
+""": """
+
+`lynis audit system --quick` lance quelque 250 tests sur les réglages d'une machine et ne change rien. Un audit complet prend ici
+deux à trois minutes ; quelques tests prennent une seconde :
+
+```
+lynis audit system --quick --tests "SSH-7408 TIME-3104"
+lynis show details SSH-7408                         # ce que ce test a vu lors du dernier audit
+```
+
+L'écran montre le résumé ; `/var/log/lynis-report.dat` a une ligne par suggestion, `/var/log/lynis.log` chaque étape de chaque
+test.
+
+**Une suggestion n'est pas un ordre.** Certaines ne s'appliquent pas à une machine, d'autres se corrigent autrement, d'autres
+encore l'empêcheraient de fonctionner. C'est la politique de l'organisation qui décide. Les tests qu'on a jugés sans objet
+s'écrivent dans `/etc/lynis/custom.prf`, une ligne par test, et ne reviennent plus dans chaque rapport :
+
+```
+skip-test=TIME-3104
+```
+
+Trois endroits où l'on se trompe facilement :
+
+- **réglages du noyau** (`sysctl`) : `sysctl -w nom=valeur` change le noyau en marche, un fichier de `/etc/sysctl.d` dont le nom
+  se termine par `.conf` les démarrages suivants. Il faut les deux ; `sysctl -p FICHIER` applique un fichier.
+- **modules** : `install NOM /bin/false` dans un fichier de `/etc/modprobe.d` dont le nom se termine par `.conf` fait échouer le
+  chargement d'un module.
+- **umask** : `UMASK` de `/etc/login.defs` est appliqué à chaque connexion par `pam_umask`, qui donne alors au groupe les droits
+  du propriétaire quand ce groupe porte le nom du compte, comme c'est l'usage sur Debian (son option `nousergroups`, dans
+  `/etc/pam.d/common-session`, l'empêche). `/etc/profile` et les fichiers de `/etc/profile.d` viennent après. La seule preuve est
+  de se connecter : `su - carol -c umask`.
+""",
+    "Reading an intrusion": "Lire une intrusion",
+    """
+
+Work on copies, never on the machine first: each command you type there changes it. Then go **from the end to the
+beginning**: a file that should not be there leads to the session that wrote it, the session to its login, the login to an
+address.
+
+1. **The files**: a report of AIDE gives the list of what changed. Some of it may be the work of an administrator.
+2. **The session**: `ausearch -if` with the file (`-f NAME`) gives the event, hence `auid` and `ses`.
+3. **The login** of that session: the address (`addr=`). A session at an unusual hour, from an unusual address, after a few failures,
+   is a stolen password; hundreds of failures from one address are noise that never ends on the Internet.
+4. **The way to root**: in the same session, the first program with `euid=0` that is not `sudo` itself. Two classics:
+    - a rule of `sudo` that allows a program able to start another one (an editor, `awk`, `tar`...): one line, and it is a shell of
+      root;
+    - a program with the **setuid** bit that belongs to root: it runs with `euid=0` whoever starts it, while `uid` stays the account.
+      `find / -xdev -perm -4000` lists them.
+5. **What was left** to come back: an account, a key in `authorized_keys`, a program, a service started at each boot.
+
+To clean up, take away **everything** the intruder left, close the way in and the way to root, and keep the rest. One thing
+forgotten is enough for them to come back. On a real server, one installs the machine again: root may have
+changed the tools you look with.
+""": """
+
+Travaillez sur des copies, jamais d'abord sur la machine : chaque commande que vous y tapez la modifie. Allez ensuite **de la fin
+vers le début** : un fichier qui ne devrait pas être là mène à la session qui l'a écrit, la session à sa connexion, la connexion à
+une adresse.
+
+1. **Les fichiers** : un rapport d'AIDE donne la liste de ce qui a changé. Une partie peut être le travail d'un administrateur.
+2. **La session** : `ausearch -if` avec le fichier (`-f NOM`) donne l'événement, donc `auid` et `ses`.
+3. **La connexion** de cette session : l'adresse (`addr=`). Une session à une heure inhabituelle, depuis une adresse inhabituelle,
+   après quelques échecs, est un mot de passe volé ; des centaines d'échecs depuis une seule adresse sont un bruit qui ne cesse
+   jamais sur Internet.
+4. **Le passage à root** : dans la même session, le premier programme avec `euid=0` qui n'est pas `sudo` lui-même. Deux
+   classiques :
+    - une règle de `sudo` qui autorise un programme capable d'en lancer un autre (un éditeur, `awk`, `tar`...) : une ligne, et
+      c'est un shell root ;
+    - un programme avec le bit **setuid** qui appartient à root : il s'exécute avec `euid=0` quel que soit celui qui le lance,
+      alors que `uid` reste celui du compte. `find / -xdev -perm -4000` les liste.
+5. **Ce qui a été laissé** pour revenir : un compte, une clé dans `authorized_keys`, un programme, un service lancé à chaque
+   démarrage.
+
+Pour nettoyer, retirez **tout** ce que l'intrus a laissé, fermez son accès et son passage à root, et gardez le reste. Un seul
+oubli lui suffit pour revenir. Sur un vrai serveur, on réinstalle la machine : root a pu modifier les outils avec lesquels vous
+regardez.
+""",
+    "Quick reference": "Aide-mémoire",
+    """
+
+| to do | command |
+|-------|---------|
+| become root | `sudo -i` |
+| rules in the kernel; from the files | `auditctl -l`; `augenrules --load` |
+| state of the audit (`enabled`, `lost`) | `auditctl -s` |
+| write a line in the log | `auditctl -m 'some text'` |
+| events of a key | `ausearch -i -k KEY` |
+| what sudo allows an account | `sudo -l -U ACCOUNT` |
+| state of AppArmor | `aa-status` |
+| check a profile without loading it | `apparmor_parser -Q FILE` |
+| ask a web service | `curl -i 'http://127.0.0.1:PORT/PAGE?name=VALUE'`; add `--data TEXT` for a POST |
+| state, log of a service | `systemctl status NAME`, `journalctl -u NAME` |
+| lock an account | `usermod -L ACCOUNT` |
+| list the timers | `systemctl list-timers` |
+
+Manual pages: `audit.rules(7)`, `auditctl(8)`, `ausearch(8)`, `auditd.conf(5)`, `apparmor.d(5)`, `aide.conf(5)`,
+`lynis(8)`, `systemd.timer(5)`.
+""": """
+
+| à faire | commande |
+|---------|----------|
+| devenir root | `sudo -i` |
+| règles dans le noyau ; depuis les fichiers | `auditctl -l` ; `augenrules --load` |
+| état de l'audit (`enabled`, `lost`) | `auditctl -s` |
+| écrire une ligne dans le journal | `auditctl -m 'un texte'` |
+| événements d'une clé | `ausearch -i -k CLÉ` |
+| ce que sudo permet à un compte | `sudo -l -U COMPTE` |
+| état d'AppArmor | `aa-status` |
+| vérifier un profil sans le charger | `apparmor_parser -Q FICHIER` |
+| interroger un service web | `curl -i 'http://127.0.0.1:PORT/PAGE?name=VALEUR'` ; ajoutez `--data TEXTE` pour un POST |
+| état, journal d'un service | `systemctl status NOM`, `journalctl -u NOM` |
+| verrouiller un compte | `usermod -L COMPTE` |
+| lister les timers | `systemctl list-timers` |
+
+Pages de manuel : `audit.rules(7)`, `auditctl(8)`, `ausearch(8)`, `auditd.conf(5)`, `apparmor.d(5)`, `aide.conf(5)`,
+`lynis(8)`, `systemd.timer(5)`.
+""",
+    "Part 1: play a day of work on audit (a few seconds).": "Partie 1 : jouer une journée de travail sur audit (quelques secondes).",
+    "Part 3: play a week on integrity, once its reference is on vault.": "Partie 3 : jouer une semaine sur integrity, une fois sa référence sur vault.",
+    "Start part 1 again: the machine audit as at the beginning.": "Recommencer la partie 1 : la machine audit comme au début.",
+    "Start part 2 again: the machine confine as at the beginning.": "Recommencer la partie 2 : la machine confine comme au début.",
+    "Start part 3 again: the machine integrity as at the beginning, its reference on vault removed.": "Recommencer la partie 3 : la machine integrity comme au début, sa référence sur vault supprimée.",
+    "Start part 4 again: the machine posture as at the beginning.": "Recommencer la partie 4 : la machine posture comme au début.",
+    "Start part 5 again: the machine breach as at the beginning.": "Recommencer la partie 5 : la machine breach comme au début.",
+    "Start part 6 again: the machine refused as at the beginning.": "Recommencer la partie 6 : la machine refused comme au début.",
+    "Part 1: solution (the rules, the retention; answers typed).": "Partie 1 : solution (les règles, la conservation du journal ; réponses saisies).",
+    "Part 2: solution (the profile of the service).": "Partie 2 : solution (le profil du service).",
+    "Part 3: solution (the reference, the week, the repair; answers typed).": "Partie 3 : solution (la référence, la semaine, la réparation ; réponses saisies).",
+    "Part 4: solution (four findings, two tests left out).": "Partie 4 : solution (quatre constats, deux tests écartés).",
+    "Part 5: solution (answers typed, the machine cleaned).": "Partie 5 : solution (réponses saisies, la machine nettoyée).",
+    "Part 6: solution (the profile repaired).": "Partie 6 : solution (le profil réparé).",
+    "Bonus: solution (the audit log sent to vault).": "Bonus : solution (le journal d'audit envoyé à vault).",
+    "Bonus: solution (the check of the night), with part 3.": "Bonus : solution (la vérification de la nuit), avec la partie 3.",
+    "Bonus: solution (the profile of the helper), with part 2.": "Bonus : solution (le profil du programme auxiliaire), avec la partie 2.",
+    "Bonus: solution (the rules locked), with part 1.": "Bonus : solution (les règles verrouillées), avec la partie 1.",
+    "Reference solution: every part and every bonus, answers typed.": "Solution de référence : toutes les parties et tous les bonus, réponses saisies.",
+    "a new password lasts **{max} days** at most and **{min}** at least (`/etc/login.defs`)": "un nouveau mot de passe dure **{max} jours** au plus et **{min}** au moins (`/etc/login.defs`)",
+    "the umask is **027**: as `UMASK` in `/etc/login.defs`, and in fact when an account logs in": "le umask est **027** : comme `UMASK` dans `/etc/login.defs`, et en pratique quand un compte se connecte",
+    "now and after a boot: {settings}": "maintenant et après un démarrage : {settings}",
+    "`/etc/issue.net` holds this line and nothing else: `{banner}`": "`/etc/issue.net` contient cette ligne et rien d'autre : `{banner}`",
+    "the four protocols that this test names can never be loaded (`/etc/modprobe.d`)": "les quatre protocoles que ce test nomme ne peuvent jamais être chargés (`/etc/modprobe.d`)",
+    "the driver `usb-storage` can never be loaded (`/etc/modprobe.d`)": "le pilote `usb-storage` ne peut jamais être chargé (`/etc/modprobe.d`)",
+    "`/etc/cron.d`, `/etc/cron.daily`, `/etc/cron.weekly` and `/etc/ssh/sshd_config` are for root alone (`rwx------`, `rw-------`)": "`/etc/cron.d`, `/etc/cron.daily`, `/etc/cron.weekly` et `/etc/ssh/sshd_config` sont réservés à root (`rwx------`, `rw-------`)",
+    "`auditd` runs, now and after a boot": "`auditd` fonctionne, maintenant et après un démarrage",
+    "A host that watches itself: this session": "Un hôte qui se surveille lui-même : cette séance",
+    """
+Read the **Informations** tab first: it is the course of this lab. Then open a terminal on the machine of the part you want to
+do. The parts are **independent**, in any order.
+
+| part | machine | what is there |
+|------|---------|---------------|
+| 1 | `audit` | four people at work, a service, and an audit without any rule |
+| 2 | `confine` | the web service `{web}`, which works and trusts what it is sent |
+| 3 | `integrity`, `vault` | programs, settings and a web site to watch |
+| 4 | `posture` | a machine with the settings of its installation |
+| 5 | `breach` | what was kept of the night of an intrusion |
+| 6 | `refused` | the service `{stopped}`, stopped by its own AppArmor profile |
+
+- You log in as **`admin`**, who has every right through `sudo` (`sudo -i` opens a shell of root). No password is asked.
+- `admin` logs in to `vault` from every machine with a key: `ssh vault`, `scp FILE vault:/srv/...`. From a shell of root, name
+  the account and its key: `scp -i {key} FILE admin@vault:/srv/...`.
+- Each machine is a small system with a kernel of its own: you may `reboot` it (about ten seconds, the terminal comes back by
+  itself).
+- Leave `sshd` and its settings alone: your terminals and the evaluation go through it.
+- Two states play what happens on the machines: *a day of work on audit* (part 1) and *a week on integrity* (part 3). The states
+  *Start part N again* give a machine back as at the beginning; what you did on it is lost.
+
+The evaluation looks at what the rules record, what the services do and what the files are, not at how you wrote it.
+""": """
+Lisez d'abord l'onglet **Informations** : c'est le cours de ce TP. Ouvrez ensuite un terminal sur la machine de la partie que vous
+voulez faire. Les parties sont **indépendantes**, dans l'ordre que vous voulez.
+
+| partie | machine | ce qui s'y trouve |
+|--------|---------|-------------------|
+| 1 | `audit` | quatre personnes au travail, un service, et un audit sans aucune règle |
+| 2 | `confine` | le service web `{web}`, qui fonctionne et fait confiance à ce qu'on lui envoie |
+| 3 | `integrity`, `vault` | des programmes, des réglages et un site web à surveiller |
+| 4 | `posture` | une machine avec les réglages de son installation |
+| 5 | `breach` | ce qui a été conservé de la nuit d'une intrusion |
+| 6 | `refused` | le service `{stopped}`, arrêté par son propre profil AppArmor |
+
+- Vous vous connectez en tant que **`admin`**, qui a tous les droits avec `sudo` (`sudo -i` ouvre un shell root). Aucun mot de
+  passe n'est demandé.
+- `admin` se connecte à `vault` depuis toutes les machines avec une clé : `ssh vault`, `scp FICHIER vault:/srv/...`. Depuis un
+  shell root, nommez le compte et sa clé : `scp -i {key} FICHIER admin@vault:/srv/...`.
+- Chaque machine est un petit système avec son propre noyau : vous pouvez la redémarrer avec `reboot` (une dizaine de secondes, le
+  terminal revient tout seul).
+- Ne touchez pas à `sshd` ni à ses réglages : vos terminaux et l'évaluation passent par lui.
+- Deux états jouent ce qui se passe sur les machines : *une journée de travail sur audit* (partie 1) et *une semaine sur integrity*
+  (partie 3). Les états *Recommencer la partie N* remettent une machine comme au début ; ce que vous y avez fait est perdu.
+
+L'évaluation regarde ce que les règles enregistrent, ce que les services font et l'état des fichiers, pas la façon dont vous l'avez
+écrit.
+""",
+    """
+**For the instructor.** Each question ends with its solution, computed for the values of this project. The state `final`
+applies every part and every bonus with the answers typed; `solve_part1` to `solve_part6` and `solve_bonus_...` do one at a time
+(the bonuses `nightly`, `helper` and `locked` with the part that they build on). The machines are User Mode Linux guests, each
+with a kernel of its own; the commands of the lab and of the evaluation run there with `auid=0`, so a rule about people
+(`auid>=1000`) does not record them.
+""": """
+**Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les valeurs de ce projet. L'état `final` applique
+toutes les parties et tous les bonus, réponses saisies ; `solve_part1` à `solve_part6` et `solve_bonus_...` en font un à la fois
+(les bonus `nightly`, `helper` et `locked` avec la partie sur laquelle ils s'appuient). Les machines sont des invités User Mode
+Linux, chacun avec son propre noyau ; les commandes du TP et de l'évaluation s'y exécutent avec `auid=0` : une règle sur les
+personnes (`auid>=1000`) ne les enregistre donc pas.
+""",
+    "Part 1 - Who did what": "Partie 1 - Qui a fait quoi",
+    "Three audit rules that last": "Trois règles d'audit qui durent",
+    """
+Sections @@ref:auid@@ and @@ref:rules@@. On `audit`, write rules that record:
+
+| key | what is recorded |
+|-----|------------------|
+| `{key_conf}` | each change of the file `{conf}`, content or rights, **whoever** makes it, a service included |
+| `{key_tree}` | each time a **person** reads, changes or deletes something in `{tree}`, as themselves or through `sudo` |
+| `{key_root}` | each program that a **person** starts and that has the rights of root (`euid`), `sudo` itself included |
+
+The service `{service}` reads and writes in `{tree}` every twenty seconds: this must **not** be recorded with the key `{key_tree}`.
+
+Then:
+
+1. the rules must be loaded at each boot;
+2. the log must keep **{files} files** of **{mib} MiB**, now and after a boot.
+
+Checked: your rules are given a list of events, some to record, some not. The key counts.
+""": """
+Sections @@ref:auid@@ et @@ref:rules@@. Sur `audit`, écrivez des règles qui enregistrent :
+
+| clé | ce qui est enregistré |
+|-----|-----------------------|
+| `{key_conf}` | chaque modification du fichier `{conf}`, contenu ou droits, **quel qu'en soit l'auteur**, y compris un service |
+| `{key_tree}` | chaque fois qu'une **personne** lit, modifie ou supprime quelque chose dans `{tree}`, sous son compte ou avec `sudo` |
+| `{key_root}` | chaque programme qu'une **personne** lance et qui a les droits de root (`euid`), `sudo` lui-même compris |
+
+Le service `{service}` lit et écrit dans `{tree}` toutes les vingt secondes : cela ne doit **pas** être enregistré avec la clé
+`{key_tree}`.
+
+Ensuite :
+
+1. les règles doivent être chargées à chaque démarrage ;
+2. le journal doit conserver **{files} fichiers** de **{mib} Mio**, maintenant et après un démarrage.
+
+Ce qui est vérifié : vos règles reçoivent une liste d'événements, certains à enregistrer, d'autres non. La clé compte.
+""",
+    """
+**Hint 1.** Try each rule with `auditctl`, do what it must record, look with `ausearch -i -k KEY -ts recent`, then do what it must
+not record. Section @@ref:rules@@ has an example near each of the three, and says where the rules are kept. "A person" is
+two conditions (section @@ref:auid@@).
+""": """
+**Indice 1.** Essayez chaque règle avec `auditctl`, faites ce qu'elle doit enregistrer, regardez avec `ausearch -i -k CLÉ -ts recent`,
+puis faites ce qu'elle ne doit pas enregistrer. La section @@ref:rules@@ a un exemple proche de chacune des trois, et dit où les
+règles se conservent. « Une personne », ce sont deux conditions (section @@ref:auid@@).
+""",
+    """
+**Hint 2.**
+
+- First rule: a watch, or `path=`; `w` for the content, `a` for the rights.
+- Second rule: `dir=`, `perm=` and the two conditions on `auid`. A watch (`-w`) cannot do it: it takes no condition.
+- Third rule: the calls that start a program, `euid=0`, and the same two conditions.
+- The file goes in `/etc/audit/rules.d`; its name ends with `.rules`; `augenrules --load`, then `auditctl -l`.
+- `num_logs` and `max_log_file` of `/etc/audit/auditd.conf`, then `systemctl restart auditd`.
+""": """
+**Indice 2.**
+
+- Première règle : une surveillance (`-w`), ou `path=` ; `w` pour le contenu, `a` pour les droits.
+- Deuxième règle : `dir=`, `perm=` et les deux conditions sur `auid`. Une surveillance (`-w`) n'y suffit pas : elle n'accepte aucune
+  condition.
+- Troisième règle : les appels qui lancent un programme, `euid=0`, et les deux mêmes conditions.
+- Le fichier va dans `/etc/audit/rules.d` ; son nom se termine par `.rules` ; `augenrules --load`, puis `auditctl -l`.
+- `num_logs` et `max_log_file` de `/etc/audit/auditd.conf`, puis `systemctl restart auditd`.
+""",
+    """
+**Hint 3.** The second rule, on one line of a file of `/etc/audit/rules.d`:
+
+```
+{rule}
+```
+
+The third one has `-S execve,execveat -F euid=0` in place of `dir=` and `perm=`, and its own key.
+""": """
+**Indice 3.** La deuxième règle, sur une seule ligne d'un fichier de `/etc/audit/rules.d` :
+
+```
+{rule}
+```
+
+La troisième a `-S execve,execveat -F euid=0` à la place de `dir=` et de `perm=`, et sa propre clé.
+""",
+    """
+**Solution.** In `{rules_file}`:
+
+```
+{rules}
+```
+
+In `/etc/audit/auditd.conf`: `max_log_file = {mib}` and `num_logs = {files}`. Then `augenrules --load` and
+`systemctl restart auditd`.
+
+`auid!=unset` is needed: `unset` is the largest number, so `auid>=1000` alone takes every service.
+""": """
+**Solution.** Dans `{rules_file}` :
+
+```
+{rules}
+```
+
+Dans `/etc/audit/auditd.conf` : `max_log_file = {mib}` et `num_logs = {files}`. Puis `augenrules --load` et
+`systemctl restart auditd`.
+
+`auid!=unset` est nécessaire : `unset` est le plus grand nombre, donc `auid>=1000` seul prend aussi tous les services.
+""",
+    "the changes of the file are recorded, and nothing else with this key": "les modifications du fichier sont enregistrées, et rien d'autre avec cette clé",
+    "what people do in the directory is recorded, not what the service does": "ce que les personnes font dans le répertoire est enregistré, pas ce que fait le service",
+    "the programs that people run as root are recorded, no other one": "les programmes que les personnes exécutent en tant que root sont enregistrés, et aucun autre",
+    "the rule about the file is loaded at each boot": "la règle sur le fichier est chargée à chaque démarrage",
+    "the rule about the directory is loaded at each boot": "la règle sur le répertoire est chargée à chaque démarrage",
+    "the rule about root is loaded at each boot": "la règle sur root est chargée à chaque démarrage",
+    "the size and the number of the files of the log, in the file and in auditd": "la taille et le nombre des fichiers du journal, dans le fichier et dans auditd",
+    "A day of work": "Une journée de travail",
+    """
+Section @@ref:ausearch@@. Your three rules are loaded? Apply the state *Part 1: play a day of work on audit*. In a few
+seconds, {people} log in and work, all as they do every day. Then ask the log. You may play the same day again, if a rule
+was not right.
+""": """
+Section @@ref:ausearch@@. Vos trois règles sont chargées ? Appliquez l'état *Partie 1 : jouer une journée de travail sur audit*. En
+quelques secondes, {people} se connectent et travaillent, comme tous les jours. Interrogez ensuite le journal. Vous pouvez rejouer
+la même journée, si une règle n'était pas bonne.
+""",
+    """
+**Hint 1.** One `ausearch -i -k KEY` per question, with the three keys of the question above. In the `SYSCALL` record, `auid=` is the
+person and `exe=` the program. The lines with `exe=/usr/sbin/auditctl` are you, when you loaded the rules.
+""": """
+**Indice 1.** Un `ausearch -i -k CLÉ` par question, avec les trois clés de la question précédente. Dans l'enregistrement `SYSCALL`,
+`auid=` est la personne et `exe=` le programme. Les lignes avec `exe=/usr/sbin/auditctl`, c'est vous, quand vous avez chargé les
+règles.
+""",
+    """
+**Hint 2.**
+
+- `ausearch -i -k KEY -ts recent | grep -E 'SYSCALL|PATH'` leaves out the lines you do not need.
+- The file that was read: `ausearch -i -k KEY -f NAME`.
+- The shell of root is a program too (`exe=/usr/bin/dash`): look at what has the same `ses=` just after it.
+""": """
+**Indice 2.**
+
+- `ausearch -i -k CLÉ -ts recent | grep -E 'SYSCALL|PATH'` écarte les lignes dont vous n'avez pas besoin.
+- Le fichier qui a été lu : `ausearch -i -k CLÉ -f NOM`.
+- Le shell root est lui aussi un programme (`exe=/usr/bin/dash`) : regardez ce qui a le même `ses=` juste après lui.
+""",
+    """
+**Hint 3.** For the last question, `ausearch -i -k {key} -ts recent | grep type=EXECVE` lists the commands in their order: the
+one that follows `a0=sudo a1=sh`, then `a0=sh`, is the one you want. `ausearch -i -a NUMBER` shows a whole event, with `exe=`.
+""": """
+**Indice 3.** Pour la dernière question, `ausearch -i -k {key} -ts recent | grep type=EXECVE` liste les commandes dans leur ordre :
+celle qui suit `a0=sudo a1=sh`, puis `a0=sh`, est celle que vous cherchez. `ausearch -i -a NUMÉRO` montre un événement entier, avec
+`exe=`.
+""",
+    """
+**Solution.** `{conf_by}` changed the file with `{conf_tool}`; `{read_by}` read `{read_file}`; the shell of root was that of
+`{root_by}`, who ran `{root_tool}` in it. The journal of `sudo` says no more than `sh` about this one: that is what the
+audit adds.
+
+```
+ausearch -i -k {key_conf} | grep SYSCALL
+ausearch -i -k {key_tree} -f {read_file} | grep SYSCALL
+ausearch -i -k {key_root} | grep -E 'SYSCALL|EXECVE'
+```
+""": """
+**Solution.** `{conf_by}` a modifié le fichier avec `{conf_tool}` ; `{read_by}` a lu `{read_file}` ; le shell root était celui de
+`{root_by}`, qui y a lancé `{root_tool}`. Pour ce dernier, le journal de `sudo` ne dit rien de plus que `sh` : c'est ce que
+l'audit apporte.
+
+```
+ausearch -i -k {key_conf} | grep SYSCALL
+ausearch -i -k {key_tree} -f {read_file} | grep SYSCALL
+ausearch -i -k {key_root} | grep -E 'SYSCALL|EXECVE'
+```
+""",
+    """
+**Questions.**
+
+- Who changed `{conf}` (the account)? @@{{conf_by:[a-z]+}}@@
+- With which program (its full path)? @@{{conf_tool:[^ ]+}}@@
+- Who read `{tree}/{read_file}`? @@{{read_by:[a-z]+}}@@
+- Somebody opened a shell of root and ran one program in it. Which one (its full path)? @@{{root_tool:[^ ]+}}@@
+""": """
+**Questions.**
+
+- Qui a modifié `{conf}` (le compte) ? @@{{conf_by:[a-z]+}}@@
+- Avec quel programme (son chemin complet) ? @@{{conf_tool:[^ ]+}}@@
+- Qui a lu `{tree}/{read_file}` ? @@{{read_by:[a-z]+}}@@
+- Quelqu'un a ouvert un shell root et y a lancé un seul programme. Lequel (son chemin complet) ? @@{{root_tool:[^ ]+}}@@
+""",
+    "who changed the file": "qui a modifié le fichier",
+    "with which program": "avec quel programme",
+    "who read the document": "qui a lu le document",
+    "what was run in the shell of root": "ce qui a été lancé dans le shell root",
+    "Part 2 - A program in its cage": "Partie 2 - Un programme dans sa cage",
+    "An AppArmor profile for a web service": "Un profil AppArmor pour un service web",
+    """
+Sections @@ref:apparmor@@ and @@ref:profile@@. On `confine`, the service `{name}` (`{program}`, a Python script, account `{name}`)
+listens on `127.0.0.1:{port}`. This is **all** that it has to do:
+
+| request | what the service does |
+|---------|-----------------------|
+| `GET /` | sends `{pages}/index.html` |
+| `GET /document?name={document}` | sends a file of `{documents}`, or of a directory below |
+| `GET /note?name=N`, `POST /note?name=N` | sends, or adds to, the file `N` of `{notes}` |
+| `GET /summary?of={document}` | runs `{helper}` on a document and sends what it prints |
+
+It writes a line per request in `{log}`; its settings are in `{conf}`.
+
+The author trusted everybody. See for yourself:
+
+```
+curl 'http://127.0.0.1:{port}/document?name=../../../../../../etc/passwd'
+curl 'http://127.0.0.1:{port}/summary?of={document}%3Bid'
+```
+
+The first one reads any file that the account can read; the second one runs any command (`%3B` is `;`). With `POST /note` one
+writes anywhere the account may, its own settings included.
+
+You cannot change the program. Write an AppArmor profile under which the service still does all its work, and these four
+attacks fail:
+
+- reading a file that is not its own (for instance those of `{secret}`);
+- writing outside `{notes}` and its log;
+- changing `{conf}`;
+- running another program than those it needs.
+
+The profile must be in *enforce* mode, now and after a boot.
+""": """
+Sections @@ref:apparmor@@ et @@ref:profile@@. Sur `confine`, le service `{name}` (`{program}`, un script Python, compte `{name}`)
+écoute sur `127.0.0.1:{port}`. Voici **tout** ce qu'il a à faire :
+
+| requête | ce que fait le service |
+|---------|------------------------|
+| `GET /` | envoie `{pages}/index.html` |
+| `GET /document?name={document}` | envoie un fichier de `{documents}`, ou d'un de ses sous-répertoires |
+| `GET /note?name=N`, `POST /note?name=N` | envoie le fichier `N` de `{notes}`, ou y ajoute du texte |
+| `GET /summary?of={document}` | lance `{helper}` sur un document et envoie ce qu'il affiche |
+
+Il écrit une ligne par requête dans `{log}` ; ses réglages sont dans `{conf}`.
+
+Son auteur faisait confiance à tout le monde. Voyez vous-même :
+
+```
+curl 'http://127.0.0.1:{port}/document?name=../../../../../../etc/passwd'
+curl 'http://127.0.0.1:{port}/summary?of={document}%3Bid'
+```
+
+La première commande lit n'importe quel fichier que le compte peut lire ; la seconde exécute n'importe quelle commande (`%3B` est
+`;`). Avec `POST /note`, on écrit partout où le compte en a le droit, y compris dans ses propres réglages.
+
+Vous ne pouvez pas changer le programme. Écrivez un profil AppArmor sous lequel le service fait toujours tout son travail, et sous
+lequel ces quatre attaques échouent :
+
+- lire un fichier qui n'est pas le sien (par exemple ceux de `{secret}`) ;
+- écrire ailleurs que dans `{notes}` et dans son journal ;
+- modifier `{conf}` ;
+- lancer un autre programme que ceux dont il a besoin.
+
+Le profil doit être en mode *enforce*, maintenant et après un démarrage.
+""",
+    """
+**Hint 1.** Follow the five steps of section @@ref:profile@@. The service must have done everything once under the profile in
+*complain* mode, before you read the log: the page, a document, a note (written, then read), a summary.
+""": """
+**Indice 1.** Suivez les cinq étapes de la section @@ref:profile@@. Le service doit avoir tout fait une fois sous le profil en mode
+*complain*, avant que vous lisiez le journal : la page, un document, une note (écrite, puis lue), un résumé.
+""",
+    """
+**Hint 2.**
+
+- Read `{helper}` (`cat`): it is a shell script; its shell and each tool it runs need a rule with `ix`, the script itself `rix`.
+- The abstractions `base` and `python` spare you some thirty rules.
+- Documents may be in directories below: `**`, not `*`.
+- With `aa-logprof`, refuse what the attacks did, if you tried them in *complain* mode, and every `include` but those two.
+- After a change: `apparmor_parser -r FILE`, then `systemctl restart {name}`. `cat /proc/$(pidof -x {name})/attr/current` must
+  say `enforce`.
+""": """
+**Indice 2.**
+
+- Lisez `{helper}` (`cat`) : c'est un script shell ; son shell et chaque outil qu'il lance ont besoin d'une règle avec `ix`, le
+  script lui-même de `rix`.
+- Les abstractions `base` et `python` vous épargnent une trentaine de règles.
+- Les documents peuvent être dans des sous-répertoires : `**`, pas `*`.
+- Avec `aa-logprof`, refusez ce que les attaques ont fait, si vous les avez essayées en mode *complain*, et tous les `include` sauf
+  ces deux-là.
+- Après une modification : `apparmor_parser -r FICHIER`, puis `systemctl restart {name}`.
+  `cat /proc/$(pidof -x {name})/attr/current` doit dire `enforce`.
+""",
+    """
+**Hint 3.** These rules are those of the files; the network, the two abstractions, the shell and the tools are left to you:
+
+```
+  {program} r,
+  {conf} r,
+  {pages}/** r,
+  {documents}/** r,
+  owner {notes}/* rw,
+  owner {log} w,
+  {helper} rix,
+```
+""": """
+**Indice 3.** Ces règles sont celles des fichiers ; le réseau, les deux abstractions, le shell et les outils restent à votre charge :
+
+```
+  {program} r,
+  {conf} r,
+  {pages}/** r,
+  {documents}/** r,
+  owner {notes}/* rw,
+  owner {log} w,
+  {helper} rix,
+```
+""",
+    """
+**Solution.** `{file}`:
+
+```
+{profile}
+```
+
+Then:
+
+```
+apparmor_parser -r {file}
+systemctl enable --now apparmor
+systemctl restart {name}
+```
+
+The settings belong to the account of the service: without a profile, `POST /note` can change them. With this one, `{conf}` can
+only be read.
+""": """
+**Solution.** `{file}` :
+
+```
+{profile}
+```
+
+Puis :
+
+```
+apparmor_parser -r {file}
+systemctl enable --now apparmor
+systemctl restart {name}
+```
+
+Les réglages appartiennent au compte du service : sans profil, `POST /note` peut les modifier. Avec celui-ci, `{conf}` ne peut être
+que lu.
+""",
+    "the service answers, confined by a profile in enforce mode": "le service répond, confiné par un profil en mode enforce",
+    "confined, it still sends its page and its documents": "confiné, il envoie toujours sa page et ses documents",
+    "confined, it still writes and reads its notes": "confiné, il écrit et lit toujours ses notes",
+    "confined, it still runs its helper program": "confiné, il lance toujours son programme auxiliaire",
+    "confined, it still writes its log": "confiné, il écrit toujours son journal",
+    "the files of others cannot be read through it": "les fichiers des autres ne peuvent pas être lus à travers lui",
+    "nothing can be written elsewhere through it": "rien ne peut être écrit ailleurs à travers lui",
+    "its own settings cannot be changed through it": "ses propres réglages ne peuvent pas être modifiés à travers lui",
+    "no other program can be run through it": "aucun autre programme ne peut être lancé à travers lui",
+    "the profile is loaded at each boot, in enforce mode": "le profil est chargé à chaque démarrage, en mode enforce",
+    "Part 3 - Which files changed": "Partie 3 - Quels fichiers ont changé",
+    "A reference that nobody can falsify": "Une référence que personne ne peut falsifier",
+    """
+Section @@ref:aide@@. On `integrity`, `{conf}` says where the reference is read and written, and nothing else. Complete it, to watch
+the owner, the group, the rights, the size and the **content** (a hash) of all that is in:
+
+- `/usr/local/bin`, the programs of the house;
+- `/etc/{shop}`, the settings of the shop;
+- `/srv/{site}`, the web site, but **not** `{cache}` nor `{sessions}`, which change all the time.
+
+Then:
+
+1. make the reference and put it in its place, `{reference}`;
+2. put a copy on the machine `vault`, as `{copy}`: `admin` may write there.
+
+A check just after that must find nothing.
+""": """
+Section @@ref:aide@@. Sur `integrity`, `{conf}` dit où la référence est lue et écrite, et rien d'autre. Complétez-le, pour
+surveiller le propriétaire, le groupe, les droits, la taille et le **contenu** (une empreinte) de tout ce qui se trouve dans :
+
+- `/usr/local/bin`, les programmes maison ;
+- `/etc/{shop}`, les réglages de la boutique ;
+- `/srv/{site}`, le site web, mais **pas** `{cache}` ni `{sessions}`, qui changent tout le temps.
+
+Ensuite :
+
+1. faites la référence et mettez-la à sa place, `{reference}` ;
+2. mettez-en une copie sur la machine `vault`, sous le nom `{copy}` : `admin` peut y écrire.
+
+Une vérification faite juste après ne doit rien trouver.
+""",
+    """
+**Hint 1.** Section @@ref:aide@@ has a whole configuration, and the three commands: check the configuration, make the reference, compare.
+`--init` does not write in the place where the check reads.
+""": """
+**Indice 1.** La section @@ref:aide@@ a une configuration entière, et les trois commandes : vérifier la configuration, faire la
+référence, comparer. `--init` n'écrit pas là où la vérification lit.
+""",
+    """
+**Hint 2.**
+
+- One group of attributes with a name of yours, three lines with a path and this name, two lines that begin with `!`.
+- `aide --config {conf} --config-check` says nothing when all is well.
+- `mv {reference}.new {reference}`.
+- The reference is readable by root alone. From a shell of root, `scp` needs the key of `admin`: see the first question.
+""": """
+**Indice 2.**
+
+- Un groupe d'attributs avec un nom à vous, trois lignes avec un chemin et ce nom, deux lignes qui commencent par `!`.
+- `aide --config {conf} --config-check` ne dit rien quand tout va bien.
+- `mv {reference}.new {reference}`.
+- Seul root peut lire la référence. Depuis un shell root, `scp` a besoin de la clé d'`admin` : voyez la première question.
+""",
+    """
+**Hint 3.** To add at the end of `{conf}` (the line for `/etc/{shop}` is left to you):
+
+```
+Full = p+u+g+s+m+sha256
+/usr/local/bin Full
+/srv/{site} Full
+!{cache}
+!{sessions}
+```
+
+and the copy, as root:
+
+```
+scp -i {key} {reference} admin@vault:{copy}
+```
+""": """
+**Indice 3.** À ajouter à la fin de `{conf}` (la ligne de `/etc/{shop}` reste à votre charge) :
+
+```
+Full = p+u+g+s+m+sha256
+/usr/local/bin Full
+/srv/{site} Full
+!{cache}
+!{sessions}
+```
+
+et la copie, en tant que root :
+
+```
+scp -i {key} {reference} admin@vault:{copy}
+```
+""",
+    """
+**Solution.** `{conf}`:
+
+```
+{text}
+```
+
+Then, as root:
+
+```
+{commands}
+```
+""": """
+**Solution.** `{conf}` :
+
+```
+{text}
+```
+
+Puis, en tant que root :
+
+```
+{commands}
+```
+""",
+    "the programs are in the reference, with a hash": "les programmes sont dans la référence, avec une empreinte",
+    "the settings of the shop are in the reference, with a hash": "les réglages de la boutique sont dans la référence, avec une empreinte",
+    "the pages of the site are in the reference, with a hash": "les pages du site sont dans la référence, avec une empreinte",
+    "what changes all the time is left out": "ce qui change tout le temps est écarté",
+    "a sound copy of the reference is on vault": "une bonne copie de la référence est sur vault",
+    "A week later": "Une semaine plus tard",
+    """
+Your copy is on `vault`? Apply the state *Part 3: play a week on integrity*. The file `{news}` then tells what a colleague did (or why the
+week did not begin). Somebody else was there too, who became root, and who knows AIDE.
+
+1. Compare the machine with a reference you can trust, and find what this person did.
+2. Repair: `vault` has the programs of the house as they were delivered, in `{originals}`. Keep the change of your colleague.
+3. Make a new reference, which accepts the machine as it is now, and put its copy on `vault` again.
+""": """
+Votre copie est sur `vault` ? Appliquez l'état *Partie 3 : jouer une semaine sur integrity*. Le fichier `{news}` dit alors ce qu'un
+collègue a fait (ou pourquoi la semaine n'a pas commencé). Quelqu'un d'autre est passé aussi : cette personne est devenue root,
+et connaît AIDE.
+
+1. Comparez la machine à une référence digne de confiance, et trouvez ce que cette personne a fait.
+2. Réparez : `vault` conserve les programmes maison tels qu'ils ont été livrés, dans `{originals}`. Gardez la modification de votre
+   collègue.
+3. Faites une nouvelle référence, qui accepte la machine telle qu'elle est maintenant, et remettez-en une copie sur `vault`.
+""",
+    """
+**Hint 1.** Compare two checks: one with the reference of the machine, one with that of `vault`. Which one tells the truth, and
+why? The end of section @@ref:aide@@ explains it.
+""": """
+**Indice 1.** Comparez deux vérifications : l'une avec la référence de la machine, l'autre avec celle de `vault`. Laquelle dit la
+vérité, et pourquoi ? La fin de la section @@ref:aide@@ l'explique.
+""",
+    """
+**Hint 2.**
+
+- Bring the copy back under another name, for instance `/root/trusted.db`, and make a copy of the configuration whose `database_in`
+  names it. Then `aide --config THE_COPY --check`.
+- Three files differ. The note of your colleague explains one.
+- The date and the size of a program prove nothing; its hash does. In the rights, look at the letter `s`.
+- `cat` over the file keeps its rights, `cp` too; check with `ls -l`.
+""": """
+**Indice 2.**
+
+- Rapportez la copie sous un autre nom, par exemple `/root/trusted.db`, et faites une copie de la configuration dont `database_in`
+  nomme ce fichier. Puis `aide --config LA_COPIE --check`.
+- Trois fichiers diffèrent. Le mot de votre collègue en explique un.
+- La date et la taille d'un programme ne prouvent rien ; son empreinte, si. Dans les droits, regardez la lettre `s`.
+- `cat` par-dessus le fichier conserve ses droits, `cp` aussi ; vérifiez avec `ls -l`.
+""",
+    """
+**Hint 3.** As root:
+
+```
+scp -i {key} admin@vault:{copy} /root/trusted.db
+sed 's,^database_in=.*,database_in=file:/root/trusted.db,' {conf} > /root/trusted.conf
+aide --config /root/trusted.conf --check
+```
+
+One program has another content: take it again from `vault`. One has the setuid bit: `chmod 755`.
+""": """
+**Indice 3.** En tant que root :
+
+```
+scp -i {key} admin@vault:{copy} /root/trusted.db
+sed 's,^database_in=.*,database_in=file:/root/trusted.db,' {conf} > /root/trusted.conf
+aide --config /root/trusted.conf --check
+```
+
+Un programme a un autre contenu : reprenez-le sur `vault`. Un autre a le bit setuid : `chmod 755`.
+""",
+    """
+**Solution.** The check with the local reference finds nothing (or nothing but what you left in): it was made again after the changes. With the copy of
+`vault`: `{changed}` has another content (same size, same date), `{setuid}` got the setuid bit, and `/etc/{shop}/{shop}.conf` is the
+change of the colleague.
+
+```
+{repair}
+```
+""": """
+**Solution.** La vérification avec la référence locale ne trouve rien (ou seulement ce que vous n'avez pas écarté) : cette référence
+a été refaite après les changements. Avec la copie de `vault` : `{changed}` a un autre contenu (même taille, même date), `{setuid}`
+a reçu le bit setuid, et `/etc/{shop}/{shop}.conf` est la modification du collègue.
+
+```
+{repair}
+```
+""",
+    """
+**Questions.**
+
+- Which program has another content (its full path)? @@{changed:[^ ]+}@@
+- Which file got a right that it should not have (its full path)? @@{setuid:[^ ]+}@@
+""": """
+**Questions.**
+
+- Quel programme a un autre contenu (son chemin complet) ? @@{changed:[^ ]+}@@
+- Quel fichier a reçu un droit qu'il ne devrait pas avoir (son chemin complet) ? @@{setuid:[^ ]+}@@
+""",
+    "the program that was replaced": "le programme qui a été remplacé",
+    "the file that got a dangerous right": "le fichier qui a reçu un droit dangereux",
+    "both are repaired, the change of the colleague is kept": "les deux sont réparés, la modification du collègue est conservée",
+    "a new reference, the same on both machines, accepts the repaired machine": "une nouvelle référence, la même sur les deux machines, accepte la machine réparée",
+    "Part 4 - The settings of a machine": "Partie 4 - Les réglages d'une machine",
+    "Four findings to repair, two to leave out": "Quatre constats à corriger, deux à écarter",
+    """
+Section @@ref:lynis@@. Run `lynis audit system --quick` on `posture` as root (two to three minutes), and read the end of what it
+prints. The security policy of the house was compared with it. These four findings must be repaired, **as the policy says**:
+
+| test | the policy |
+|------|------------|
+""": """
+Section @@ref:lynis@@. Lancez `lynis audit system --quick` sur `posture` en tant que root (deux à trois minutes), et lisez la fin de
+ce qu'il affiche. Ce rapport a été comparé à la politique de sécurité de la maison. Ces quatre constats doivent être corrigés, **comme la
+politique le dit** :
+
+| test | la politique |
+|------|--------------|
+""",
+    """
+Two tests do not apply to this machine: `{first}` and `{second}`. Leave them out of the next reports with the profile
+`/etc/lynis/custom.prf`; leave the settings they speak of as they are.
+
+You may ignore the other suggestions. Do not follow `SSH-7408`: the lab needs `sshd` as it is.
+""": """
+Deux tests ne s'appliquent pas à cette machine : `{first}` et `{second}`. Écartez-les des prochains rapports avec le profil
+`/etc/lynis/custom.prf` ; laissez les réglages dont ils parlent comme ils sont.
+
+Vous pouvez ignorer les autres suggestions. Ne suivez pas `SSH-7408` : le TP a besoin de `sshd` tel qu'il est.
+""",
+    """
+**Hint 1.** `lynis show details TEST` says what a test looked at. After a repair, run this test alone (`--tests`, one second)
+rather than the whole audit. Lynis only suggests a value: that of the policy counts.
+""": """
+**Indice 1.** `lynis show details TEST` dit ce qu'un test a regardé. Après une correction, lancez ce test seul (`--tests`, une
+seconde) plutôt que l'audit complet. Lynis ne fait que suggérer une valeur : c'est celle de la politique qui compte.
+""",
+    """
+**Hint 2.**
+
+- A setting that is there already is changed in its place: a second line further down is easily forgotten. One that is not in the
+  file is added at its end.
+- A setting of the running kernel and a setting of the next boot are two things (section @@ref:lynis@@).
+- The files of `/etc/sysctl.d` and `/etc/modprobe.d` are read only if their names end with `.conf`.
+- For a service: `systemctl enable --now NAME`.
+- Prove it: `su - admin -c umask`, `sysctl NAME`, `ls -ld FILE`, `systemctl is-enabled NAME`.
+""": """
+**Indice 2.**
+
+- Un réglage déjà présent se modifie à sa place : une seconde ligne plus bas s'oublie facilement. Un réglage absent du fichier
+  s'ajoute à la fin.
+- Un réglage du noyau en marche et un réglage du démarrage suivant sont deux choses différentes (section @@ref:lynis@@).
+- Les fichiers de `/etc/sysctl.d` et de `/etc/modprobe.d` ne sont lus que si leur nom se termine par `.conf`.
+- Pour un service : `systemctl enable --now NOM`.
+- Prouvez-le : `su - admin -c umask`, `sysctl NOM`, `ls -ld FICHIER`, `systemctl is-enabled NOM`.
+""",
+    """
+**Hint 3.** `/etc/lynis/custom.prf`:
+
+```
+skip-test={first}
+skip-test={second}
+```
+
+and the first finding of the table, `{test}`:
+
+```
+{commands}
+```
+""": """
+**Indice 3.** `/etc/lynis/custom.prf` :
+
+```
+skip-test={first}
+skip-test={second}
+```
+
+et le premier constat du tableau, `{test}` :
+
+```
+{commands}
+```
+""",
+    """
+**Solution.**
+
+```
+{commands}
+```
+
+About the umask: `pam_umask` makes 007 of `UMASK 027` for an account whose group has its name. Hence the line in `/etc/profile.d`; the
+option `nousergroups` of `pam_umask.so` in `/etc/pam.d/common-session` does it too.
+""": """
+**Solution.** Un constat après l'autre, puis les deux tests écartés :
+
+```
+{commands}
+```
+
+À propos du umask : `pam_umask` fait 007 de `UMASK 027` pour un compte dont le groupe porte le même nom. D'où la ligne dans
+`/etc/profile.d` ; l'option `nousergroups` de `pam_umask.so` dans `/etc/pam.d/common-session` convient aussi.
+""",
+    "the finding {test} is repaired": "le constat {test} est corrigé",
+    "the test {test} is left out of the next reports, and no finding of the table": "le test {test} est écarté des prochains rapports, et aucun constat du tableau ne l'est",
+    "Part 5 - The night of an intrusion": "Partie 5 - La nuit d'une intrusion",
+    "What happened that night": "Ce qui s'est passé cette nuit-là",
+    """
+Section @@ref:intrusion@@. `breach` was used by {people}. In the morning of {day}, AIDE reported changes that nobody
+could explain. What was kept is in `{evidence}`, as copies:
+
+- `aide-report.txt`: the report of the morning;
+- `audit.log`: the audit log since 22:00 of the evening before (`ausearch -i -if {evidence}/audit.log ...`). The programs that people ran have
+  the key `programs`; what was written in `/etc`, `/usr/local` and the `.ssh` directories has the key `files`.
+
+That night, `{keeper}`, who administers the machine, worked late, and had good reasons for each change. The machine itself was
+not touched since.
+""": """
+Section @@ref:intrusion@@. `breach` était utilisée par {people}. Le matin du {day}, AIDE a signalé des changements que personne ne
+pouvait expliquer. Ce qui a été conservé est dans `{evidence}`, sous forme de copies :
+
+- `aide-report.txt` : le rapport du matin ;
+- `audit.log` : le journal d'audit depuis 22 h la veille au soir (`ausearch -i -if {evidence}/audit.log ...`). Les programmes
+  lancés par des personnes ont la clé `programs` ; ce qui a été écrit dans `/etc`, `/usr/local` et les répertoires `.ssh` a la clé
+  `files`.
+
+Cette nuit-là, `{keeper}`, qui administre la machine, a travaillé tard, et avait de bonnes raisons pour chaque changement. Personne
+n'a touché à la machine elle-même depuis.
+""",
+    """
+**Hint 1.** Start from the report: which of the files are not the work of `{keeper}`? Section @@ref:intrusion@@ gives the way back, from a
+file to an address. A login that failed proves nothing.
+""": """
+**Indice 1.** Partez du rapport : quels fichiers ne sont pas le travail de `{keeper}` ? La section @@ref:intrusion@@ donne le chemin
+à remonter, d'un fichier à une adresse. Une connexion qui a échoué ne prouve rien.
+""",
+    """
+**Hint 2.**
+
+- `ausearch -i -if audit.log -k files` has few events; each tells `auid=`, `ses=` and the file.
+- With the number of the session: `ausearch -i -if audit.log --session N` is the whole visit, from the login to the logout, in
+  the order of time.
+- The account has other sessions in the evening: they come from the addresses of the office.
+- The program that gave root is the one that started the shell with `euid=root`; `sudo` only did as it was told.
+""": """
+**Indice 2.**
+
+- `ausearch -i -if audit.log -k files` a peu d'événements ; chacun donne `auid=`, `ses=` et le fichier.
+- Avec le numéro de la session, `ausearch -i -if audit.log --session N` est la visite entière, de la connexion à la déconnexion,
+  dans l'ordre du temps.
+- Le compte a d'autres sessions dans la soirée : elles viennent des adresses du bureau.
+- Le programme qui a donné root est celui qui a lancé le shell avec `euid=root` ; `sudo` n'a fait que ce qu'on lui demandait.
+""",
+    """
+**Hint 3.** The program that was installed is in `/usr/local/sbin`, and it is not `{tool}`, which is the work of `{keeper}`:
+
+```
+ausearch -i -if {evidence}/audit.log -k files -x install | grep -E 'SYSCALL|PATH'
+```
+
+Its event has the number of the session. In that session, look at the lines `type=EXECVE` in their order: the last command before
+`/bin/sh` answers the third question, the first event with the key `files` the fourth one.
+""": """
+**Indice 3.** Le programme installé est dans `/usr/local/sbin`, et ce n'est pas `{tool}`, qui est le travail de `{keeper}` :
+
+```
+ausearch -i -if {evidence}/audit.log -k files -x install | grep -E 'SYSCALL|PATH'
+```
+
+Son événement porte le numéro de la session. Dans cette session, regardez les lignes `type=EXECVE` dans leur ordre : la dernière
+commande avant `/bin/sh` répond à la troisième question, le premier événement avec la clé `files` à la quatrième.
+""",
+    """
+**Solution.** The account `{account}`, from `{address}`; root through `{way}`; the first file `{first}`; the program `{installed}`.
+The failures from `{noise}` are noise. `{keeper}` changed `/etc/{conf}.conf` and installed `/usr/local/sbin/{tool}`.
+""": """
+**Solution.** Le compte `{account}`, depuis `{address}` ; root grâce à `{way}` ; le premier fichier `{first}` ; le programme
+`{installed}`. Les échecs depuis `{noise}` sont du bruit. `{keeper}` a modifié `/etc/{conf}.conf` et installé
+`/usr/local/sbin/{tool}`.
+""",
+    """
+**Questions.**
+
+- Which account was used by the intruder? @@{account:[a-z]+}@@
+- From which address? @@{address:[0-9.]+}@@
+- Which program gave them the rights of root (its full path; not `sudo`)? @@{way:[^ ]+}@@
+- As root, which file did they change or create first, among those with the key `files` (its full path)? @@{first:[^ ]+}@@
+- Which program did they install (its full path)? @@{installed:[^ ]+}@@
+""": """
+**Questions.**
+
+- Quel compte l'intrus a-t-il utilisé ? @@{account:[a-z]+}@@
+- Depuis quelle adresse ? @@{address:[0-9.]+}@@
+- Quel programme lui a donné les droits de root (son chemin complet ; pas `sudo`) ? @@{way:[^ ]+}@@
+- En tant que root, quel fichier a-t-il modifié ou créé en premier, parmi ceux qui ont la clé `files` (son chemin complet) ? @@{first:[^ ]+}@@
+- Quel programme a-t-il installé (son chemin complet) ? @@{installed:[^ ]+}@@
+""",
+    "the account that was used": "le compte utilisé",
+    "the address it came from": "l'adresse d'où il est venu",
+    "the program that gave the rights of root": "le programme qui a donné les droits de root",
+    "the first file that was changed": "le premier fichier modifié",
+    "the program that was installed": "le programme installé",
+    "Cleaning up": "Le nettoyage",
+    """
+Section @@ref:intrusion@@. On `breach`, the intruder can still come back. Clean the machine:
+
+1. remove the program that they installed and what starts it, and stop it;
+2. remove their key from the account where they put it;
+3. close the way to root;
+4. lock the account that they used (its password is known; its files belong to a colleague, keep them).
+
+Everything else stays: the changes of `{keeper}`, the keys of the others, the accounts.
+""": """
+Section @@ref:intrusion@@. Sur `breach`, l'intrus peut encore revenir. Nettoyez la machine :
+
+1. supprimez le programme qu'il a installé et ce qui le lance, et arrêtez-le ;
+2. retirez sa clé du compte où il l'a mise ;
+3. fermez le passage à root ;
+4. verrouillez le compte qu'il a utilisé (son mot de passe est connu ; ses fichiers appartiennent à un collègue, gardez-les).
+
+Gardez tout le reste : les changements de `{keeper}`, les clés des autres, les comptes.
+""",
+    """
+**Hint 1.** The answers of the question above name the files. Take the report of AIDE and decide, for each line, whether it stays.
+""": """
+**Indice 1.** Les réponses de la question précédente nomment les fichiers. Prenez le rapport d'AIDE et décidez, pour chaque ligne, si
+ce changement doit rester.
+""",
+    """
+**Hint 2.**
+
+- `systemctl disable --now NAME` first, then remove its file and the program, then `systemctl daemon-reload`.
+- In `authorized_keys` there is one key per line. `ssh-keygen -lf FILE` shows them, `ausearch` who added a line.
+- `sudo -l -U ACCOUNT` says what `sudo` allows, `find / -xdev -perm -4000` lists the setuid programs (`ls -l`: a recent one, in a place where
+  Debian installs nothing).
+- `usermod -L`.
+""": """
+**Indice 2.**
+
+- `systemctl disable --now NOM` d'abord, puis supprimez son fichier et le programme, puis `systemctl daemon-reload`.
+- Dans `authorized_keys`, il y a une clé par ligne. `ssh-keygen -lf FICHIER` les montre, `ausearch` dit qui a ajouté une ligne.
+- `sudo -l -U COMPTE` dit ce que `sudo` permet, `find / -xdev -perm -4000` liste les programmes setuid (`ls -l` : l'un d'eux est
+  récent, à un endroit où Debian n'installe rien).
+- `usermod -L`.
+""",
+    """
+**Hint 3.** The service is the one whose file is new in the report of AIDE. The key to remove is the last line of the
+`authorized_keys` that changed that night; its comment lies, on purpose. The way to root is in `{place}`.
+""": """
+**Indice 3.** Le service est celui dont le fichier est nouveau dans le rapport d'AIDE. La clé à retirer est la dernière ligne du
+fichier `authorized_keys` qui a changé cette nuit-là ; son commentaire ment, exprès. Le passage à root est dans `{place}`.
+""",
+    """
+**Solution.**
+
+```
+{commands}
+```
+""": """
+**Solution.** Sur `breach`, en tant que root :
+
+```
+{commands}
+```
+""",
+    "the program is gone, and does not run": "le programme a disparu, et ne s'exécute plus",
+    "nothing starts it any more": "plus rien ne le lance",
+    "the key of the intruder is gone, that of the administrator is still there": "la clé de l'intrus a disparu, celle de l'administrateur est toujours là",
+    "the way to root is closed": "le passage à root est fermé",
+    "the account is locked": "le compte est verrouillé",
+    "the machine is clean, and what the administrator did is still there": "la machine est propre, et ce que l'administrateur a fait est toujours là",
+    "Part 6 - A profile that refuses too much": "Partie 6 - Un profil qui refuse trop",
+    "A service stopped by its own profile": "Un service arrêté par son propre profil",
+    """
+Sections @@ref:apparmor@@ and @@ref:profile@@. On `refused`, the service `{name}` does the same work as that of part 2 (page,
+documents, notes, summary; `{conf}` has its port and its directories). Its profile, `{profile}`, was written for an older version, on
+another machine. Since then the service moved, and somebody added a line. **Three things** are wrong, and the service does not
+do its work.
+
+Repair the profile, without making it wider than the service needs:
+
+- `GET /`, `GET /document?name={document}`, `GET /document?name={deep}`, the notes and `GET /summary?of={document}` must work;
+- the profile stays in *enforce* mode, now and after a boot;
+- the attacks of part 2 must still fail: `Ux`, `/** rw` or a profile removed are not repairs.
+""": """
+Sections @@ref:apparmor@@ et @@ref:profile@@. Sur `refused`, le service `{name}` fait le même travail que celui de la partie 2 (page,
+documents, notes, résumé ; `{conf}` a son port et ses répertoires). Son profil, `{profile}`, a été écrit pour une version plus
+ancienne, sur une autre machine. Depuis, le service a déménagé, et quelqu'un a ajouté une ligne. **Trois choses** sont fausses, et le
+service ne fait pas son travail.
+
+Réparez le profil, sans le rendre plus large que ce dont le service a besoin :
+
+- `GET /`, `GET /document?name={document}`, `GET /document?name={deep}`, les notes et `GET /summary?of={document}` doivent
+  fonctionner ;
+- le profil reste en mode *enforce*, maintenant et après un démarrage ;
+- les attaques de la partie 2 doivent toujours échouer : `Ux`, `/** rw` ou un profil supprimé ne sont pas des réparations.
+""",
+    """
+**Hint 1.** A refusal is a line of `/var/log/audit/audit.log` with `apparmor="DENIED"`. Make the service do one thing, read the
+last line, repair, load the profile again, start the service again, go on with the next one. A refusal without a line has its
+reason too: section @@ref:apparmor@@.
+""": """
+**Indice 1.** Un refus est une ligne de `/var/log/audit/audit.log` avec `apparmor="DENIED"`. Faites faire une chose au service, lisez
+la dernière ligne, réparez, rechargez le profil, redémarrez le service, passez à la suivante. Un refus sans ligne a lui aussi sa
+raison : section @@ref:apparmor@@.
+""",
+    """
+**Hint 2.**
+
+- `systemctl status {name}` first: if it does not run, begin there. The line of the log may have `capname=` instead of `name=`.
+- Compare the directories of `{conf}` with those of the profile.
+- `*` and `**`; `r` and `rix` (section @@ref:apparmor@@).
+- A rule allows what is refused all the same, and the log is silent? A `deny` wins, and the profile includes another file.
+""": """
+**Indice 2.**
+
+- `systemctl status {name}` d'abord : si le service ne tourne pas, commencez par là. La ligne du journal peut avoir `capname=` à la
+  place de `name=`.
+- Comparez les répertoires de `{conf}` à ceux du profil.
+- `*` et `**` ; `r` et `rix` (section @@ref:apparmor@@).
+- Une règle autorise ce qui est pourtant refusé, et le journal est muet ? Un `deny` l'emporte, et le profil inclut un autre fichier.
+""",
+    """
+**Hint 3.** On this machine:
+
+{faults}
+""": """
+**Indice 3.** Sur cette machine :
+
+{faults}
+""",
+    """
+**Solution.** The faults of this project: {faults}. The whole profile, repaired:
+
+```
+{profile}
+```
+
+The file `/etc/apparmor.d/local/{local}` must hold no `deny`. Then `apparmor_parser -r {file}` and `systemctl restart {name}`.
+""": """
+**Solution.** Les pannes de ce projet : {faults}. Le profil entier, réparé :
+
+```
+{profile}
+```
+
+Le fichier `/etc/apparmor.d/local/{local}` ne doit contenir aucun `deny`. Puis `apparmor_parser -r {file}` et
+`systemctl restart {name}`.
+""",
+    "everything works, the profile is still in enforce mode after a boot, and the attacks still fail": "tout fonctionne, le profil est toujours en mode enforce après un démarrage, et les attaques échouent toujours",
+    "Bonus - The log somewhere else": "Bonus - Le journal ailleurs",
+    "Bonus: the audit log on another machine": "Bonus : le journal d'audit sur une autre machine",
+    """
+Whoever becomes root on `audit` can erase its log. Send each event to `vault` as well, at the moment it is written:
+
+1. on `vault`, `auditd` receives the events of other machines on the TCP port **{port}** (`tcp_listen_port` of `auditd.conf(5)`);
+2. on `audit`, the plugin `au-remote` of `auditd` sends them there (`/etc/audit/plugins.d/au-remote.conf`, then
+   `/etc/audit/audisp-remote.conf`).
+
+Try it: `auditctl -m hello` on `audit`, then `ausearch -m USER -ts recent` on `vault`.
+""": """
+Celui qui devient root sur `audit` peut effacer son journal. Envoyez aussi chaque événement à `vault`, au moment où il est écrit :
+
+1. sur `vault`, `auditd` reçoit les événements des autres machines sur le port TCP **{port}** (`tcp_listen_port` de
+   `auditd.conf(5)`) ;
+2. sur `audit`, le greffon `au-remote` d'`auditd` les y envoie (`/etc/audit/plugins.d/au-remote.conf`, puis
+   `/etc/audit/audisp-remote.conf`).
+
+Essayez : `auditctl -m hello` sur `audit`, puis `ausearch -m USER -ts recent` sur `vault`.
+""",
+    """
+**Hint 1.** One setting on `vault`; on `audit`, one to switch the plugin on, and two to say where to send. `systemctl restart auditd` on both.
+""": """
+**Indice 1.** Un réglage sur `vault` ; sur `audit`, un pour activer le greffon, et deux pour dire où envoyer. `systemctl restart auditd`
+sur les deux.
+""",
+    """
+**Hint 2.** On `vault`, `ss -ltn` must show the port. On `audit`, `journalctl -u auditd` and `systemctl status auditd` tell whether the
+plugin is connected. The plugin tries when `auditd` starts: `vault` first.
+""": """
+**Indice 2.** Sur `vault`, `ss -ltn` doit montrer le port. Sur `audit`, `journalctl -u auditd` et `systemctl status auditd` disent si
+le greffon est connecté. Il essaie quand `auditd` démarre : `vault` d'abord.
+""",
+    """
+**Hint 3.** On `audit`: `active = yes` in the first file, `remote_server = vault` and `port = {port}` in the second one. On `vault`,
+the line `tcp_listen_port` is in `/etc/audit/auditd.conf`, in a comment.
+""": """
+**Indice 3.** Sur `audit` : `active = yes` dans le premier fichier, `remote_server = vault` et `port = {port}` dans le second. Sur
+`vault`, la ligne `tcp_listen_port` est dans `/etc/audit/auditd.conf`, en commentaire.
+""",
+    """
+**Solution.** On `vault`:
+
+```
+{vault}
+```
+
+On `audit`:
+
+```
+{audit}
+```
+""": """
+**Solution.** Sur `vault` :
+
+```
+{vault}
+```
+
+Sur `audit` :
+
+```
+{audit}
+```
+""",
+    "auditd of vault listens on the port": "sur vault, auditd écoute sur le port",
+    "an event of audit is in the log of vault a moment later": "un événement de la machine audit est dans le journal de vault un instant plus tard",
+    "Bonus - A check every night": "Bonus - Une vérification chaque nuit",
+    "Bonus: a check every night": "Bonus : une vérification chaque nuit",
+    """
+After part 3. On `integrity`, a timer of systemd, `{timer}.timer`, starts every night at **{at}** the service `{timer}.service`, which:
+
+1. brings the reference of `vault` (`{copy}`), without keeping it: it is brought again at each check;
+2. compares the machine with this one, not with the reference of the machine;
+3. writes the report of AIDE in `{log}`, in place of that of the night before.
+
+The evaluation starts the service itself, and looks at the report.
+""": """
+Après la partie 3. Sur `integrity`, un timer de systemd, `{timer}.timer`, lance chaque nuit à **{at}** le service `{timer}.service`,
+qui :
+
+1. rapporte la référence de `vault` (`{copy}`), sans la conserver : elle est rapportée de nouveau à chaque vérification ;
+2. compare la machine à cette référence, pas à celle de la machine ;
+3. écrit le rapport d'AIDE dans `{log}`, à la place de celui de la nuit précédente.
+
+L'évaluation lance elle-même le service, et regarde le rapport.
+""",
+    """
+**Hint 1.** A script, a `.service` file with `Type=oneshot` that runs it, a `.timer` file with the time. The two units have the same name, so
+the timer needs no more to find its service. The commands of the script are those of part 3.
+""": """
+**Indice 1.** Un script, un fichier `.service` avec `Type=oneshot` qui le lance, un fichier `.timer` avec l'heure. Les deux unités ont
+le même nom : le timer n'a besoin de rien d'autre pour trouver son service. Les commandes du script sont celles de la partie 3.
+""",
+    """
+**Hint 2.**
+
+- In the script: `scp` with the key of `admin`, a copy of the configuration whose `database_in` names what was brought (`sed`), the check.
+- `OnCalendar=*-*-* HH:MM:SS`; `systemd-analyze calendar '...'` tells the next time.
+- `systemctl daemon-reload`, then **enable the timer**, not the service: `systemctl enable --now {timer}.timer`.
+""": """
+**Indice 2.**
+
+- Dans le script : `scp` avec la clé d'`admin`, une copie de la configuration dont `database_in` nomme ce qui a été rapporté (`sed`),
+  la vérification.
+- `OnCalendar=*-*-* HH:MM:SS` ; `systemd-analyze calendar '...'` donne la prochaine échéance.
+- `systemctl daemon-reload`, puis **activez le timer**, pas le service : `systemctl enable --now {timer}.timer`.
+""",
+    """
+**Hint 3.** The timer:
+
+```
+[Timer]
+OnCalendar=*-*-* {at}:00
+
+[Install]
+WantedBy=timers.target
+```
+
+and the middle of the script, where `$t` is a directory made by `mktemp -d`:
+
+```
+sed "s,^database_in=.*,database_in=file:$t/aide.db," {conf} > $t/aide.conf
+aide --config $t/aide.conf --check > {log}
+```
+""": """
+**Indice 3.** Le timer :
+
+```
+[Timer]
+OnCalendar=*-*-* {at}:00
+
+[Install]
+WantedBy=timers.target
+```
+
+et le milieu du script, où `$t` est un répertoire créé par `mktemp -d` :
+
+```
+sed "s,^database_in=.*,database_in=file:$t/aide.db," {conf} > $t/aide.conf
+aide --config $t/aide.conf --check > {log}
+```
+""",
+    """
+**Solution.** Three files, and the timer enabled:
+
+```
+{commands}
+```
+""": """
+**Solution.** Trois fichiers, et le timer activé :
+
+```
+{commands}
+```
+""",
+    "the timer starts at each boot, for this time": "le timer est activé à chaque démarrage, pour cette heure",
+    "the check brings the reference of vault, uses it, and leaves its report": "la vérification rapporte la référence de vault, l'utilise, et laisse son rapport",
+    "Bonus - A smaller cage inside the cage": "Bonus - Une cage plus petite dans la cage",
+    "Bonus: a profile for the helper": "Bonus : un profil pour le programme auxiliaire",
+    """
+After part 2. On `confine`, the helper program has an option that the service never uses, `--copy`. Through the flaw of `/summary`, an attacker can
+use it to write in the notes, since the helper has all the rights of the service:
+
+```
+curl 'http://127.0.0.1:{port}/summary?of={document}%20--copy%20{notes}/planted'
+```
+
+Give the helper a profile **of its own**, which can read the documents and write nothing. The service keeps all its functions, notes included.
+""": """
+Après la partie 2. Sur `confine`, le programme auxiliaire a une option que le service n'utilise jamais, `--copy`. Par la faille de
+`/summary`, un attaquant peut s'en servir pour écrire dans les notes, puisque le programme auxiliaire a tous les droits du service :
+
+```
+curl 'http://127.0.0.1:{port}/summary?of={document}%20--copy%20{notes}/planted'
+```
+
+Donnez au programme auxiliaire **son propre** profil, qui peut lire les documents et ne rien écrire. Le service garde toutes ses
+fonctions, notes comprises.
+""",
+    """
+**Hint 1.** Section @@ref:apparmor@@: which letter, in place of `ix`, starts a program under another profile? This profile may be in
+the same file.
+""": """
+**Indice 1.** Section @@ref:apparmor@@ : quelle lettre, à la place d'`ix`, lance un programme sous un autre profil ? Ce profil peut
+être dans le même fichier.
+""",
+    """
+**Hint 2.** `Cx -> helper` in the rule of the helper, and a block `profile helper {{ ... }}` inside the braces of the profile. The
+child has nothing of its parent: it needs its own abstraction, its script, its shell, its tools and the documents. A `Segmentation
+fault`? The child begins with its shell, which it must be able to read. The shell of the service itself still needs its `ix`.
+""": """
+**Indice 2.** `Cx -> helper` dans la règle du programme auxiliaire, et un bloc `profile helper {{ ... }}` à l'intérieur des accolades
+du profil. L'enfant n'a rien de son parent : il lui faut sa propre abstraction, son script, son shell, ses outils et les documents.
+Une `Segmentation fault` ? L'enfant commence par son shell, qu'il doit pouvoir lire. Le shell du service lui-même a toujours besoin
+de son `ix`.
+""",
+    """
+**Hint 3.** In place of the rule of the helper:
+
+```
+  {helper} Cx -> helper,
+
+  profile helper {{
+    include <abstractions/base>
+    {helper} r,
+    /usr/bin/dash rix,
+    {documents}/** r,
+  }}
+```
+
+The tools of the helper are left to you: move their rules here.
+""": """
+**Indice 3.** À la place de la règle du programme auxiliaire :
+
+```
+  {helper} Cx -> helper,
+
+  profile helper {{
+    include <abstractions/base>
+    {helper} r,
+    /usr/bin/dash rix,
+    {documents}/** r,
+  }}
+```
+
+Les outils du programme auxiliaire restent à votre charge : déplacez leurs règles ici.
+""",
+    """
+**Solution.** `{file}`:
+
+```
+{profile}
+```
+
+Then `apparmor_parser -r {file}` and `systemctl restart {name}`.
+""": """
+**Solution.** `{file}` :
+
+```
+{profile}
+```
+
+Puis `apparmor_parser -r {file}` et `systemctl restart {name}`.
+""",
+    "the helper still makes its summaries, and can no longer write": "le programme auxiliaire fait toujours ses résumés, et ne peut plus écrire",
+    "Bonus - Rules that root cannot change": "Bonus - Des règles que root ne peut pas changer",
+    "Bonus: rules that root cannot change": "Bonus : des règles que root ne peut pas changer",
+    """
+After the first question of part 1. On `audit`, an intruder who becomes root begins with `auditctl -D`. Lock the rules in the kernel: nobody can change them
+any more **until the next boot**, which loads and locks them again.
+
+Do it last: a rule with a mistake is then repaired in its file, and with a `reboot`.
+""": """
+Après la première question de la partie 1. Sur `audit`, un intrus qui devient root commence par `auditctl -D`. Verrouillez les règles
+dans le noyau : plus personne ne peut les changer **jusqu'au prochain démarrage**, qui les charge et les verrouille de nouveau.
+
+Faites-le en dernier : une règle qui contient une erreur se répare ensuite dans son fichier, et avec un `reboot`.
+""",
+    """
+**Hint 1.** It is one more line, in a file of `/etc/audit/rules.d`. Look for *lock* in `auditctl(8)`.
+""": """
+**Indice 1.** C'est une ligne de plus, dans un fichier de `/etc/audit/rules.d`. Cherchez *lock* dans `auditctl(8)`.
+""",
+    """
+**Hint 2.** What would be loaded after this line is refused. `augenrules` puts it at the end by itself, whatever the file it is in; if you
+load the rules another way, it must be the last one.
+""": """
+**Indice 2.** Ce qui serait chargé après cette ligne est refusé. `augenrules` la met de lui-même à la fin, quel que soit le fichier où
+elle se trouve ; si vous chargez les règles autrement, elle doit être la dernière.
+""",
+    """
+**Hint 3.** The line is `-e 2`; load the files again with `augenrules --load`. `auditctl -s` then shows `enabled 2`, and `auditctl -D` is refused.
+""": """
+**Indice 3.** La ligne est `-e 2` ; rechargez les fichiers avec `augenrules --load`. `auditctl -s` montre alors `enabled 2`, et
+`auditctl -D` est refusé.
+""",
+    """
+**Solution.**
+
+```
+echo '-e 2' > {file}
+augenrules --load
+```
+""": """
+**Solution.** Sur `audit`, en tant que root :
+
+```
+echo '-e 2' > {file}
+augenrules --load
+```
+""",
+    "the three rules are locked, now and after a boot": "les trois règles sont verrouillées, maintenant et après un démarrage",
+    "the service listens on its port, still in its cage": "le service écoute sur son port, toujours dans sa cage",
+    "the notes work, still in its cage": "les notes fonctionnent, toujours dans sa cage",
+    "the summaries work, still in its cage": "les résumés fonctionnent, toujours dans sa cage",
+    "the documents of the directories below are sent, still in its cage": "les documents des sous-répertoires sont envoyés, toujours dans sa cage",
+    "the page is sent, still in its cage": "la page est envoyée, toujours dans sa cage",
+}}
