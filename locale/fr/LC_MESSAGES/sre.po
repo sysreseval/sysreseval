@@ -690,6 +690,30 @@ msgstr "avec le moteur Podman, préparer aussi chaque image pour les N première
 msgid "neither download nor copy an image into a store whose file system has less than this free (10G, 500M; default: 0, no check)"
 msgstr "ne télécharger ni copier une image dans un stockage local dont le système de fichiers a moins que cet espace libre (10G, 500M ; par défaut : 0, pas de vérification)"
 
+msgid "after the downloads, remove from the image store of each engine served the images that no container was made from and that none of the lab files names (the old versions of the images); the images matching images_kept_by_prune of params.py are kept"
+msgstr "après les téléchargements, supprimer du stockage local d'images de chaque moteur servi les images dont aucun conteneur n'est issu et qu'aucun des fichiers projets ne nomme (les anciennes versions des images) ; les images correspondant à images_kept_by_prune de params.py sont conservées"
+
+msgid "remove those images and download nothing"
+msgstr "supprimer ces images et ne rien télécharger"
+
+msgid "with --prune or --prune-only, lab .py file(s) or director(ies) whose images are kept too, without being downloaded; the option may be given several times"
+msgstr "avec --prune ou --prune-only, fichiers projets sre (.py) ou répertoires dont les images sont conservées aussi, sans être téléchargées ; l'option peut être donnée plusieurs fois"
+
+msgid "--prune and --prune-only are mutually exclusive"
+msgstr "--prune et --prune-only sont incompatibles"
+
+msgid "--prune-only downloads nothing: it cannot be used with {}"
+msgstr "--prune-only ne télécharge rien : elle ne peut pas être utilisée avec {}"
+
+msgid "--keep-labs is only used with --prune or --prune-only"
+msgstr "--keep-labs ne s'utilise qu'avec --prune ou --prune-only"
+
+msgid "--dry-run is only used with --prune or --prune-only"
+msgstr "--dry-run ne s'utilise qu'avec --prune ou --prune-only"
+
+msgid "with --prune or --prune-only, only list the images that would be removed: nothing is downloaded and nothing is removed"
+msgstr "avec --prune ou --prune-only, afficher seulement les images qui seraient supprimées : rien n'est téléchargé et rien n'est supprimé"
+
 msgid "lab .py file(s) or director(ies) to scan recursively"
 msgstr "fichiers projets sre (.py) ou répertoires à parcourir récursivement"
 

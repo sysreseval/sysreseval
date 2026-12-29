@@ -27,7 +27,12 @@
 // ticks the hosts shown) selects hosts for the buttons of the bar above the table, which run the
 // same commands on every selected host the action applies to, one call per host; Preload images
 // is one of them, in the bar only: the selected hosts wait for their turn to pull the images
-// (`sre-web-tool preload`), the portal letting a few of them download at a time.  The Priority
+// (`sre-web-tool preload`), the portal letting a few of them download at a time; and so is Prune
+// old images: once the question is confirmed, the selected hosts remove at once the images that
+// no lab installed there names and no container was made from, the old versions (`sre-web-tool
+// prune-images`; nothing is downloaded).  The flag of such a host says "removing old images",
+// then the tooltip of its Flags cell what was removed, and a message tells it when it ends
+// (or why it failed: the flag "prune failed").  The Priority
 // column is the priority of the host, group:order (a new project goes to the lowest group that
 // has an available host and, in it, to the lowest order among the hosts without project; the
 // lowest host is woken first, the highest one is powered off first when idle; `sre-web-tool
@@ -168,6 +173,10 @@ function flagsText(row) {
   const preload = preloadFlag(row);
   if (preload) {
     flags.push(preload);
+  }
+  const prune = pruneFlag(row);
+  if (prune) {
+    flags.push(prune);
   }
   if (savesUnusable(row)) {
     flags.push(_('saves unusable'));
@@ -364,9 +373,63 @@ function preloadFlag(row) {
   }
 }
 
+// the removal of the images no lab uses on the host: in progress, or its last run failed (what
+// a run that ended removed is in the tooltip of the cell: no flag for ever)
+function pruneFlag(row) {
+  switch (row.prune) {
+    case 'running':
+      return _('removing old images');
+    case 'failed':
+      return _('prune failed');
+    default:
+      return '';
+  }
+}
+
+// what the last removal of the old images did on the host: "18 old image(s) removed, 12.3 GiB
+// freed, 2 not removed" (those the engine kept: a container made meanwhile, an image built on it)
+function pruneFigures(row) {
+  const pieces = [format(_('{n} old image(s) removed'), {n: row.prune_removed || 0})];
+  if (isNumber(row.prune_freed_mb) && row.prune_freed_mb > 0) {
+    const size = row.prune_freed_mb >= 1024
+      ? format(_('{n} GiB'), {n: (row.prune_freed_mb / 1024).toFixed(1)})
+      : format(_('{n} MiB'), {n: row.prune_freed_mb});
+    pieces.push(format(_('{size} freed'), {size}));
+  }
+  if (row.prune_not_removed) {
+    pieces.push(format(_('{n} not removed'), {n: row.prune_not_removed}));
+  }
+  return pieces.join(', ');
+}
+
+// the removals of the old images that ended between two readings of the pool: one message with
+// what each host removed, one (an error) with why the others failed
+function announcePrunes(before, after) {
+  const running = new Set(before.filter((row) => row.prune === 'running').map((row) => row.name));
+  const done = [];
+  const failed = [];
+  for (const row of after) {
+    if (!running.has(row.name)) {
+      continue;
+    }
+    if (row.prune === 'done') {
+      done.push(`${row.name}: ${pruneFigures(row)}`);
+    } else if (row.prune === 'failed') {
+      failed.push(`${row.name}: ${row.prune_error || _('prune failed')}`);
+    }
+  }
+  if (done.length) {
+    toast(done.join('; '));
+  }
+  if (failed.length) {
+    toast(failed.join('; '), {error: true});
+  }
+}
+
 // the tooltip of the Flags cell, one line per flag that has more to say, in the order of the
 // flags: the users of each association of the host (Group priority…), where a local drain comes
-// from, the image being pulled or why the preload failed, why the saves are unusable
+// from, the image being pulled or why the preload failed, the old image being removed, why
+// that failed or what the last removal did, why the saves are unusable
 function flagsTitle(row) {
   const lines = hostLines(state.groupPriorities, row);
   if (row.local_drain) {
@@ -376,6 +439,13 @@ function flagsTitle(row) {
     lines.push(row.preload_image || '');
   } else if (row.preload === 'failed') {
     lines.push(row.preload_error || '');
+  }
+  if (row.prune === 'running') {
+    lines.push(row.prune_image || '');
+  } else if (row.prune === 'failed') {
+    lines.push(row.prune_error || '');
+  } else if (row.prune === 'done') {
+    lines.push(pruneFigures(row));
   }
   lines.push(vmLine(row));
   lines.push(savesError(row));
@@ -614,6 +684,18 @@ function actionReason(row, action) {
         return _('already queued');
       }
       return row.preload === 'running' ? _('already preloading') : '';
+    case 'prune-images':
+      if (unreachable) {
+        return unreachable;
+      }
+      if (!row.prune) {
+        return _('the agent does not know the removal of the old images (older version)');
+      }
+      if (row.prune === 'running') {
+        return _('already removing its old images');
+      }
+      // its agent would refuse: the two change the same image stores
+      return row.preload === 'running' ? _('the images are being preloaded') : '';
     case 'allow-local-drain':
     case 'forbid-local-drain':
       if (unreachable) {
@@ -633,6 +715,12 @@ function actionReason(row, action) {
 
 function powerOffQuestion(names) {
   return format(_('Power off {name}? The agent refuses while a project runs or someone is logged in there.'),
+                {name: names.join(', ')});
+}
+
+// asked before Prune old images: what goes, and what it costs later
+function pruneQuestion(names) {
+  return format(_('Remove the old images of {name}? Every image that no lab installed there names and no container was made from is deleted. A project restored from an older save downloads its image again.'),
                 {name: names.join(', ')});
 }
 
@@ -867,6 +955,9 @@ async function actMany(action) {
   if (action === 'poweroff' && !window.confirm(powerOffQuestion(rows.map((row) => row.name)))) {
     return;
   }
+  if (action === 'prune-images' && !window.confirm(pruneQuestion(rows.map((row) => row.name)))) {
+    return;
+  }
   let bodyOf = () => undefined;      // what the action takes, per host: the priority alone has a body
   if (action === 'priority') {
     const asked = await priorityDialog(format(_('Priority of the {n} selected host(s)'), {n: rows.length}),
@@ -1073,6 +1164,12 @@ function renderStatus() {
                        {running: preloading, queued: s.preload_queued || 0, failed: s.preload_failed || 0,
                         max: s.max_preloads}));
   }
+  // the removal of the images no lab uses, when there is something to say
+  const pruning = Array.isArray(s.pruning) ? s.pruning.length : 0;
+  if (pruning || s.prune_failed) {
+    pieces.push(format(_('old images: being removed on {running} host(s), {failed} failed'),
+                       {running: pruning, failed: s.prune_failed || 0}));
+  }
   // the state file of the portal cannot be written: a restart would undo what is changed here
   const unsaved = typeof s.state_error === 'string' && s.state_error !== '';
   if (unsaved) {
@@ -1172,6 +1269,7 @@ async function refresh() {
     body.append(el('tr', {}, el('td', {colspan: columnCount(), class: 'error'}, e.message)));
     return;
   }
+  announcePrunes(state.rows, Array.isArray(rows) ? rows : []);
   state.rows = Array.isArray(rows) ? rows : [];
   state.status = status && typeof status === 'object' ? status : {};
   if (groups !== null) {

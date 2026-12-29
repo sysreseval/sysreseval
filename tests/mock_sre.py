@@ -236,6 +236,11 @@ ENV_COOLDOWN = 'MOCK_COOLDOWN'
 ENV_NO_MARK = 'MOCK_NO_MARK'       # set: letters and no mark on a self-evaluation (no_mark_on_self_grade)
 ENV_PRELOAD_IMAGES = 'MOCK_PRELOAD_IMAGES'
 ENV_PRELOAD_DELAY = 'MOCK_PRELOAD_DELAY'
+# `preload-images --prune` / `--prune-only`: the images of the store no lab names, a JSON list
+# ("+name": a container was made from it, "!name": the engine keeps it), or a string: why the
+# store cannot be listed.  None by default.
+ENV_PRUNE_IMAGES = 'MOCK_PRUNE_IMAGES'
+ENV_PRUNE_DELAY = 'MOCK_PRUNE_DELAY'    # seconds each removal takes
 ENV_FAIL = 'MOCK_FAIL'
 ENV_HOST_FULL = 'MOCK_HOST_FULL'   # the number of projects the host holds: one more start exits 5
 ENV_X11 = 'MOCK_X11'               # set: the open machine of the stub lab is an x11_host
@@ -315,6 +320,9 @@ STUB_IMAGE = params.default_docker_image
 #: loaded for lack of free space (--min-free-space)
 PRELOAD_FAILING_MARK = '!'
 PRELOAD_NO_SPACE_MARK = '~'
+PRUNE_IN_USE_MARK = '+'
+PRUNE_REFUSED_MARK = '!'
+PRUNE_FREED = 1 << 30           # the bytes each image removed gives back
 EVAL_PART_TITLE = 'Routing'
 
 MOCK_FAILURE_MESSAGE = "mock failure"
@@ -1554,13 +1562,20 @@ class Mock:
         """``sre preload-images [--progress] <file_or_dir...>`` (privileged only): the images of
         ``MOCK_PRELOAD_IMAGES`` are "pulled" one by one, ``MOCK_PRELOAD_DELAY`` seconds each;
         the lines of stdout, the ``preload`` events of ``--progress`` on stderr and the exit
-        status (1 when a path does not exist or a pull failed) are those of the real command."""
+        status (1 when a path does not exist or a pull failed) are those of the real command.
+        ``--prune`` then removes the images of ``MOCK_PRUNE_IMAGES``, and ``--prune-only`` does
+        that alone; with ``--dry-run`` either only tells them."""
         if self.user_mode:
             error_quit("you're not allowed to run this command")
         args = self.args
-        for path in args.paths:
+        for path in args.paths + (args.keep_labs or []):
             if not os.path.exists(path):
                 error_quit(f"'{path}' does not exist")
+        dry_run = args.dry_run and (args.prune or args.prune_only)
+        if args.prune_only or dry_run:
+            if not self.prune_images(dry_run):
+                error_quit("the images of 1 store(s) could not be listed")
+            return
         names = json.loads(self.env.get(ENV_PRELOAD_IMAGES) or 'null') or [STUB_IMAGE]
         marks = PRELOAD_FAILING_MARK + PRELOAD_NO_SPACE_MARK
         images = [(name.lstrip(marks), name[:1] if name[:1] in marks else '') for name in names]
@@ -1588,9 +1603,65 @@ class Mock:
                 print(f"  ERROR pulling {image}:\nmanifest unknown", file=sys.stderr, flush=True)
                 if args.progress:
                     emit({"phase": "preload", "status": "error", "image": image})
-        if errors:
-            error_quit(f"{errors} image(s) failed to pull")
+        pruned = self.prune_images() if args.prune else True
+        if errors or not pruned:
+            error_quit(", ".join(([f"{errors} image(s) failed to pull"] if errors else [])
+                                 + ([] if pruned else ["the images of 1 store(s) could not be listed"])))
         print(f"All {len(images)} image(s) preloaded successfully.")
+
+    def prune_images(self, dry_run: bool = False) -> bool:
+        """The prune of ``preload-images``: the lines and the events of the real command for the
+        images of ``MOCK_PRUNE_IMAGES``.  False when the store "cannot be listed".  *dry_run*:
+        the images that would go are told (one the engine would refuse too: that is not known
+        before)."""
+        progress = self.args.progress
+        print("The images no lab uses, dry run: none is removed …" if dry_run
+              else "Removing the images no lab uses …", flush=True)
+        stored = json.loads(self.env.get(ENV_PRUNE_IMAGES) or '[]')
+        if isinstance(stored, str):
+            said = f"the images of the store cannot be listed, none is removed: {stored}"
+            print(f"  ERROR {said}", file=sys.stderr, flush=True)
+            if progress:
+                emit({"phase": "preload", "status": "prune_error", "text": said})
+            return False
+        delay = self.delay(ENV_PRUNE_DELAY)
+        removed = not_removed = in_use = 0
+        for name in stored:
+            image = name.lstrip(PRUNE_IN_USE_MARK + PRUNE_REFUSED_MARK)
+            if name.startswith(PRUNE_IN_USE_MARK):
+                in_use += 1
+                print(f"  kept (in use): {image}", flush=True)
+                continue
+            if dry_run:
+                removed += 1
+                print(f"  would be removed: {image}", flush=True)
+                if progress:
+                    emit({"phase": "preload", "status": "would_prune", "image": image})
+                continue
+            if progress:
+                emit({"phase": "preload", "status": "prune", "image": image})
+            if delay > 0:
+                time.sleep(delay)
+            if name.startswith(PRUNE_REFUSED_MARK):
+                not_removed += 1
+                print(f"  not removed: {image}: image is in use by a container", flush=True)
+            else:
+                removed += 1
+                print(f"  removed: {image}", flush=True)
+        if dry_run:
+            print(f"  {removed} image(s) would be removed" + (f", {in_use} in use" if in_use else ""), flush=True)
+            if progress:
+                emit({"phase": "preload", "status": "pruned", "dry_run": True, "would_remove": removed, "removed": 0,
+                      "in_use": in_use, "kept": 0, "not_removed": 0, "freed": 0})
+            return True
+        freed = removed * PRUNE_FREED
+        print(f"  {removed} image(s) removed" + (f", {removed} GiB freed" if removed else "")
+              + (f", {not_removed} not removed" if not_removed else "") + (f", {in_use} in use" if in_use else ""),
+              flush=True)
+        if progress:
+            emit({"phase": "preload", "status": "pruned", "removed": removed, "in_use": in_use, "kept": 0,
+                  "not_removed": not_removed, "freed": freed})
+        return True
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1699,6 +1770,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser_preload.add_argument('--from-other-stores', action='store_true', dest='from_other_stores')
     parser_preload.add_argument('--uid-ranges', type=int, default=0, dest='uid_ranges')
     parser_preload.add_argument('--min-free-space', type=int, default=0, dest='min_free_space')
+    parser_preload.add_argument('--prune', action='store_true')
+    parser_preload.add_argument('--prune-only', action='store_true', dest='prune_only')
+    parser_preload.add_argument('--keep-labs', action='append', default=None, dest='keep_labs', metavar='file_or_dir')
+    parser_preload.add_argument('-n', '--dry-run', action='store_true', dest='dry_run')
     parser_preload.add_argument('paths', nargs='+', metavar='file_or_dir')
     return parser
 

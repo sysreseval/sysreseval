@@ -651,7 +651,8 @@ What an instructor gets:
   for a host whose virtual machine holds no more, the tooltip telling what that machine may
   take, holds and has left: *A host with a virtual machine* in [A pool of virtual machines](web-configuration.md#a-pool-of-virtual-machines)), and where the preload of the Docker
   images is: *preload queued*, *preloading 2/5* with the image as tooltip, *preload failed* with
-  the error, and *saves unusable* for a host whose directory of the saved projects is configured
+  the error, *removing old images* with the image as tooltip and *prune failed* with the error
+  (what the last removal took away stays in the tooltip), and *saves unusable* for a host whose directory of the saved projects is configured
   and cannot be used, [Saved projects](web-configuration.md#saved-projects)), the agent's version, the container engines the
   host may run a project with (the *Engines* column: the default one first and in bold; empty
   for an agent older than the column), whether the graphical machines of its projects get a
@@ -686,10 +687,12 @@ What an instructor gets:
   shown by the filter) selects hosts for the bar above the table: the count of the selected
   hosts (and how many the filter hides), the same five buttons, *Preload images* (the bar
   only: the selected hosts wait for their turn to pull the Docker images of the labs, see
-  *Pre-loading the images* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)) and *Allow local drain* / *Forbid local drain* (the bar only:
+  *Pre-loading the images* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)), *Prune old images* (the bar only: the selected hosts remove at once
+  the images that no lab installed there names and no container was made from, the old versions;
+  a message tells what each host removed; see *Removing the old images* in the same section) and *Allow local drain* / *Forbid local drain* (the bar only:
   whether the selected hosts may ask for their own drain, until their next boot), each acting on every
   selected host its action applies to, one call per host run together (the tooltip says how
-  many, the button is disabled when none; *Power off* asks once with the names; the failures
+  many, the button is disabled when none; *Power off* and *Prune old images* ask once with the names; the failures
   come in one message, the selection stays). The value of the *Priority* column opens a small
   dialog to change the group and the order of that host, and *Priority…* of the bar sets the
   group, the order or both on every selected host, each keeping the number left empty (a whole
@@ -1563,6 +1566,10 @@ the browser reaches a desktop through the owner check of the portal and of the a
   across a restart of an agent: a preload asked by hand and not started yet is forgotten, one in
   progress is stopped (`[preload] at_start` asks again). A host that cannot be polled while it
   preloads stops counting, so one more host may get a turn meanwhile.
+- The removal of the old images is known to the agent alone and only while it runs: a restart of
+  the agent stops it and forgets what it removed; the page tells the end of a removal only if it
+  was open while the removal ran (the log of the portal keeps the line). It cannot be undone: an
+  image removed is downloaded again by the next project, or the next preload, that needs it.
 - The `ports` of the bridged machines are bound on the pool host and shown with its name.
 - The exam mode of the Qt GUI (`exam.json` on a host) still excludes that host from the pool,
   whoever wrote the file: the web site has its own exams ([Exams](web-configuration.md#exams)), per student, and can

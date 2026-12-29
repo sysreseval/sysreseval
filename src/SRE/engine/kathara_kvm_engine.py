@@ -68,8 +68,8 @@ import docker.errors
 
 from .. import params
 from . import save_format, vde_console
-from .base import EngineError, EngineFull, LinkReader, MachineIds
-from .kathara_engine import KatharaEngine
+from .base import EngineError, EngineFull, LinkReader, MachineIds, StoredImage
+from .kathara_engine import KatharaEngine, named
 
 _PING = b"GET /_ping HTTP/1.0\r\nHost: docker\r\n\r\n"
 _PING_TIMEOUT = 10.0            # seconds one question to the daemon may take
@@ -919,3 +919,35 @@ class KatharaKvmEngine(KatharaEngine):
         except (EngineError, docker.errors.APIError, OSError) as e:
             return False, '\n'.join(said + [self._what_failed(e)])
         return True, '\n'.join(line for line in said if line)
+
+    def stored_images(self):
+        try:
+            api = self._client().api
+            # the images before the containers, as with the command (KatharaEngine.stored_images)
+            images = api.images()
+            containers = api.containers(all=True)
+        except (docker.errors.APIError, OSError) as e:
+            raise EngineError(self._what_failed(e)) from None
+        used = set()
+        for container in containers:
+            image_id = container.get('ImageID') if isinstance(container, dict) else None
+            if not isinstance(image_id, str) or not image_id:
+                raise EngineError("the daemon of the virtual machine does not say which image a container was made from")
+            used.add(image_id)
+        stored = []
+        for image in images:
+            image_id = image.get('Id') if isinstance(image, dict) else None
+            if not isinstance(image_id, str) or not image_id:
+                raise EngineError("the daemon of the virtual machine lists an image without an id")
+            stored.append(StoredImage(image_id, named(image.get('RepoTags')), image_id in used,
+                                      tuple(named(image.get('RepoDigests')))))
+        return stored
+
+    def remove_image(self, reference):
+        try:
+            # (never forced: the daemon keeps an image a container was made from)
+            removed = self._client().api.remove_image(reference, force=False)
+        except (EngineError, docker.errors.APIError, OSError) as e:
+            return False, self._what_failed(e)
+        said = [f"{key}: {value}" for step in (removed or ()) if isinstance(step, dict) for key, value in step.items()]
+        return True, said[-1] if said else ''

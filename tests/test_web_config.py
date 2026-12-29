@@ -886,6 +886,12 @@ class TestAgentConfig:
         assert cfg.preload.from_other_stores is False       # the images are downloaded, as before
         assert cfg.preload.uid_ranges == 0                   # and no uid range is prepared
         assert cfg.preload.min_free_space == 10 * 1024 ** 3  # none is loaded when the disk is nearly full
+        assert cfg.preload.prune is False                    # and no image is ever removed
+        assert agent_config_from_dict({'token': 't' * 32, 'preload': {'prune': True}},
+                                      sre_exe='/x', state_dir='/y').preload.prune is True
+        for bad in ('yes', 1, 0, 'true', None, ['x']):
+            with pytest.raises(ConfigError, match='preload.prune must be true or false'):
+                agent_config_from_dict({'token': 't' * 32, 'preload': {'prune': bad}}, sre_exe='/x', state_dir='/y')
         assert 'preload' not in cfg.timeouts and 'preload-images' not in cfg.timeouts
         p = agent_config_from_dict({'token': 't' * 32, 'preload': {
             'at_start': True, 'paths': ['/opt/sre/lab', '/srv/labs/x.py'], 'timeout': '45m'}},

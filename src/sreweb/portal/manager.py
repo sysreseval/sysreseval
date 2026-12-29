@@ -15,7 +15,7 @@ import aiohttp
 from .hostanswers import read_object, refusal_of
 from .pool import (Pool, PoolError, preload_fields, STATE_UP, STATE_WAKING, STATE_OCCUPIED, STATE_EXAM,
                    STATE_DRAINING, STATE_DISABLED, STATE_OFF)
-from ..agent.runner import PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_FAILED
+from ..agent.runner import PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_FAILED, PRUNE_RUNNING, PRUNE_FAILED
 from ..config import PoolConfig, HostConfig, Priority, parse_active_hours, in_active_hours, CAPACITY_RESOURCES
 
 log = logging.getLogger('sreweb.portal')
@@ -55,6 +55,7 @@ class HostView:
     preload_granted: bool = False
     preload_hold: bool = False
     exam_projects: int = 0           # running projects of an exam of the web site: no preload meanwhile
+    prune: str = ''                  # the removal of its old images, as its agent tells ('' unknown)
     # kept for an exam that lists the machine (``Pool.exam_hold``): no new web project there, so
     # it is no capacity of the pool, and the policy does not power it off
     held: bool = False
@@ -170,6 +171,8 @@ def poweroff_plan(hosts, cfg: PoolConfig, active: bool) -> list:
             continue    # reserved for the users of a group priority: on until it is removed (or drained by hand)
         if cfg.max_preloads > 0 and (is_preloading(h) or h.preload == PRELOAD_PENDING):
             continue    # pulling the images, or waiting for its turn to: off, it would never have them
+        if h.prune == PRUNE_RUNNING:
+            continue    # removing its old images: off, it would keep those left
         if h.instructors_only:
             return [h.name]
         if awake > floor and spare_capacity([x for x in hosts if x.name != h.name]) >= cfg.spare_projects:
@@ -188,14 +191,16 @@ def preload_plan(hosts, cfg: PoolConfig) -> list:
     one (``pending``), the one that waited longest first, as many as ``max_preloads`` leaves
     free — the downloads of a few hosts at a time, not of the whole site at once.  A disabled
     or occupied host is served like any other (its local users start labs too); not one whose
-    agent runs an exam of the web site, nor one going down (drain, power off) or restarting."""
+    agent runs an exam of the web site, nor one going down (drain, power off) or restarting, nor
+    one that removes its old images now (its agent would refuse: its turn comes after)."""
     if cfg.max_preloads <= 0:
         return []
     free = cfg.max_preloads - sum(1 for h in hosts if is_preloading(h))
     if free <= 0:
         return []
     waiting = [h for h in hosts if h.preload == PRELOAD_PENDING and not h.preload_granted and not h.preload_hold
-               and not h.exam_projects and not h.drain and not h.restart_pending and not h.power_off_pending]
+               and not h.exam_projects and not h.drain and not h.restart_pending and not h.power_off_pending
+               and h.prune != PRUNE_RUNNING]
     waiting.sort(key=lambda h: (-h.preload_since, h.name))
     return [h.name for h in waiting[:free]]
 
@@ -247,6 +252,7 @@ class PoolManager:
                                   preload=st.preload, preload_since=float(st.preload_since or 0),
                                   preload_granted=rt.preload_granted is not None,
                                   preload_hold=now < rt.next_preload_at, exam_projects=st.exam_projects,
+                                  prune=st.prune,
                                   held=self.pool.held_for_exam(host.name), restricted=host.name in reserved,
                                   priority=rt.priority,
                                   memory_room=self.pool.memory_room(host.name, reference),
@@ -277,6 +283,9 @@ class PoolManager:
                 'preloading': [h.name for h in views if is_preloading(h)],
                 'preload_queued': sum(1 for h in views if h.preload == PRELOAD_PENDING and not h.preload_granted),
                 'preload_failed': sum(1 for h in views if h.preload == PRELOAD_FAILED),
+                # the hosts removing the images no lab uses, and those whose last removal failed
+                'pruning': [h.name for h in views if h.prune == PRUNE_RUNNING],
+                'prune_failed': sum(1 for h in views if h.prune == PRUNE_FAILED),
                 'project_memory_mb': self.pool.project_memory_mb,
                 'memory_full': [h.name for h in views if h.state == STATE_UP and h.memory_room == 0],
                 # the load of a host in memory and processors (Pool.load_of): the memory kept free,
@@ -517,3 +526,18 @@ class PoolManager:
             raise PoolError(409, "the preloads are turned off (max_preloads = 0)")
         log.info("preload of the Docker images asked for host %s (%s)", name, reason)
         self._note_preload(name, await self._post(host, '/v1/preload/request'))
+
+    async def request_prune(self, name: str, reason: str = "requested"):
+        """*name* removes now the images no lab of it uses and no container was made from, the
+        old versions (``sre-web-tool prune-images``, the Pool page): ``POST /v1/preload/prune``
+        on its agent.  Nothing is downloaded, so no turn is waited for and ``max_preloads``
+        does not count; the agent refuses while it preloads or runs an exam project."""
+        host = self.pool.host(name)
+        st = self.pool.status[name]
+        if not st.reachable:
+            raise PoolError(409, f"{name} is not reachable")
+        if not st.prune:
+            raise PoolError(409, f"{name}: its agent does not know the removal of the old images (an older version)")
+        log.info("removal of the old images asked for host %s (%s)", name, reason)
+        body = await self._post(host, '/v1/preload/prune')
+        self.pool.note_prune(name, body.get('prune'))

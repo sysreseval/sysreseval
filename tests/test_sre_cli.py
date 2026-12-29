@@ -128,6 +128,49 @@ class TestParsing:
         for wrong in ('-1', 'much', '10GB', ''):
             assert sre_cli(['preload-images', f'--min-free-space={wrong}', 'labs']).code == 2
 
+    def test_the_prune_of_a_preload(self, sre_cli):
+        """`--prune` after the downloads, `--prune-only` in their place, `--keep-labs` for the
+        lab files whose images are kept without being downloaded; none by default."""
+        result = sre_cli(['preload-images', 'labs'])
+        assert (result.args.prune, result.args.prune_only, result.args.keep_labs) == (False, False, None)
+        result = sre_cli(['preload-images', '--prune', '--min-free-space', '10G', '--uid-ranges', '2',
+                          '--from-other-stores', '--keep-labs', 'old', '--keep-labs=other/lab.py', 'labs'])
+        assert result.code == 0 and result.events[-1] == 'action_preload_images'
+        assert (result.args.prune, result.args.prune_only) == (True, False)
+        assert result.args.keep_labs == ['old', 'other/lab.py'] and result.args.paths == ['labs']
+        result = sre_cli(['preload-images', '--prune-only', '--progress', '--engine', 'podman', '--keep-labs', 'old',
+                          'labs', 'more'])
+        assert result.code == 0 and result.events == ['permanent drop', 'action_preload_images']
+        assert (result.args.prune, result.args.prune_only) == (False, True) and result.args.paths == ['labs', 'more']
+
+    def test_the_dry_run_of_a_prune(self, sre_cli):
+        """`-n` / `--dry-run` with either option of the prune, and with the options of the run
+        it shows; not by default."""
+        assert sre_cli(['preload-images', '--prune', 'labs']).args.dry_run is False
+        for options in (['--prune-only', '--dry-run'], ['-n', '--prune-only', '--keep-labs', 'old'],
+                        ['--prune', '-n', '--min-free-space', '10G', '--uid-ranges', '2', '--from-other-stores']):
+            result = sre_cli(['preload-images', *options, 'labs'])
+            assert result.code == 0 and result.events[-1] == 'action_preload_images'
+            assert result.args.dry_run is True and result.args.paths == ['labs']
+
+    @pytest.mark.parametrize('options, said', [
+        (['--prune', '--prune-only'], "--prune and --prune-only are mutually exclusive"),
+        (['--prune-only', '--from-other-stores'], "--prune-only downloads nothing: it cannot be used with --from-other-stores"),
+        (['--prune-only', '--uid-ranges', '2'], "--prune-only downloads nothing: it cannot be used with --uid-ranges"),
+        (['--prune-only', '--min-free-space=1G'], "--prune-only downloads nothing: it cannot be used with --min-free-space"),
+        (['--keep-labs', 'old'], "--keep-labs is only used with --prune or --prune-only"),
+        (['--dry-run'], "--dry-run is only used with --prune or --prune-only"),
+        (['-n', '--from-other-stores'], "--dry-run is only used with --prune or --prune-only"),
+        (['--prune', '--dry-run=yes'], None),
+        (['--keep-labs'], None), (['--prune=yes'], None),
+    ])
+    def test_the_options_of_a_prune_that_do_not_go_together(self, sre_cli, capsys, options, said):
+        """Refused before anything is done: a prune removes images."""
+        result = sre_cli(['preload-images', *options, 'labs'])
+        assert result.code == 2 and result.events == []
+        if said:
+            assert said in capsys.readouterr().err
+
     def test_an_engine_option_that_names_no_engine(self, sre_cli, capsys):
         result = sre_cli(['start', '--engine', 'lxc', 'mylab'])
         assert result.code == 2 and result.events == []

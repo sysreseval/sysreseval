@@ -516,6 +516,8 @@ systemctl enable --now sre-preload-images.service
 
 On the pool hosts of the web front-end the random delay is not needed: the agent of each host runs the same command when the portal gives it its turn, and the portal lets only a few hosts download at the same time (`[preload] at_start = true` in `agent.toml`, `[pool] max_preloads` in `web.toml`; see *Pre-loading the images* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)). Leave the unit disabled on such a host: both would pull.
 
+The old versions of the images stay in the store of a host until something removes them. `sre preload-images --prune /opt/sre/lab/` ends by removing every image that no lab file names and no container was made from, and `--prune-only` does that alone; with `--dry-run` either one only lists what would go (see `sre preload-images` in [Command line](cli.md)); the unit does not: add the option to its `ExecStart` for a host that should clean up at each boot. On the pool hosts of the web front-end the portal asks the agents (*Removing the old images* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)).
+
 ### 6. Stopping the projects when the machine halts
 
 No project survives a halt or a reboot: its containers die with Docker and its directory stays behind as a project that nothing runs. A workstation that is powered off every night (a cron job, a student pressing the button) should therefore go down with no project left, and no container still running while the system powers off.

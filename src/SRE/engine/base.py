@@ -24,6 +24,7 @@ gain and drop root around each call (``utils_privileges``).
 """
 from abc import ABC, abstractmethod
 from concurrent.futures import ThreadPoolExecutor
+from typing import NamedTuple
 
 from .. import params
 
@@ -56,6 +57,19 @@ class SwitchCommandError(EngineError):
         super().__init__(f"{code} {message}")
         self.code = code
         self.message = message
+
+
+class StoredImage(NamedTuple):
+    """An image of the store of an engine (``Engine.stored_images``)."""
+    #: The id the store gives it: what removes an image without a name.
+    id: str
+    #: Its names with their tag, as the store spells them (``sysreseval/base13:1.55`` for one,
+    #: ``docker.io/sysreseval/base13:1.55`` for another); none for an image left without a name.
+    names: list
+    #: Whether a container of the store, running or not, was made from it.
+    in_use: bool
+    #: Its names by digest (``debian@sha256:…``): they name it too, and are not removed one by one.
+    digests: tuple | list = ()
 
 
 class MachineIds:
@@ -379,6 +393,20 @@ class Engine(ABC):
     def load_image_archive(self, stream) -> tuple[bool, str]:
         """Load into the store the image of the Docker archive read from *stream* (a file with
         a descriptor, a pipe): ``(whether it succeeded, what the load said)``."""
+
+    @abstractmethod
+    def stored_images(self) -> list:
+        """The images the store of the engine holds, a :class:`StoredImage` each.  An
+        :class:`EngineError` when the store cannot be asked, or when what it answers does not
+        say which images its containers were made from: who removes images must know."""
+
+    @abstractmethod
+    def remove_image(self, reference: str) -> tuple[bool, str]:
+        """Remove from the store what *reference* names, a name or the id that
+        :meth:`stored_images` gave: ``(whether it is gone, what the engine said)``.  Never
+        forced: an image a container was made from, running or not, or that another image is
+        built on, stays, and the text is the refusal of the engine.  The name of an image that
+        has other names only takes that name from it; the image goes with its last name."""
 
     @abstractmethod
     def register_progress_handlers(self, pull, deploy):

@@ -236,7 +236,7 @@ pre-start-exam start-exam"
             ;;
         preload-images)
             if [[ "$cur" == -* ]]; then
-                COMPREPLY=($(compgen -W "--random-delay --progress --engine --from-other-stores --uid-ranges --min-free-space --help" -- "$cur"))
+                COMPREPLY=($(compgen -W "--random-delay --progress --engine --from-other-stores --uid-ranges --min-free-space --prune --prune-only --keep-labs --dry-run --help" -- "$cur"))
             else
                 _filedir
             fi

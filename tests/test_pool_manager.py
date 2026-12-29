@@ -38,8 +38,8 @@ def view(name, state, projects=0, max_projects=10, can_wake=True, enabled=True, 
          power_off_allowed=False, next_wake_at=0.0, idle_for=None, drain=False, power_off_pending=False,
          instructors_only=False, restart_pending=False, **more):
     """*more*: the preload fields (``preload``, ``preload_since``, ``preload_granted``,
-    ``preload_hold``, ``exam_projects``), ``held``, ``priority`` (as ``prio`` takes it),
-    ``memory_room``."""
+    ``preload_hold``, ``exam_projects``), ``prune``, ``held``, ``priority`` (as ``prio`` takes
+    it), ``memory_room``."""
     if 'priority' in more:
         more['priority'] = prio(more['priority'])
     return HostView(name=name, state=state, projects=projects, max_projects=max_projects, can_wake=can_wake,
@@ -277,6 +277,19 @@ class TestPowerOffPlan:
         d = view('d', STATE_DRAINING, power=True, power_off_allowed=True, drain=True, preload='running')
         assert poweroff_plan([d], cfg, active=False) == ['d']
 
+    def test_a_host_removing_its_old_images_is_not_idle(self):
+        """Powered off in the middle, it would keep the images left; a drain does not wait, and
+        the removal holds no host whatever ``max_preloads`` says (it is no preload)."""
+        for max_preloads in (2, 0):
+            cfg = PoolConfig(idle_host_timeout=600, spare_projects=0, min_hosts_up=0, max_preloads=max_preloads)
+            a = view('a', STATE_UP, power=True, power_off_allowed=True, idle_for=700, prune='running')
+            assert poweroff_plan([a], cfg, active=False) == []
+            for over in ('idle', 'done', 'failed', ''):
+                a.prune = over
+                assert poweroff_plan([a], cfg, active=False) == ['a'], over
+            d = view('d', STATE_DRAINING, power=True, power_off_allowed=True, drain=True, prune='running')
+            assert poweroff_plan([d], cfg, active=False) == ['d']
+
 
 class TestPreloadPlan:
     """The preloads of the Docker images: a few hosts at a time (``max_preloads``)."""
@@ -301,9 +314,14 @@ class TestPreloadPlan:
     def test_hosts_left_out(self):
         cfg = PoolConfig(max_preloads=5)
         for over in ({'exam_projects': 1}, {'drain': True}, {'restart_pending': True}, {'power_off_pending': True},
-                     {'preload_hold': True}, {'preload_granted': True}):
+                     {'preload_hold': True}, {'preload_granted': True}, {'prune': 'running'}):
             hosts = [view('a', STATE_UP, preload='pending', **over), view('b', STATE_UP, preload='pending')]
             assert preload_plan(hosts, cfg) == ['b'], over
+        # a removal of the old images that has ended, failed or not, holds nothing: the turn comes
+        for prune in ('', 'idle', 'done', 'failed'):
+            hosts = [view('a', STATE_UP, preload='pending', preload_since=9, prune=prune),
+                     view('b', STATE_UP, preload='pending')]
+            assert preload_plan(hosts, cfg) == ['a', 'b'], prune
 
     def test_disabled_occupied_and_exam_mode_hosts_are_served(self):
         """The local users of a host start labs too: only the agent says whether it wants the
@@ -372,6 +390,13 @@ def preloading(state, since=0, **over):
     """The ``preload`` object of the status of an agent that knows the preload of the images
     (``up()`` alone is an older agent): ``up(preload=preloading('pending', 30))``."""
     return {'state': state, 'since': since, 'total': 0, 'current': 0, 'image': '', 'error': '', **over}
+
+
+def pruning(state, **over):
+    """The ``prune`` object of the status of an agent that knows the removal of the old images
+    (``up()`` alone is an older agent): ``up(prune=pruning('running', image='old:1'))``."""
+    return {'state': state, 'since': 0, 'image': '', 'removed': 0, 'in_use': 0, 'kept': 0, 'not_removed': 0,
+            'freed': 0, 'error': '', **over}
 
 
 def asking(asked=False, allowed=True, default=True, since=None):
@@ -748,6 +773,33 @@ class TestStatusCoercion:
         st = status_from_json(up(exam_projects='many', preload={'state': 'failed', 'since': 'x', 'total': -3,
                                                                 'current': 2.7, 'image': 7, 'error': 'e' * 500}))
         assert fields(st) == ('failed', None, 2, 0, '', 'e' * MAX_STATUS_TEXT, 0)
+
+    def test_prune_object(self):
+        """The ``prune`` object of the status, flat in the ``HostStatus``, the bytes freed as
+        MiB; an agent older than the removal of the old images sends none (``''``: never
+        asked), a hostile one plants nothing."""
+        from sreweb.portal.pool import status_from_json, MAX_STATUS_TEXT
+
+        def fields(st):
+            return (st.prune, st.prune_image, st.prune_removed, st.prune_not_removed, st.prune_freed_mb, st.prune_error)
+        assert fields(status_from_json(up())) == ('', '', 0, 0, 0, '')
+        assert fields(HostStatus(error='down')) == ('', '', 0, 0, 0, '')
+        st = status_from_json(up(prune=pruning('running', image='old:1', removed=3, not_removed=1, freed=5 << 30)))
+        assert fields(st) == ('running', 'old:1', 3, 1, 5 << 10, '')
+        assert status_from_json(up(prune=pruning('done', freed=(1 << 20) - 1))).prune_freed_mb == 0
+        for odd in ('running', ['running'], {'state': 'exploding'}, {'state': 5}, {'state': ['done']}, None, 7,
+                    {'state': 'pending'}):         # a state of the preloads is none of this one
+            assert status_from_json(up(prune=odd)).prune == '', odd
+        st = status_from_json(up(prune={'state': 'failed', 'image': 7, 'removed': -3, 'not_removed': 2.7,
+                                        'freed': 'much', 'error': 'e' * 500}))
+        assert fields(st) == ('failed', '', 0, 2, 0, 'e' * MAX_STATUS_TEXT)
+        for freed in (float('inf'), float('nan'), True, [1], -(1 << 40)):
+            assert status_from_json(up(prune=pruning('done', freed=freed))).prune_freed_mb == 0, freed
+        # every field is in the rows of the Pool page and of the tool
+        pool = Pool([HostConfig('a', 'http://a', TOKEN, 10)], session=None)
+        pool.status['a'] = st
+        row = pool.summary()[0]
+        assert (row['prune'], row['prune_not_removed'], row['prune_error']) == ('failed', 2, 'e' * MAX_STATUS_TEXT)
 
     def test_gui_users(self):
         """The users in the Qt GUI of a host (the Clients view of the Watch page): one valid
@@ -1514,6 +1566,73 @@ class TestManager:
                 await mgr.request_preload('a')
             assert e.value.status == 500 and 'internal error' in e.value.message
             assert len(session.posts) == 3
+        run(go())
+
+    def test_removal_of_the_old_images_asked_by_hand(self, caplog):
+        """``sre-web-tool prune-images``, the Pool page: the agent is asked at once, whatever
+        ``max_preloads`` says (nothing is downloaded); its answer shows in the row and stands
+        against a status asked before it, which would tell the run of before."""
+        before = pruning('done', removed=7, freed=3 << 30)
+        session, pool, mgr = self._preload_pool({'a': None, 'old': None, 'down': None}, max_preloads=0)
+        session.answers['http://a'] = up(preload=preloading('idle'), prune=before)
+        session.answers['http://down'] = up(prune=pruning('idle'))
+        PRUNE = 'http://a/v1/preload/prune'
+
+        async def go():
+            await pool.refresh()
+            assert (pool.status['a'].prune, pool.status['a'].prune_removed) == ('done', 7)
+            session.answers['http://down'] = None
+            await pool.refresh()
+            session.post_answers[PRUNE] = (200, {'ok': True, 'prune': pruning('running')})
+            await mgr.request_prune('a')
+            assert session.posts == [PRUNE]
+            row = {r['name']: r for r in pool.summary()}
+            assert (row['a']['prune'], row['a']['prune_removed'], row['a']['prune_freed_mb']) == ('running', 0, 0)
+            assert (row['old']['prune'], row['down']['prune']) == ('', '')
+            assert mgr.status()['pruning'] == ['a'] and mgr.status()['prune_failed'] == 0
+            # a status asked before the request and read after it tells the run of before: not shown
+            pool.runtime['a'].prune_told = time.monotonic() + 60
+            await pool.refresh()
+            assert (pool.status['a'].prune, pool.status['a'].prune_removed) == ('running', 0)
+            # the next one tells: the image being removed, then the end
+            pool.runtime['a'].prune_told = time.monotonic() - 1
+            session.answers['http://a'] = up(prune=pruning('running', image='old:1', removed=2))
+            await pool.refresh()
+            assert pool.runtime['a'].prune_told is None and pool.runtime['a'].prune_view is None
+            assert (pool.status['a'].prune_image, pool.status['a'].prune_removed) == ('old:1', 2)
+            session.answers['http://a'] = up(prune=pruning('done', removed=5, not_removed=1, freed=(3 << 30) + (1 << 29)))
+            with caplog.at_level(logging.INFO, logger='sreweb.portal'):
+                await pool.refresh()
+            assert 'host a: 5 old image(s) removed, 3584 MiB freed, 1 not removed' in caplog.text
+            assert mgr.status()['pruning'] == []
+            # asked again: a run that fails is told once, and counted
+            await mgr.request_prune('a')
+            session.answers['http://a'] = up(prune=pruning('failed', error='the store is locked'))
+            pool.runtime['a'].prune_told = time.monotonic() - 1
+            with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+                await pool.refresh()
+                await pool.refresh()
+            assert caplog.text.count('host a: removal of the old images failed: the store is locked') == 1
+            assert mgr.status()['prune_failed'] == 1
+            for name, fragment in (('old', 'does not know the removal of the old images (an older version)'),
+                                   ('down', 'not reachable')):
+                with pytest.raises(PoolError) as e:
+                    await mgr.request_prune(name)
+                assert e.value.status == 409 and fragment in e.value.message
+            with pytest.raises(PoolError) as e:
+                await mgr.request_prune('nope')
+            assert e.value.status == 404
+            # what the agent refuses (a preload running there, an exam project) is said as it says it
+            session.post_answers[PRUNE] = (409, {'error': 'the images are being preloaded'})
+            with pytest.raises(PoolError) as e:
+                await mgr.request_prune('a')
+            assert (e.value.status, e.value.message) == (409, 'a refused: the images are being preloaded')
+            assert pool.status['a'].prune == 'failed'           # nothing changed in the row
+            assert session.posts == [PRUNE] * 3
+            # an answer that says nothing of the removal changes nothing either
+            session.post_answers[PRUNE] = (200, {'ok': True})
+            await mgr.request_prune('a')
+            assert pool.status['a'].prune == 'failed' and pool.runtime['a'].prune_told is None
         run(go())
 
     def test_active_hours_clock(self):

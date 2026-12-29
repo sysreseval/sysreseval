@@ -1287,6 +1287,39 @@ msgstr "bereits eingereiht"
 msgid "already preloading"
 msgstr "wird bereits vorgeladen"
 
+msgid "Prune old images"
+msgstr "Alte Images entfernen"
+
+msgid "removing old images"
+msgstr "alte Images werden entfernt"
+
+msgid "prune failed"
+msgstr "Entfernen der Images fehlgeschlagen"
+
+msgid "{n} old image(s) removed"
+msgstr "{n} alte(s) Image(s) entfernt"
+
+msgid "{size} freed"
+msgstr "{size} freigegeben"
+
+msgid "{n} not removed"
+msgstr "{n} nicht entfernt"
+
+msgid "the agent does not know the removal of the old images (older version)"
+msgstr "der Agent kennt das Entfernen der alten Images nicht (ältere Version)"
+
+msgid "already removing its old images"
+msgstr "alte Images werden bereits entfernt"
+
+msgid "the images are being preloaded"
+msgstr "die Images werden gerade vorgeladen"
+
+msgid "Remove the old images of {name}? Every image that no lab installed there names and no container was made from is deleted. A project restored from an older save downloads its image again."
+msgstr "Die alten Images von {name} entfernen? Jedes Image, das kein dort installiertes Labor nennt und aus dem kein Container erstellt wurde, wird gelöscht. Ein aus einer älteren Sicherung wiederhergestelltes Projekt lädt sein Image erneut herunter."
+
+msgid "old images: being removed on {running} host(s), {failed} failed"
+msgstr "alte Images: werden auf {running} Rechner(n) entfernt, {failed} fehlgeschlagen"
+
 msgid ""
 "image preloads: {running} running, {queued} queued, {failed} failed (at most "
 "{max} at a time)"

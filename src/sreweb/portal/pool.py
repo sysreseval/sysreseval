@@ -17,7 +17,7 @@ import aiohttp
 
 from ..agent.occupancy import SESSION_PREFIX
 from ..agent.runner import (PRELOAD_STATES, PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_DONE, PRELOAD_FAILED,
-                            LAB_README_KEY)
+                            PRUNE_STATES, PRUNE_RUNNING, PRUNE_DONE, PRUNE_FAILED, LAB_README_KEY)
 from ..agent.usage import (STATUS_CPUS, STATUS_MEM_TOTAL, STATUS_CPU_BUSY, STATUS_USAGE, USAGE_NAME, USAGE_LAB,
                            USAGE_CONTAINERS, USAGE_MEM, USAGE_CPU, USAGE_SETTLED, USAGE_ENGINE,
                            VM_CONTAINER_OVERHEAD_MB)
@@ -272,6 +272,16 @@ class HostStatus:
     preload_total: int = 0
     preload_image: str = ''
     preload_error: str = ''
+    # the removal of the images no lab uses on the host (the ``prune`` object of the status,
+    # flat): its state (one of PRUNE_STATES; '' = an agent that does not know it, or
+    # unreachable), the image being removed and, of the run in progress or of the last one, the
+    # images removed, those the engine kept, the MiB the stores gave back, the error
+    prune: str = ''
+    prune_image: str = ''
+    prune_removed: int = 0
+    prune_not_removed: int = 0
+    prune_freed_mb: int = 0
+    prune_error: str = ''
     # the drain asked on the host itself (`sre set-drain` there; the ``local_drain`` object of the
     # status, flat): whether one is asked and since when (epoch seconds), whether the host may ask
     # for one now and what its agent.toml says (``None``: an agent that does not know the local
@@ -550,6 +560,18 @@ def preload_fields(value) -> dict:
             'preload_image': _text(data.get('image')), 'preload_error': _text(data.get('error'))}
 
 
+def prune_fields(value) -> dict:
+    """The ``prune*`` fields of a ``HostStatus`` from the ``prune`` object of a status (or of the
+    answer to ``POST /v1/preload/prune``), coerced like the rest; an agent older than the
+    removal of the old images sends none: ``''``, a host that is never asked."""
+    data = value if isinstance(value, dict) else {}
+    state = data.get('state')
+    return {'prune': state if isinstance(state, str) and state in PRUNE_STATES else '',
+            'prune_image': _text(data.get('image')), 'prune_removed': _count(data.get('removed')),
+            'prune_not_removed': _count(data.get('not_removed')),
+            'prune_freed_mb': _count(data.get('freed')) >> 20, 'prune_error': _text(data.get('error'))}
+
+
 def local_drain_fields(value) -> dict:
     """The ``local_drain*`` fields of a ``HostStatus`` from the ``local_drain`` object of a status
     (or of the answer to a ``POST /v1/local-drain/...``), coerced like the rest; an agent older
@@ -644,6 +666,7 @@ def status_from_json(data, extra_projects: int = 0) -> HostStatus:
                       hints_serial=hints_serial_field(data.get(STATUS_HINTS_SERIAL)),
                       **engine_fields(data),
                       **preload_fields(data.get('preload')),
+                      **prune_fields(data.get('prune')),
                       **local_drain_fields(data.get('local_drain')))
 
 
@@ -737,6 +760,12 @@ class HostRuntime:
     # in the state file: the agents say where they are
     preload_granted: float | None = None
     next_preload_at: float = 0.0
+    # the removal of the old images as the agent answered a ``POST /v1/preload/prune`` of the
+    # portal (``Pool.note_prune``: the ``prune*`` fields) and the monotonic time of that answer:
+    # the rule of exam_told below, so that a status asked before the request never shows the
+    # result of the run of before as the one of this run
+    prune_told: float | None = None
+    prune_view: dict | None = None
     last_wake_reason: str = ''
     # the exam file of the host as its agent answered a ``PUT`` / ``DELETE /v1/exam`` of the
     # portal (``Pool.note_exam``), and the monotonic time of that answer: it stands for the
@@ -1328,7 +1357,15 @@ class Pool:
                 # host: what the agent answered then is newer than this status
                 for key, value in runtime.local_drain_view.items():
                     setattr(status, key, value)
+        if runtime.prune_told is not None:
+            if polled_at > runtime.prune_told:
+                runtime.prune_told, runtime.prune_view = None, None      # asked after the agent's answer: it tells
+            elif status.reachable:
+                # asked before the removal of the old images was: the answer of the agent is newer
+                for key, value in runtime.prune_view.items():
+                    setattr(status, key, value)
         self._report_preload(host.name, self.status[host.name], status)
+        self._report_prune(host.name, self.status[host.name], status)
         self._report_local_drain(host.name, self.status[host.name], status)
         self.status[host.name] = status
         if status.usage:
@@ -1344,6 +1381,19 @@ class Pool:
         runtime, status = self.runtime[name], self.status[name]
         runtime.exam_told, runtime.exam_view = time.monotonic(), fields
         status.exam, status.exam_mode, status.exam_known = fields, fields is not None, True
+
+    def note_prune(self, name: str, view):
+        """The agent of *name* answered a ``POST /v1/preload/prune``: its removal of the old
+        images shown at once, and kept against a status asked before the answer."""
+        if name not in self.status:
+            return
+        fields = prune_fields(view)
+        if not fields['prune']:
+            return
+        runtime, status = self.runtime[name], self.status[name]
+        runtime.prune_told, runtime.prune_view = time.monotonic(), fields
+        for key, value in fields.items():
+            setattr(status, key, value)
 
     def note_local_drain(self, name: str, view):
         """The agent of *name* answered a ``POST /v1/local-drain/...``: its local drain shown at
@@ -1376,6 +1426,18 @@ class Pool:
             log.info("host %s: %d image(s) preloaded", name, status.preload_total)
         elif status.preload == PRELOAD_FAILED:
             log.warning("host %s: preload of the images failed: %s", name, status.preload_error)
+
+    @staticmethod
+    def _report_prune(name: str, before: HostStatus, status: HostStatus):
+        """The end of a removal of the old images the portal saw running."""
+        if status.prune == before.prune or before.prune != PRUNE_RUNNING:
+            return
+        if status.prune == PRUNE_DONE:
+            log.info("host %s: %d old image(s) removed, %d MiB freed%s", name, status.prune_removed,
+                     status.prune_freed_mb,
+                     f", {status.prune_not_removed} not removed" if status.prune_not_removed else '')
+        elif status.prune == PRUNE_FAILED:
+            log.warning("host %s: removal of the old images failed: %s", name, status.prune_error)
 
     @staticmethod
     def _report_local_drain(name: str, before: HostStatus, status: HostStatus):

@@ -1023,6 +1023,25 @@ class TestExamApi:
                 assert (await A.preload_until(h, lambda p: p['state'] != 'running'))['state'] == 'done'
         run(go())
 
+    def test_no_removal_of_the_old_images_during_an_exam(self, tmp_path):
+        """Nor does it remove images while an exam project of the web site runs there: the
+        request is refused (nothing waits), and accepted once the exam is over."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': '["old:1"]'},
+                               preload={'paths': [str(tmp_path)]}) as h:
+                rln = await h.started(ALICE, exam=exam_body())
+                portal = headers(identity=None)
+                resp = await h.client.post('/v1/preload/prune', headers=portal)
+                assert resp.status == 409 and (await resp.json())['error'] == '1 exam project(s) running'
+                assert (await A.prune_of(h))['state'] == 'idle' and ['preload-images'] not in \
+                    [argv[:1] for argv in h.calls()]
+                resp = await h.client.delete(f'/v1/projects/{rln}/exam', headers=headers(PROF))
+                assert resp.status == 200, await resp.text()
+                assert (await h.client.post('/v1/preload/prune', headers=portal)).status == 200
+                done = await A.prune_until(h, lambda p: p['state'] != 'running')
+                assert done['state'] == 'done' and done['removed'] == 1
+        run(go())
+
 
 # ---------------------------------------------------------------------------------------------
 # the recordings of the terminals

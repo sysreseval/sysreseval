@@ -23,7 +23,7 @@ import SRE.engine as engine_package
 from SRE import lib_sre, params
 from SRE.command import restore as restore_cmd, save as save_cmd
 from SRE.engine import Engine, EngineError, SwitchModesUnsupported, podman_engine, save_format
-from SRE.engine.base import SwitchCommandError
+from SRE.engine.base import StoredImage, SwitchCommandError
 from SRE.engine.kathara_engine import KatharaEngine
 from SRE.engine.podman_engine import (PodmanContainer, PodmanEngine, environment_arguments, lab_hash_of,
                                       machine_sysctls, qualified_image)
@@ -2667,3 +2667,86 @@ class TestImages:
 
     def test_nothing_to_capture_at_start_up(self, engine):
         assert engine.capture_root_privileges() is None and engine.run.calls == []
+
+    # ---- the images of the store, and their removal -----------------------------------------
+
+    LISTED = [
+        # (as Podman 5.4 answers: an entry per image, `RepoTags` null and the names in `Names`)
+        {'Id': 'a' * 64, 'RepoTags': None, 'Names': ['docker.io/sysreseval/base13:1.55'], 'Containers': 0,
+         'RepoDigests': ['docker.io/sysreseval/base13@sha256:' + '1' * 64], 'Size': 2445647936, 'Dangling': False},
+        {'Id': 'b' * 64, 'Names': ['docker.io/sysreseval/base13:1.38', 'localhost/old:1'], 'Containers': 3,
+         'RepoDigests': []},
+        {'Id': 'c' * 64, 'Containers': 0, 'Dangling': True},
+        {'Id': 'd' * 64, 'Names': None, 'RepoDigests': None, 'Containers': 1},
+    ]
+
+    def test_stored_images(self, engine):
+        engine.run.reply('podman', 'image', 'ls', stdout=json.dumps(self.LISTED).encode())
+        assert engine.stored_images() == [
+            StoredImage('a' * 64, ['docker.io/sysreseval/base13:1.55'], False,
+                        ('docker.io/sysreseval/base13@sha256:' + '1' * 64,)),
+            StoredImage('b' * 64, ['docker.io/sysreseval/base13:1.38', 'localhost/old:1'], True, ()),
+            StoredImage('c' * 64, [], False, ()),
+            StoredImage('d' * 64, [], True, ()),
+        ]
+        assert engine.run.commands == [['podman', 'image', 'ls', '--format', 'json']]
+
+    @pytest.mark.parametrize('said', [b'', b'[]', b'null'])
+    def test_an_empty_store(self, engine, said):
+        engine.run.reply('podman', 'image', 'ls', stdout=said)
+        if said == b'null':
+            with pytest.raises(EngineError, match='^podman image ls: an answer that is not understood$'):
+                engine.stored_images()
+        else:
+            assert engine.stored_images() == []
+
+    @pytest.mark.parametrize('listed, message', [
+        (b'not json', 'podman image ls: an answer that is not understood'),
+        (b'{"Id": "aa"}', 'podman image ls: an answer that is not understood'),
+        (b'[{"Names": ["docker.io/x:1"], "Containers": 0}]', 'podman image ls: an image without an id'),
+        (b'["aa"]', 'podman image ls: an image without an id'),
+        # whether a container was made from the image is what keeps it: never guessed
+        (b'[{"Id": "0123456789abcdef", "Names": ["docker.io/x:1"]}]',
+         'podman image ls: no count of the containers of the image 0123456789ab'),
+        (b'[{"Id": "0123456789abcdef", "Containers": "0"}]', 'no count of the containers'),
+        (b'[{"Id": "0123456789abcdef", "Containers": true}]', 'no count of the containers'),
+        (b'[{"Id": "0123456789abcdef", "Containers": -1}]', 'no count of the containers'),
+        (b'[{"Id": "0123456789abcdef", "Containers": null}]', 'no count of the containers'),
+    ])
+    def test_a_listing_that_is_not_understood(self, engine, listed, message):
+        engine.run.reply('podman', 'image', 'ls', stdout=listed)
+        with pytest.raises(EngineError, match=message):
+            engine.stored_images()
+
+    def test_a_store_that_cannot_be_read(self, engine, monkeypatch):
+        engine.run.reply('podman', 'image', 'ls', returncode=125, stderr=b'Error: the store is locked\n')
+        with pytest.raises(EngineError, match='^podman image: Error: the store is locked$'):
+            engine.stored_images()
+
+        def refuses(arguments, **kwargs):
+            raise EngineError("cannot make the user namespace of Podman for sre: no user manager")
+        monkeypatch.setattr(engine, 'podman', refuses)
+        with pytest.raises(EngineError, match='no user manager'):
+            engine.stored_images()
+
+    @pytest.mark.parametrize('returncode, stdout, stderr, answer', [
+        (0, b'Untagged: docker.io/sysreseval/base13:1.38\nDeleted: bbbb\n', b'', (True, 'Deleted: bbbb')),
+        (0, b'', b'', (True, '')),
+        (2, b'', b'Error: image used by 0123: image is in use by a container: consider listing external '
+                 b'containers and force-removing image\n',
+         (False, 'Error: image used by 0123: image is in use by a container: consider listing external '
+                 'containers and force-removing image')),
+        (1, b'', b'', (False, 'exit status 1')),
+    ])
+    def test_remove_image(self, engine, returncode, stdout, stderr, answer):
+        engine.run.reply('podman', 'image', 'rm', returncode=returncode, stdout=stdout, stderr=stderr)
+        assert engine.remove_image('docker.io/sysreseval/base13:1.38') == answer
+        # never forced: Podman keeps what a container was made from
+        (call,) = engine.run.calls
+        assert call.argv == ['podman', 'image', 'rm', '--', 'docker.io/sysreseval/base13:1.38'] and call.kwargs == {}
+
+    def test_a_removal_where_podman_cannot_run(self, engine, monkeypatch):
+        def refuses(arguments, **kwargs):
+            raise EngineError("cannot run podman: No such file or directory")
+        monkeypatch.setattr(engine, 'podman', refuses)
+        assert engine.remove_image('aa') == (False, "cannot run podman: No such file or directory")

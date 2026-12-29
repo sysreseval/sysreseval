@@ -680,6 +680,30 @@ msgstr "mit der Podman-Engine jedes Image auch für die ersten N UID-Bereiche di
 msgid "neither download nor copy an image into a store whose file system has less than this free (10G, 500M; default: 0, no check)"
 msgstr "ein Image weder herunterladen noch in einen Image-Speicher kopieren, dessen Dateisystem weniger als diesen freien Platz hat (10G, 500M; Standard: 0, keine Prüfung)"
 
+msgid "after the downloads, remove from the image store of each engine served the images that no container was made from and that none of the lab files names (the old versions of the images); the images matching images_kept_by_prune of params.py are kept"
+msgstr "nach dem Herunterladen aus dem lokalen Image-Speicher jeder bedienten Engine die Images entfernen, aus denen kein Container erstellt wurde und die keine der Labordateien nennt (die alten Versionen der Images); die Images, auf die images_kept_by_prune in params.py passt, bleiben erhalten"
+
+msgid "remove those images and download nothing"
+msgstr "diese Images entfernen und nichts herunterladen"
+
+msgid "with --prune or --prune-only, lab .py file(s) or director(ies) whose images are kept too, without being downloaded; the option may be given several times"
+msgstr "mit --prune oder --prune-only: Labordatei(en) (.py) oder Verzeichnis(se), deren Images ebenfalls erhalten bleiben, ohne heruntergeladen zu werden; die Option kann mehrfach angegeben werden"
+
+msgid "--prune and --prune-only are mutually exclusive"
+msgstr "--prune und --prune-only schließen sich gegenseitig aus"
+
+msgid "--prune-only downloads nothing: it cannot be used with {}"
+msgstr "--prune-only lädt nichts herunter: nicht zusammen mit {} verwendbar"
+
+msgid "--keep-labs is only used with --prune or --prune-only"
+msgstr "--keep-labs wird nur mit --prune oder --prune-only verwendet"
+
+msgid "--dry-run is only used with --prune or --prune-only"
+msgstr "--dry-run wird nur mit --prune oder --prune-only verwendet"
+
+msgid "with --prune or --prune-only, only list the images that would be removed: nothing is downloaded and nothing is removed"
+msgstr "mit --prune oder --prune-only nur die Images auflisten, die entfernt würden: nichts wird heruntergeladen und nichts wird entfernt"
+
 msgid "lab .py file(s) or director(ies) to scan recursively"
 msgstr "rekursiv zu durchsuchende Labordatei(en) (.py) oder Verzeichnis(se)"
 

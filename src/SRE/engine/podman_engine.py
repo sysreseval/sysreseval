@@ -84,7 +84,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from .. import params
 from . import save_format, vde_console
-from .base import Engine, EngineError, LinkReader, MachineIds, SwitchModesUnsupported, cgroup_of
+from .base import Engine, EngineError, LinkReader, MachineIds, StoredImage, SwitchModesUnsupported, cgroup_of
 
 # What Kathara gives a non-privileged machine, and the two capabilities of Docker's default set
 # that are not in Podman's.
@@ -277,6 +277,11 @@ def _message(output: bytes | None, first: bool = False) -> str:
     """The last line (the *first* one) of what a failed command wrote on stderr."""
     lines = [line.strip() for line in (output or b"").decode(errors="replace").splitlines() if line.strip()]
     return (lines[0] if first else lines[-1]) if lines else ""
+
+
+def _strings(values) -> list[str]:
+    """The non-empty strings of *values*, a list of a JSON answer that may be missing."""
+    return [value for value in values if isinstance(value, str) and value] if isinstance(values, list) else []
 
 
 def _is_a_program(path: str) -> bool:
@@ -1443,3 +1448,35 @@ class PodmanEngine(Engine):
         except EngineError as e:
             return False, str(e)
         return result.returncode == 0, (result.stdout or b"").decode(errors="replace")
+
+    def stored_images(self):
+        # one entry per image, with its names and how many containers of the store were made
+        # from it (the machines of every project, whatever their uid range, and those that
+        # never started)
+        result = self._podman_checked(["image", "ls", "--format", "json"])
+        try:
+            listed = json.loads((result.stdout or b"").decode(errors="replace") or "[]")
+        except ValueError:
+            listed = None
+        if not isinstance(listed, list):
+            raise EngineError("podman image ls: an answer that is not understood")
+        stored = []
+        for entry in listed:
+            image_id = entry.get("Id") if isinstance(entry, dict) else None
+            containers = entry.get("Containers") if isinstance(entry, dict) else None
+            if not isinstance(image_id, str) or not image_id:
+                raise EngineError("podman image ls: an image without an id")
+            if not isinstance(containers, int) or isinstance(containers, bool) or containers < 0:
+                raise EngineError(f"podman image ls: no count of the containers of the image {image_id[:12]}")
+            stored.append(StoredImage(image_id, _strings(entry.get("Names")), containers > 0,
+                                      tuple(_strings(entry.get("RepoDigests")))))
+        return stored
+
+    def remove_image(self, reference):
+        try:
+            # (never --force: Podman keeps an image a container was made from)
+            result = self.podman(["image", "rm", "--", reference])
+        except EngineError as e:
+            return False, str(e)
+        said = _message(result.stderr) or _message(result.stdout)
+        return result.returncode == 0, said or ("" if result.returncode == 0 else f"exit status {result.returncode}")

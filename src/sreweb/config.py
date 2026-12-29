@@ -1560,12 +1560,17 @@ class PreloadConfig:
     # bytes: an image is neither downloaded nor copied into a store whose file system has less
     # than this free (`sre preload-images --min-free-space`); 0 = no check
     min_free_space: int = 10 << 30
+    # each preload ends by removing from the stores it filled the images no lab file names and
+    # no container was made from, the old versions (`sre preload-images --prune`)
+    prune: bool = False
 
 
 def _check_preload(p: PreloadConfig, path: str):
     where = f"{path}: preload."
     if not isinstance(p.at_start, bool):
         raise ConfigError(f"{where}at_start must be true or false")
+    if not isinstance(p.prune, bool):
+        raise ConfigError(f"{where}prune must be true or false")
     if not isinstance(p.from_other_stores, bool):
         raise ConfigError(f"{where}from_other_stores must be true or false")
     if not isinstance(p.uid_ranges, int) or isinstance(p.uid_ranges, bool) or p.uid_ranges < 0:

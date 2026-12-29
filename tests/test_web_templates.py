@@ -590,8 +590,8 @@ class TestTemplates:
         assert 'data-login="alice"' in html and 'class="grid watch pool striped"' in html
         # the selection: the header checkbox, the bar of bulk buttons, one more column
         assert 'id="pool-select-all"' in html and 'id="pool-selection"' in html and 'id="pool-selected"' in html
-        for action in ('enable', 'disable', 'wake', 'drain', 'poweroff', 'preload', 'priority', 'usable-capacity',
-                       'allow-local-drain', 'forbid-local-drain'):
+        for action in ('enable', 'disable', 'wake', 'drain', 'poweroff', 'preload', 'prune-images', 'priority',
+                       'usable-capacity', 'allow-local-drain', 'forbid-local-drain'):
             assert f'data-action="{action}"' in html, action
         # the Priority column (group:order, the lowest is used first), before the flags
         assert html.index('data-sort="uptime"') < html.index('data-sort="priority"') < html.index('data-sort="sre_version"')
@@ -3312,6 +3312,33 @@ class TestJavaScript:
         html = render('pool.html', instructor=True)
         assert re.search(r'<button[^>]*data-action="preload"[^>]*>Preload images</button>', html)
         assert html.index('data-action="poweroff"') < html.index('data-action="preload"')
+
+    def test_pool_prune_of_the_old_images(self):
+        """The removal of the images no lab uses on the Pool page: a button of the bar only,
+        after Preload images and red like the others that take something away, asked to be
+        confirmed; the flag of each host and what its tooltip adds, the reasons the action does
+        not apply, the message at the end, the status line."""
+        pool = (JS / 'pool.js').read_text(encoding='utf-8')
+        for text in ("case 'prune-images':", "_('removing old images')", "_('prune failed')",
+                     "_('{n} old image(s) removed')", "_('{size} freed')", "_('{n} not removed')",
+                     "_('the agent does not know the removal of the old images (older version)')",
+                     "_('already removing its old images')", "_('the images are being preloaded')",
+                     "if (action === 'prune-images' && !window.confirm(pruneQuestion(rows.map((row) => row.name)))) {",
+                     "announcePrunes(state.rows, Array.isArray(rows) ? rows : []);",
+                     "_('old images: being removed on {running} host(s), {failed} failed')"):
+            assert text in pool, text
+        assert "actionButton(row, 'prune-images'" not in pool
+        # the question is one literal: the tool that collects the strings reads no sum of two
+        question = next(line for line in pool.splitlines() if "_('Remove the old images of {name}?" in line)
+        assert question.rstrip().endswith("downloads its image again.'),")
+        html = render('pool.html', instructor=True)
+        assert re.search(r'<button[^>]*data-action="prune-images"[^>]*class="danger"[^>]*>Prune old images</button>', html)
+        assert html.index('data-action="preload"') < html.index('data-action="prune-images"') \
+            < html.index('data-action="priority"')
+        from sreweb.i18n import translator
+        for language, label in (('fr', 'Supprimer les anciennes images'), ('de', 'Alte Images entfernen')):
+            html = render('pool.html', instructor=True, language=language, _=translator(language, [ROOT / 'locale']))
+            assert f'>{label}</button>' in html, language
 
     def test_focus_never_names_a_private_terminal(self):
         """The terminal sub-tab a focus shares is taken from focusTarget() of the terminals tab,

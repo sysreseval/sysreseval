@@ -20,6 +20,9 @@ through its administration API (``[admin] token`` of web.toml; stdlib ``urllib``
                                     or every one that names one of the user groups
   sre-web-tool restart NAME | --all [--wait] [--timeout S]   the agents restart themselves (new code after an update)
   sre-web-tool preload NAME | --all | --failed   the hosts pull the Docker images of the labs, a few at a time
+  sre-web-tool prune-images NAME | --all [--wait] [--timeout S]
+                                    the hosts remove now the images no lab of theirs uses any more (the old
+                                    versions); nothing is downloaded
   sre-web-tool close-inactive-labs [--instructors] [--exams] [-n | --dry-run] [--timeout S] TIME
                                     close the web projects whose owner has not acted for TIME (24h, 90m,
                                     1d...): neither the instructors' projects nor the exam ones unless asked
@@ -37,7 +40,7 @@ import time
 import urllib.error
 import urllib.request
 
-from ..agent.runner import PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_FAILED
+from ..agent.runner import PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_FAILED, PRUNE_RUNNING, PRUNE_DONE, PRUNE_FAILED
 from ..config import (load_web_config, check_priority, check_usable_capacity, parse_duration, Priority, ConfigError,
                       DEFAULT_USABLE_CAPACITY, USABLE_CAPACITY_KEY)
 from . import closeinactive as CI
@@ -51,6 +54,7 @@ PROG = 'sre-web-tool'
 ERROR_WIDTH = 60
 RESTART_WAIT_TIMEOUT = 180.0    # --wait: seconds for the agents to be back (the portal's hold is 120 s)
 RESTART_POLL = 2.0              # --wait: seconds between two readings of the pool
+PRUNE_WAIT_TIMEOUT = 1800.0     # prune-images --wait: seconds for the hosts to have removed their old images
 _INTEGER_RE = re.compile(r'^-?\d+$')
 # what argparse takes for a value and not for an option: a negative number and, added here for
 # the sub-commands taking a priority, a "group:order" whose group is negative ("-1:5")
@@ -224,6 +228,10 @@ def _cell(row: dict, key: str) -> str:
             extra.append('preload queued')
         elif row.get('preload') == PRELOAD_FAILED:
             extra.append('preload failed')
+        if row.get('prune') == PRUNE_RUNNING:           # the images no lab uses: being removed, or it failed
+            extra.append('pruning')
+        elif row.get('prune') == PRUNE_FAILED:
+            extra.append('prune failed')
         if saves_unusable(row):         # [saves] of its agent.toml: the reason is in LAST ERROR
             extra.append('saves unusable')
         if x11_unusable(row):           # [display] of its agent.toml: the reason is in LAST ERROR
@@ -550,6 +558,73 @@ def preload_hosts(client: PoolClient, names: list | None, *, failed_only: bool, 
     return _report(rows, failures, as_json)
 
 
+def megabytes_text(mb) -> str:
+    """A size the portal gives in MiB, as a person reads it: 512 MiB, 12.3 GiB."""
+    return f"{mb / 1024:.1f} GiB" if mb >= 1024 else f"{mb} MiB"
+
+
+def prune_result(row: dict) -> str:
+    """What the last removal of the old images did on the host of *row*: one line."""
+    said = f"{row.get('name')}: {row.get('prune_removed', 0)} image(s) removed"
+    if row.get('prune_freed_mb'):
+        said += f", {megabytes_text(row['prune_freed_mb'])} freed"
+    if row.get('prune_not_removed'):
+        said += f", {row['prune_not_removed']} not removed"
+    return said
+
+
+def prune_hosts(client: PoolClient, names: list | None, *, wait: bool, timeout: float, as_json: bool) -> int:
+    """``prune-images NAME`` / ``prune-images --all`` (*names* None: every reachable host whose
+    agent knows it): the hosts remove now, from the image stores their preloads fill, the images
+    that no lab of theirs names and no container was made from (the old versions); nothing is
+    downloaded and no turn is waited for.  The rows of the hosts asked are printed (``pruning``
+    in their state), the failures on stderr; with *wait* the pool is read every RESTART_POLL
+    seconds until each host has finished, and one line per host tells what it removed.  1 when
+    a host refused, failed or did not finish within *timeout* seconds."""
+    if names is None:
+        names = [row['name'] for row in client.call('GET', '/api/pool') if row.get('reachable') and row.get('prune')]
+        if not names:
+            print(f"{PROG}: no reachable host whose agent knows the removal of the old images", file=sys.stderr)
+            return 1
+    rows, sent, failures = _post_each(client, names, 'prune-images')
+    if not (wait and sent):
+        return _report(rows, failures, as_json)
+    failures.extend(_wait_pruned(client, sent, timeout, rows))
+    if as_json:
+        return _report(rows, failures, as_json)
+    for row in rows:
+        if row.get('prune') == PRUNE_DONE:
+            print(prune_result(row))
+    return _report([], failures, as_json)
+
+
+def _wait_pruned(client: PoolClient, sent: dict, timeout: float, rows: list) -> list:
+    """Read the pool until no host of *sent* is removing its old images any more; *rows* are
+    replaced by the last ones read.  The texts of the hosts whose removal failed, and of those
+    that did not finish (or do not answer any more) after *timeout* seconds."""
+    deadline = time.monotonic() + timeout
+    pending = set(sent)
+    latest = {row.get('name'): row for row in rows}
+    while pending:
+        pending = {name for name in pending
+                   if not latest.get(name, {}).get('reachable') or latest[name].get('prune') == PRUNE_RUNNING}
+        if not pending or time.monotonic() >= deadline:
+            break
+        time.sleep(min(RESTART_POLL, max(0.0, deadline - time.monotonic())))
+        for row in client.call('GET', '/api/pool'):
+            latest[row['name']] = row
+    rows[:] = [latest.get(row.get('name'), row) for row in rows]
+    failures = []
+    for row in rows:
+        name = row.get('name')
+        if name in pending:
+            failures.append(f"{name}: the old images were not all removed within {timeout:.0f} s" if row.get('reachable')
+                            else f"{name}: does not answer any more")
+        elif row.get('prune') == PRUNE_FAILED:
+            failures.append(f"{name}: {row.get('prune_error') or 'the removal of the old images failed'}")
+    return failures
+
+
 def _wait_restarted(client: PoolClient, sent: dict, timeout: float, rows: list) -> list:
     """Read the pool until every host of *sent* (``{name: monotonic time of its request}``) is
     reachable with an agent uptime younger than the request (the value of the portal's last
@@ -725,6 +800,16 @@ def main(argv, default_config: str) -> int:
     preload.add_argument('name', nargs='?', help="the host (or --all, --failed)")
     preload.add_argument('--all', action='store_true', help="every reachable host of the pool")
     preload.add_argument('--failed', action='store_true', help="the hosts whose last preload failed")
+    prune = sub.add_parser('prune-images', help="the host removes now, from its image stores, the images that no "
+                                                "lab of it names and no container was made from: the old versions "
+                                                "(nothing is downloaded; images_kept_by_prune of its params.py are "
+                                                "kept)", parents=[common])
+    prune.add_argument('name', nargs='?', help="the host (or --all)")
+    prune.add_argument('--all', action='store_true', help="every reachable host of the pool")
+    prune.add_argument('--wait', action='store_true', help="wait until the hosts have finished, and tell what "
+                                                           "each removed")
+    prune.add_argument('--timeout', type=float, default=PRUNE_WAIT_TIMEOUT,
+                       help="seconds to wait with --wait (default: %(default)s)")
     inactive = sub.add_parser('close-inactive-labs',
                               help="close the projects started from the web site whose owner has not acted for "
                                    "TIME (typed in a terminal, answered, evaluated, applied a state, used the "
@@ -758,6 +843,8 @@ def main(argv, default_config: str) -> int:
         restart.error("give a host name or --all")
     if args.command == 'preload' and (bool(args.name), args.all, args.failed).count(True) != 1:
         preload.error("give a host name, --all or --failed")
+    if args.command == 'prune-images' and bool(args.name) == args.all:
+        prune.error("give a host name or --all")
     if args.command == 'remove-group-priorities' and (bool(args.ids), args.all, bool(args.groups)).count(True) != 1:
         ungroup.error("give --all, ids, or --group")
     if args.command == 'forget-hints' and args.all == bool(args.logins or args.labs):
@@ -828,6 +915,12 @@ def _dispatch(client: PoolClient, args) -> int:
                 names = f" ({', '.join(running)})" if running else ''
                 print(f"image preloads: {len(running)} running{names}, {status.get('preload_queued', 0)} queued, "
                       f"{status.get('preload_failed', 0)} failed (at most {status['max_preloads']} at a time)")
+            # the removal of the images no lab uses, when there is something to say
+            if status.get('pruning') or status.get('prune_failed'):
+                pruning = status.get('pruning') or []
+                names = f" ({', '.join(pruning)})" if pruning else ''
+                print(f"old images: being removed on {len(pruning)} host(s){names}, "
+                      f"{status.get('prune_failed', 0)} failed")
             # the hints the students took, passed on to their other projects of the same lab (an
             # older portal says nothing); the state of the pool stays the last line
             if hints_line(status.get(HS.STATUS_KEY)):
@@ -886,6 +979,9 @@ def _dispatch(client: PoolClient, args) -> int:
                              as_json=args.json)
     elif args.command == 'preload':
         return preload_hosts(client, [args.name] if args.name else None, failed_only=args.failed, as_json=args.json)
+    elif args.command == 'prune-images':
+        return prune_hosts(client, None if args.all else [args.name], wait=args.wait, timeout=args.timeout,
+                           as_json=args.json)
     elif args.command == 'close-inactive-labs':
         return close_inactive(client, inactive=args.time, instructors=args.instructors, exams=args.exams,
                               dry_run=args.dry_run, timeout=args.timeout, as_json=args.json)

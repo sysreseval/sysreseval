@@ -4,17 +4,20 @@ one `docker pull` each, and with ``--progress`` the same steps as JSON lines on 
 web agent.  No Docker here: the pull is replaced by a recorder.
 """
 import ast
+import hashlib
 import json
 import re
 import warnings
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from SRE import params
 from SRE.command import preload_images
 from SRE.engine import EngineError
+from SRE.engine.base import StoredImage
 from SRE.params import SRE
 
 _REPO = Path(__file__).resolve().parents[1]
@@ -58,10 +61,12 @@ def pulls(monkeypatch):
 
 
 def run(paths, *, progress=False, random_delay=0, user=False, engine=None, from_other_stores=False, uid_ranges=0,
-        min_free_space=0):
+        min_free_space=0, **prune):
+    """*prune*: `prune`, `prune_only`, `keep_labs`, `dry_run`; the arguments have none of them
+    without them, as those of a caller written before the options."""
     SRE.args = SimpleNamespace(paths=[str(p) for p in paths], progress=progress, random_delay=random_delay,
                                user=user, debug=False, engine=engine, from_other_stores=from_other_stores,
-                               uid_ranges=uid_ranges, min_free_space=min_free_space)
+                               uid_ranges=uid_ranges, min_free_space=min_free_space, **prune)
     preload_images.action_preload_images()
 
 
@@ -397,17 +402,28 @@ class TestUidRanges:
         assert events(captured.err)[0]['total'] == len(EXPECTED)
 
 
+def image_id(name: str) -> str:
+    """The id a fake store gives the image *name*."""
+    return 'sha256:' + hashlib.sha256(name.encode()).hexdigest()
+
+
 class FakeHost:
     """The image stores of a host, one per engine SRE knows, behind the three things the
-    command asks of the engine package: an engine by name (`has_image`, `pull_image`), the
-    other stores that have an image, a copy from one store to another.  Everything asked is
-    kept in ``done``, in order."""
+    command asks of the engine package: an engine by name (`has_image`, `pull_image`, and for a
+    prune `stored_images`, `remove_image`), the other stores that have an image, a copy from
+    one store to another.  Everything asked is kept in ``done``, in order."""
 
     def __init__(self, monkeypatch, **stores):
         self.stores = {name: set(images) for name, images in stores.items()}
         self.done = []
         self.failing_pulls, self.failing_copies, self.not_installed, self.copies_nothing = set(), set(), set(), False
         self.silent = set()         # the stores that cannot be asked
+        self.down = set()           # the stores that something would have to be started for
+        self.in_use = set()         # (engine, image): the images a container was made from
+        self.refusals = {}          # (engine, name or id) -> why the engine keeps it
+        self.unlisted = {}          # engine -> why its store cannot be listed
+        # engine -> its images that are not one image with one name: [StoredImage]
+        self.more = {name: [] for name in self.stores}
         self.directories = {name: f'/stores/{name}' for name in self.stores}
         self.free = {}              # directory -> the bytes free there
         monkeypatch.setattr(preload_images, '_free_space', lambda directory: self.free.get(directory))
@@ -438,6 +454,39 @@ class FakeHost:
                 host.stores[name].add(image)
                 host.take(name)
                 return True, 'pulled'
+
+            def stored_images(self):
+                host.done.append(('list', name))
+                if name in host.unlisted:
+                    raise EngineError(host.unlisted[name])
+                return ([StoredImage(image_id(image), [image], (name, image) in host.in_use)
+                         for image in sorted(host.stores[name])]
+                        + [StoredImage(image.id, list(image.names), image.in_use, image.digests)
+                           for image in host.more[name]])
+
+            def remove_image(self, reference):      # (no way to force it: the command never may)
+                host.done.append(('remove', name, reference))
+                if (name, reference) in host.refusals:
+                    return False, host.refusals[(name, reference)]
+                if reference in host.stores[name]:
+                    host.stores[name].discard(reference)
+                    host.give(name)
+                    return True, 'Deleted'
+                for image in host.more[name]:
+                    if reference == image.id or image.names == [reference]:
+                        host.more[name].remove(image)
+                        host.give(name)
+                        return True, 'Deleted'
+                    if reference in image.names:
+                        image.names.remove(reference)
+                        return True, 'Untagged'
+                return False, f'no such image: {reference}'
+
+            def store_is_up(self):      # (asked by a dry run alone)
+                host.done.append(('up', name))
+                if name in host.silent:
+                    raise EngineError('the machine of this store does not answer')
+                return name not in host.down
         Engine.name = name
         return Engine()
 
@@ -468,6 +517,12 @@ class FakeHost:
         directory = self.directories.get(name)
         if directory in self.free:
             self.free[directory] -= 1 << 30
+
+    def give(self, name):
+        """... and gives it back when it is removed."""
+        directory = self.directories.get(name)
+        if directory in self.free:
+            self.free[directory] += 1 << 30
 
     def of(self, *kinds):
         return [step for step in self.done if step[0] in kinds]
@@ -718,3 +773,558 @@ class TestFreeSpace:
             raise PermissionError(13, 'Permission denied', path)
         monkeypatch.setattr(preload_images.os, 'statvfs', refused)
         assert preload_images._free_space(str(tmp_path)) is None
+
+
+class TestPrune:
+    """`--prune` and `--prune-only`: the images no lab file names leave the stores, but those
+    a container was made from and those ``images_kept_by_prune`` keeps."""
+
+    GIB = 1 << 30
+    ONE, OTHER = 'debian:12', 'alpine:3.20'
+    OLD, OLDER = 'sysreseval/base13:1.38', 'sysreseval/netdev13:1.38'
+    lab, both_allowed, images = TestFromOtherStores.lab, TestFromOtherStores.both_allowed, TestFromOtherStores.images
+
+    @pytest.fixture
+    def host(self, monkeypatch):
+        """A host with the Kathara engine alone (named nowhere in the output), whose store has
+        the images of the lab and two old ones."""
+        return FakeHost(monkeypatch, kathara=self.images + [self.OLD, self.OLDER], podman=[])
+
+    # ---- only when asked ------------------------------------------------------------------
+
+    def test_nothing_is_removed_without_the_options(self, lab, host):
+        run([lab])
+        assert host.of('list', 'remove') == [] and len(host.of('pull')) == 3
+
+    @pytest.mark.parametrize('value', [1, 'yes', object(), None, False, ['x']])
+    def test_only_the_value_true_turns_it_on(self, lab, host, value):
+        run([lab], prune=value, prune_only=value, keep_labs=[str(lab)])
+        assert host.of('list', 'remove') == [] and len(host.of('pull')) == 3
+
+    def test_refused_in_user_mode(self, lab, host):
+        with pytest.raises(SystemExit):
+            run([lab], prune_only=True, user=True)
+        assert host.done == []
+
+    # ---- what goes, what stays -------------------------------------------------------------
+
+    def test_prune_only_removes_and_downloads_nothing(self, lab, host, capsys):
+        host.stores['kathara'].discard(self.OTHER)      # an image of the lab the store lacks stays missing
+        run([lab], prune_only=True)
+        assert host.of('pull', 'has', 'copy', 'where') == [('where', 'kathara')]
+        assert host.of('remove') == [('remove', 'kathara', self.OLD), ('remove', 'kathara', self.OLDER)]
+        assert host.stores['kathara'] == {self.ONE, params.default_docker_image}
+        out = capsys.readouterr().out
+        assert "Found 3 image(s) across 1 file(s):" in out
+        assert ("Removing the images no lab uses …\n"
+                f"  removed: {self.OLD}\n  removed: {self.OLDER}\n  2 image(s) removed\n") in out
+        assert "preloaded successfully" not in out
+
+    def test_prune_after_the_downloads(self, lab, host, capsys):
+        host.stores['kathara'] -= {self.ONE}
+        run([lab], prune=True)
+        kinds = [step[0] for step in host.done if step[0] in ('pull', 'list', 'remove')]
+        assert kinds == ['pull'] * 3 + ['list'] + ['remove'] * 2
+        assert host.stores['kathara'] == set(self.images)
+        out = capsys.readouterr().out
+        assert out.index("pulling") < out.index("Removing the images no lab uses") < out.index("All 3 image(s) preloaded")
+
+    def test_the_default_image_is_always_kept(self, tmp_path, host):
+        (tmp_path / 'lab.py').write_text('x = 1\n')
+        run([tmp_path], prune_only=True)
+        assert host.stores['kathara'] == {params.default_docker_image}
+
+    def test_the_names_are_compared_in_one_form(self, lab, monkeypatch):
+        """Podman spells with its registry what a lab names as for Docker."""
+        monkeypatch.setattr(params, 'container_engine', params.container_engine_podman)
+        default = 'docker.io/' + params.default_docker_image
+        host = FakeHost(monkeypatch, kathara=[], podman=[
+            'docker.io/library/debian:12', 'docker.io/library/alpine:3.20', default,
+            'docker.io/library/debian:11', 'docker.io/sysreseval/base13:1.38', 'quay.io/library/debian:12'])
+        run([lab], prune_only=True)
+        assert host.stores['podman'] == {'docker.io/library/debian:12', 'docker.io/library/alpine:3.20', default}
+
+    def test_an_image_a_container_was_made_from_stays(self, lab, host, capsys):
+        host.in_use = {('kathara', self.OLD)}
+        run([lab], prune_only=True, progress=True)
+        assert host.of('remove') == [('remove', 'kathara', self.OLDER)]
+        captured = capsys.readouterr()
+        assert f"  kept (in use): {self.OLD}\n" in captured.out
+        assert "  1 image(s) removed, 1 in use\n" in captured.out
+        assert events(captured.err)[-1] == {'phase': 'preload', 'status': 'pruned', 'removed': 1, 'in_use': 1,
+                                            'kept': 0, 'not_removed': 0, 'freed': 0}
+
+    def test_the_images_the_site_keeps(self, lab, host, monkeypatch, capsys):
+        monkeypatch.setattr(params, 'images_kept_by_prune', ['prom/*', 'sysreseval/base13'])
+        host.stores['kathara'].add('prom/node-exporter:latest')
+        run([lab], prune_only=True, progress=True)
+        assert host.of('remove') == [('remove', 'kathara', self.OLDER)]
+        captured = capsys.readouterr()
+        assert "  kept (images_kept_by_prune, prom/*): prom/node-exporter:latest\n" in captured.out
+        assert f"  kept (images_kept_by_prune, sysreseval/base13): {self.OLD}\n" in captured.out
+        assert "  1 image(s) removed, 2 kept by images_kept_by_prune\n" in captured.out
+        assert events(captured.err)[-1]['kept'] == 2
+
+    @pytest.mark.parametrize('value', ['prom/*', None, ('prom/*', 3), ('',), {'prom/*'}])
+    def test_a_keep_list_that_is_not_one_ends_the_command_first(self, lab, host, monkeypatch, capsys, value):
+        monkeypatch.setattr(params, 'images_kept_by_prune', value)
+        host.stores['kathara'] -= {self.ONE}
+        for option in ('prune', 'prune_only'):
+            with pytest.raises(SystemExit) as exit_info:
+                run([lab], **{option: True})
+            assert exit_info.value.code == 1 and host.done == []
+            assert "images_kept_by_prune of params.py must be a list" in capsys.readouterr().err
+        run([lab])      # a preload without a prune never reads it
+        assert len(host.of('pull')) == 3
+
+    def test_an_image_with_several_names(self, lab, host):
+        """One of its names kept: left whole.  None: each name is removed, the image with the last."""
+        kept = StoredImage('sha256:11', [self.ONE, 'debian:old'], False)
+        gone = StoredImage('sha256:22', ['debian:10', 'debian:buster'], False)
+        host.stores['kathara'] = set()
+        host.more['kathara'] = [kept, gone]
+        run([lab], prune_only=True)
+        assert host.of('remove') == [('remove', 'kathara', 'debian:10'), ('remove', 'kathara', 'debian:buster')]
+        assert host.more['kathara'] == [kept] and kept.names == [self.ONE, 'debian:old']
+
+    def test_an_image_without_a_name_goes_by_its_id(self, lab, host, capsys):
+        host.stores['kathara'] = set()
+        host.more['kathara'] = [StoredImage('sha256:' + '0123456789abcdef' * 4, [], False),
+                                StoredImage('sha256:22', [], True),
+                                StoredImage('sha256:33', [], False, ('debian@sha256:' + 'ab' * 32,))]
+        run([lab], prune_only=True)
+        assert host.of('remove') == [('remove', 'kathara', 'sha256:' + '0123456789abcdef' * 4),
+                                     ('remove', 'kathara', 'sha256:33')]
+        out = capsys.readouterr().out
+        assert "  removed: image 0123456789ab (no name)\n" in out and "  kept (in use): image 22 (no name)\n" in out
+        assert f"  removed: debian@sha256:{'ab' * 32}\n" in out
+
+    def test_an_image_the_engine_keeps_is_no_error(self, lab, host, capsys):
+        """A container made since the store was listed, an image another one is built on."""
+        host.refusals = {('kathara', self.OLD): 'conflict: container 0123 is using its referenced image'}
+        run([lab], prune_only=True, progress=True)
+        assert host.of('remove') == [('remove', 'kathara', self.OLD), ('remove', 'kathara', self.OLDER)]
+        assert self.OLD in host.stores['kathara'] and self.OLDER not in host.stores['kathara']
+        captured = capsys.readouterr()
+        assert f"  not removed: {self.OLD}: conflict: container 0123 is using its referenced image\n" in captured.out
+        assert "  1 image(s) removed, 1 not removed\n" in captured.out
+        assert events(captured.err)[-1]['not_removed'] == 1 and "ERROR" not in captured.err
+
+    def test_a_refusal_stops_the_removal_of_that_image(self, lab, host, capsys):
+        image = StoredImage('sha256:22', ['debian:10', 'debian:buster'], False)
+        host.stores['kathara'], host.more['kathara'] = set(), [image]
+        host.refusals = {('kathara', 'debian:10'): ''}
+        run([lab], prune_only=True)
+        assert host.of('remove') == [('remove', 'kathara', 'debian:10')] and image.names == ['debian:10', 'debian:buster']
+        assert "  not removed: debian:10: the engine did not say why\n" in capsys.readouterr().out
+
+    # ---- nothing removed when the images of the labs are not all known ----------------------
+
+    @pytest.mark.parametrize('broken', ['specs = {"m": {"image": "x:1"}\n', None])
+    def test_a_lab_file_that_cannot_be_read(self, lab, host, capsys, broken):
+        """It may name images: with `--prune` the downloads are made and nothing is removed."""
+        if broken is None:
+            (lab / 'unreadable.py').mkdir()     # read as a file, it is an error of the system
+        else:
+            (lab / 'broken.py').write_text(broken)
+        host.stores['kathara'] -= {self.ONE}
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], prune_only=True, progress=True)
+        assert exit_info.value.code == 1 and host.of('list', 'remove', 'pull') == []
+        err = capsys.readouterr().err
+        name = lab / ('unreadable.py' if broken is None else 'broken.py')
+        assert f"ERROR no image is removed: 1 lab file(s) could not be read and may name images ({name})\n" in err
+        assert "no image removed, a lab file could not be read" in err
+        assert [step['status'] for step in events(err)] == ['prune_error']
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], prune=True)
+        assert exit_info.value.code == 1 and host.of('list', 'remove') == [] and len(host.of('pull')) == 3
+        assert {self.OLD, self.OLDER} <= host.stores['kathara']
+
+    def test_a_lab_file_of_keep_labs_that_cannot_be_read(self, lab, host, tmp_path_factory):
+        other = tmp_path_factory.mktemp('other')
+        (other / 'broken.py').write_text('def f(:\n')
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], prune_only=True, keep_labs=[str(other)])
+        assert exit_info.value.code == 1 and host.of('list', 'remove') == []
+
+    def test_several_files_that_cannot_be_read(self, lab, host, capsys):
+        for number in range(5):
+            (lab / f'broken{number}.py').write_text('def f(:\n')
+        with pytest.raises(SystemExit):
+            run([lab], prune_only=True)
+        err = capsys.readouterr().err
+        assert "5 lab file(s) could not be read and may name images (" in err and "broken2.py, …)" in err
+        assert "broken3.py" not in err.split("ERROR no image is removed")[1]
+
+    @pytest.mark.parametrize('option', ['prune', 'prune_only'])
+    def test_a_path_that_does_not_exist(self, lab, host, option):
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab, lab / 'missing'], **{option: True})
+        assert exit_info.value.code == 1 and host.done == []
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], keep_labs=[str(lab / 'missing')], **{option: True})
+        assert exit_info.value.code == 1 and host.of('list', 'remove') == []
+
+    def test_no_python_file(self, tmp_path, host, capsys):
+        with pytest.raises(SystemExit) as exit_info:
+            run([tmp_path], prune_only=True, progress=True)
+        assert exit_info.value.code == 1 and host.done == []
+        assert "no .py file found: the images of the labs are not known, none is removed" in capsys.readouterr().err
+
+    # ---- the labs whose images are kept without being downloaded ----------------------------
+
+    def test_keep_labs(self, lab, host, tmp_path_factory, capsys):
+        other = tmp_path_factory.mktemp('other')
+        (other / 'old.py').write_text(f'specs = {{"a": {{"image": "{self.OLD}"}}, "b": {{"image": "{self.ONE}"}}}}\n')
+        more = tmp_path_factory.mktemp('more')
+        (more / 'x.py').write_text('specs = {"a": {"image": "never/there:1"}}\n')
+        host.stores['kathara'] -= {self.ONE}
+        run([lab], prune=True, keep_labs=[str(other / 'old.py'), str(more)])
+        assert [step[2] for step in host.of('pull')] == self.images         # never those of the kept labs
+        assert host.of('remove') == [('remove', 'kathara', self.OLDER)]
+        out = capsys.readouterr().out
+        assert f"Kept too, 2 image(s) of the lab files of --keep-labs:\n  never/there:1\n  {self.OLD}\n" in out
+        assert "Found 3 image(s) across 1 file(s):" in out and "All 3 image(s) preloaded successfully." in out
+
+    def test_keep_labs_naming_nothing_new_says_nothing(self, lab, host, capsys):
+        run([lab], prune_only=True, keep_labs=[str(lab)])
+        assert "Kept too" not in capsys.readouterr().out and len(host.of('remove')) == 2
+
+    # ---- the engines ------------------------------------------------------------------------
+
+    def test_the_store_of_each_engine_served(self, lab, both_allowed, monkeypatch, capsys):
+        host = FakeHost(monkeypatch, podman=self.images + ['docker.io/' + self.OLD], kathara=self.images + [self.OLDER])
+        run([lab], prune_only=True)
+        assert host.of('list', 'remove') == [('list', 'podman'), ('remove', 'podman', 'docker.io/' + self.OLD),
+                                             ('list', 'kathara'), ('remove', 'kathara', self.OLDER)]
+        out = capsys.readouterr().out
+        assert "Removing the images no lab uses (podman) …\n" in out and "  1 image(s) removed (kathara)\n" in out
+
+    def test_the_engines_asked_for_alone(self, lab, both_allowed, monkeypatch):
+        host = FakeHost(monkeypatch, podman=self.images + [self.OLD], kathara=self.images + [self.OLDER])
+        run([lab], prune=True, engine=['kathara'])
+        assert host.of('list', 'remove') == [('list', 'kathara'), ('remove', 'kathara', self.OLDER)]
+        assert self.OLD in host.stores['podman']
+
+    def test_a_store_that_cannot_be_listed(self, lab, both_allowed, monkeypatch, capsys):
+        """Nothing of it is removed; the other store is pruned; an error of the command."""
+        host = FakeHost(monkeypatch, podman=self.images + [self.OLD], kathara=self.images + [self.OLDER])
+        host.unlisted = {'podman': 'podman image: the store is locked'}
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], prune_only=True, progress=True)
+        assert exit_info.value.code == 1
+        assert host.of('remove') == [('remove', 'kathara', self.OLDER)] and self.OLD in host.stores['podman']
+        err = capsys.readouterr().err
+        said = "the images of the store (podman) cannot be listed, none is removed: podman image: the store is locked"
+        assert f"  ERROR {said}\n" in err and "the images of 1 store(s) could not be listed" in err
+        assert [step for step in events(err) if step['status'] == 'prune_error'] == [
+            {'phase': 'preload', 'status': 'prune_error', 'text': said}]
+
+    def test_an_engine_that_is_not_installed(self, lab, host, monkeypatch, capsys):
+        def no_engine(name=None):
+            raise EngineError("the Kathara engine is asked for on this host and is not installed")
+        monkeypatch.setattr(preload_images, 'get_engine', no_engine)
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], prune_only=True)
+        assert exit_info.value.code == 1 and "cannot be listed, none is removed: the Kathara engine" in capsys.readouterr().err
+
+    # ---- what the web agent is told ---------------------------------------------------------
+
+    def test_the_steps_told_to_the_agent(self, lab, host, capsys):
+        host.stores['kathara'] -= {self.ONE}
+        host.free = {'/stores/kathara': 50 * self.GIB}
+        run([lab], prune=True, progress=True)
+        steps = events(capsys.readouterr().err)
+        assert steps[0] == {'phase': 'preload', 'status': 'start', 'total': 3}      # the prune is no step of the count
+        assert [step['status'] for step in steps] == ['start', 'pull', 'pull', 'pull', 'prune', 'prune', 'pruned']
+        assert steps[4:] == [
+            {'phase': 'preload', 'status': 'prune', 'image': self.OLD},
+            {'phase': 'preload', 'status': 'prune', 'image': self.OLDER},
+            {'phase': 'preload', 'status': 'pruned', 'removed': 2, 'in_use': 0, 'kept': 0, 'not_removed': 0,
+             'freed': 2 * self.GIB}]
+
+    def test_a_prune_alone_tells_no_download(self, lab, host, capsys):
+        run([lab], prune_only=True, progress=True)
+        assert [step['status'] for step in events(capsys.readouterr().err)] == ['prune', 'prune', 'pruned']
+
+    def test_nothing_to_remove(self, lab, host, capsys):
+        host.stores['kathara'] = set(self.images)
+        run([lab], prune_only=True, progress=True)
+        captured = capsys.readouterr()
+        assert "  0 image(s) removed\n" in captured.out and host.of('where') == []    # no space is measured
+        assert events(captured.err) == [{'phase': 'preload', 'status': 'pruned', 'removed': 0, 'in_use': 0, 'kept': 0,
+                                         'not_removed': 0, 'freed': 0}]
+
+    # ---- the space ----------------------------------------------------------------------------
+
+    def test_the_space_freed_is_said(self, lab, host, capsys):
+        host.free = {'/stores/kathara': 5 * self.GIB}
+        run([lab], prune_only=True)
+        assert "  2 image(s) removed, 2 GiB freed\n" in capsys.readouterr().out
+
+    @pytest.mark.parametrize('known', ['no directory', 'no figure', 'less after'])
+    def test_a_space_that_is_not_known_is_not_said(self, lab, host, monkeypatch, capsys, known):
+        if known == 'no directory':
+            host.directories = {}
+        elif known == 'less after':     # something else wrote meanwhile
+            host.free = {'/stores/kathara': 5 * self.GIB}
+            monkeypatch.setattr(host, 'give', lambda name: host.take(name))
+        run([lab], prune_only=True, progress=True)
+        captured = capsys.readouterr()
+        assert "  2 image(s) removed\n" in captured.out and events(captured.err)[-1]['freed'] == 0
+
+    def test_the_file_system_is_asked_to_count_what_was_removed(self, lab, host, monkeypatch, tmp_path):
+        """Before the free space is read again (btrfs gives the blocks back once it has written)."""
+        store = tmp_path / 'store'
+        store.mkdir()
+        host.directories = {'kathara': str(store)}
+        host.free = {str(store): 5 * self.GIB}
+        synced = []
+
+        class Library:
+            def syncfs(self, descriptor):
+                synced.append((preload_images.os.fstat(descriptor).st_ino, len(host.of('remove'))))
+                return 0
+        monkeypatch.setattr(preload_images.ctypes, 'CDLL', lambda name, use_errno=False: Library())
+        run([lab], prune_only=True)
+        assert synced == [(store.stat().st_ino, 2)]
+
+    def test_a_store_this_account_may_not_open(self, tmp_path, monkeypatch):
+        """The store of a Docker daemon is root's alone and the command runs as the account: the
+        nearest directory above it on the same file system is as good, and no other one."""
+        store = tmp_path / 'lib' / 'docker'
+        store.mkdir(parents=True)
+        synced = []
+
+        class Library:
+            def syncfs(self, descriptor):
+                synced.append(preload_images.os.fstat(descriptor).st_ino)
+                return 0
+        monkeypatch.setattr(preload_images.ctypes, 'CDLL', lambda name, use_errno=False: Library())
+        real_open = preload_images.os.open
+        closed = {str(store)}
+
+        def opened(path, flags, *args, **kwargs):
+            if str(path) in closed:
+                raise PermissionError(13, 'Permission denied', str(path))
+            return real_open(path, flags, *args, **kwargs)
+        monkeypatch.setattr(preload_images.os, 'open', opened)
+        preload_images._written(str(store))
+        assert synced == [(tmp_path / 'lib').stat().st_ino]
+        # the directory above is on another file system: that one is not asked in its place
+        del synced[:]
+        real_stat = preload_images.os.stat
+
+        class Elsewhere:
+            """What the system tells of a directory, on another device."""
+            def __init__(self, there):
+                self.there = there
+
+            def __getattr__(self, name):
+                value = getattr(self.there, name)
+                return value + 1 if name == 'st_dev' else value
+
+        def stat(path, *args, **kwargs):
+            there = real_stat(path, *args, **kwargs)
+            return Elsewhere(there) if str(path) == str(tmp_path / 'lib') else there
+        monkeypatch.setattr(preload_images.os, 'stat', stat)
+        preload_images._written(str(store))
+        assert synced == []
+        # nor when nothing above can be opened either, up to the root
+        monkeypatch.setattr(preload_images.os, 'stat', real_stat)
+        monkeypatch.setattr(preload_images.os, 'open', MagicMock(side_effect=PermissionError(13, 'Permission denied')))
+        preload_images._written(str(store))
+        assert synced == []
+
+    def test_a_system_without_that_call(self, tmp_path, monkeypatch):
+        preload_images._written(None)
+        preload_images._written(str(tmp_path / 'missing'))
+        monkeypatch.setattr(preload_images.ctypes, 'CDLL', lambda name, use_errno=False: SimpleNamespace())
+        preload_images._written(str(tmp_path))
+        monkeypatch.setattr(preload_images.ctypes, 'CDLL', MagicMock(side_effect=OSError('no library')))
+        preload_images._written(str(tmp_path))
+
+    def test_an_image_no_space_was_left_for_is_tried_again_after_the_prune(self, lab, host, capsys):
+        """The old versions held that space."""
+        host.stores['kathara'] -= {self.ONE, self.OTHER}
+        host.free = {'/stores/kathara': 10 * self.GIB + 1}
+        run([lab], prune=True, min_free_space=10 * self.GIB, progress=True)
+        first, second, third = self.images
+        assert first == self.OTHER and second == self.ONE
+        kinds = [step[:1] + step[2:] for step in host.done if step[0] in ('pull', 'remove')]
+        assert kinds == [('pull', first), ('remove', self.OLD), ('remove', self.OLDER), ('pull', second)]
+        captured = capsys.readouterr()
+        assert f"  {second}: not downloaded yet: 9 GiB free on /stores/kathara, 10 GiB asked\n" in captured.out
+        assert "ERROR" not in captured.err and "All 3 image(s) preloaded successfully." in captured.out
+        steps = events(captured.err)
+        assert [step['status'] for step in steps] == ['start', 'pull', 'pull', 'pull', 'prune', 'prune', 'pruned', 'pull']
+        assert [step['current'] for step in steps if step['status'] == 'pull'] == [1, 2, 3, 2]
+        assert f"  {third}: already there (the registry is not asked: 9 GiB free" in captured.out
+
+    def test_an_image_still_without_space_after_the_prune_is_the_error_of_before(self, lab, host, capsys):
+        host.stores['kathara'] -= {self.ONE, self.OTHER, self.OLD, self.OLDER}
+        host.free = {'/stores/kathara': 10 * self.GIB + 1}
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], prune=True, min_free_space=10 * self.GIB, progress=True)
+        assert exit_info.value.code == 1 and len(host.of('pull')) == 1
+        err = capsys.readouterr().err
+        assert f"  ERROR {self.ONE}: not downloaded: 9 GiB free on /stores/kathara, 10 GiB asked\n" in err
+        assert "1 image(s) not downloaded for lack of free space" in err
+        statuses = [step['status'] for step in events(err)]
+        assert statuses == ['start', 'pull', 'pull', 'pull', 'pruned', 'pull', 'error']     # told once, at the end
+        assert events(err)[-1] == {'phase': 'preload', 'status': 'error', 'image': self.ONE, 'reason': 'space'}
+
+    def test_no_second_try_when_nothing_is_pruned(self, lab, host, capsys):
+        (lab / 'broken.py').write_text('def f(:\n')
+        host.stores['kathara'] -= {self.ONE, self.OTHER}
+        host.free = {'/stores/kathara': 10 * self.GIB + 1}
+        with pytest.raises(SystemExit):
+            run([lab], prune=True, min_free_space=10 * self.GIB, progress=True)
+        err = capsys.readouterr().err
+        assert len(host.of('pull')) == 1 and host.of('remove') == []
+        assert [step['status'] for step in events(err)] == ['start', 'pull', 'pull', 'error', 'pull', 'prune_error']
+        assert "1 image(s) not downloaded for lack of free space, no image removed, a lab file could not be read" in err
+
+    def test_the_uid_ranges_are_prepared_after_the_prune(self, lab, monkeypatch):
+        """On what is left: the copies of an image for its ranges take space too."""
+        monkeypatch.setattr(params, 'container_engine', params.container_engine_podman)
+        host = FakeHost(monkeypatch, podman=self.images + [self.OLD], kathara=[])
+        engine_of = host.engine
+
+        def engine(name=None):
+            engine = engine_of(name)
+            engine.prepares_uid_ranges = True
+            engine.prepare_uid_ranges = lambda image, count: host.done.append(('prepare', image)) or (True, '')
+            return engine
+        monkeypatch.setattr(preload_images, 'get_engine', engine)
+        run([lab], prune=True, uid_ranges=2)
+        kinds = [step[0] for step in host.done if step[0] in ('pull', 'remove', 'prepare')]
+        assert kinds == ['pull'] * 3 + ['remove'] + ['prepare'] * 3
+        host.done.clear()
+        run([lab], prune_only=True, uid_ranges=2)       # (the parser refuses the two together)
+        assert host.of('prepare', 'pull') == []
+
+    # ---- a dry run ----------------------------------------------------------------------------
+
+    def test_a_dry_run_removes_nothing(self, lab, host, capsys):
+        """`--prune-only --dry-run`: the images that would go are told, the store is left as it is."""
+        before = set(host.stores['kathara'])
+        run([lab], prune_only=True, dry_run=True)
+        assert host.of('remove', 'pull', 'copy', 'where') == [] and host.stores['kathara'] == before
+        assert host.of('list') == [('list', 'kathara')]
+        out = capsys.readouterr().out
+        assert "Dry run: nothing is downloaded and nothing is removed.\n" in out
+        assert ("The images no lab uses, dry run: none is removed …\n"
+                f"  would be removed: {self.OLD}\n  would be removed: {self.OLDER}\n"
+                "  2 image(s) would be removed\n") in out
+        assert "Removing" not in out and "  removed:" not in out and "preloaded successfully" not in out
+
+    def test_a_dry_run_of_a_prune_after_the_downloads_downloads_nothing(self, lab, host, capsys):
+        """`--prune --dry-run`: nothing changes on the host, the downloads included, whatever the
+        other options of the run it shows."""
+        host.stores['kathara'] -= {self.ONE}
+        host.free = {'/stores/kathara': 1 * self.GIB}
+        before = set(host.stores['kathara'])
+        run([lab], prune=True, dry_run=True, from_other_stores=True, uid_ranges=2, min_free_space=10 * self.GIB)
+        assert host.of('remove', 'pull', 'copy', 'has', 'where') == [] and host.stores['kathara'] == before
+        out = capsys.readouterr().out
+        assert "  2 image(s) would be removed\n" in out and "pulling" not in out
+        assert "preloaded successfully" not in out and "not downloaded" not in out
+
+    @pytest.mark.parametrize('value', [1, 'yes', object(), None, False, ['x']])
+    def test_only_the_value_true_makes_a_dry_run(self, lab, host, value):
+        run([lab], prune_only=True, dry_run=value)
+        assert host.of('remove') == [('remove', 'kathara', self.OLD), ('remove', 'kathara', self.OLDER)]
+
+    def test_a_dry_run_without_a_prune_is_the_preload(self, lab, host):
+        """(The parser refuses it; the command then does what it does without the option.)"""
+        host.stores['kathara'] -= {self.ONE}
+        run([lab], dry_run=True)
+        assert host.of('list', 'remove') == [] and len(host.of('pull')) == 3
+
+    def test_a_dry_run_tells_what_stays_and_why(self, lab, host, monkeypatch, capsys):
+        host.stores['kathara'] |= {'prom/node-exporter:latest', 'old/tool:1'}
+        host.in_use = {('kathara', self.OLD)}
+        monkeypatch.setattr(params, 'images_kept_by_prune', ('prom/*',))
+        run([lab], prune_only=True, dry_run=True)
+        out = capsys.readouterr().out
+        assert f"  kept (in use): {self.OLD}\n" in out
+        assert "  kept (images_kept_by_prune, prom/*): prom/node-exporter:latest\n" in out
+        assert f"  would be removed: old/tool:1\n  would be removed: {self.OLDER}\n" in out
+        assert "  2 image(s) would be removed, 1 in use, 1 kept by images_kept_by_prune\n" in out
+        assert host.of('remove') == []
+
+    def test_what_a_dry_run_tells_is_what_the_removal_does(self, lab, host, capsys):
+        host.stores['kathara'] |= {'old/tool:1', 'old/tool:2'}
+        host.in_use = {('kathara', 'old/tool:2')}
+        run([lab], prune_only=True, dry_run=True)
+        told = [line.split(': ', 1)[1] for line in capsys.readouterr().out.splitlines() if line.startswith('  would be removed: ')]
+        run([lab], prune_only=True)
+        done = [line.split(': ', 1)[1] for line in capsys.readouterr().out.splitlines() if line.startswith('  removed: ')]
+        assert told == done == ['old/tool:1', self.OLD, self.OLDER]
+
+    def test_the_steps_of_a_dry_run(self, lab, host, capsys):
+        """Events of their own: nothing that reads them may take an image for one being removed."""
+        host.in_use = {('kathara', self.OLD)}
+        run([lab], prune=True, dry_run=True, progress=True)
+        assert events(capsys.readouterr().err) == [
+            {'phase': 'preload', 'status': 'would_prune', 'image': self.OLDER},
+            {'phase': 'preload', 'status': 'pruned', 'dry_run': True, 'would_remove': 1, 'removed': 0, 'in_use': 1,
+             'kept': 0, 'not_removed': 0, 'freed': 0}]
+
+    def test_a_dry_run_with_a_lab_file_that_cannot_be_read(self, lab, host, capsys):
+        """What the removal would say and do: nothing, and an error."""
+        (lab / 'broken.py').write_text('def broken(:\n')
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], prune_only=True, dry_run=True)
+        assert exit_info.value.code == 1 and host.of('list', 'remove', 'up') == []
+        captured = capsys.readouterr()
+        assert "ERROR no image is removed: 1 lab file(s) could not be read" in captured.err
+        assert "would be removed" not in captured.out
+
+    def test_a_dry_run_with_a_keep_list_that_is_not_one(self, lab, host, monkeypatch, capsys):
+        monkeypatch.setattr(params, 'images_kept_by_prune', 'prom/*')
+        with pytest.raises(SystemExit):
+            run([lab], prune_only=True, dry_run=True)
+        assert host.done == [] and "images_kept_by_prune of params.py must be a list" in capsys.readouterr().err
+
+    def test_a_dry_run_starts_nothing_to_list_a_store(self, lab, both_allowed, monkeypatch, capsys):
+        """A store behind a machine that is down: the removal starts it, a dry run does not."""
+        host = FakeHost(monkeypatch, podman=self.images + ['docker.io/' + self.OLD], kathara=self.images + [self.OLDER])
+        host.down = {'kathara'}
+        run([lab], prune_only=True, dry_run=True, progress=True)
+        assert host.of('up', 'list', 'remove') == [('up', 'podman'), ('list', 'podman'), ('up', 'kathara')]
+        captured = capsys.readouterr()
+        assert ("The images no lab uses (kathara), dry run: none is removed …\n"
+                "  not listed (kathara): the store does not run, and a dry run starts nothing "
+                "(the removal itself starts it)\n") in captured.out
+        assert "  1 image(s) would be removed (podman)\n" in captured.out
+        assert [step['status'] for step in events(captured.err)] == ['would_prune', 'pruned']
+        host.done.clear()
+        with pytest.raises(SystemExit):      # the removal itself asks the store, which fails here if it must
+            host.unlisted = {'kathara': 'the machine does not start'}
+            run([lab], prune_only=True)
+        assert host.of('up') == [] and ('list', 'kathara') in host.done
+
+    def test_a_dry_run_and_a_store_that_does_not_answer(self, lab, both_allowed, monkeypatch, capsys):
+        """An error as for the removal: what would go there is not known."""
+        host = FakeHost(monkeypatch, podman=self.images + [self.OLD], kathara=self.images + [self.OLDER])
+        host.silent = {'podman'}
+        with pytest.raises(SystemExit) as exit_info:
+            run([lab], prune_only=True, dry_run=True)
+        assert exit_info.value.code == 1 and host.of('list', 'remove') == [('list', 'kathara')]
+        captured = capsys.readouterr()
+        assert ("the images of the store (podman) cannot be listed, none is removed: "
+                "the machine of this store does not answer") in captured.err
+        assert f"  would be removed: {self.OLDER}\n" in captured.out
+
+    def test_a_dry_run_does_not_wait(self, lab, host, monkeypatch):
+        """The random delay spreads the downloads and the removals of the hosts; a dry run is
+        read by who typed it."""
+        waits = []
+        monkeypatch.setattr(preload_images.time, 'sleep', waits.append)
+        run([lab], prune=True, dry_run=True, random_delay=600)
+        assert waits == []
+        run([lab], prune_only=True, random_delay=600)
+        assert len(waits) == 1 and 0 <= waits[0] <= 600

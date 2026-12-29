@@ -22,12 +22,49 @@ from Kathara.manager.Kathara import Kathara
 from Kathara.model.Lab import Lab
 
 from .. import params
-from .base import Engine, LinkReader, MachineIds, SwitchModesUnsupported, cgroup_of
+from .base import Engine, EngineError, LinkReader, MachineIds, StoredImage, SwitchModesUnsupported, cgroup_of
 
 # Kathara's exception when its network plugin cannot do what a lab asks, recognised by its name
 _NETWORK_PLUGIN_ERROR = 'DockerPluginError'
 # Kathara's exception for a machine no container of the lab has, recognised by its name too
 _MACHINE_NOT_FOUND = 'MachineNotFoundError'
+# One line per name of an image: its id, and the repository, tag and digest of that name
+_IMAGE_LIST_FORMAT = '{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Digest}}'
+# What Docker writes where an image has no repository, tag or digest
+_NO_VALUE = '<none>'
+
+
+def _last_line(output: bytes | None) -> str:
+    """The last line of what a command wrote that is not empty."""
+    lines = [line.strip() for line in (output or b'').decode(errors='replace').splitlines() if line.strip()]
+    return lines[-1] if lines else ''
+
+
+def named(values) -> list:
+    """The names among *values* (the tags or the digests the daemon gives for an image): what
+    it writes for an image without one is left out."""
+    return [value for value in (values or ()) if isinstance(value, str) and value and _NO_VALUE not in value]
+
+
+def images_of_listing(lines: list, used: set) -> list:
+    """The images of the lines ``docker image ls --no-trunc --format`` printed with
+    ``_IMAGE_LIST_FORMAT``, one line per name; *used*: the ids of the images of the containers.
+    An :class:`EngineError` for a line that is not one of that format: an image the listing
+    does not tell is one nothing may be decided about."""
+    images = {}     # id -> (names, digests), in the order of the listing
+    for line in lines:
+        fields = line.rstrip('\r\n').split('\t')
+        if len(fields) != 4 or not fields[0].strip():
+            raise EngineError(f"docker image ls: a line that is not understood: {line.strip()[:200]!r}")
+        image_id, repository, tag, digest = (field.strip() for field in fields)
+        names, digests = images.setdefault(image_id, ([], []))
+        if not named([repository]):
+            continue
+        if named([tag]) and f'{repository}:{tag}' not in names:
+            names.append(f'{repository}:{tag}')
+        if named([digest]) and f'{repository}@{digest}' not in digests:
+            digests.append(f'{repository}@{digest}')
+    return [StoredImage(image_id, names, image_id in used, tuple(digests)) for image_id, (names, digests) in images.items()]
 
 
 def _install_privileged_cgroupns_patch():
@@ -353,6 +390,51 @@ class KatharaEngine(Engine):
     def load_image_archive(self, stream):
         result = subprocess.run(['docker', 'load'], stdin=stream, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         return result.returncode == 0, result.stdout.decode(errors='replace')
+
+    def _docker_listing(self, arguments: list) -> subprocess.CompletedProcess:
+        """A ``docker`` command that only reads, both outputs kept; an :class:`EngineError`
+        when there is no such command on this host."""
+        try:
+            return subprocess.run(['docker'] + arguments,
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        except OSError as e:
+            raise EngineError(f"docker cannot be run: {e}") from None
+
+    def _docker_lines(self, arguments: list) -> list:
+        """The lines such a command printed; an :class:`EngineError` when it failed."""
+        result = self._docker_listing(arguments)
+        if result.returncode != 0:
+            raise EngineError(f"docker {' '.join(arguments[:2])}: "
+                              f"{_last_line(result.stderr) or f'exit status {result.returncode}'}")
+        return [line for line in result.stdout.decode(errors='replace').splitlines() if line.strip()]
+
+    def stored_images(self):
+        # the images before the containers: a container made in between is seen, and the image
+        # of a container made after both is one the daemon refuses to remove
+        listed = self._docker_lines(['image', 'ls', '--no-trunc', '--format', _IMAGE_LIST_FORMAT])
+        containers = [line.strip() for line in self._docker_lines(['container', 'ls', '--all', '--quiet', '--no-trunc'])]
+        used = set()
+        if containers:
+            result = self._docker_listing(['container', 'inspect', '--format', '{{.Image}}'] + containers)
+            used = set(result.stdout.decode(errors='replace').split())
+            if result.returncode != 0:
+                # a container removed since it was listed is an error that names it, and the
+                # others are told all the same; anything else is a store that was not read
+                said = result.stderr.decode(errors='replace')
+                told = len(result.stdout.decode(errors='replace').split())
+                if told + sum(1 for container in containers if container in said) != len(containers):
+                    raise EngineError("docker container inspect: "
+                                      f"{_last_line(result.stderr) or f'exit status {result.returncode}'}")
+        return images_of_listing(listed, used)
+
+    def remove_image(self, reference):
+        try:
+            # (never --force: the daemon keeps an image a container was made from)
+            result = subprocess.run(['docker', 'image', 'rm', '--', reference], stdin=subprocess.DEVNULL,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        except OSError as e:    # no docker command on this host
+            return False, f"docker cannot be run: {e}"
+        return result.returncode == 0, _last_line(result.stdout)
 
     def register_progress_handlers(self, pull, deploy):
         from Kathara.event.EventDispatcher import EventDispatcher

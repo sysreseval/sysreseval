@@ -37,7 +37,7 @@ agents are, and what the users see, is in [Web portal](web.md).
 | `restart_command` | none | how the agent restarts itself on `sre-web-tool restart` (`POST /v1/restart`): by default `systemctl restart` of its own unit, read from `/proc/self/cgroup`; a command for an agent run otherwise (refused, 409, when neither applies) |
 | `[timeouts]` | `start = 900`, `eval = 600`, `state = 600`, `stop = 300`, `list = 30`, `report = 600`, `save = 900`, `restore = 900`, `hint = 60` | seconds, per `sre` command (`report`: the spreadsheet / PDF reports of the Archives page, built by `sre report` on this host; `hint`: a level of the hints of a question taken, `sre hint`; `export`, the timeout of the former Kathara export, is still accepted) |
 | `[display]` | `enabled = false` | one virtual X desktop per project whose lab has an `x11_host` machine, shown in the Display tab (see [The Display tab](web.md#the-display-tab)): `user` (`sreweb-x11`, the unprivileged account the X processes run as), `xvnc_command` (`Xvnc`, TigerVNC), `window_manager_command` (`openbox`, `""` = none), `geometry` (`1280x800`), `depth` (`24`), `frame_rate` (`30`), `first_display` / `last_display` (`10` / `99`: display `:N` listens on TCP port 6000+N for the containers), `runtime_dir` (`/run/sre-agent`: the RFB sockets and X authority files), `start_timeout` (`10` s for the X server to come up) |
-| `[preload]` | `at_start = false` | the Docker images of the labs pulled by the agent (`sre preload-images`) when the portal gives the host its turn (see *Pre-loading the images* below): `at_start` (the agent asks for a preload each time it starts; `sre-web-tool preload` asks by hand in any case), `paths` (the lab files and directories scanned; default: the lab directories of the installation), `timeout` (`"2h"`: a preload still running after this long is stopped), `from_other_stores` (`false`; `true`: the agent runs the preload with `--from-other-stores`, so that on a host with several container engines an image is downloaded once and copied from one store to the other), `uid_ranges` (`0`; `N`: the agent runs the preload with `--uid-ranges N`, so that with the Podman engine the first project of each of the first N uid ranges of the host does not wait for the copy Podman makes of its images), `min_free_space` (`"10G"`; `"0"`: no check: no image is loaded into a store whose file system has less than that free, see below). The container engines whose images are pulled are chosen in `params.py` (`agent_preload_engines`, `agent_preload_engines_by_host`) |
+| `[preload]` | `at_start = false` | the Docker images of the labs pulled by the agent (`sre preload-images`) when the portal gives the host its turn (see *Pre-loading the images* below): `at_start` (the agent asks for a preload each time it starts; `sre-web-tool preload` asks by hand in any case), `paths` (the lab files and directories scanned; default: the lab directories of the installation), `timeout` (`"2h"`: a preload still running after this long is stopped), `from_other_stores` (`false`; `true`: the agent runs the preload with `--from-other-stores`, so that on a host with several container engines an image is downloaded once and copied from one store to the other), `uid_ranges` (`0`; `N`: the agent runs the preload with `--uid-ranges N`, so that with the Podman engine the first project of each of the first N uid ranges of the host does not wait for the copy Podman makes of its images), `min_free_space` (`"10G"`; `"0"`: no check: no image is loaded into a store whose file system has less than that free, see below), `prune` (`false`; `true`: each preload of the agent ends by removing, from the stores it fills, the images that no lab of the host names and no container was made from: *Removing the old images* below). The container engines whose images are pulled are chosen in `params.py` (`agent_preload_engines`, `agent_preload_engines_by_host`) |
 | `[usage]` | `interval = "15s"` | what the running projects use, measured by the agent for the portal (*The load of a host* below): `interval` (the time between two measures; `0` = none), `docker_socket` (the socket of the Docker daemon the containers are listed on; default: the one of the host), `cgroup_root` (`/sys/fs/cgroup`: where the cgroups, version 2, of the containers are read), `meminfo` (`/proc/meminfo`: where the memory of the host is read); on a host that allows the `kathara-kvm` engine (*A host with a virtual machine*, same section), `kvm_socket` (where the Docker daemon of its virtual machine is asked), `kvm_cgroup` (the cgroup directory of the unit that runs the machine), `kvm_memory_mb` (the memory it may take) and `kvm_cache_mb` (the file cache its guest keeps before giving memory back; read with `kvm_socket` only, for a test or a fake pool: the agent of a real host tells `kvm_cache_mb` of `params.py`): by default those of the host |
 | `[saves]` | off (no `dir`) | the saved projects (*Saved projects* below): `dir` (the directory every pool host mounts; nothing is saved without it), `user` (`sre`: the account every access to the directory runs as), `max_size_mb` (`512`: a project whose save is larger is not saved), `min_free_mb` (`2048`: no save below this much free space, in the directory and where `sre save` builds its archive), `max_concurrent` (`1`: saves running at once on the host), `timeout` (`30s`: one access to the directory) |
 
@@ -172,8 +172,8 @@ the archives. So that one host, broken or half updated, costs the others nothing
 is read the same way:
 
 - no more than a limit is read of it, and the connection is closed on a longer one: 1 MiB for
-  the status of a host, 64 KiB for the answer to an order (power off, restart, preload, local
-  drain, hints given), and `[limits] max_host_answer` (16 MiB by default) for the rest: the
+  the status of a host, 64 KiB for the answer to an order (power off, restart, preload, removal
+  of the old images, local drain, hints given), and `[limits] max_host_answer` (16 MiB by default) for the rest: the
   list of the projects of a host, of its labs with the READMEs of the directories, a page of
   its archives, the saved projects, what it answers about one project;
 - it must be JSON, declared as such, nested no deeper than 64 levels, with no number a browser
@@ -2291,6 +2291,66 @@ periodic, through the same queue (`max_preloads` hosts at a time):
 0 3 * * *  sre-web-tool preload --all
 ```
 
+**Removing the old images.** Each new version of the images of the labs is downloaded by the
+preloads, and the old versions stay in the stores of the hosts until something removes them.
+Two ways, both off until asked:
+
+- *by hand, at once*: `sre-web-tool prune-images NAME | --all`, or the *Prune old images* button
+  of the Pool page for the selected hosts (it asks to confirm). The agent of each host runs
+  `sre preload-images --prune-only` at once: nothing is downloaded, so no turn is waited for
+  and `max_preloads` does not count;
+- *after each preload*: `[preload] prune = true` in the `agent.toml` of a host makes every
+  preload of its agent end with the removal (`sre preload-images --prune`): the new versions
+  are downloaded first, then the old ones go.
+
+What goes is what `sre preload-images --prune` removes (see [Command line](cli.md)): from the
+stores the agent fills (`agent_preload_engines`), every image that no container was made from,
+running or stopped, that no lab file of the host names, and that `images_kept_by_prune` of
+`params.py` does not keep. The lab files read are those of **every lab directory of the
+installation**, also when `[preload] paths` names some of them only: the images of the labs a
+host does not preload are kept (`--keep-labs`). Nothing is removed when one of those files
+cannot be read or parsed: the removal fails and its error names the file. The tool and the
+button act at once; to read first what a host would lose, run
+`sre preload-images --prune-only --dry-run` with its lab directories on that host: it lists
+the images and removes nothing.
+
+The Pool page shows *removing old images* among the flags of the host, with the image as
+tooltip; at the end a message tells what was removed and the space freed, which then stays in
+the tooltip of the flags; a removal that failed leaves *prune failed*, with the error.
+`sre-web-tool list` shows `(pruning)` or `(prune failed)` after the state, and
+`sre-web-tool status` counts them. With `--wait` the tool waits for every host it asked and
+prints one line for each (`a03: 12 image(s) removed, 18.4 GiB freed`); its status is 1 when a
+removal failed or has not ended within `--timeout` seconds (1800). The log of the portal has
+one line per host that ends.
+
+The agent refuses the removal while it preloads, while projects of an exam of the web site
+run on the host, and while it restarts; the host is then named with the reason, and the others
+are served. A host whose turn to preload comes during the removal gets it after. A stop or a
+restart of the agent stops the removal: what is gone stays gone, and what the agent told of it
+is forgotten. A host that removes its images is not powered off for idleness. The agents older
+than this feature are left alone (the button does not apply to them, the tool says so), and an
+agent older than the key does not start with `prune` in its `agent.toml` (exit status 78): add
+it once the agent of the host has this version.
+
+To know before the first removal:
+
+- a project restored from a save made with an older image downloads that image again;
+- the image of a lab whose image name is computed when it runs, or of a lab file kept outside
+  the lab directories, goes once no container uses it;
+- on a host whose Docker daemon also serves other work, the unused images of that work go too:
+  name them in `images_kept_by_prune` of `params.py` (`("registry.example.org/*",)`);
+- a store whose file system shares its blocks with a snapshot gives no space back (a
+  workstation put back to a reference snapshot at each boot, whose Docker images are in that
+  snapshot);
+- on a host whose agent fills the store of the kathara-kvm engine (`agent_preload_engines`),
+  the virtual machine is started for the removal.
+
+A cron job for a removal each week, on the portal's host:
+
+```
+30 3 * * 0  sre-web-tool prune-images --all
+```
+
 **Restarting the agents.** After an update of the tree the agents run the old Python code until
 their unit is restarted: `sre-web-tool restart NAME`, or `restart --all` for every reachable host
 (whatever its state), tells each agent to restart itself (`POST /v1/restart`). The agent answers
@@ -2331,6 +2391,7 @@ sre-web-tool group-priorities     # the hosts associated with users and user gro
 sre-web-tool remove-group-priorities --all | ID… | --group KEY…   # remove them: all, those of the ids given, or those that name a user group (department:info1, directory:…, custom:…; a bare name is a department)
 sre-web-tool restart a03 | --all [--wait] [--timeout 180]   # the agents restart themselves (new code), the projects stay
 sre-web-tool preload a03 | --all | --failed   # the hosts pull the Docker images of the labs, max_preloads of them at a time
+sre-web-tool prune-images a03 | --all [--wait] [--timeout 1800]   # the hosts remove now the images no lab of theirs uses (the old versions); nothing is downloaded
 sre-web-tool close-inactive-labs [--instructors] [--exams] [-n | --dry-run] 24h   # close the web projects whose owner has not acted for that long (below)
 sre-web-tool forget-hints --all | [--user LOGIN]… [--lab LAB]…   # forget the hints the students took, which the portal remembers to pass them on to their other projects of a lab (below)
 ```

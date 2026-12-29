@@ -147,6 +147,12 @@ user = "sreweb-x11"
 # less than this free ("10G", "500M"; "0": no check): a disk filled by a preload stops the
 # projects that run.  An image missing then makes the preload fail, with what is free and what
 # is asked in its error; sre start is not concerned, it loads what its lab needs.
+# prune: each preload ends by removing, from the stores it filled, the images that no lab file
+# of the host names and no container was made from: the old versions, which otherwise stay for
+# ever (`sre preload-images --prune`; every lab directory of the installation is read, also
+# those `paths` leaves out; the images matching images_kept_by_prune of params.py are kept).
+# Whatever this key says, `sre-web-tool prune-images` and the Pool page ask for that removal
+# alone, at once: nothing is downloaded then.
 # The engines whose store is filled are not said here but in params.py, which the hosts may
 # share: agent_preload_engines and agent_preload_engines_by_host (default: podman and
 # kathara, those of the two the host allows; not kathara-kvm).
@@ -157,6 +163,7 @@ at_start = false
 # from_other_stores = false
 # uid_ranges = 0
 # min_free_space = "10G"
+# prune = false
 # What the running projects use, measured by this agent for the portal: their containers, the
 # memory and the processor time of each (read in its cgroup, version 2), and the processors the
 # whole host uses.  The portal learns from these figures what a project of each lab costs

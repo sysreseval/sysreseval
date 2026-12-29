@@ -1005,6 +1005,329 @@ class TestPreload:
         run(go())
 
 
+async def prune_of(h: Harness) -> dict:
+    """The ``prune`` object of the status, asked like the portal does."""
+    resp = await h.client.get('/v1/status', headers=headers(identity=None))
+    return (await resp.json())['prune']
+
+
+async def prune_until(h: Harness, predicate, timeout: float = 10.0) -> dict:
+    async with asyncio.timeout(timeout):
+        while True:
+            prune = await prune_of(h)
+            if predicate(prune):
+                return prune
+            await asyncio.sleep(0.05)
+
+
+#: the `prune` object of an agent nobody asked anything
+NO_PRUNE = {'state': 'idle', 'since': 0, 'image': '', 'removed': 0, 'in_use': 0, 'kept': 0, 'not_removed': 0,
+            'freed': 0, 'error': ''}
+
+
+@pytest.fixture
+def lab_dirs(tmp_path, monkeypatch):
+    """The lab directories of the installation: the site's and the shipped one, both there."""
+    site, shipped = tmp_path / 'labs' / 'site', tmp_path / 'labs' / 'shipped'
+    for directory in (site, shipped):
+        directory.mkdir(parents=True)
+    monkeypatch.setattr(params, 'lab_dir', str(site))
+    monkeypatch.setattr(params, 'shipped_lab_dir', str(shipped))
+    return str(site), str(shipped)
+
+
+class TestPrune:
+    """The images no lab uses removed by the agent: when the portal asks (``POST
+    /v1/preload/prune``: at once, nothing is downloaded), and at the end of each preload when
+    ``[preload] prune`` says so."""
+    PORTAL = {'Authorization': f'Bearer {TOKEN}'}
+    STORED = ['old:1', '+used:2', '!held:3', 'older:4']     # what the store of the fake sre holds beside the labs' images
+
+    def test_idle_unless_asked_and_the_portal_alone_asks(self, tmp_path, lab_dirs):
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': json.dumps(self.STORED)}) as h:
+                assert await prune_of(h) == NO_PRUNE
+                assert (await h.client.post('/v1/preload/prune')).status == 401
+                for who in (ALICE, PROF):       # a user, even an instructor: only the token of the portal
+                    resp = await h.client.post('/v1/preload/prune', headers={'X-SRE-Identity': 'x'})
+                    assert resp.status == 401, who
+                await asyncio.sleep(0.2)
+                assert h.calls() == [] and await prune_of(h) == NO_PRUNE
+        run(go())
+
+    def test_the_old_images_are_removed_at_once(self, tmp_path, lab_dirs):
+        """No turn is waited for: nothing is downloaded.  The command is the privileged `sre
+        preload-images --prune-only` on the lab directories of the installation."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': json.dumps(self.STORED),
+                                                   'MOCK_PRUNE_DELAY': '0.4'}) as h:
+                resp = await h.client.post('/v1/preload/prune', headers=self.PORTAL)
+                data = await resp.json()
+                assert resp.status == 200 and data['ok'] is True and data['prune']['state'] == 'running'
+                # asked again while it runs: the removal in progress goes on, alone
+                resp = await h.client.post('/v1/preload/prune', headers=self.PORTAL)
+                assert resp.status == 200 and (await resp.json())['prune']['state'] == 'running'
+                seen = await prune_until(h, lambda p: p['image'])
+                assert seen['state'] == 'running' and seen['image'] in ('old:1', 'held:3', 'older:4')
+                done = await prune_until(h, lambda p: p['state'] != 'running')
+                assert done == {'state': 'done', 'since': done['since'], 'image': '', 'removed': 2, 'in_use': 1,
+                                'kept': 0, 'not_removed': 1, 'freed': 2 << 30, 'error': ''}
+                assert len(h.calls()) == 1
+                privileged_call(h.entries()[0], ['preload-images', '--progress', '--prune-only', '--', *lab_dirs], 'root')
+                assert h.agent.runner.in_flight == 0
+                # the preload of the host is another matter: none was asked, none is
+                assert (await preload_of(h))['state'] == 'idle'
+                # asked again once done: a new run, from nothing
+                resp = await h.client.post('/v1/preload/prune', headers=self.PORTAL)
+                assert (await resp.json())['prune'] == {**NO_PRUNE, 'state': 'running'}
+                await prune_until(h, lambda p: p['state'] != 'running')
+                assert len(h.calls()) == 2
+        run(go())
+
+    def test_every_lab_directory_is_read_whatever_the_preloads_scan(self, tmp_path, lab_dirs):
+        """``[preload] paths`` names a part of the labs: the images of the other labs of the
+        host are not old ones.  The directories the paths cover are given once."""
+        site, shipped = lab_dirs
+        part = str(Path(site) / 'part')
+        os.mkdir(part)
+        async def go():
+            for paths, scanned in (([part], [part, site, shipped]), ([site], [site, shipped]),
+                                   ([str(tmp_path / 'labs')], [str(tmp_path / 'labs')]), ([], [site, shipped])):
+                async with Harness(tmp_path, preload={'paths': paths}) as h:
+                    assert h.agent.pruner.paths == scanned
+                    assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                    assert (await prune_until(h, lambda p: p['state'] != 'running'))['state'] == 'done'
+                    privileged_call(h.entries()[-1], ['preload-images', '--progress', '--prune-only', '--', *scanned],
+                                    'root')
+        run(go())
+
+    def test_the_stores_of_the_engines_the_preloads_fill(self, tmp_path, lab_dirs, monkeypatch):
+        """``agent_preload_engines`` of params.py, as for a preload, less those that are not set
+        up; none set up: nothing is run."""
+        monkeypatch.setattr(params, 'container_engines_allowed', ('kathara', 'podman', 'kathara-kvm'))
+        monkeypatch.setattr(params, 'agent_preload_engines', ('podman', 'kathara'))
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_ENGINES': '["kathara", "podman"]'}) as h:
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                assert (await prune_until(h, lambda p: p['state'] != 'running'))['state'] == 'done'
+                privileged_call(h.entries()[0], ['preload-images', '--progress', '--prune-only', '--engine=podman',
+                                                 '--engine=kathara', '--', *lab_dirs], 'root')
+            async with Harness(tmp_path) as h:      # Podman is not set up there
+                h.agent.preloader.missing = lambda engine: '/no/podman' if engine == 'podman' else ''
+                h.log.unlink()
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                assert (await prune_until(h, lambda p: p['state'] != 'running'))['state'] == 'done'
+                assert [arg for arg in h.calls()[0] if arg.startswith('--engine')] == ['--engine=kathara']
+                h.agent.preloader.missing = lambda engine: '/no/' + engine
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                failed = await prune_until(h, lambda p: p['state'] != 'running')
+                assert failed['state'] == 'failed' and 'no engine to preload is set up on this host' in failed['error']
+                assert len(h.calls()) == 1
+        run(go())
+
+    def test_a_store_that_cannot_be_listed(self, tmp_path, lab_dirs):
+        """What `sre` says of it is the error: the last line of stderr would only count the stores."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': json.dumps('the store is locked')}) as h:
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                failed = await prune_until(h, lambda p: p['state'] != 'running')
+                assert failed == {**NO_PRUNE, 'state': 'failed', 'since': failed['since'],
+                                  'error': 'the images of the store cannot be listed, none is removed: '
+                                           'the store is locked'}
+                # not tried again by itself; asked again, the error is forgotten
+                await asyncio.sleep(0.2)
+                assert len(h.calls()) == 1
+                resp = await h.client.post('/v1/preload/prune', headers=self.PORTAL)
+                assert (await resp.json())['prune'] == {**NO_PRUNE, 'state': 'running'}
+        run(go())
+
+    def test_command_failure(self, tmp_path, lab_dirs, monkeypatch):
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_FAIL': 'preload-images'}) as h:
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                failed = await prune_until(h, lambda p: p['state'] != 'running')
+                assert failed['state'] == 'failed' and failed['error'] == 'sre: mock failure'
+            async with Harness(tmp_path, preload={'paths': [str(tmp_path / 'nowhere')]}) as h:
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                failed = await prune_until(h, lambda p: p['state'] != 'running')
+                assert failed['state'] == 'failed' and 'does not exist' in failed['error']
+            monkeypatch.setattr(params, 'lab_dir', str(tmp_path / 'no-labs'))
+            monkeypatch.setattr(params, 'shipped_lab_dir', str(tmp_path / 'no-labs'))
+            async with Harness(tmp_path) as h:      # an installation without labs: nothing tells which images are old
+                h.log.unlink()
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                failed = await prune_until(h, lambda p: p['state'] != 'running')
+                assert failed['state'] == 'failed' and failed['error'] == 'no lab directory to scan'
+                assert h.calls() == []
+        run(go())
+
+    def test_timeout(self, tmp_path, lab_dirs):
+        """``[preload] timeout`` is the one of a removal too: the command is killed."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': '["a:1"]', 'MOCK_PRUNE_DELAY': '30'},
+                               preload={'timeout': 0.6}) as h:
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                await until(lambda: h.agent.pruner._run is not None)
+                pid = h.agent.pruner._run.pid
+                failed = await prune_until(h, lambda p: p['state'] != 'running')
+                assert failed['state'] == 'failed' and 'did not finish within 0.6 s' in failed['error']
+                assert not alive(pid) and h.agent.runner.in_flight == 0
+        run(go())
+
+    def test_never_while_the_images_are_preloaded(self, tmp_path, lab_dirs):
+        """The two would list and change the same stores: the second one asked is refused."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRELOAD_DELAY': '30', 'MOCK_PRUNE_IMAGES': '["a:1"]'},
+                               preload={'at_start': True}) as h:
+                # waiting for its turn, the host removes its old images all the same
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                assert (await prune_until(h, lambda p: p['state'] != 'running'))['removed'] == 1
+                assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+                await until(lambda: h.agent.preloader._run is not None and len(h.calls()) == 2)
+                resp = await h.client.post('/v1/preload/prune', headers=self.PORTAL)
+                assert resp.status == 409 and (await resp.json())['error'] == 'the images are being preloaded'
+                assert len(h.calls()) == 2 and (await prune_of(h))['state'] == 'done'
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': '["a:1", "b:2"]', 'MOCK_PRUNE_DELAY': '0.5'},
+                               preload={'at_start': True}) as h:
+                h.log.unlink()
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                resp = await h.client.post('/v1/preload/start', headers=self.PORTAL)
+                assert resp.status == 409 and (await resp.json())['error'] == 'the old images are being removed'
+                assert (await preload_of(h))['state'] == 'pending'      # still wanted: the portal offers the turn again
+                assert (await prune_until(h, lambda p: p['state'] != 'running'))['state'] == 'done'
+                assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+                assert (await preload_until(h, lambda p: p['state'] != 'running'))['state'] == 'done'
+        run(go())
+
+    def test_a_restart_stops_it_and_does_not_wait_for_it(self, tmp_path, lab_dirs):
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': '["a:1", "b:2"]', 'MOCK_PRUNE_DELAY': '30'}) as h:
+                (tmp_path / 'cgroup').write_text(TestRestart.SERVICE)
+                h.agent.cgroup_file = str(tmp_path / 'cgroup')
+                spawned = []
+                h.agent.spawn = fake_spawn(spawned)
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                await until(lambda: h.agent.pruner._run is not None and h.calls())
+                pid = h.agent.pruner._run.pid
+                assert h.agent.runner.in_flight == 1 and alive(pid)
+                resp = await h.client.post('/v1/restart', headers=headers())
+                assert resp.status == 200 and (await resp.json()) == {'ok': True, 'in_flight': 0}
+                await until(lambda: len(spawned) == 2, timeout=8.0)
+                assert not alive(pid) and h.agent.runner.in_flight == 0
+                assert (await prune_of(h))['state'] == 'idle'       # not asked again by itself
+                resp = await h.client.post('/v1/preload/prune', headers=self.PORTAL)
+                assert resp.status == 503 and 'restarting' in (await resp.json())['error']
+        run(go())
+
+    def test_shutdown_stops_it(self, tmp_path, lab_dirs):
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': '["a:1"]', 'MOCK_PRUNE_DELAY': '30'}) as h:
+                assert (await h.client.post('/v1/preload/prune', headers=self.PORTAL)).status == 200
+                await until(lambda: h.agent.pruner._run is not None and h.calls())
+                pid = h.agent.pruner._run.pid
+                started = time.monotonic()
+                await h.client.close()
+                assert time.monotonic() - started < 10
+                assert not alive(pid) and h.agent.runner.in_flight == 0
+        run(go())
+
+    def test_the_figures_of_several_engines_are_added(self):
+        """One `pruned` event per engine of the host; a status of a later `sre` changes nothing."""
+        from sreweb.agent.preload import Preloader, Pruner
+        from sreweb.config import PreloadConfig
+        pruner = Pruner(None, Preloader(None, PreloadConfig()))
+        errors = []
+        pruner._event({'phase': 'preload', 'status': 'prune', 'image': 'old:1'}, errors)
+        assert pruner.image == 'old:1'
+        pruner._event({'phase': 'preload', 'status': 'pruned', 'removed': 3, 'in_use': 1, 'kept': 2, 'not_removed': 0,
+                       'freed': 1000}, errors)
+        pruner._event({'phase': 'preload', 'status': 'pruned', 'removed': 2, 'in_use': 0, 'kept': 0, 'not_removed': 1,
+                       'freed': 500}, errors)
+        pruner._event({'phase': 'preload', 'status': 'of a later sre', 'removed': 9}, errors)
+        pruner._event({'phase': 'deploy', 'status': 'pruned', 'removed': 9}, errors)
+        # what is no count is none: the events are the words of a command, read like the others
+        pruner._event({'phase': 'preload', 'status': 'pruned', 'removed': 'many', 'freed': -5, 'kept': None}, errors)
+        assert (pruner.removed, pruner.in_use, pruner.kept, pruner.not_removed, pruner.freed) == (5, 1, 2, 1, 1500)
+        assert pruner.image == '' and errors == []
+        pruner._event({'phase': 'preload', 'status': 'prune_error', 'text': 'x' * 5000}, errors)
+        assert errors == ['x' * agent_preload.MAX_ERROR_TEXT]
+
+
+class TestPreloadThenPrune:
+    """``[preload] prune = true``: each preload of the agent ends by removing the old images."""
+    PORTAL = {'Authorization': f'Bearer {TOKEN}'}
+
+    async def preload(self, h) -> dict:
+        assert (await h.client.post('/v1/preload/request', headers=self.PORTAL)).status == 200
+        assert (await h.client.post('/v1/preload/start', headers=self.PORTAL)).status == 200
+        return await preload_until(h, lambda p: p['state'] != 'running')
+
+    def test_off_unless_the_configuration_says_so(self, tmp_path, lab_dirs):
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': '["old:1"]'}) as h:
+                done = await self.preload(h)
+                assert done['state'] == 'done' and 'removed' not in done
+                privileged_call(h.entries()[0], ['preload-images', '--progress', MIN_FREE, '--', *lab_dirs], 'root')
+        run(go())
+
+    def test_the_option_and_what_the_status_tells(self, tmp_path, lab_dirs, caplog):
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': '["old:1", "+used:2", "older:3"]'},
+                               preload={'prune': True}) as h:
+                assert (await preload_of(h))['removed'] == 0
+                with caplog.at_level(logging.INFO, logger='sreweb.agent'):
+                    done = await self.preload(h)
+                assert done == {'state': 'done', 'since': done['since'], 'total': 1, 'current': 1, 'image': '',
+                                'error': '', 'removed': 2}
+                privileged_call(h.entries()[0], ['preload-images', '--progress', MIN_FREE, '--prune', '--', *lab_dirs],
+                                'root')
+                assert 'preload of the images done: 1 image(s) in' in caplog.text
+                assert ', 2 old image(s) removed' in caplog.text
+                # the removal the portal asks is another object of the status: none was asked
+                assert await prune_of(h) == NO_PRUNE
+        run(go())
+
+    def test_the_labs_the_preloads_leave_out_keep_their_images(self, tmp_path, lab_dirs, monkeypatch):
+        """``[preload] paths`` names a part of the labs: the other lab directories of the
+        installation are read for the images to keep, and nothing of them is downloaded.  The
+        options come before the engines."""
+        site, shipped = lab_dirs
+        part = str(Path(site) / 'part')
+        os.mkdir(part)
+        monkeypatch.setattr(params, 'agent_preload_engines', ('kathara',))
+        async def go():
+            async with Harness(tmp_path, preload={'paths': [part], 'prune': True, 'from_other_stores': True,
+                                                  'uid_ranges': 2}) as h:
+                assert (await self.preload(h))['state'] == 'done'
+                privileged_call(h.entries()[0], ['preload-images', '--progress', '--from-other-stores', '--uid-ranges=2',
+                                                 MIN_FREE, '--prune', f'--keep-labs={site}', f'--keep-labs={shipped}',
+                                                 '--engine=kathara', '--', part], 'root')
+            async with Harness(tmp_path, preload={'paths': [shipped, site], 'prune': True, 'min_free_space': 0}) as h:
+                h.log.unlink()
+                assert (await self.preload(h))['state'] == 'done'
+                privileged_call(h.entries()[0], ['preload-images', '--progress', '--prune', '--engine=kathara', '--',
+                                                 shipped, site], 'root')
+        run(go())
+
+    def test_a_store_that_cannot_be_listed_fails_the_preload(self, tmp_path, lab_dirs):
+        """The images are there; the host is told failed, with why: its disk goes on filling."""
+        async def go():
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': json.dumps('the store is locked')},
+                               preload={'prune': True}) as h:
+                failed = await self.preload(h)
+                assert failed['state'] == 'failed' and failed['total'] == 1 and failed['removed'] == 0
+                assert failed['error'] == ('the images of the store cannot be listed, none is removed: '
+                                           'the store is locked')
+            # with images that could not be pulled: both are told
+            async with Harness(tmp_path, mock_env={'MOCK_PRUNE_IMAGES': json.dumps('the store is locked'),
+                                                   'MOCK_PRELOAD_IMAGES': '["a:1", "!gone:2"]'},
+                               preload={'prune': True}) as h:
+                failed = await self.preload(h)
+                assert failed['error'] == ('1 of 2 image(s) failed to pull: gone:2; the images of the store cannot '
+                                           'be listed, none is removed: the store is locked')
+        run(go())
+
+
 class TestLabsAndStart:
     def test_labs_cached(self, tmp_path):
         async def go():

@@ -1092,7 +1092,8 @@ class Routes:
     async def api_pool_action(self, request):
         """``enable`` / ``disable`` / ``wake`` / ``poweroff`` / ``drain`` / ``restart`` a host, or
         ask for a ``preload`` of the Docker images on it (it then waits for its turn: the portal
-        lets a few hosts preload at a time), or set its ``priority`` (a JSON body
+        lets a few hosts preload at a time), or have it remove now the images no lab uses any
+        more (``prune-images``: nothing is downloaded, no turn), or set its ``priority`` (a JSON body
         ``{"priority": "group:order"}``; ``Pool.set_priority``: the lowest one is used first), or the share
         of it the projects may fill (``usable-capacity``, a JSON body ``{"total_usable_capacity": N}``,
         a percentage, the key being ``USABLE_CAPACITY_KEY``; ``Pool.set_total_usable_capacity``), or let it ask
@@ -1144,6 +1145,8 @@ class Routes:
             await self.manager.restart(name, "requested")
         elif action == 'preload':
             await self.manager.request_preload(name, "requested")
+        elif action == 'prune-images':
+            await self.manager.request_prune(name, "requested")
         elif action == 'drain':
             self.pool.set_drain(name, True)
             log.info("host %s draining: no new project, power off when empty", name)

@@ -19,8 +19,8 @@ from unittest.mock import MagicMock, call
 import pytest
 
 from SRE import params
-from SRE.engine import Engine, SwitchModesUnsupported, get_engine, kathara_engine
-from SRE.engine.base import LinkReader, MachineIds
+from SRE.engine import Engine, EngineError, SwitchModesUnsupported, get_engine, kathara_engine
+from SRE.engine.base import LinkReader, MachineIds, StoredImage
 from SRE.engine.kathara_engine import KatharaEngine
 
 
@@ -578,6 +578,131 @@ class TestImagesAndProgress:
         assert engine.load_image_archive(stream) == (loaded, 'Loaded image: debian:13\n')
         assert commands == [(['docker', 'load'], {'stdin': stream, 'stdout': kathara_engine.subprocess.PIPE,
                                                   'stderr': kathara_engine.subprocess.STDOUT})]
+
+    # ---- the images of the store, and their removal -----------------------------------------
+
+    OLD, NEW, USED, BARE = ('sha256:' + letter * 64 for letter in 'abcd')
+    LISTING = '\n'.join([
+        f'{NEW}\tsysreseval/base13\t1.55\tsha256:{"1" * 64}',
+        f'{OLD}\tsysreseval/base13\t1.38\t<none>',
+        f'{OLD}\tsysreseval/base13\told\t<none>',
+        f'{USED}\tprom/node-exporter\tlatest\tsha256:{"2" * 64}',
+        f'{BARE}\t<none>\t<none>\t<none>',
+        f'sha256:{"e" * 64}\tdebian\t<none>\tsha256:{"3" * 64}',     # pulled by its digest
+        '']).encode()
+
+    @staticmethod
+    def docker(monkeypatch, answers):
+        """`subprocess.run` answering each docker command by what *answers* has for its first
+        words (a `(status, stdout, stderr)`; nothing printed and status 0 otherwise); the
+        commands that were run."""
+        commands = []
+
+        def run(command, **kwargs):
+            commands.append((command, kwargs))
+            for words, (status, out, err) in answers.items():
+                if command[1:1 + len(words)] == list(words):
+                    return SimpleNamespace(returncode=status, stdout=out, stderr=err)
+            return SimpleNamespace(returncode=0, stdout=b'', stderr=b'')
+
+        monkeypatch.setattr(kathara_engine.subprocess, 'run', run)
+        return commands
+
+    def test_stored_images(self, engine, monkeypatch):
+        containers = ['c' * 64, 'd' * 64]
+        commands = self.docker(monkeypatch, {
+            ('image', 'ls'): (0, self.LISTING, b''),
+            ('container', 'ls'): (0, '\n'.join(containers).encode() + b'\n', b''),
+            ('container', 'inspect'): (0, f'{self.USED}\n{self.USED}\n'.encode(), b'')})
+        assert engine.stored_images() == [
+            StoredImage(self.NEW, ['sysreseval/base13:1.55'], False, (f'sysreseval/base13@sha256:{"1" * 64}',)),
+            StoredImage(self.OLD, ['sysreseval/base13:1.38', 'sysreseval/base13:old'], False, ()),
+            StoredImage(self.USED, ['prom/node-exporter:latest'], True, (f'prom/node-exporter@sha256:{"2" * 64}',)),
+            StoredImage(self.BARE, [], False, ()),
+            StoredImage('sha256:' + 'e' * 64, [], False, (f'debian@sha256:{"3" * 64}',)),
+        ]
+        reading = {'stdin': kathara_engine.subprocess.DEVNULL, 'stdout': kathara_engine.subprocess.PIPE,
+                   'stderr': kathara_engine.subprocess.PIPE}
+        # the images are listed before the containers
+        assert commands == [
+            (['docker', 'image', 'ls', '--no-trunc', '--format', '{{.ID}}\t{{.Repository}}\t{{.Tag}}\t{{.Digest}}'],
+             reading),
+            (['docker', 'container', 'ls', '--all', '--quiet', '--no-trunc'], reading),
+            (['docker', 'container', 'inspect', '--format', '{{.Image}}'] + containers, reading)]
+
+    def test_a_store_without_container_is_not_asked_about_them(self, engine, monkeypatch):
+        commands = self.docker(monkeypatch, {('image', 'ls'): (0, self.LISTING, b'')})
+        assert [image.in_use for image in engine.stored_images()] == [False] * 5
+        assert [command[1:3] for command, _ in commands] == [['image', 'ls'], ['container', 'ls']]
+
+    def test_a_container_removed_while_the_store_is_read(self, engine, monkeypatch):
+        """It is named by an error and the others are told all the same."""
+        gone, there = 'c' * 64, 'd' * 64
+        self.docker(monkeypatch, {
+            ('image', 'ls'): (0, self.LISTING, b''),
+            ('container', 'ls'): (0, f'{gone}\n{there}\n'.encode(), b''),
+            ('container', 'inspect'): (1, f'{self.USED}\n'.encode(),
+                                       f'Error response from daemon: No such container: {gone}\n'.encode())})
+        assert [image.id for image in engine.stored_images() if image.in_use] == [self.USED]
+
+    @pytest.mark.parametrize('failing, said, message', [
+        (('image', 'ls'), b'Cannot connect to the Docker daemon at unix:///var/run/docker.sock.\n',
+         r'^docker image ls: Cannot connect to the Docker daemon at unix:///var/run/docker\.sock\.$'),
+        (('container', 'ls'), b'permission denied\n', r'^docker container ls: permission denied$'),
+        (('container', 'ls'), b'', r'^docker container ls: exit status 1$'),
+        # an image of a container that is not told is one that could be taken for unused
+        (('container', 'inspect'), b'Cannot connect to the Docker daemon\n',
+         r'^docker container inspect: Cannot connect to the Docker daemon$'),
+    ])
+    def test_a_store_that_cannot_be_read(self, engine, monkeypatch, failing, said, message):
+        answers = {('image', 'ls'): (0, self.LISTING, b''),
+                   ('container', 'ls'): (0, ('c' * 64 + '\n' + 'd' * 64 + '\n').encode(), b''),
+                   ('container', 'inspect'): (0, f'{self.USED}\n{self.USED}\n'.encode(), b'')}
+        answers[failing] = (1, f'{self.USED}\n'.encode() if failing[1] == 'inspect' else b'', said)
+        self.docker(monkeypatch, answers)
+        with pytest.raises(EngineError, match=message):
+            engine.stored_images()
+
+    @pytest.mark.parametrize('line', ['sha256:aa sysreseval/base13 1.55', 'a\tb\tc', '\tdebian\t12\t<none>',
+                                      'a\tb\tc\td\te'])
+    def test_a_listing_that_is_not_understood(self, engine, monkeypatch, line):
+        self.docker(monkeypatch, {('image', 'ls'): (0, line.encode() + b'\n', b'')})
+        with pytest.raises(EngineError, match='docker image ls: a line that is not understood'):
+            engine.stored_images()
+
+    def test_no_docker_command_to_read_the_store(self, engine, monkeypatch):
+        monkeypatch.setattr(kathara_engine.subprocess, 'run',
+                            MagicMock(side_effect=FileNotFoundError(2, 'No such file or directory', 'docker')))
+        with pytest.raises(EngineError, match=r"^docker cannot be run: \[Errno 2\] No such file or directory: 'docker'$"):
+            engine.stored_images()
+
+    @pytest.mark.parametrize('status, said, answer', [
+        (0, b'Untagged: sysreseval/base13:1.38\nDeleted: sha256:aa\n', (True, 'Deleted: sha256:aa')),
+        (1, b'Error response from daemon: conflict: unable to remove repository reference "sysreseval/base13:1.38" '
+            b'(must force) - container 0123 is using its referenced image aa\n',
+         (False, 'Error response from daemon: conflict: unable to remove repository reference '
+                 '"sysreseval/base13:1.38" (must force) - container 0123 is using its referenced image aa')),
+        (1, b'', (False, '')),
+    ])
+    def test_remove_image(self, engine, monkeypatch, status, said, answer):
+        commands = []
+
+        def run(command, **kwargs):
+            commands.append((command, kwargs))
+            return SimpleNamespace(returncode=status, stdout=said)
+
+        monkeypatch.setattr(kathara_engine.subprocess, 'run', run)
+        assert engine.remove_image('sysreseval/base13:1.38') == answer
+        # never forced: the daemon keeps what a container was made from
+        assert commands == [(['docker', 'image', 'rm', '--', 'sysreseval/base13:1.38'],
+                             {'stdin': kathara_engine.subprocess.DEVNULL, 'stdout': kathara_engine.subprocess.PIPE,
+                              'stderr': kathara_engine.subprocess.STDOUT})]
+
+    def test_remove_image_without_a_docker_command(self, engine, monkeypatch):
+        monkeypatch.setattr(kathara_engine.subprocess, 'run',
+                            MagicMock(side_effect=FileNotFoundError(2, 'No such file or directory', 'docker')))
+        assert engine.remove_image('debian:12') == (
+            False, "docker cannot be run: [Errno 2] No such file or directory: 'docker'")
 
     def test_register_progress_handlers(self, engine, monkeypatch):
         module = MagicMock()

@@ -214,6 +214,55 @@ class TestAdminApi:
                 assert (await h.client.post('/api/pool/hosts/nope/preload', headers=auth(ADMIN))).status == 404
         run(go())
 
+    def test_prune_images(self, tmp_path, monkeypatch):
+        """``prune-images``: the agent removes its old images at once (the row says so), with
+        the privileged `sre preload-images --prune-only`; the row then tells what the run did.
+        An unreachable host is refused, and so is a host that preloads."""
+        from SRE import params
+        labs = tmp_path / 'labs'
+        labs.mkdir()
+        monkeypatch.setattr(params, 'lab_dir', str(labs))
+        monkeypatch.setattr(params, 'shipped_lab_dir', str(labs))
+        over = {'admin': {'token': ADMIN}, 'pool': {**QUIET_POOL, 'max_preloads': 0}}
+        log = tmp_path / 'mock.log'
+        mock_env = {'MOCK_PRUNE_IMAGES': json.dumps(['old:1', '+used:2', '!held:3', 'older:4']),
+                    'MOCK_PRUNE_DELAY': '0.5', 'MOCK_PRELOAD_DELAY': '30', 'MOCK_SRE_LOG': str(log)}
+
+        async def go():
+            async with P.Harness(tmp_path, web_over=over, hosts=2, mock_env=mock_env) as h:
+                row = await pool_row(h, lambda r: r['reachable'])
+                assert (row['prune'], row['prune_removed'], row['prune_freed_mb']) == ('idle', 0, 0)
+                await asyncio.sleep(0.4)
+                assert not log.exists()                             # nobody asked: nothing is removed
+                resp = await h.client.post('/api/pool/hosts/a01/prune-images', headers=auth(ADMIN))
+                assert resp.status == 200, await resp.text()
+                assert (await resp.json())['prune'] == 'running'
+                row = await pool_row(h, lambda r: r['prune'] == 'running' and r['prune_image'])
+                assert row['prune_image'] in ('old:1', 'held:3', 'older:4') and row['state'] == 'up'
+                status = await (await h.client.get('/api/pool/status', headers=auth(ADMIN))).json()
+                assert (status['pruning'], status['prune_failed']) == (['a01'], 0)
+                # asked again meanwhile: the removal in progress goes on, alone
+                resp = await h.client.post('/api/pool/hosts/a01/prune-images', headers=auth(ADMIN))
+                assert resp.status == 200 and (await resp.json())['prune'] == 'running'
+                row = await pool_row(h, lambda r: r['prune'] != 'running')
+                assert (row['prune'], row['prune_removed'], row['prune_not_removed'], row['prune_freed_mb'],
+                        row['prune_image'], row['prune_error']) == ('done', 2, 1, 2048, '', '')
+                calls = [json.loads(line) for line in log.read_text().splitlines()]
+                assert [c['argv'] for c in calls] == [['preload-images', '--progress', '--prune-only', '--', str(labs)]]
+                assert calls[0]['user_mode'] is False and calls[0]['env']['LOGNAME'] == 'root'
+                resp = await h.client.post('/api/pool/hosts/down/prune-images', headers=auth(ADMIN))
+                assert resp.status == 409 and 'not reachable' in (await resp.json())['error']
+                assert (await h.client.post('/api/pool/hosts/nope/prune-images', headers=auth(ADMIN))).status == 404
+                # a host that preloads refuses, and the portal says why
+                agent = h.agent
+                agent.preloader.request()
+                assert agent.preloader.start()
+                resp = await h.client.post('/api/pool/hosts/a01/prune-images', headers=auth(ADMIN))
+                assert resp.status == 409
+                assert (await resp.json())['error'] == 'a01 refused: the images are being preloaded'
+                assert (await pool_row(h, lambda r: True))['prune'] == 'done'
+        run(go())
+
     def test_preload_at_the_start_of_the_agents(self, tmp_path):
         """An agent with ``[preload] at_start`` asks when it starts: the portal gives it its turn
         without anybody asking; with ``max_preloads = 0`` it gives none, and refuses a request."""
@@ -313,6 +362,14 @@ class TestInstructorPage:
                 resp = await h.client.post(a01 + 'preload', headers={**prof, **CSRF})
                 assert resp.status == 200 and (await resp.json())['preload'] == 'pending'
                 resp = await h.client.post('/api/pool/hosts/b02/preload', headers={**prof, **CSRF})
+                assert resp.status == 409 and 'not reachable' in (await resp.json())['error']
+                # the removal of the old images (the Prune old images button of the bar): the same people
+                assert (await h.client.post(a01 + 'prune-images', headers={**bob, **CSRF})).status == 403
+                assert (await h.client.post(a01 + 'prune-images', headers=prof)).status == 403      # no CSRF header
+                assert (await h.client.post(a01 + 'prune-images')).status in (302, 401, 403)
+                resp = await h.client.post(a01 + 'prune-images', headers={**prof, **CSRF})
+                assert resp.status == 200 and (await resp.json())['prune'] in ('running', 'done')
+                resp = await h.client.post('/api/pool/hosts/b02/prune-images', headers={**prof, **CSRF})
                 assert resp.status == 409 and 'not reachable' in (await resp.json())['error']
                 resp = await h.client.post(a01 + 'restart', headers={**prof, **CSRF})
                 assert resp.status == 200 and (await resp.json())['restart_sent'] is True
@@ -849,6 +906,131 @@ class TestInstructorPage:
                 assert sorted(sent) == [('aa:bb:cc:dd:ee:02', '255.255.255.255'), ('aa:bb:cc:dd:ee:03', '255.255.255.255')]
                 summary = {row['name']: row['state'] for row in await (await h.client.get('/api/pool', headers=prof)).json()}
                 assert summary == {'a01': 'up', 'b02': 'waking', 'b03': 'waking'}
+        run(go())
+
+
+class FakeToolClient:
+    """The portal as ``poolctl`` asks it: *polls*, the successive answers of ``GET /api/pool``
+    (the last one again and again), and *refused*, the hosts whose request is."""
+
+    def __init__(self, polls, refused=()):
+        self.polls, self.refused, self.posts = list(polls), dict(refused), []
+
+    def call(self, method, path, body=None):
+        from sreweb.portal.poolctl import CallError
+        if method == 'GET':
+            return self.polls.pop(0) if len(self.polls) > 1 else self.polls[0]
+        name, action = path.split('/')[-2:]
+        self.posts.append((name, action))
+        if name in self.refused:
+            raise CallError(self.refused[name])
+        return {'name': name, 'reachable': True, 'state': 'up', 'prune': 'running'}
+
+
+def pruned(name, state, **over):
+    """A row of the pool for a host whose agent knows the removal of the old images."""
+    return {'name': name, 'reachable': True, 'state': 'up', 'prune': state, 'prune_removed': 0, 'prune_not_removed': 0,
+            'prune_freed_mb': 0, 'prune_error': '', **over}
+
+
+class TestPruneImagesOfTheTool:
+    """``sre-web-tool prune-images``: the hosts asked, and with ``--wait`` what each removed."""
+
+    @pytest.fixture(autouse=True)
+    def no_wait(self, monkeypatch):
+        from sreweb.portal import poolctl
+        monkeypatch.setattr(poolctl, 'RESTART_POLL', 0.01)
+
+    def test_the_hosts_whose_agent_knows_it(self, capsys):
+        from sreweb.portal.poolctl import prune_hosts
+        rows = [pruned('a', 'idle'), pruned('b', 'done'), {'name': 'old', 'reachable': True, 'prune': ''},
+                {'name': 'down', 'reachable': False, 'prune': ''}]
+        client = FakeToolClient([rows])
+        assert prune_hosts(client, None, wait=False, timeout=5, as_json=False) == 0
+        assert client.posts == [('a', 'prune-images'), ('b', 'prune-images')]
+        out = capsys.readouterr()
+        assert [line.split()[:3] for line in out.out.splitlines()[1:]] == [['a', 'up', '(pruning)'],
+                                                                         ['b', 'up', '(pruning)']]
+        client = FakeToolClient([rows[2:]])
+        assert prune_hosts(client, None, wait=False, timeout=5, as_json=False) == 1 and client.posts == []
+        assert capsys.readouterr().err.strip() == \
+            'sre-web-tool: no reachable host whose agent knows the removal of the old images'
+        # a host by its name is asked whatever the pool says of it: the portal answers
+        client = FakeToolClient([rows], refused={'old': 'its agent does not know the removal (409)'})
+        assert prune_hosts(client, ['old'], wait=True, timeout=5, as_json=False) == 1
+        assert capsys.readouterr().err.strip() == 'sre-web-tool: old: its agent does not know the removal (409)'
+
+    def test_waiting_tells_what_each_host_removed(self, capsys):
+        from sreweb.portal.poolctl import prune_hosts
+        first = [pruned('a', 'running'), pruned('b', 'running'), pruned('c', 'running'), pruned('d', 'idle')]
+        then = [pruned('a', 'done', prune_removed=18, prune_freed_mb=12600), pruned('b', 'running'),
+                pruned('c', 'failed', prune_error='the store is locked'), pruned('d', 'idle')]
+        last = [then[0], pruned('b', 'done', prune_removed=1, prune_not_removed=2, prune_freed_mb=300), then[2], then[3]]
+        client = FakeToolClient([first, first, then, last], refused={'d': 'd refused: the images are being preloaded (409)'})
+        assert prune_hosts(client, None, wait=True, timeout=5, as_json=False) == 1
+        out = capsys.readouterr()
+        assert out.out.splitlines() == ['a: 18 image(s) removed, 12.3 GiB freed',
+                                        'b: 1 image(s) removed, 300 MiB freed, 2 not removed']
+        assert out.err.splitlines() == ['sre-web-tool: d: d refused: the images are being preloaded (409)',
+                                        'sre-web-tool: c: the store is locked']
+        # nothing to remove is no failure; the rows as JSON are the last ones read
+        client = FakeToolClient([[pruned('a', 'running')], [pruned('a', 'done')]])
+        assert prune_hosts(client, ['a'], wait=True, timeout=5, as_json=False) == 0
+        assert capsys.readouterr().out.splitlines() == ['a: 0 image(s) removed']
+        client = FakeToolClient([[pruned('a', 'running')], [pruned('a', 'done', prune_removed=4)]])
+        assert prune_hosts(client, ['a'], wait=True, timeout=5, as_json=True) == 0
+        assert [(row['prune'], row['prune_removed']) for row in json.loads(capsys.readouterr().out)] == [('done', 4)]
+
+    def test_a_host_that_does_not_finish_or_goes_away(self, capsys):
+        from sreweb.portal.poolctl import prune_hosts
+        client = FakeToolClient([[pruned('a', 'running'), pruned('b', 'running')],
+                                 [pruned('a', 'running'), {'name': 'b', 'reachable': False, 'prune': ''}]])
+        started = time.monotonic()
+        assert prune_hosts(client, ['a', 'b'], wait=True, timeout=0.3, as_json=False) == 1
+        assert 0.3 <= time.monotonic() - started < 3
+        out = capsys.readouterr()
+        assert out.out == '' and out.err.splitlines() == [
+            'sre-web-tool: a: the old images were not all removed within 0 s',
+            'sre-web-tool: b: does not answer any more']
+
+    def test_the_command_line(self, tmp_path, monkeypatch):
+        """Against a portal and an agent: one host, every host, the wait, the usage."""
+        from SRE import params
+        labs = tmp_path / 'labs'
+        labs.mkdir()
+        monkeypatch.setattr(params, 'lab_dir', str(labs))
+        monkeypatch.setattr(params, 'shipped_lab_dir', str(labs))
+        over = {'admin': {'token': ADMIN}, 'pool': QUIET_POOL}
+        mock_env = {'MOCK_PRUNE_IMAGES': json.dumps(['old:1', '+used:2', 'older:4']), 'MOCK_PRUNE_DELAY': '0.3'}
+
+        async def go():
+            async with P.Harness(tmp_path, web_over=over, mock_env=mock_env) as h:
+                url = f"http://127.0.0.1:{h.client.port}"
+                env = {**os.environ, 'PYTHONPATH': str(SRC)}
+
+                def cli(*args):
+                    return subprocess.run([sys.executable, '-m', 'sreweb.tool', '--url', url, '--token', ADMIN, *args],
+                                          capture_output=True, text=True, env=env, timeout=120)
+                loop = asyncio.get_running_loop()
+                await pool_row(h, lambda row: row['reachable'])
+                r = await loop.run_in_executor(None, cli, 'prune-images', 'a01')
+                assert r.returncode == 0, r.stderr
+                assert r.stdout.splitlines()[1].split()[:3] == ['a01', 'up', '(pruning)']
+                r = await loop.run_in_executor(None, cli, 'status')
+                assert 'old images: being removed on 1 host(s) (a01), 0 failed' in r.stdout
+                await pool_row(h, lambda row: row['prune'] == 'done')
+                r = await loop.run_in_executor(None, cli, 'status')
+                assert 'old images' not in r.stdout             # nothing to say
+                r = await loop.run_in_executor(None, lambda: cli('prune-images', '--all', '--wait', '--timeout', '30'))
+                assert r.returncode == 0, r.stderr
+                assert r.stdout.splitlines() == ['a01: 2 image(s) removed, 2.0 GiB freed']
+                r = await loop.run_in_executor(None, cli, 'prune-images', 'nope')
+                assert r.returncode == 1 and 'nope:' in r.stderr and '(404)' in r.stderr
+                for args in (['prune-images'], ['prune-images', '--all', 'a01']):
+                    r = await loop.run_in_executor(None, lambda: cli(*args))
+                    assert r.returncode == 2 and 'give a host name or --all' in r.stderr, args
+                r = await loop.run_in_executor(None, cli, 'prune-images', '--help')
+                assert r.returncode == 0 and '--wait' in r.stdout and '--timeout' in r.stdout
         run(go())
 
 

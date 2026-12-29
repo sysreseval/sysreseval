@@ -62,6 +62,14 @@ PRELOAD_DONE = 'done'
 PRELOAD_FAILED = 'failed'       # an image could not be pulled, or the command failed
 PRELOAD_STATES = (PRELOAD_IDLE, PRELOAD_PENDING, PRELOAD_RUNNING, PRELOAD_DONE, PRELOAD_FAILED)
 
+#: The ``state`` of the ``prune`` object of ``GET /v1/status`` (``agent/preload.py``), read by the
+#: portal too: the removal of the images no lab uses, asked by ``POST /v1/preload/prune``.
+PRUNE_IDLE = 'idle'             # none asked since the agent started
+PRUNE_RUNNING = 'running'       # `sre preload-images --prune-only` is removing
+PRUNE_DONE = 'done'
+PRUNE_FAILED = 'failed'         # a store could not be listed, a lab file could not be read, or the command failed
+PRUNE_STATES = (PRUNE_IDLE, PRUNE_RUNNING, PRUNE_DONE, PRUNE_FAILED)
+
 #: The key of the README of a directory entry of ``GET /v1/labs`` (and of the top directory, an
 #: entry without name), read by the portal too: ``{language: html}``, ``""`` being the language of
 #: ``README.md``, rendered by the agent from the markdown ``sre list --with-readmes`` gives.

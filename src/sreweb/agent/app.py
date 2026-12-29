@@ -50,7 +50,7 @@ from .links import LinkWatcher, links_frame
 from .localdrain import LocalDrain
 from .network import NetworkCheck
 from .locallogout import LocalLogout, Presence
-from .preload import Preloader
+from .preload import Preloader, Pruner
 from .projectfiles import EVAL_LOCK_LIMIT, LOG_ANSWER_LIMIT, DATA_LIMIT, parse_json
 from .recorder import SessionRecorder
 from .registry import (Registry, Project, RunningEvaluation, EVENT_INFO, EVENT_TERMINALS, EVENT_EVALUATED,
@@ -327,6 +327,8 @@ class Agent:
         # engines of the machine are not those it would preload)
         self.preloader = Preloader(self.runner, cfg.preload, default_paths=_lab_directories(),
                                    missing=missing_on_this_host if pub_dir is None else None)
+        # ... and the images no lab uses any more, removed when the portal asks
+        self.pruner = Pruner(self.runner, self.preloader)
         # what the running projects use, measured for the portal
         # the virtual machine of the kathara-kvm engine, on a host that has one: its projects are
         # measured in it, and the status tells what it may take and what it holds of the host
@@ -554,6 +556,7 @@ class Agent:
         app.router.add_post(f'{p}/restart', self.restart)
         app.router.add_post(f'{p}/preload/request', self.preload_request)
         app.router.add_post(f'{p}/preload/start', self.preload_start)
+        app.router.add_post(f'{p}/preload/prune', self.preload_prune)
         app.router.add_post(f'{p}/local-drain/cancel', self.local_drain_cancel)
         app.router.add_post(f'{p}/local-drain/allow', self.local_drain_allow)
         app.router.add_post(f'{p}/local-drain/forbid', self.local_drain_forbid)
@@ -618,13 +621,15 @@ class Agent:
         to reconnect (close code 1001: aiohttp would otherwise wait its shutdown timeout for
         every events socket still open), then the terminals and the desktops are stopped.  A
         preload of the images is stopped first: waited for, it would take the whole
-        ``shutdown_timeout`` and leave none to close the projects."""
+        ``shutdown_timeout`` and leave none to close the projects; so is a removal of the old
+        images."""
         started = time.monotonic()
         self.stopping = True        # no close of a logged-out user's local project is started
         await self.usage.stop()
         await self.network.stop()
         await self.links.stop_all()
         await self.preloader.stop()
+        await self.pruner.stop()
         # a save lasts minutes and its project stays as it is: stopped, not waited for
         for task in list(self._save_tasks):
             task.cancel()
@@ -758,6 +763,7 @@ class Agent:
             return json_error(401, "bad agent token")
         if request.path in (f'{API_PREFIX}/status', f'{API_PREFIX}/power/off', f'{API_PREFIX}/restart',
                             f'{API_PREFIX}/preload/request', f'{API_PREFIX}/preload/start',
+                            f'{API_PREFIX}/preload/prune',
                             f'{API_PREFIX}/local-drain/cancel', f'{API_PREFIX}/local-drain/allow',
                             f'{API_PREFIX}/local-drain/forbid',
                             f'{API_PREFIX}/archives', f'{API_PREFIX}/archives/updates',
@@ -852,6 +858,8 @@ class Agent:
             'power_off_when_disabled_allowed': self.cfg.allow_power_off_when_disabled,
             'restart_allowed': bool(self.restart_argvs()), 'restarting': self.restarting is not None,
             'preload': self.preloader.to_dict(),
+            # the removal of the images no lab uses, asked by the portal
+            'prune': self.pruner.to_dict(),
             # the drain asked on this host (`sre set-drain`) and whether the host may ask for one
             'local_drain': self.local_drain.view(),
             # whether the host saves and restores projects (what its last check of the shared
@@ -868,8 +876,8 @@ class Agent:
 
     def _commands_in_flight(self) -> int:
         """The sre commands a restart of the agent waits for: a preload of the images is not one
-        of them (it is stopped)."""
-        return max(0, self.runner.in_flight - (1 if self.preloader.running else 0))
+        of them (it is stopped), nor a removal of the old ones."""
+        return max(0, self.runner.in_flight - (1 if self.preloader.running else 0) - (1 if self.pruner.running else 0))
 
     async def power_off(self, request):
         """The portal powers this idle host off: refused unless allowed, while a local session
@@ -920,6 +928,7 @@ class Agent:
 
     async def _run_restart(self, argvs: list):
         await self.preloader.stop()     # asked again by the agent started next (at_start), else by hand
+        await self.pruner.stop()
         left = await self.runner.wait_idle(max(self.cfg.timeouts.values()))   # longer than any sre command
         if left:
             log.warning("restarting with %d sre command(s) still running", left)
@@ -972,10 +981,31 @@ class Agent:
             exams = self._exam_projects()
             if exams:
                 raise AccessError(409, f"{exams} exam project(s) running")
+            if self.pruner.running:     # the two would list and change the same stores
+                raise AccessError(409, "the old images are being removed")
             if not self.preloader.start():
                 raise AccessError(409, "no preload was asked on this host")
             log.info("preload of the images started by %s", request.remote)
         return web.json_response({'ok': True, 'preload': self.preloader.to_dict()})
+
+    async def preload_prune(self, request):
+        """Remove now, from the image stores the preloads fill, the images no lab of this host
+        names and no container was made from: the old versions (``sre-web-tool prune-images``,
+        the Pool page).  Nothing is downloaded, so no turn is waited for.  409 while a preload
+        runs here (it ends with the same removal when ``[preload] prune`` says so) or projects
+        of an exam of the web site do; 503 while the agent is restarting.  Nothing changes when
+        the removal already runs."""
+        if self.restarting is not None:
+            raise AccessError(503, "the agent is restarting")
+        if not self.pruner.running:
+            exams = self._exam_projects()
+            if exams:
+                raise AccessError(409, f"{exams} exam project(s) running")
+            if self.preloader.running:
+                raise AccessError(409, "the images are being preloaded")
+            self.pruner.start()
+            log.info("removal of the old images started by %s", request.remote)
+        return web.json_response({'ok': True, 'prune': self.pruner.to_dict()})
 
     async def labs_handler(self, request):
         """The labs a student may start; with ``?all=1`` (instructors only) every lab, the

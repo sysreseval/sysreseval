@@ -80,6 +80,10 @@ def mock_sre_args():
     mock.from_other_stores = False     # `sre preload-images --from-other-stores`
     mock.uid_ranges = 0                # `sre preload-images --uid-ranges N`
     mock.min_free_space = 0            # `sre preload-images --min-free-space SIZE`
+    mock.prune = False                 # `sre preload-images --prune`: images would be removed
+    mock.prune_only = False            # `sre preload-images --prune-only`
+    mock.keep_labs = None              # `sre preload-images --keep-labs PATH`
+    mock.dry_run = False               # `sre preload-images --dry-run`: no removal would be made
     mock.update_web = False            # `sre re-eval --update-web` would write under /var/lib/sre
     mock.store = None                  # `sre save --store` / `sre restore --store ID`: the saved projects, not a file
     mock.comment = None                # ... and what goes with it
@@ -118,6 +122,7 @@ def kathara_engine_selected(monkeypatch):
     monkeypatch.setattr(params, 'container_engines_allowed_by_host', {})
     monkeypatch.setattr(params, 'images_from_other_stores', False)
     monkeypatch.setattr(params, 'images_never_copied_from', ())
+    monkeypatch.setattr(params, 'images_kept_by_prune', ())
     monkeypatch.setattr(params, 'agent_preload_engines', None)
     monkeypatch.setattr(params, 'agent_preload_engines_by_host', {})
 

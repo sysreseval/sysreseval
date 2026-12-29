@@ -104,6 +104,23 @@ class _HelpFormatter(argparse.RawDescriptionHelpFormatter):
         return result
 
 
+def _preload_options_refused(a) -> str | None:
+    """Why the options of `sre preload-images` cannot go together, None when they can."""
+    if a.prune and a.prune_only:
+        return _("--prune and --prune-only are mutually exclusive")
+    if a.prune_only:
+        # nothing is downloaded, copied nor prepared: an option of those steps is a mistake
+        for option, given in (('--from-other-stores', a.from_other_stores), ('--uid-ranges', a.uid_ranges),
+                              ('--min-free-space', a.min_free_space)):
+            if given:
+                return _("--prune-only downloads nothing: it cannot be used with {}").format(option)
+    if a.keep_labs and not (a.prune or a.prune_only):
+        return _("--keep-labs is only used with --prune or --prune-only")
+    if a.dry_run and not (a.prune or a.prune_only):
+        return _("--dry-run is only used with --prune or --prune-only")
+    return None
+
+
 def parse_args():
     parser = argparse.ArgumentParser(
         prog='SRE',
@@ -345,6 +362,20 @@ def parse_args():
     parser_preload.add_argument('--min-free-space', dest='min_free_space', type=_size, default=0, metavar='size',
                                 help=_('neither download nor copy an image into a store whose file system has '
                                        'less than this free (10G, 500M; default: 0, no check)'))
+    parser_preload.add_argument('--prune', action='store_true',
+                                help=_('after the downloads, remove from the image store of each engine served '
+                                       'the images that no container was made from and that none of the lab '
+                                       'files names (the old versions of the images); the images matching '
+                                       'images_kept_by_prune of params.py are kept'))
+    parser_preload.add_argument('--prune-only', action='store_true', dest='prune_only',
+                                help=_('remove those images and download nothing'))
+    parser_preload.add_argument('--keep-labs', dest='keep_labs', metavar='file_or_dir', default=None, action='append',
+                                help=_('with --prune or --prune-only, lab .py file(s) or director(ies) whose '
+                                       'images are kept too, without being downloaded; the option may be given '
+                                       'several times'))
+    parser_preload.add_argument('-n', '--dry-run', action='store_true', dest='dry_run',
+                                help=_('with --prune or --prune-only, only list the images that would be '
+                                       'removed: nothing is downloaded and nothing is removed'))
     parser_preload.add_argument('paths', nargs='+', metavar='file_or_dir',
                                 help=_('lab .py file(s) or director(ies) to scan recursively'))
 
@@ -552,6 +583,10 @@ def parse_args():
     if a.action is None:
         parser.print_help()
         sys.exit(1)
+    if a.action == 'preload-images':
+        refused = _preload_options_refused(a)
+        if refused:
+            parser_preload.error(refused)
     if a.user and a.debug:
         error_quit(_("--user and --debug are mutually exclusive"))
     return a

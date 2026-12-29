@@ -48,6 +48,8 @@ SHIPPED_SITE_LINES = {
     'images_from_other_stores': 'False',
     # the engines whose store is never a source of those copies (the same script names one)
     'images_never_copied_from': '()',
+    # the images a prune never removes (a site whose Docker daemon also serves something else)
+    'images_kept_by_prune': '()',
     # the engines whose store the web agent fills when it preloads the images
     'agent_preload_engines': '("podman", "kathara")', 'agent_preload_engines_by_host': '{}',
 }
@@ -518,6 +520,8 @@ class TestCheckoutDefaults:
         assert p.images_never_copied_from == () and p.engines_never_copied_from() == ()
         left_out = _run(_checkout(images_never_copied_from='("kathara-kvm",)'))
         assert left_out.engines_never_copied_from() == ('kathara-kvm',)
+        # a prune of the images keeps those of the labs and those in use, and no other
+        assert p.images_kept_by_prune == ()
         # the web agent preloads the images of Podman and of Docker, those of the two the host
         # allows, and not those of the virtual machine of the kathara-kvm engine
         assert p.host_preload_engines('pc1') == ('kathara',)

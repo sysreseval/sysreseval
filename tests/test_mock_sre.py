@@ -1340,6 +1340,72 @@ class TestPreloadImages:
         assert [e for e in events(completed) if e['status'] == 'error'] == [
             {'phase': 'preload', 'status': 'error', 'image': 'big:2', 'reason': 'space'}]
 
+    def test_a_prune_after_the_pulls(self, pub):
+        """`--prune`: the events and the lines of the real command, after those of the pulls."""
+        completed = run_mock(pub, 'preload-images', '--progress', '--prune', f'--keep-labs={pub}', str(pub), user=False,
+                             extra_env={'MOCK_PRUNE_IMAGES': json.dumps(['old:1', '+used:2', '!held:3', 'older:4'])})
+        assert completed.returncode == 0
+        assert events(completed)[2:] == [
+            {'phase': 'preload', 'status': 'prune', 'image': 'old:1'},
+            {'phase': 'preload', 'status': 'prune', 'image': 'held:3'},
+            {'phase': 'preload', 'status': 'prune', 'image': 'older:4'},
+            {'phase': 'preload', 'status': 'pruned', 'removed': 2, 'in_use': 1, 'kept': 0, 'not_removed': 1,
+             'freed': 2 << 30}]
+        out = completed.stdout.decode()
+        assert ("Removing the images no lab uses …\n  removed: old:1\n  kept (in use): used:2\n"
+                "  not removed: held:3: image is in use by a container\n  removed: older:4\n"
+                "  2 image(s) removed, 2 GiB freed, 1 not removed, 1 in use\n") in out
+        assert out.index("pulling") < out.index("Removing") < out.index("All 1 image(s) preloaded successfully.")
+
+    def test_a_prune_alone_pulls_nothing(self, pub):
+        completed = run_mock(pub, 'preload-images', '--progress', '--prune-only', '--engine', 'kathara', str(pub),
+                             user=False, extra_env={'MOCK_PRUNE_IMAGES': json.dumps(['old:1'])})
+        assert completed.returncode == 0
+        assert [event['status'] for event in events(completed)] == ['prune', 'pruned']
+        out = completed.stdout.decode()
+        assert "pulling" not in out and "preloaded" not in out and "  1 image(s) removed, 1 GiB freed\n" in out
+        # nothing to remove unless the test names images
+        completed = run_mock(pub, 'preload-images', '--progress', '--prune-only', str(pub), user=False)
+        assert completed.returncode == 0 and events(completed) == [
+            {'phase': 'preload', 'status': 'pruned', 'removed': 0, 'in_use': 0, 'kept': 0, 'not_removed': 0, 'freed': 0}]
+
+    def test_a_dry_run_of_a_prune(self, pub):
+        """`--dry-run` with either option: the images that would go are told, nothing is pulled."""
+        for option in ('--prune', '--prune-only'):
+            completed = run_mock(pub, 'preload-images', '--progress', option, '-n', str(pub), user=False,
+                                 extra_env={'MOCK_PRUNE_IMAGES': json.dumps(['old:1', '+used:2', '!held:3'])})
+            assert completed.returncode == 0
+            assert events(completed) == [
+                {'phase': 'preload', 'status': 'would_prune', 'image': 'old:1'},
+                {'phase': 'preload', 'status': 'would_prune', 'image': 'held:3'},
+                {'phase': 'preload', 'status': 'pruned', 'dry_run': True, 'would_remove': 2, 'removed': 0,
+                 'in_use': 1, 'kept': 0, 'not_removed': 0, 'freed': 0}]
+            assert completed.stdout.decode() == (
+                "The images no lab uses, dry run: none is removed …\n  would be removed: old:1\n"
+                "  kept (in use): used:2\n  would be removed: held:3\n  2 image(s) would be removed, 1 in use\n")
+
+    def test_a_store_that_cannot_be_listed(self, pub):
+        env = {'MOCK_PRUNE_IMAGES': json.dumps('the store is locked')}
+        for option in ('--prune', '--prune-only'):
+            completed = run_mock(pub, 'preload-images', '--progress', option, str(pub), user=False, extra_env=env)
+            assert completed.returncode == 1
+            assert events(completed)[-1] == {
+                'phase': 'preload', 'status': 'prune_error',
+                'text': 'the images of the store cannot be listed, none is removed: the store is locked'}
+            assert completed.stderr.decode().strip().splitlines()[-1] == "sre: the images of 1 store(s) could not be listed"
+
+    def test_a_prune_names_paths_that_exist(self, pub):
+        completed = run_mock(pub, 'preload-images', '--prune-only', f'--keep-labs={pub / "nowhere"}', str(pub),
+                             user=False, extra_env={'MOCK_PRUNE_IMAGES': json.dumps(['old:1'])})
+        assert completed.returncode == 1 and "removed" not in completed.stdout.decode()
+        assert completed.stderr.decode().strip() == f"sre: '{pub / 'nowhere'}' does not exist"
+
+    def test_each_removal_takes_the_delay(self, pub):
+        started = time.monotonic()
+        completed = run_mock(pub, 'preload-images', '--prune-only', str(pub), user=False,
+                             extra_env={'MOCK_PRUNE_IMAGES': json.dumps(['a:1', 'b:2', '+c:3']), 'MOCK_PRUNE_DELAY': '0.3'})
+        assert completed.returncode == 0 and time.monotonic() - started >= 0.6
+
     def test_each_pull_takes_the_delay(self, pub):
         started = time.monotonic()
         completed = run_mock(pub, 'preload-images', str(pub), user=False,

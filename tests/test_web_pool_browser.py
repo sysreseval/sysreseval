@@ -94,6 +94,10 @@ CHECKBOX = '#pool tbody tr[data-host="a01"] td.select input'
 BAR_ENABLE = '#pool-selection button[data-action="enable"]'
 BAR_DRAIN = '#pool-selection button[data-action="drain"]'
 BAR_ALLOW = '#pool-selection button[data-action="allow-local-drain"]'
+BAR_PRUNE = '#pool-selection button[data-action="prune-images"]'
+# the messages shown in a corner of the page, the last one's text ('' without any)
+TOAST = "(Array.from(document.querySelectorAll('#toasts .toast')).pop() || {textContent: ''}).textContent"
+TOAST_IS_ERROR = "Array.from(document.querySelectorAll('#toasts .toast')).pop().classList.contains('error')"
 BAR_FORBID = '#pool-selection button[data-action="forbid-local-drain"]'
 FLAGS = f"({ROW} ? {ROW}.querySelector('td.flags').textContent : null)"
 FLAGS_TITLE = f"{ROW}.querySelector('td.flags').title"
@@ -687,6 +691,81 @@ class TestPoolPage:
                 await page.click(BAR_ALLOW)
                 await page.wait_for(f"{FLAGS} === 'local drain allowed'", what="the local drain allowed again")
                 assert h.agent.local_drain.allowed is True
+                assert page.errors == []
+        P.run(go())
+
+    def test_prune_old_images(self, tmp_path):
+        """Prune old images of the bar: asked to be confirmed, then the host removes its old
+        images at once: its flag, the image in the tooltip, the button that no longer applies,
+        the status line; at the end a message with what was removed, which stays in the tooltip."""
+        state = tmp_path / 'state' / 'pool.json'
+        mock_env = {'MOCK_PRUNE_IMAGES': json.dumps(['old:1', '+used:2', '!held:3', 'older:4']),
+                    'MOCK_PRUNE_DELAY': '2.5'}
+
+        async def go():
+            async with browser_of(tmp_path / 'first', state, host_over={}, mock_env=mock_env) as (h, browser, url):
+                page = await browser.page(f'{url}/pool')
+                await page.wait_for(f"{STATE} === 'up'", what="the host up")
+                assert await page.evaluate(FLAGS) == '' and await page.evaluate(FLAGS_TITLE) == ''
+                assert await page.evaluate(button(BAR_PRUNE)) == ['Prune old images', True, 'no host selected']
+                assert await page.evaluate(f"document.querySelector('{BAR_PRUNE}').className") == 'danger'
+                await page.click(CHECKBOX)
+                await page.wait_for(f"!document.querySelector('{BAR_PRUNE}').disabled", what="Prune old images of the bar")
+                # the question names the host and what goes; refused, nothing is asked of the host
+                await page.evaluate("window.asked = []; window.confirm = (text) => { window.asked.push(text); return false; }")
+                await page.click(BAR_PRUNE)
+                await asyncio.sleep(0.5)
+                asked = await page.evaluate("window.asked")
+                assert len(asked) == 1 and asked[0].startswith('Remove the old images of a01? Every image that no lab ')
+                assert h.agent.pruner.state == 'idle' and await page.evaluate(FLAGS) == ''
+                # confirmed: the host removes them at once
+                await page.evaluate("window.confirm = () => true")
+                await page.click(BAR_PRUNE)
+                await page.wait_for(f"{FLAGS} === 'removing old images'", what="the flag of the removal")
+                assert await page.evaluate(button(BAR_PRUNE)) == [
+                    'Prune old images', True, 'applies to none of the selected hosts']
+                await page.wait_for(f"{STATUS}.includes('old images: being removed on 1 host(s), 0 failed')",
+                                    timeout=POLL, what="the status line")
+                await page.wait_for(f"['old:1', 'held:3', 'older:4'].includes({FLAGS_TITLE})", timeout=POLL,
+                                    what="the image being removed in the tooltip")
+                # the end: a message, the flag gone, the figures left in the tooltip of the cell
+                figures = '2 old image(s) removed, 2.0 GiB freed, 1 not removed'
+                await page.wait_for(f"{TOAST} === 'a01: {figures}'", timeout=POLL + 10, what="the message of the end")
+                assert await page.evaluate(TOAST_IS_ERROR) is False
+                assert await page.evaluate(FLAGS) == '' and await page.evaluate(FLAGS_TITLE) == figures
+                assert not (await page.evaluate(STATUS)).count('old images')
+                assert await page.evaluate(button(BAR_PRUNE)) == [
+                    'Prune old images', False, 'applies to 1 of the 1 selected host(s)']
+                assert page.errors == []
+        P.run(go())
+
+    def test_prune_old_images_that_fails(self, tmp_path):
+        """A host whose store cannot be listed: the flag stays, with why in the tooltip, and the
+        message of the end is an error.  A host that preloads is not asked."""
+        state = tmp_path / 'state' / 'pool.json'
+        mock_env = {'MOCK_PRUNE_IMAGES': json.dumps('the store is locked'), 'MOCK_PRELOAD_DELAY': '30'}
+        why = 'the images of the store cannot be listed, none is removed: the store is locked'
+
+        async def go():
+            async with browser_of(tmp_path / 'first', state, host_over={}, mock_env=mock_env) as (h, browser, url):
+                page = await browser.page(f'{url}/pool')
+                await page.wait_for(f"{STATE} === 'up'", what="the host up")
+                await page.evaluate("window.confirm = () => true")
+                await page.click(CHECKBOX)
+                await page.wait_for(f"!document.querySelector('{BAR_PRUNE}').disabled", what="Prune old images of the bar")
+                await page.click(BAR_PRUNE)
+                await page.wait_for(f"{FLAGS} === 'prune failed'", timeout=POLL, what="the flag of the failure")
+                assert await page.evaluate(FLAGS_TITLE) == why
+                await page.wait_for(f"{TOAST} === 'a01: {why}'", what="the message of the failure")
+                assert await page.evaluate(TOAST_IS_ERROR) is True
+                await page.wait_for(f"{STATUS}.includes('old images: being removed on 0 host(s), 1 failed')",
+                                    timeout=POLL, what="the status line")
+                # the host preloads: the button does not apply to it (its agent would refuse)
+                h.agent.preloader.request()
+                assert h.agent.preloader.start()
+                await page.wait_for(f"{FLAGS}.startsWith('preloading')", timeout=POLL, what="the host preloading")
+                assert await page.evaluate(button(BAR_PRUNE)) == [
+                    'Prune old images', True, 'applies to none of the selected hosts']
                 assert page.errors == []
         P.run(go())
 

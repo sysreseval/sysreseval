@@ -128,7 +128,13 @@ def emit_preload(status: str, **fields):
     (``image``, ``current``, ``total``: the pull that begins), ``error`` (``image``: its pull
     failed, or with ``reason`` ``PRELOAD_REASON_SPACE`` it was not tried), and with ``--uid-ranges`` ``prepare`` (``image``, ``current``, ``total``: the
     image being made ready for the uid ranges, counted after the pulls); the web agent reads
-    them to say how far the preload of its host is."""
+    them to say how far the preload of its host is.
+
+    With ``--prune`` / ``--prune-only``, none of them counted in ``total``: ``prune`` (``image``:
+    its removal begins), then for each engine ``pruned`` (``removed``, ``in_use``, ``kept``,
+    ``not_removed``, ``freed`` in bytes) or ``prune_error`` (``text``: nothing was removed).  A
+    dry run writes ``would_prune`` (``image``) in place of ``prune``, and its ``pruned`` has
+    ``dry_run`` true, ``would_remove``, and 0 for ``removed``."""
     _emit({"phase": "preload", "status": status, **fields})
 
 

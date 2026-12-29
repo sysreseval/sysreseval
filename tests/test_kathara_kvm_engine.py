@@ -27,7 +27,7 @@ import pytest
 from SRE import params
 from SRE.engine import Engine, EngineError, get_engine, kathara_engine, kathara_kvm_engine, save_format, vde_console
 from SRE.engine import kvm_console, kvm_relay, kvm_room
-from SRE.engine.base import EngineFull, SwitchCommandError
+from SRE.engine.base import EngineFull, StoredImage, SwitchCommandError
 from SRE.engine.kathara_kvm_engine import KatharaKvmEngine
 
 KVM = params.container_engine_kathara_kvm
@@ -1499,6 +1499,90 @@ class TestImages:
         monkeypatch.setattr(params, 'kvm_dir', '/the/machine')
         assert engine.store_directory() == '/the/machine'
         assert engine.built == 0
+
+    # ---- the images of the store, and their removal -----------------------------------------
+
+    IMAGES = [
+        {'Id': 'sha256:' + 'a' * 64, 'RepoTags': ['sysreseval/base13:1.55'], 'Containers': -1,
+         'RepoDigests': ['sysreseval/base13@sha256:' + '1' * 64]},
+        {'Id': 'sha256:' + 'b' * 64, 'RepoTags': ['sysreseval/base13:1.38', 'sysreseval/base13:old'], 'RepoDigests': []},
+        {'Id': 'sha256:' + 'c' * 64, 'RepoTags': None, 'RepoDigests': None},
+        {'Id': 'sha256:' + 'd' * 64, 'RepoTags': ['<none>:<none>'], 'RepoDigests': ['<none>@<none>']},   # an older daemon
+        {'Id': 'sha256:' + 'e' * 64, 'RepoTags': [], 'RepoDigests': ['debian@sha256:' + '3' * 64]},
+    ]
+
+    def test_stored_images(self, engine):
+        api = engine.manager.client.api
+        order = []
+        api.images.side_effect = lambda: order.append('images') or self.IMAGES
+        api.containers.side_effect = lambda **options: order.append('containers') or [
+            {'Id': '1' * 64, 'Image': 'sysreseval/base13:1.38', 'ImageID': 'sha256:' + 'b' * 64, 'State': 'exited'},
+            {'Id': '2' * 64, 'Image': 'sha256:' + 'c' * 64, 'ImageID': 'sha256:' + 'c' * 64, 'State': 'running'}]
+        assert engine.stored_images() == [
+            StoredImage('sha256:' + 'a' * 64, ['sysreseval/base13:1.55'], False, ('sysreseval/base13@sha256:' + '1' * 64,)),
+            StoredImage('sha256:' + 'b' * 64, ['sysreseval/base13:1.38', 'sysreseval/base13:old'], True, ()),
+            StoredImage('sha256:' + 'c' * 64, [], True, ()),
+            StoredImage('sha256:' + 'd' * 64, [], False, ()),
+            StoredImage('sha256:' + 'e' * 64, [], False, ('debian@sha256:' + '3' * 64,)),
+        ]
+        api.images.assert_called_once_with()
+        api.containers.assert_called_once_with(all=True)       # those that do not run too
+        assert order == ['images', 'containers']
+
+    @pytest.mark.parametrize('images, containers, message', [
+        ([{'RepoTags': ['x:1']}], [], 'lists an image without an id'),
+        (['x:1'], [], 'lists an image without an id'),
+        # which image a container was made from is what keeps it: never guessed
+        ([{'Id': 'sha256:aa'}], [{'Id': '11', 'Image': 'x:1'}], 'does not say which image a container was made from'),
+        ([{'Id': 'sha256:aa'}], [{'Id': '11', 'ImageID': ''}], 'does not say which image a container was made from'),
+        ([{'Id': 'sha256:aa'}], ['11'], 'does not say which image a container was made from'),
+    ])
+    def test_an_answer_that_is_not_understood(self, engine, images, containers, message):
+        api = engine.manager.client.api
+        api.images.return_value, api.containers.return_value = images, containers
+        with pytest.raises(EngineError, match=message):
+            engine.stored_images()
+
+    def test_a_store_that_cannot_be_read(self, engine, host):
+        api = engine.manager.client.api
+        api.images.return_value = self.IMAGES
+        api.containers.side_effect = docker.errors.APIError('500', explanation='the daemon is in trouble')
+        with pytest.raises(EngineError, match="^the daemon is in trouble$"):
+            engine.stored_images()
+        host.state.write_text('stopped\n')
+        api.images.side_effect = ConnectionError('the machine stopped')
+        with pytest.raises(EngineError, match="^the machine stopped$"):
+            engine.stored_images()
+
+    def test_the_images_while_the_machine_cannot_run(self, host):
+        engine = KatharaKvmEngine()
+        engine._wait_for_the_daemon = MagicMock(side_effect=EngineError("this lab cannot be started while a VirtualBox "
+                                                                        "machine runs on this host"))
+        with pytest.raises(EngineError, match="while a VirtualBox machine runs"):
+            engine.stored_images()
+        assert engine.remove_image('x/y:1') == (False, "this lab cannot be started while a VirtualBox machine runs "
+                                                       "on this host")
+
+    def test_remove_image(self, engine):
+        api = engine.manager.client.api
+        api.remove_image.return_value = [{'Untagged': 'sysreseval/base13:1.38'}, {'Deleted': 'sha256:bb'}]
+        assert engine.remove_image('sysreseval/base13:1.38') == (True, 'Deleted: sha256:bb')
+        # never forced: the daemon keeps what a container was made from
+        api.remove_image.assert_called_once_with('sysreseval/base13:1.38', force=False)
+        api.remove_image.return_value = None
+        assert engine.remove_image('sha256:cc') == (True, '')
+
+    def test_an_image_the_daemon_keeps(self, engine):
+        api = engine.manager.client.api
+        api.remove_image.side_effect = docker.errors.APIError(
+            '409', explanation='conflict: unable to remove repository reference "x/y:1" (must force) - container '
+                               '0123 is using its referenced image aa')
+        assert engine.remove_image('x/y:1') == (False, 'conflict: unable to remove repository reference "x/y:1" '
+                                                       '(must force) - container 0123 is using its referenced image aa')
+        api.remove_image.side_effect = docker.errors.ImageNotFound('404', explanation='No such image: x/y:1')
+        assert engine.remove_image('x/y:1') == (False, 'No such image: x/y:1')
+        api.remove_image.side_effect = ConnectionError('Connection aborted.')
+        assert engine.remove_image('x/y:1') == (False, 'Connection aborted.')
 
     def test_a_host_that_is_not_set_up_for_the_engine_has_no_store_up(self, host):
         host.state.unlink(missing_ok=True)

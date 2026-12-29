@@ -376,7 +376,7 @@ The screen of the grade elements of a project whose lab adjusted its parameters 
 
 Dismissals self-expire: inactivity alerts return on new archives, error alerts return when the count changes.
 
-### `sre preload-images [--random-delay <sec>] [--progress] [--engine <engine>]… [--from-other-stores] [--uid-ranges <N>] [--min-free-space <size>] <file_or_dir…>`
+### `sre preload-images [--random-delay <sec>] [--progress] [--engine <engine>]… [--from-other-stores] [--uid-ranges <N>] [--min-free-space <size>] [--prune | --prune-only] [--keep-labs <file_or_dir>]… [-n | --dry-run] <file_or_dir…>`
 
 Reads the lab `.py` files and pulls each image they name, once, into the store of the container engine of the host (`docker pull`, or `podman pull` with the Podman engine: the two stores are apart; the kathara-kvm engine has a third one, in its virtual machine, which is started for the time of the preload). On a host that allows both engines each image is pulled for each of them, the default engine first; `--engine <engine>` pulls for that one alone, and the option may be given several times (`--engine kathara --engine podman`: these engines, in that order; each must be allowed on the host).
 
@@ -385,6 +385,44 @@ With `--from-other-stores` the registry is only asked for the images **no engine
 With `--uid-ranges N` (0 by default: nothing) each image is also made ready for the first N uid ranges of the host, once the images are there: `preparing <image> for N uid range(s) (podman) …`. Only the Podman engine has something to prepare: each of its projects runs in a uid range of its own and Podman makes a copy of an image for each range that uses it, when the first project of the range starts (some seconds; see *What a uid range costs* in the installation guide). An image that could not be loaded is not prepared, and a preparation that fails is a warning, not an error of the command: the first project of that range then waits, as without the option. With `--progress` each preparation is one more step, announced by a `prepare` event.
 
 With `--min-free-space <size>` (`10G`, `500M`, or a number of bytes; 0 by default: no check) an image is loaded, by a download or by a copy, only while the file system of the store it goes to has at least that much free. It is looked at before each image: the one of the Docker daemon's data directory, of `podman_dir`, or of `kvm_dir` for the `kathara-kvm` engine (the disk of its virtual machine grows there). Below it, an image the store has is left as it is (`already there (the registry is not asked: …)`), no uid range is prepared, and a missing image is an error: `<image>: not downloaded: 4.2 GiB free on /var/lib/sre/podman, 10 GiB asked`. The other images and the other engines are still tried, and the command ends with status 1 and `N image(s) not downloaded for lack of free space`. With `--progress` the `error` event of such an image has `"reason": "space"`. The agent of the web front-end uses the option, with 10 GiB unless `[preload] min_free_space` of `agent.toml` says otherwise; the boot unit does not.
+
+With `--prune` the command ends by **removing the images no lab uses**: the old versions of the images, which otherwise stay in the stores for ever. From the store of each engine served, an image goes when all three are true: no container of the store was made from it, running or stopped; none of its names is an image of the lab files given to the command (nor the default image, `default_docker_image` of `params.py`); none of its names matches a pattern of `images_kept_by_prune` of `params.py`. The names are compared in one form (`debian:12` is `docker.io/library/debian:12`, a name without tag is `:latest`). An image with one kept name is left whole, with its other names; an image without any name goes unless a container was made from it. `--prune-only` makes that removal alone: nothing is downloaded, copied nor prepared and the registry is not asked (the option is refused with `--prune`, `--from-other-stores`, `--uid-ranges` and `--min-free-space`). `--keep-labs <file_or_dir>` (with one of the two options; may be given several times) names lab files whose images are kept too, without being downloaded: the labs of the host that are not among those preloaded.
+
+```
+Removing the images no lab uses (podman) …
+  kept (in use): docker.io/sysreseval/base13:1.38
+  removed: docker.io/sysreseval/netdev13:1.48
+  removed: docker.io/sysreseval/web13:1.41
+  2 image(s) removed, 3.1 GiB freed, 1 in use (podman)
+```
+
+A removal is never forced: an image the engine refuses to remove (a container made from it in the meantime, another image built on it) is left, with `not removed: <image>: <what the engine said>`, and that is not an error. **Nothing at all is removed**, and the command ends with status 1, when the images of the labs are not all known: a path that does not exist, no `.py` file, or a lab file that cannot be read or parsed (a warning without the option; with it `ERROR no image is removed: 1 lab file(s) could not be read and may name images (…)`). A wrong `images_kept_by_prune` ends the command before anything is downloaded or removed. A store that cannot be listed is the error of that engine alone (`the images of the store (podman) cannot be listed, none is removed: …`, and status 1 at the end); the other engines are served. The space freed is what the file system of the store has more once the images are gone; it is left out when it is not known, or when nothing more is free (a store whose file system shares its blocks with a snapshot gives nothing back; a few small images may not show either).
+
+With `-n` / `--dry-run` (with `--prune` or `--prune-only`; refused without one of them) the command **only tells what would be removed**, and nothing changes on the host: no download, no copy, no uid range, no removal, and no wait of `--random-delay`. The lines are those of the removal with `would be removed:` in place of `removed:`, so a command line can be tried before it is run:
+
+```
+# sre preload-images --prune-only --dry-run /opt/sre/lab/
+…
+Dry run: nothing is downloaded and nothing is removed.
+The images no lab uses (podman), dry run: none is removed …
+  kept (in use): docker.io/sysreseval/base13:1.38
+  would be removed: docker.io/sysreseval/netdev13:1.48
+  would be removed: docker.io/sysreseval/web13:1.41
+  2 image(s) would be removed, 1 in use (podman)
+```
+
+Its errors are those of the removal, with status 1: a lab file that cannot be read, a wrong `images_kept_by_prune`, a store that cannot be listed. Three things a dry run does not tell: the space the removal frees (the images share layers: it is measured once they are gone); an image the engine will refuse to remove; and the store of an engine that something must be started for. The virtual machine of the kathara-kvm engine is not started by a dry run (`not listed (kathara-kvm): the store does not run, and a dry run starts nothing (the removal itself starts it)`); its store is listed when the machine runs.
+
+With `--prune` the order is: the downloads and the copies, then the removal, then **one more try of the images `--min-free-space` had left out** (`<image>: not downloaded yet: …` before the removal; the error only when the room is still lacking after it), then the uid ranges. The new versions are downloaded first, so that a layer the old version shares with the new one is not downloaded again. With `--progress`: one `{"phase": "preload", "status": "prune", "image": …}` event before each removal, then for each engine `"status": "pruned"` with `removed`, `in_use`, `kept`, `not_removed` and `freed` (bytes), or `"status": "prune_error"` with `text` when nothing was removed; none of them counts in `total`, and `--prune-only` writes no `start` event. A dry run writes `"status": "would_prune"` with `image` for each image that would go, never `prune`, and its `pruned` event has `"dry_run": true`, `would_remove`, and 0 for `removed`.
+
+What a removal cannot know:
+
+- a project **restored from an older save**, or started with `-p` from a lab that is not among the files given, downloads its image again;
+- a lab whose image name is computed when it runs is not seen (as for the preload): its image goes once no container uses it;
+- on a Docker daemon that also serves other work, every unused image of that work goes, unless `images_kept_by_prune` names it: `images_kept_by_prune = ("registry.example.org/*", "postgres:*")`;
+- an image downloaded for a project that is being started from a lab outside the files given can go between its download and its first container: that start fails, the next one downloads again.
+
+With the kathara-kvm engine (a host that allows it, or `--engine kathara-kvm`) the virtual machine is started for the removal, as it is for a preload, and stops by itself afterwards as after any use. The room is made in the disk of that machine, whose file on the host (under `kvm_dir`) does not shrink: no space freed is told for that engine, and the next images of the machine take that room. The web agents run the same removal when the portal asks them to, or after each of their preloads (*Removing the old images* in [A pool of workstations](web-configuration.md#a-pool-of-workstations)); the boot unit does not.
 
 ### `sre make-titles [-o <file> | -r] [-d] [-k] <directory>`
 
