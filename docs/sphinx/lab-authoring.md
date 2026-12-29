@@ -2972,6 +2972,56 @@ the lab checks one file with `visudo -cf`, which works with both);
 nginx 1.30 (nginx.org) keeps its upstream connections open without a `keepalive` directive and each worker has its own
 round robin, restarting at the first server after a reload. Example: `lab/sre/_DRAFT_misc/ansible.py`.
 
+### Network automation helpers (from `/opt/sre/lib/netauto.py`, `/opt/sre/lib/netauto_probe.py` and `/opt/sre/lib/netauto_fleet.py`)
+
+Helpers of the network automation lab (`lab/sre/_DRAFT_misc/network-automation.py`): programs written by the students read
+and configure FRR routers. Every machine runs `sysreseval/netdev13` (1.66 and later: Netmiko, Jinja2 and PyYAML). A program
+is graded by **running it on real routers that the student never sees**, from another inventory: other names, addresses, AS
+numbers, and faults put there just before. How it is written does not matter.
+
+```python
+import netauto
+
+site = netauto.make_inventory(("spine1", "leaf1", "leaf2"), (("spine1", "leaf1"), ("spine1", "leaf2")), block, 65000)
+netauto.to_yaml(site, "The fabric")                          # the file given to the students
+netauto.render_router(site["routers"][0], site)              # the FRR configuration of a router
+
+plan = netauto.make_plan(block, asn, password, names, secrets, limits)       # in Data.generate(), a field of the Data
+
+# in grade()
+archive = netauto.programs_archive(self.test("ctl", netauto.PROGRAMS_CMD)[0])
+if archive:                                                  # known from the second step on
+    self.test("ctl_h", netauto.install_programs_cmd(archive), step=2)
+    out = self.test("ctl_h", netauto.PROBE_CMD, step=2, timeout=240)[0]
+report = netauto.Report(netauto.parse_probe(out), data.plan)
+report.change_lost()                                         # one method per thing graded
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `make_inventory(names, links, block, asn, first=1, link=0, keepalive=3, connect=2, settle=12)` | a site of eBGP routers, one AS each, as the dictionary that its YAML file gives. Two sites of one block with other `first` and `link` numbers share no address. `router_of(site, name)`, `neighbor_of(router, name)` |
+| `render_router(router, site, given=True, tidy=True, extra=())` | the configuration of a router; `tidy=False` writes the same one as a person would (comments, another order), so a program that compares texts is wrong |
+| `check_configuration(text, router, site)` | `{"base": …, "options": …}`: the **meaning** of a configuration against the inventory (names, addresses, neighbours, timers, networks; then the passwords and prefix limits) |
+| `accounts_cmd(password, public_key)`, `RESET_SCRIPT` | the two accounts of a router: `monitor` (password, the `show` commands of vtysh only) and `deploy` (key, `sudo`); the script that puts a hidden router back as it was |
+| `make_plan(…)` | the hidden routers, the inventories, the files and the faults of every run, as plain JSON data: an archive is evaluated again with its own plan |
+| `PROGRAMS_CMD`, `programs_archive(out)`, `install_programs_cmd(archive)` | the `*.py` files and the `templates/` of the student, taken from `ctl` to the hidden control machine |
+| `PROBE_CMD`, `parse_probe(out)`, `Report(document, plan)` | the tool run once, its JSON document of facts (what each program printed, how it ended, the routers before and after), and the verdicts: a missing fact is `False` |
+| `RELOAD_TEST_CMD`, `reload_is_empty(out, code)` | whether the running configuration and the file agree |
+| `session_and_route_cmd(peer, prefix)`, `announced_since(out, peer)`, `note_kept_cmd(…)` | whether a change **kept the BGP sessions**: how long the session had been up when the new prefix arrived; the note that a save leaves, since a restore starts every session again |
+
+`netauto_fleet.py` is the module `fleet.py` given to the students: open a session, run a command, copy a file, and nothing of
+what a part asks for. `netauto_probe.py` runs the programs of the three groups of hidden routers at the same time, each with a
+time limit; a skeleton that was not filled in runs once only.
+
+Facts worth knowing (FRR 10.3, Netmiko 4.5 on Debian 13, measured): `frr-reload.py --test` prints nothing on its standard
+output when there is nothing to change; a typing error makes it refuse the whole file, but a line that `bgpd` refuses is left
+out while **the rest is applied** (status 1); `--reload FILE` also writes `/etc/frr/frr.conf`; a running configuration given
+back as a file must first lose the header lines of `vtysh`; a new `network` keeps the sessions, a new router-id resets them
+all (back after about 2 s); a blackhole route to a neighbour loses the session only once the hold time has passed; FRR
+always shows the name of its machine, whatever `hostname` the file holds. Netmiko reads a router in 0.4 s with the device
+type `cisco_ios` and an account whose shell is `vtysh`; a router that does not answer costs it 3 s
+(`NetmikoTimeoutException`). An FRR router with `zebra` and `bgpd` takes about 30 MiB. An evaluation of the lab lasts 45 s.
+
 ### Vagrant helpers (from `/opt/sre/lib/vagrant_helpers.py`)
 
 ```python

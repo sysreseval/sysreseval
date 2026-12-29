@@ -133,6 +133,7 @@ the status says which directory that is:
 | Git 1 | `git1.py` | Commits, searching the history, undoing mistakes, merging and conflicts, rewriting a branch. | Draft |
 | Git 2 | `git2.py` | Working with a remote, a server over SSH, hooks on both sides, signed commits and tags. | Draft |
 | Ansible | `ansible.py` | Inventory and ad hoc commands, playbooks, a role, templates, Vault, a router configured by Ansible. | Draft |
+| Network automation | `network-automation.py` | Python programs that read FRR routers with Netmiko, write their configurations from an inventory, apply a change and go back when a session is lost, find drift and roll out router by router; Git history, confirmed change and parallel reading as bonuses. | Draft |
 | Vagrant | `vagrant.py` | A first environment, provisioning by files, shell and Ansible, several machines, synced folders, networks. | Draft |
 | Docker | `docker.py` | Images and containers, a Dockerfile, volumes, networks and what they do in the kernel, a registry, limits and hardening. | Draft |
 | Docker Compose | `docker-compose.py` | Applications of several containers: networks, volumes, configuration and secrets, health checks, replicas. | Draft |

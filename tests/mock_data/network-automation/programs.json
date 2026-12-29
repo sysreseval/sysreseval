@@ -1,0 +1,3188 @@
+{
+ "another_way": {
+  "backup": {
+   "after_first": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_second": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_third": {
+    "commits": 2,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf"
+    ],
+    "marked": [
+     "cairo"
+    ]
+   },
+   "first": {
+    "err": "",
+    "out": "",
+    "seconds": 0.4,
+    "status": 0
+   },
+   "second": {
+    "err": "",
+    "out": "",
+    "seconds": 0.3,
+    "status": 0
+   },
+   "third": {
+    "err": "",
+    "out": "lima unreachable\n",
+    "seconds": 3.4,
+    "status": 1
+   }
+  },
+  "change": {
+   "good": {
+    "as_before": false,
+    "events": [
+     [
+      "12:24:04.933",
+      "10.52.2.17",
+      "Down"
+     ],
+     [
+      "12:24:06.945",
+      "10.52.2.17",
+      "Up"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto changed\n",
+     "seconds": 8.2,
+     "status": 0
+    },
+    "running": [
+     "bgp router-id 10.52.1.200",
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "bgp router-id 10.52.1.200",
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   },
+   "late": {
+    "as_before": true,
+    "events": [
+     [
+      "12:24:30.730",
+      "10.52.2.17",
+      "Down"
+     ],
+     [
+      "12:24:33.744",
+      "10.52.2.17",
+      "Up"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 8.4,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": true
+   },
+   "lost": {
+    "as_before": true,
+    "events": [
+     [
+      "12:24:16.245",
+      "10.52.2.17",
+      "Down"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 8.5,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": false
+   },
+   "refused": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 1.2,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": true
+   },
+   "same": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "",
+     "out": "porto unchanged\n",
+     "seconds": 0.6,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   }
+  },
+  "confirmed": {
+   "cut": {
+    "answers": true,
+    "as_before": true,
+    "cut_off": true,
+    "run": {
+     "err": "seoul: no end after 7 s: /usr/lib/frr/frr-reload.py --reload /root/new.conf\n",
+     "out": "seoul unconfirmed\n",
+     "seconds": 7.4,
+     "status": 1
+    },
+    "running": []
+   },
+   "good": {
+    "answers": true,
+    "as_before": false,
+    "cut_off": false,
+    "run": {
+     "err": "",
+     "out": "seoul changed\n",
+     "seconds": 0.8,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.106.0/24"
+    ]
+   }
+  },
+  "drift": {
+   "differences": {
+    "cairo": [],
+    "lima": [],
+    "oslo": []
+   },
+   "fix": {
+    "err": "",
+    "out": "oslo ok\nlima fixed\nsofia unreachable\ncairo fixed\n",
+    "seconds": 4.5,
+    "status": 1
+   },
+   "left_alone": {
+    "cairo": true,
+    "lima": true,
+    "oslo": true
+   },
+   "look": {
+    "err": "",
+    "out": "oslo ok\nlima drift\nsofia unreachable\ncairo drift\n",
+    "seconds": 4.2,
+    "status": 1
+   }
+  },
+  "neighbors": {
+   "clean": {
+    "err": "",
+    "out": "",
+    "seconds": 0.6,
+    "status": 0
+   },
+   "faults": {
+    "err": "",
+    "out": "oslo         10.52.2.1          down\nlima         10.52.2.253        missing\nlima         10.52.2.0          down\nsofia unreachable\ncairo        10.52.2.255        missing\n",
+    "seconds": 3.6,
+    "status": 1
+   }
+  },
+  "render": {
+   "broken": {
+    "files": {},
+    "run": {
+     "err": "ate code\n    neighbor {{ n.address }} remote-as {{ n.asn }}\n    ^^^^^^^^^^^^^^^^^^^^^^^^\njinja2.exceptions.UndefinedError: 'dict object' has no attribute 'asn'\n",
+     "out": "",
+     "seconds": 0.1,
+     "status": 1
+    },
+    "syntax": {}
+   },
+   "full": {
+    "files": {
+     "boston.conf": "! boston\nhostname boston\n\ninterface eth1\n ip address 10.52.2.49/31\n\ninterface eth2\n ip address 10.52.2.50/31\n\ninterface eth3\n ip address 10.52.2.52/31\n\ninterface lo\n ip address 10.52.1.32/32\nrouter bgp 65032\n no bgp ebgp-requires-policy\n no bgp network import-check\n bgp router-id 10.52.1.32\n neighbor 10.52.2.48 remote-as 65031\n neighbor 10.52.2.48 timers 5 17\n neighbor 10.52.2.48 timers connect 9\n neighbor 10.52.2.48 password zeaphM8E9U\n neighbor 10.52.2.51 remote-as 65033\n neighbor 10.52.2.51 timers 5 17\n neighbor 10.52.2.51 timers connect 9\n neighbor 10.52.2.53 remote-as 65034\n neighbor 10.52.2.53 timers 5 17\n neighbor 10.52.2.53 timers connect 9\n neighbor 10.52.2.53 password ZiOmuxUwAW\n address-family ipv4 unicast\n  neighbor 10.52.2.51 maximum-prefix 74\n  neighbor 10.52.2.53 maximum-prefix 59\n  network 10.52.1.32/32\n  network 10.52.48.0/24",
+     "hanoi.conf": "! hanoi\nhostname hanoi\n\ninterface eth1\n ip address 10.52.2.53/31\n\ninterface lo\n ip address 10.52.1.34/32\nrouter bgp 65034\n no bgp ebgp-requires-policy\n no bgp network import-check\n bgp router-id 10.52.1.34\n neighbor 10.52.2.52 remote-as 65032\n neighbor 10.52.2.52 timers 5 17\n neighbor 10.52.2.52 timers connect 9\n address-family ipv4 unicast\n  network 10.52.1.34/32\n  network 10.52.50.0/24",
+     "lisbon.conf": "! lisbon\nhostname lisbon\n\ninterface eth1\n ip address 10.52.2.48/31\n\ninterface lo\n ip address 10.52.1.31/32\nrouter bgp 65031\n no bgp ebgp-requires-policy\n no bgp network import-check\n bgp router-id 10.52.1.31\n neighbor 10.52.2.49 remote-as 65032\n neighbor 10.52.2.49 timers 5 17\n neighbor 10.52.2.49 timers connect 9\n neighbor 10.52.2.49 password zeaphM8E9U\n address-family ipv4 unicast\n  network 10.52.1.31/32\n  network 10.52.47.0/24",
+     "prague.conf": "! prague\nhostname prague\n\ninterface eth1\n ip address 10.52.2.51/31\n\ninterface lo\n ip address 10.52.1.33/32\nrouter bgp 65033\n no bgp ebgp-requires-policy\n no bgp network import-check\n bgp router-id 10.52.1.33\n neighbor 10.52.2.50 remote-as 65032\n neighbor 10.52.2.50 timers 5 17\n neighbor 10.52.2.50 timers connect 9\n address-family ipv4 unicast\n  network 10.52.1.33/32\n  network 10.52.49.0/24"
+    },
+    "run": {
+     "err": "",
+     "out": "",
+     "seconds": 0.1,
+     "status": 0
+    },
+    "syntax": {
+     "boston.conf": 0,
+     "hanoi.conf": 0,
+     "lisbon.conf": 0,
+     "prague.conf": 0
+    }
+   }
+  },
+  "rollout": {
+   "again": {
+    "routers": {
+     "milan": {
+      "as_before": false,
+      "events": [
+       [
+        "12:24:26.840",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:24:28.855",
+        "10.52.2.36",
+        "Up"
+       ],
+       [
+        "12:24:34.918",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:24:34.918",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:24:36.930",
+        "10.52.2.34",
+        "Up"
+       ],
+       [
+        "12:24:36.932",
+        "10.52.2.36",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "quito": {
+      "as_before": false,
+      "events": [
+       [
+        "12:24:26.840",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:24:26.840",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:24:28.853",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:24:28.854",
+        "10.52.2.37",
+        "Up"
+       ],
+       [
+        "12:24:34.918",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:24:36.932",
+        "10.52.2.37",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [
+       [
+        "12:24:26.840",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:24:28.853",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:24:34.918",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:24:36.930",
+        "10.52.2.35",
+        "Up"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "next: tunis\ntunis unchanged\nnext: quito\nquito changed\nnext: milan\nmilan changed\n",
+     "seconds": 17.3,
+     "status": 0
+    }
+   },
+   "silent": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "sofia unreachable\n",
+     "seconds": 1.5,
+     "status": 2
+    }
+   },
+   "wrong": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [
+       [
+        "12:24:06.697",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:24:08.712",
+        "10.52.2.34",
+        "Up"
+       ],
+       [
+        "12:24:14.837",
+        "10.52.2.36",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [
+       [
+        "12:24:06.697",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:24:08.713",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:24:14.837",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:24:14.837",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:24:16.848",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:24:22.432",
+        "10.52.2.32",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "tunis": {
+      "as_before": false,
+      "events": [
+       [
+        "12:24:06.697",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:24:06.697",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:24:08.711",
+        "10.52.2.35",
+        "Up"
+       ],
+       [
+        "12:24:08.712",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:24:14.837",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:24:16.848",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:24:22.432",
+        "10.52.2.33",
+        "Down"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "stopped\n",
+     "out": "next: tunis\ntunis changed\nnext: quito\nquito restored\n",
+     "seconds": 16.9,
+     "status": 1
+    }
+   }
+  },
+  "seconds": 41.2,
+  "survey": {
+   "run": {
+    "err": "",
+    "out": "sydney 1/2\nlondon 1/2\nhavana 2/2\nhelsinki 1/2\nlagos 1/2\nsofia unreachable\ndelhi 2/2\ntallinn 1/2\nberlin 1/2\nlyon 2/2\nbruges 1/2\nwarsaw 1/2\n",
+    "seconds": 3.1,
+    "status": 0
+   }
+  }
+ },
+ "careless": {
+  "backup": {
+   "after_first": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_second": {
+    "commits": 2,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_third": {
+    "commits": 3,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "oslo.conf"
+    ],
+    "marked": [
+     "cairo"
+    ]
+   },
+   "first": {
+    "err": "",
+    "out": "",
+    "seconds": 0.3,
+    "status": 0
+   },
+   "second": {
+    "err": "",
+    "out": "",
+    "seconds": 0.4,
+    "status": 0
+   },
+   "third": {
+    "err": "",
+    "out": "lima unreachable\n",
+    "seconds": 3.3,
+    "status": 1
+   }
+  },
+  "change": {
+   "good": {
+    "as_before": false,
+    "events": [
+     [
+      "12:23:20.251",
+      "10.52.2.17",
+      "Down"
+     ],
+     [
+      "12:23:22.264",
+      "10.52.2.17",
+      "Up"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto changed\n",
+     "seconds": 8.2,
+     "status": 0
+    },
+    "running": [
+     "bgp router-id 10.52.1.200",
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "bgp router-id 10.52.1.200",
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   },
+   "late": {
+    "as_before": false,
+    "events": [
+     [
+      "12:23:47.544",
+      "10.52.2.17",
+      "Down"
+     ]
+    ],
+    "run": {
+     "err": "root/before.conf\nvtysh failed to process new configuration: vtysh (mark file) exited with status 2:\nb'line 1: % Unknown command: Building configuration...\\n\\n'\n",
+     "out": "",
+     "seconds": 8.7,
+     "status": 1
+    },
+    "running": [
+     "ip route 10.52.2.17/32"
+    ],
+    "saved": [
+     "ip route 10.52.2.17/32"
+    ],
+    "up": false
+   },
+   "lost": {
+    "as_before": false,
+    "events": [
+     [
+      "12:23:31.853",
+      "10.52.2.17",
+      "Down"
+     ]
+    ],
+    "run": {
+     "err": "root/before.conf\nvtysh failed to process new configuration: vtysh (mark file) exited with status 2:\nb'line 1: % Unknown command: Building configuration...\\n\\n'\n",
+     "out": "",
+     "seconds": 8.4,
+     "status": 1
+    },
+    "running": [
+     "remote-as 65095",
+     "network 10.52.104.0/24"
+    ],
+    "saved": [
+     "remote-as 65095",
+     "network 10.52.104.0/24"
+    ],
+    "up": false
+   },
+   "refused": {
+    "as_before": false,
+    "events": [],
+    "run": {
+     "err": "root/before.conf\nvtysh failed to process new configuration: vtysh (mark file) exited with status 2:\nb'line 1: % Unknown command: Building configuration...\\n\\n'\n",
+     "out": "",
+     "seconds": 1.5,
+     "status": 1
+    },
+    "running": [
+     "network 10.52.105.0/24"
+    ],
+    "saved": [
+     "network 10.52.105.0/24"
+    ],
+    "up": true
+   },
+   "same": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "",
+     "out": "porto unchanged\n",
+     "seconds": 0.8,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   }
+  },
+  "confirmed": {
+   "cut": {
+    "answers": false,
+    "as_before": false,
+    "cut_off": true,
+    "run": {
+     "err": "seoul: no end after 7 s: /usr/lib/frr/frr-reload.py --reload /root/new.conf\n",
+     "out": "seoul unconfirmed\n",
+     "seconds": 19.6,
+     "status": 1
+    },
+    "running": []
+   },
+   "good": {
+    "answers": true,
+    "as_before": false,
+    "cut_off": false,
+    "run": {
+     "err": "seoul: status 1 from: kill $(cat /root/way-back.pid)\nsh: 1: kill: No such process\n",
+     "out": "seoul unconfirmed\n",
+     "seconds": 13.0,
+     "status": 1
+    },
+    "running": [
+     "network 10.52.106.0/24"
+    ]
+   }
+  },
+  "drift": {
+   "differences": {
+    "cairo": [],
+    "lima": [],
+    "oslo": []
+   },
+   "fix": {
+    "err": "",
+    "out": "oslo fixed\nlima fixed\nsofia unreachable\ncairo fixed\n",
+    "seconds": 4.7,
+    "status": 1
+   },
+   "left_alone": {
+    "cairo": true,
+    "lima": true,
+    "oslo": true
+   },
+   "look": {
+    "err": "",
+    "out": "oslo drift\nlima drift\nsofia unreachable\ncairo drift\n",
+    "seconds": 4.1,
+    "status": 1
+   }
+  },
+  "neighbors": {
+   "clean": {
+    "err": "",
+    "out": "",
+    "seconds": 1.4,
+    "status": 0
+   },
+   "faults": {
+    "err": "",
+    "out": "oslo 10.52.2.1 down\nlima 10.52.2.253 missing\nlima 10.52.2.0 down\nsofia unreachable\ncairo 10.52.2.255 missing\n",
+    "seconds": 3.9,
+    "status": 0
+   }
+  },
+  "render": {
+   "broken": {
+    "files": {
+     "boston.conf": "frr defaults traditional\nhostname boston\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.32/32\nexit\n!\ninterface eth1\n description to lisbon\n ip address 10.52.2.49/31\nexit\n!\ninterface eth2\n description to prague\n ip address 10.52.2.50/31\nexit\n!\ninterface eth3\n description to hanoi\n ip address 10.52.2.52/31\nexit\n!\nrouter bgp 65032\n bgp router-id 10.52.1.32\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.48 remote-as 65031\n neighbor 10.52.2.48 description lisbon\n neighbor 10.52.2.48 password zeaphM8E9U\n neighbor 10.52.2.48 timers 5 17\n neighbor 10.52.2.48 timers connect 9\n neighbor 10.52.2.51 remote-as 65033\n neighbor 10.52.2.51 description prague\n neighbor 10.52.2.51 timers 5 17\n neighbor 10.52.2.51 timers connect 9\n neighbor 10.52.2.53 remote-as 65034\n neighbor 10.52.2.53 description hanoi\n neighbor 10.52.2.53 password ZiOmuxUwAW\n neighbor 10.52.2.53 timers 5 17\n neighbor 10.52.2.53 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.32/32\n  network 10.52.48.0/24\n  neighbor 10.52.2.51 maximum-prefix 74\n  neighbor 10.52.2.53 maximum-prefix 59\n exit-address-family\nexit\n!\n",
+     "lisbon.conf": "frr defaults traditional\nhostname lisbon\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.31/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.48/31\nexit\n!\nrouter bgp 65031\n bgp router-id 10.52.1.31\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.49 remote-as 65032\n neighbor 10.52.2.49 description boston\n neighbor 10.52.2.49 password zeaphM8E9U\n neighbor 10.52.2.49 timers 5 17\n neighbor 10.52.2.49 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.31/32\n  network 10.52.47.0/24\n exit-address-family\nexit\n!\n",
+     "prague.conf": "frr defaults traditional\nhostname prague\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.33/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.51/31\nexit\n!\nrouter bgp 65033\n bgp router-id 10.52.1.33\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.50 remote-as 65032\n neighbor 10.52.2.50 description boston\n neighbor 10.52.2.50 timers 5 17\n neighbor 10.52.2.50 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.33/32\n  network 10.52.49.0/24\n exit-address-family\nexit\n!\n"
+    },
+    "run": {
+     "err": "hanoi: 'dict object' has no attribute 'asn'\n",
+     "out": "",
+     "seconds": 0.1,
+     "status": 1
+    },
+    "syntax": {
+     "boston.conf": 0,
+     "lisbon.conf": 0,
+     "prague.conf": 0
+    }
+   },
+   "full": {
+    "files": {
+     "boston.conf": "frr defaults traditional\nhostname boston\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.32/32\nexit\n!\ninterface eth1\n description to lisbon\n ip address 10.52.2.49/31\nexit\n!\ninterface eth2\n description to prague\n ip address 10.52.2.50/31\nexit\n!\ninterface eth3\n description to hanoi\n ip address 10.52.2.52/31\nexit\n!\nrouter bgp 65032\n bgp router-id 10.52.1.32\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.48 remote-as 65031\n neighbor 10.52.2.48 description lisbon\n neighbor 10.52.2.48 password zeaphM8E9U\n neighbor 10.52.2.48 timers 5 17\n neighbor 10.52.2.48 timers connect 9\n neighbor 10.52.2.51 remote-as 65033\n neighbor 10.52.2.51 description prague\n neighbor 10.52.2.51 timers 5 17\n neighbor 10.52.2.51 timers connect 9\n neighbor 10.52.2.53 remote-as 65034\n neighbor 10.52.2.53 description hanoi\n neighbor 10.52.2.53 password ZiOmuxUwAW\n neighbor 10.52.2.53 timers 5 17\n neighbor 10.52.2.53 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.32/32\n  network 10.52.48.0/24\n  neighbor 10.52.2.51 maximum-prefix 74\n  neighbor 10.52.2.53 maximum-prefix 59\n exit-address-family\nexit\n!\n",
+     "hanoi.conf": "frr defaults traditional\nhostname hanoi\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.34/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.53/31\nexit\n!\nrouter bgp 65034\n bgp router-id 10.52.1.34\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.52 remote-as 65032\n neighbor 10.52.2.52 description boston\n neighbor 10.52.2.52 timers 5 17\n neighbor 10.52.2.52 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.34/32\n  network 10.52.50.0/24\n exit-address-family\nexit\n!\n",
+     "lisbon.conf": "frr defaults traditional\nhostname lisbon\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.31/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.48/31\nexit\n!\nrouter bgp 65031\n bgp router-id 10.52.1.31\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.49 remote-as 65032\n neighbor 10.52.2.49 description boston\n neighbor 10.52.2.49 password zeaphM8E9U\n neighbor 10.52.2.49 timers 5 17\n neighbor 10.52.2.49 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.31/32\n  network 10.52.47.0/24\n exit-address-family\nexit\n!\n",
+     "prague.conf": "frr defaults traditional\nhostname prague\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.33/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.51/31\nexit\n!\nrouter bgp 65033\n bgp router-id 10.52.1.33\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.50 remote-as 65032\n neighbor 10.52.2.50 description boston\n neighbor 10.52.2.50 timers 5 17\n neighbor 10.52.2.50 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.33/32\n  network 10.52.49.0/24\n exit-address-family\nexit\n!\n"
+    },
+    "run": {
+     "err": "",
+     "out": "",
+     "seconds": 0.1,
+     "status": 0
+    },
+    "syntax": {
+     "boston.conf": 0,
+     "hanoi.conf": 0,
+     "lisbon.conf": 0,
+     "prague.conf": 0
+    }
+   }
+  },
+  "rollout": {
+   "again": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:28.475",
+        "10.52.2.34",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:28.475",
+        "10.52.2.32",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:28.475",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:28.475",
+        "10.52.2.35",
+        "Down"
+       ]
+      ],
+      "new": false
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis restored\n",
+     "seconds": 1.9,
+     "status": 1
+    }
+   },
+   "silent": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "sofia unreachable\n",
+     "seconds": 3.4,
+     "status": 1
+    }
+   },
+   "wrong": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:24.252",
+        "10.52.2.34",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:24.252",
+        "10.52.2.32",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:24.252",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:24.252",
+        "10.52.2.35",
+        "Down"
+       ]
+      ],
+      "new": false
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis restored\n",
+     "seconds": 2.0,
+     "status": 1
+    }
+   }
+  },
+  "seconds": 44.8,
+  "survey": {
+   "run": {
+    "err": ", in run\n    raise Unreachable(f\"{router['name']}: {done.stderr.strip()}\")\nfleet.Unreachable: sofia: ssh: connect to host 10.52.0.250 port 22: No route to host\n",
+    "out": "sydney 1/2\nlondon 1/2\nhavana 2/2\nhelsinki 1/2\nlagos 1/2\n",
+    "seconds": 3.1,
+    "status": 1
+   }
+  }
+ },
+ "forgotten": {
+  "backup": {
+   "after_first": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_second": {
+    "commits": 2,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [],
+    "marked": []
+   },
+   "after_third": {
+    "commits": 3,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf"
+    ],
+    "marked": [
+     "cairo"
+    ]
+   },
+   "first": {
+    "err": "",
+    "out": "",
+    "seconds": 0.5,
+    "status": 0
+   },
+   "second": {
+    "err": "",
+    "out": "",
+    "seconds": 0.5,
+    "status": 0
+   },
+   "third": {
+    "err": "",
+    "out": "lima unreachable\n",
+    "seconds": 3.4,
+    "status": 1
+   }
+  },
+  "change": {
+   "good": {
+    "as_before": true,
+    "events": [
+     [
+      "12:24:05.989",
+      "10.52.2.17",
+      "Down"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 1.7,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": false
+   },
+   "late": {
+    "as_before": false,
+    "events": [],
+    "run": {
+     "err": "",
+     "out": "porto changed\n",
+     "seconds": 1.3,
+     "status": 0
+    },
+    "running": [
+     "ip route 10.52.2.17/32"
+    ],
+    "saved": [
+     "ip route 10.52.2.17/32"
+    ],
+    "up": true
+   },
+   "lost": {
+    "as_before": true,
+    "events": [
+     [
+      "12:24:11.237",
+      "10.52.2.17",
+      "Down"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 1.5,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": false
+   },
+   "refused": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "gpd, line:  neighbor 10.52.2.255 timers 5 15\n\n[3414|bgpd] Configuration file[/etc/frr/frr.conf] processing failure: 13\n[3422|watchfrr] done\n[3424|staticd] done\n",
+     "out": "porto restored\n",
+     "seconds": 1.2,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": true
+   },
+   "same": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "",
+     "out": "porto unchanged\n",
+     "seconds": 0.7,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   }
+  },
+  "confirmed": {
+   "cut": {
+    "answers": true,
+    "as_before": true,
+    "cut_off": true,
+    "run": {
+     "err": "seoul: status 1 from: kill $(cat /root/way-back.pid)\nsh: 1: kill: No such process\n",
+     "out": "seoul unconfirmed\n",
+     "seconds": 14.2,
+     "status": 1
+    },
+    "running": []
+   },
+   "good": {
+    "answers": true,
+    "as_before": false,
+    "cut_off": false,
+    "run": {
+     "err": "",
+     "out": "seoul changed\n",
+     "seconds": 0.9,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.106.0/24"
+    ]
+   }
+  },
+  "drift": {
+   "differences": {
+    "cairo": [],
+    "lima": [],
+    "oslo": []
+   },
+   "fix": {
+    "err": "",
+    "out": "oslo ok\nlima fixed\nsofia unreachable\ncairo fixed\n",
+    "seconds": 4.4,
+    "status": 1
+   },
+   "left_alone": {
+    "cairo": false,
+    "lima": false,
+    "oslo": true
+   },
+   "look": {
+    "err": "",
+    "out": "oslo ok\nlima fixed\nsofia unreachable\ncairo fixed\n",
+    "seconds": 4.5,
+    "status": 1
+   }
+  },
+  "neighbors": {
+   "clean": {
+    "err": "",
+    "out": "",
+    "seconds": 1.4,
+    "status": 0
+   },
+   "faults": {
+    "err": "",
+    "out": "oslo 10.52.2.1 down\nlima 10.52.2.253 missing\nlima 10.52.2.0 down\nsofia unreachable\n",
+    "seconds": 4.0,
+    "status": 1
+   }
+  },
+  "render": {
+   "broken": {
+    "files": {
+     "boston.conf": "frr defaults traditional\nhostname boston\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.32/32\nexit\n!\ninterface eth1\n description to lisbon\n ip address 10.52.2.49/31\nexit\n!\ninterface eth2\n description to prague\n ip address 10.52.2.50/31\nexit\n!\ninterface eth3\n description to hanoi\n ip address 10.52.2.52/31\nexit\n!\nrouter bgp 65032\n bgp router-id 10.52.1.32\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.48 remote-as 65031\n neighbor 10.52.2.48 description lisbon\n neighbor 10.52.2.48 password zeaphM8E9U\n neighbor 10.52.2.48 timers 5 17\n neighbor 10.52.2.48 timers connect 9\n neighbor 10.52.2.51 remote-as 65033\n neighbor 10.52.2.51 description prague\n neighbor 10.52.2.51 timers 5 17\n neighbor 10.52.2.51 timers connect 9\n neighbor 10.52.2.53 remote-as 65034\n neighbor 10.52.2.53 description hanoi\n neighbor 10.52.2.53 password ZiOmuxUwAW\n neighbor 10.52.2.53 timers 5 17\n neighbor 10.52.2.53 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.32/32\n  network 10.52.48.0/24\n  neighbor 10.52.2.51 maximum-prefix 74\n  neighbor 10.52.2.53 maximum-prefix 59\n exit-address-family\nexit\n!\n",
+     "hanoi.conf": "frr defaults traditional\nhostname hanoi\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.34/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.53/31\nexit\n!\nrouter bgp 65034\n bgp router-id 10.52.1.34\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.52 remote-as \n neighbor 10.52.2.52 description boston\n neighbor 10.52.2.52 timers 5 17\n neighbor 10.52.2.52 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.34/32\n  network 10.52.50.0/24\n exit-address-family\nexit\n!\n",
+     "lisbon.conf": "frr defaults traditional\nhostname lisbon\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.31/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.48/31\nexit\n!\nrouter bgp 65031\n bgp router-id 10.52.1.31\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.49 remote-as 65032\n neighbor 10.52.2.49 description boston\n neighbor 10.52.2.49 password zeaphM8E9U\n neighbor 10.52.2.49 timers 5 17\n neighbor 10.52.2.49 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.31/32\n  network 10.52.47.0/24\n exit-address-family\nexit\n!\n",
+     "prague.conf": "frr defaults traditional\nhostname prague\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.33/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.51/31\nexit\n!\nrouter bgp 65033\n bgp router-id 10.52.1.33\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.50 remote-as 65032\n neighbor 10.52.2.50 description boston\n neighbor 10.52.2.50 timers 5 17\n neighbor 10.52.2.50 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.33/32\n  network 10.52.49.0/24\n exit-address-family\nexit\n!\n"
+    },
+    "run": {
+     "err": "",
+     "out": "",
+     "seconds": 0.1,
+     "status": 0
+    },
+    "syntax": {
+     "boston.conf": 0,
+     "hanoi.conf": 4,
+     "lisbon.conf": 0,
+     "prague.conf": 0
+    }
+   },
+   "full": {
+    "files": {
+     "boston.conf": "frr defaults traditional\nhostname boston\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.32/32\nexit\n!\ninterface eth1\n description to lisbon\n ip address 10.52.2.49/31\nexit\n!\ninterface eth2\n description to prague\n ip address 10.52.2.50/31\nexit\n!\ninterface eth3\n description to hanoi\n ip address 10.52.2.52/31\nexit\n!\nrouter bgp 65032\n bgp router-id 10.52.1.32\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.48 remote-as 65031\n neighbor 10.52.2.48 description lisbon\n neighbor 10.52.2.48 password zeaphM8E9U\n neighbor 10.52.2.48 timers 5 17\n neighbor 10.52.2.48 timers connect 9\n neighbor 10.52.2.51 remote-as 65033\n neighbor 10.52.2.51 description prague\n neighbor 10.52.2.51 timers 5 17\n neighbor 10.52.2.51 timers connect 9\n neighbor 10.52.2.53 remote-as 65034\n neighbor 10.52.2.53 description hanoi\n neighbor 10.52.2.53 password ZiOmuxUwAW\n neighbor 10.52.2.53 timers 5 17\n neighbor 10.52.2.53 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.32/32\n  network 10.52.48.0/24\n  neighbor 10.52.2.51 maximum-prefix 74\n  neighbor 10.52.2.53 maximum-prefix 59\n exit-address-family\nexit\n!\n",
+     "hanoi.conf": "frr defaults traditional\nhostname hanoi\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.34/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.53/31\nexit\n!\nrouter bgp 65034\n bgp router-id 10.52.1.34\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.52 remote-as 65032\n neighbor 10.52.2.52 description boston\n neighbor 10.52.2.52 timers 5 17\n neighbor 10.52.2.52 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.34/32\n  network 10.52.50.0/24\n exit-address-family\nexit\n!\n",
+     "lisbon.conf": "frr defaults traditional\nhostname lisbon\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.31/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.48/31\nexit\n!\nrouter bgp 65031\n bgp router-id 10.52.1.31\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.49 remote-as 65032\n neighbor 10.52.2.49 description boston\n neighbor 10.52.2.49 password zeaphM8E9U\n neighbor 10.52.2.49 timers 5 17\n neighbor 10.52.2.49 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.31/32\n  network 10.52.47.0/24\n exit-address-family\nexit\n!\n",
+     "prague.conf": "frr defaults traditional\nhostname prague\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.33/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.51/31\nexit\n!\nrouter bgp 65033\n bgp router-id 10.52.1.33\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.50 remote-as 65032\n neighbor 10.52.2.50 description boston\n neighbor 10.52.2.50 timers 5 17\n neighbor 10.52.2.50 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.33/32\n  network 10.52.49.0/24\n exit-address-family\nexit\n!\n"
+    },
+    "run": {
+     "err": "",
+     "out": "",
+     "seconds": 0.1,
+     "status": 0
+    },
+    "syntax": {
+     "boston.conf": 0,
+     "hanoi.conf": 0,
+     "lisbon.conf": 0,
+     "prague.conf": 0
+    }
+   }
+  },
+  "rollout": {
+   "again": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [
+       [
+        "12:24:34.762",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:24:36.774",
+        "10.52.2.36",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "quito": {
+      "as_before": false,
+      "events": [
+       [
+        "12:24:34.762",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:24:34.762",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:24:36.776",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:24:36.776",
+        "10.52.2.37",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [
+       [
+        "12:24:34.762",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:24:36.776",
+        "10.52.2.33",
+        "Up"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis unchanged\nquito changed\nmilan unchanged\n",
+     "seconds": 10.5,
+     "status": 0
+    }
+   },
+   "silent": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "sofia unreachable\n",
+     "seconds": 2.2,
+     "status": 1
+    }
+   },
+   "wrong": {
+    "routers": {
+     "milan": {
+      "as_before": false,
+      "events": [
+       [
+        "12:24:08.443",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:24:10.455",
+        "10.52.2.34",
+        "Up"
+       ],
+       [
+        "12:24:16.452",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:24:24.746",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:24:24.845",
+        "10.52.2.36",
+        "Up"
+       ],
+       [
+        "12:24:26.758",
+        "10.52.2.34",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "quito": {
+      "as_before": true,
+      "events": [
+       [
+        "12:24:08.443",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:24:10.455",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:24:16.452",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:24:16.452",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:24:18.464",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:24:23.789",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:24:24.844",
+        "10.52.2.37",
+        "Up"
+       ],
+       [
+        "12:24:25.802",
+        "10.52.2.32",
+        "Up"
+       ]
+      ],
+      "new": false
+     },
+     "tunis": {
+      "as_before": false,
+      "events": [
+       [
+        "12:24:08.443",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:24:08.443",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:24:10.454",
+        "10.52.2.35",
+        "Up"
+       ],
+       [
+        "12:24:10.454",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:24:16.452",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:24:18.464",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:24:23.789",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:24:24.746",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:24:25.802",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:24:26.758",
+        "10.52.2.35",
+        "Up"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis changed\nquito restored\nmilan changed\n",
+     "seconds": 24.7,
+     "status": 0
+    }
+   }
+  },
+  "seconds": 54.0,
+  "survey": {
+   "run": {
+    "err": "",
+    "out": "sydney 1/2\nlondon 1/2\nhavana 2/2\nhelsinki 1/2\nlagos 1/2\nsofia unreachable\ndelhi 2/2\ntallinn 1/2\nberlin 1/2\nlyon 2/2\nbruges 1/2\nwarsaw 1/2\n",
+    "seconds": 26.8,
+    "status": 0
+   }
+  }
+ },
+ "half_right": {
+  "backup": {
+   "after_first": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_second": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_third": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "first": {
+    "err": "",
+    "out": "",
+    "seconds": 0.3,
+    "status": 0
+   },
+   "second": {
+    "err": "",
+    "out": "",
+    "seconds": 0.3,
+    "status": 0
+   },
+   "third": {
+    "err": "",
+    "out": "lima unreachable\n",
+    "seconds": 3.3,
+    "status": 1
+   }
+  },
+  "change": {
+   "good": {
+    "as_before": false,
+    "events": [
+     [
+      "12:23:10.130",
+      "10.52.2.17",
+      "Down"
+     ],
+     [
+      "12:23:12.145",
+      "10.52.2.17",
+      "Up"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto changed\n",
+     "seconds": 3.4,
+     "status": 0
+    },
+    "running": [
+     "bgp router-id 10.52.1.200",
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "bgp router-id 10.52.1.200",
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   },
+   "late": {
+    "as_before": false,
+    "events": [],
+    "run": {
+     "err": "",
+     "out": "porto changed\n",
+     "seconds": 1.3,
+     "status": 0
+    },
+    "running": [
+     "ip route 10.52.2.17/32"
+    ],
+    "saved": [
+     "ip route 10.52.2.17/32"
+    ],
+    "up": true
+   },
+   "lost": {
+    "as_before": true,
+    "events": [
+     [
+      "12:23:16.605",
+      "10.52.2.17",
+      "Down"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 9.3,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": false
+   },
+   "refused": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "gpd, line:  neighbor 10.52.2.255 timers 5 15\n\n[1662|bgpd] Configuration file[/etc/frr/frr.conf] processing failure: 13\n[1672|staticd] done\n[1670|watchfrr] done\n",
+     "out": "porto restored\n",
+     "seconds": 1.3,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": true
+   },
+   "same": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "",
+     "out": "porto unchanged\n",
+     "seconds": 0.7,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   }
+  },
+  "confirmed": {
+   "cut": {
+    "answers": true,
+    "as_before": true,
+    "cut_off": true,
+    "run": {
+     "err": "seoul: no end after 7 s: /usr/lib/frr/frr-reload.py --reload /root/new.conf\n",
+     "out": "seoul unconfirmed\n",
+     "seconds": 7.5,
+     "status": 1
+    },
+    "running": []
+   },
+   "good": {
+    "answers": true,
+    "as_before": true,
+    "cut_off": false,
+    "run": {
+     "err": "",
+     "out": "seoul changed\n",
+     "seconds": 0.8,
+     "status": 0
+    },
+    "running": []
+   }
+  },
+  "drift": {
+   "differences": {
+    "cairo": [
+     "Lines To Add",
+     "============",
+     "router bgp 65003",
+     " address-family ipv4 unicast",
+     "  network 10.52.19.0/24 ",
+     " exit",
+     "exit"
+    ],
+    "lima": [],
+    "oslo": []
+   },
+   "fix": {
+    "err": ", in run\n    raise Unreachable(f\"{router['name']}: {done.stderr.strip()}\")\nfleet.Unreachable: sofia: ssh: connect to host 10.52.0.250 port 22: No route to host\n",
+    "out": "oslo ok\nlima fixed\n",
+    "seconds": 3.9,
+    "status": 1
+   },
+   "left_alone": {
+    "cairo": true,
+    "lima": true,
+    "oslo": true
+   },
+   "look": {
+    "err": ", in run\n    raise Unreachable(f\"{router['name']}: {done.stderr.strip()}\")\nfleet.Unreachable: sofia: ssh: connect to host 10.52.0.250 port 22: No route to host\n",
+    "out": "oslo ok\nlima drift\n",
+    "seconds": 3.6,
+    "status": 1
+   }
+  },
+  "neighbors": {
+   "clean": {
+    "err": "",
+    "out": "",
+    "seconds": 1.3,
+    "status": 0
+   },
+   "faults": {
+    "err": "",
+    "out": "oslo 10.52.2.1 down\nlima 10.52.2.253 down\nlima 10.52.2.0 down\nsofia unreachable\ncairo 10.52.2.255 down\n",
+    "seconds": 3.8,
+    "status": 1
+   }
+  },
+  "render": {
+   "broken": {
+    "files": {},
+    "run": {
+     "err": "hanoi: 'dict object' has no attribute 'asn'\n",
+     "out": "",
+     "seconds": 0.1,
+     "status": 1
+    },
+    "syntax": {}
+   },
+   "full": {
+    "files": {
+     "boston.conf": "frr defaults traditional\nhostname boston\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.32/32\nexit\n!\ninterface eth1\n description to lisbon\n ip address 10.52.2.49/31\nexit\n!\ninterface eth2\n description to prague\n ip address 10.52.2.50/31\nexit\n!\ninterface eth3\n description to hanoi\n ip address 10.52.2.52/31\nexit\n!\nrouter bgp 65032\n bgp router-id 10.52.1.32\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.48 remote-as 65031\n neighbor 10.52.2.48 description lisbon\n neighbor 10.52.2.48 timers 5 17\n neighbor 10.52.2.48 timers connect 9\n neighbor 10.52.2.51 remote-as 65033\n neighbor 10.52.2.51 description prague\n neighbor 10.52.2.51 timers 5 17\n neighbor 10.52.2.51 timers connect 9\n neighbor 10.52.2.53 remote-as 65034\n neighbor 10.52.2.53 description hanoi\n neighbor 10.52.2.53 timers 5 17\n neighbor 10.52.2.53 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.32/32\n  network 10.52.48.0/24\n  neighbor 10.52.2.51 maximum-prefix 74\n  neighbor 10.52.2.53 maximum-prefix 59\n exit-address-family\nexit\n!\n",
+     "hanoi.conf": "frr defaults traditional\nhostname hanoi\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.34/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.53/31\nexit\n!\nrouter bgp 65034\n bgp router-id 10.52.1.34\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.52 remote-as 65032\n neighbor 10.52.2.52 description boston\n neighbor 10.52.2.52 timers 5 17\n neighbor 10.52.2.52 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.34/32\n  network 10.52.50.0/24\n exit-address-family\nexit\n!\n",
+     "lisbon.conf": "frr defaults traditional\nhostname lisbon\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.31/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.48/31\nexit\n!\nrouter bgp 65031\n bgp router-id 10.52.1.31\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.49 remote-as 65032\n neighbor 10.52.2.49 description boston\n neighbor 10.52.2.49 timers 5 17\n neighbor 10.52.2.49 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.31/32\n  network 10.52.47.0/24\n exit-address-family\nexit\n!\n",
+     "prague.conf": "frr defaults traditional\nhostname prague\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.33/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.51/31\nexit\n!\nrouter bgp 65033\n bgp router-id 10.52.1.33\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.50 remote-as 65032\n neighbor 10.52.2.50 description boston\n neighbor 10.52.2.50 timers 5 17\n neighbor 10.52.2.50 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.33/32\n  network 10.52.49.0/24\n exit-address-family\nexit\n!\n"
+    },
+    "run": {
+     "err": "",
+     "out": "",
+     "seconds": 0.1,
+     "status": 0
+    },
+    "syntax": {
+     "boston.conf": 0,
+     "hanoi.conf": 0,
+     "lisbon.conf": 0,
+     "prague.conf": 0
+    }
+   }
+  },
+  "rollout": {
+   "again": {
+    "routers": {
+     "milan": {
+      "as_before": false,
+      "events": [
+       [
+        "12:24:03.894",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:24:05.908",
+        "10.52.2.36",
+        "Up"
+       ],
+       [
+        "12:24:12.076",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:24:12.076",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:24:14.089",
+        "10.52.2.36",
+        "Up"
+       ],
+       [
+        "12:24:14.090",
+        "10.52.2.34",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "quito": {
+      "as_before": false,
+      "events": [
+       [
+        "12:24:03.894",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:24:03.894",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:24:05.907",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:24:05.908",
+        "10.52.2.37",
+        "Up"
+       ],
+       [
+        "12:24:12.076",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:24:14.090",
+        "10.52.2.37",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [
+       [
+        "12:24:03.894",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:24:05.907",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:24:12.076",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:24:14.089",
+        "10.52.2.35",
+        "Up"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis unchanged\nquito changed\nmilan changed\n",
+     "seconds": 17.5,
+     "status": 0
+    }
+   },
+   "silent": {
+    "routers": {
+     "milan": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:13.396",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:23:15.408",
+        "10.52.2.34",
+        "Up"
+       ],
+       [
+        "12:23:21.284",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:23:23.298",
+        "10.52.2.36",
+        "Up"
+       ],
+       [
+        "12:23:29.299",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:23:29.299",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:23:31.313",
+        "10.52.2.36",
+        "Up"
+       ],
+       [
+        "12:23:31.314",
+        "10.52.2.34",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "quito": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:13.396",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:23:15.408",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:23:21.284",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:23:21.284",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:23:23.298",
+        "10.52.2.37",
+        "Up"
+       ],
+       [
+        "12:23:23.298",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:23:29.299",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:23:31.313",
+        "10.52.2.37",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "tunis": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:13.396",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:13.396",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:23:15.408",
+        "10.52.2.35",
+        "Up"
+       ],
+       [
+        "12:23:15.408",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:23:21.284",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:23.298",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:23:29.299",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:23:31.314",
+        "10.52.2.35",
+        "Up"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": ", in run\n    raise Unreachable(f\"{router['name']}: {done.stderr.strip()}\")\nfleet.Unreachable: sofia: ssh: connect to host 10.52.0.250 port 22: No route to host\n",
+     "out": "sofia unreachable\ntunis changed\nquito changed\nmilan changed\n",
+     "seconds": 30.4,
+     "status": 1
+    }
+   },
+   "wrong": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:43.860",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:23:45.873",
+        "10.52.2.34",
+        "Up"
+       ],
+       [
+        "12:23:52.065",
+        "10.52.2.36",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:43.860",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:23:45.873",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:23:52.065",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:23:52.065",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:23:54.079",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:23:59.520",
+        "10.52.2.32",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "tunis": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:43.860",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:43.860",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:23:45.873",
+        "10.52.2.35",
+        "Up"
+       ],
+       [
+        "12:23:45.873",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:23:52.065",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:54.078",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:23:59.520",
+        "10.52.2.33",
+        "Down"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis changed\nquito restored\n",
+     "seconds": 17.1,
+     "status": 1
+    }
+   }
+  },
+  "seconds": 71.0,
+  "survey": {
+   "run": {
+    "err": "",
+    "out": "sydney 1/2\nbruges 1/2\ndelhi 2/2\nlyon 2/2\nberlin 1/2\nwarsaw 1/2\nhelsinki 1/2\nlondon 1/2\nhavana 2/2\ntallinn 1/2\nlagos 1/2\nsofia unreachable\n",
+    "seconds": 3.1,
+    "status": 0
+   }
+  }
+ },
+ "too_strict": {
+  "backup": {
+   "after_first": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_second": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_third": {
+    "commits": 2,
+    "complete": {
+     "cairo": true,
+     "lima": false,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf"
+    ],
+    "marked": [
+     "cairo"
+    ]
+   },
+   "first": {
+    "err": "",
+    "out": "",
+    "seconds": 0.4,
+    "status": 0
+   },
+   "second": {
+    "err": "",
+    "out": "",
+    "seconds": 0.5,
+    "status": 0
+   },
+   "third": {
+    "err": "",
+    "out": "lima unreachable\n",
+    "seconds": 3.4,
+    "status": 1
+   }
+  },
+  "change": {
+   "good": {
+    "as_before": true,
+    "events": [
+     [
+      "12:23:27.554",
+      "10.52.2.17",
+      "Down"
+     ],
+     [
+      "12:23:29.568",
+      "10.52.2.17",
+      "Up"
+     ],
+     [
+      "12:23:35.051",
+      "10.52.2.17",
+      "Down"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 8.3,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": false
+   },
+   "late": {
+    "as_before": true,
+    "events": [
+     [
+      "12:23:54.552",
+      "10.52.2.17",
+      "Down"
+     ],
+     [
+      "12:23:57.718",
+      "10.52.2.17",
+      "Up"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 8.4,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": true
+   },
+   "lost": {
+    "as_before": true,
+    "events": [
+     [
+      "12:23:40.069",
+      "10.52.2.17",
+      "Down"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 8.3,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": false
+   },
+   "refused": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "gpd, line:  neighbor 10.52.2.255 timers 5 15\n\n[1591|bgpd] Configuration file[/etc/frr/frr.conf] processing failure: 13\n[1599|watchfrr] done\n[1601|staticd] done\n",
+     "out": "porto restored\n",
+     "seconds": 1.1,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": true
+   },
+   "same": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "",
+     "out": "porto unchanged\n",
+     "seconds": 0.6,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   }
+  },
+  "confirmed": {
+   "cut": {
+    "answers": true,
+    "as_before": true,
+    "cut_off": true,
+    "run": {
+     "err": "seoul: no end after 7 s: /usr/lib/frr/frr-reload.py --reload /root/new.conf\n",
+     "out": "seoul unconfirmed\n",
+     "seconds": 7.5,
+     "status": 1
+    },
+    "running": []
+   },
+   "good": {
+    "answers": true,
+    "as_before": false,
+    "cut_off": false,
+    "run": {
+     "err": "",
+     "out": "seoul changed\n",
+     "seconds": 0.8,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.106.0/24"
+    ]
+   }
+  },
+  "drift": {
+   "differences": {
+    "cairo": [],
+    "lima": [],
+    "oslo": []
+   },
+   "fix": {
+    "err": "",
+    "out": "oslo ok\nlima fixed\nsofia unreachable\ncairo fixed\n",
+    "seconds": 4.5,
+    "status": 1
+   },
+   "left_alone": {
+    "cairo": true,
+    "lima": true,
+    "oslo": true
+   },
+   "look": {
+    "err": "",
+    "out": "oslo ok\nlima drift\nsofia unreachable\ncairo drift\n",
+    "seconds": 4.1,
+    "status": 1
+   }
+  },
+  "neighbors": {
+   "clean": {
+    "err": "",
+    "out": "oslo 10.52.2.3 ok\nlima 10.52.2.5 ok\ncairo 10.52.2.2 ok\ncairo 10.52.2.4 ok\n",
+    "seconds": 1.4,
+    "status": 0
+   },
+   "faults": {
+    "err": "",
+    "out": "oslo 10.52.2.1 down\noslo 10.52.2.3 ok\nlima 10.52.2.253 missing\nlima 10.52.2.0 down\nlima 10.52.2.5 ok\nsofia unreachable\ncairo 10.52.2.2 ok\ncairo 10.52.2.4 ok\ncairo 10.52.2.255 missing\n",
+    "seconds": 3.9,
+    "status": 1
+   }
+  },
+  "render": {
+   "broken": {
+    "files": {},
+    "run": {
+     "err": "hanoi: 'dict object' has no attribute 'asn'\n",
+     "out": "",
+     "seconds": 0.1,
+     "status": 1
+    },
+    "syntax": {}
+   },
+   "full": {
+    "files": {
+     "boston.conf": "frr defaults traditional\nhostname boston\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.32/32\nexit\n!\ninterface eth1\n description to lisbon\n ip address 10.52.2.49/31\nexit\n!\ninterface eth2\n description to prague\n ip address 10.52.2.50/31\nexit\n!\ninterface eth3\n description to hanoi\n ip address 10.52.2.52/31\nexit\n!\nrouter bgp 65032\n bgp router-id 10.52.1.32\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.48 remote-as 65031\n neighbor 10.52.2.48 description lisbon\n neighbor 10.52.2.48 password zeaphM8E9U\n neighbor 10.52.2.48 timers connect 9\n neighbor 10.52.2.51 remote-as 65033\n neighbor 10.52.2.51 description prague\n neighbor 10.52.2.51 timers connect 9\n neighbor 10.52.2.53 remote-as 65034\n neighbor 10.52.2.53 description hanoi\n neighbor 10.52.2.53 password ZiOmuxUwAW\n neighbor 10.52.2.53 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.32/32\n  network 10.52.48.0/24\n  neighbor 10.52.2.51 maximum-prefix 74\n  neighbor 10.52.2.53 maximum-prefix 59\n exit-address-family\nexit\n!\n",
+     "hanoi.conf": "frr defaults traditional\nhostname hanoi\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.34/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.53/31\nexit\n!\nrouter bgp 65034\n bgp router-id 10.52.1.34\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.52 remote-as 65032\n neighbor 10.52.2.52 description boston\n neighbor 10.52.2.52 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.34/32\n  network 10.52.50.0/24\n exit-address-family\nexit\n!\n",
+     "lisbon.conf": "frr defaults traditional\nhostname lisbon\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.31/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.48/31\nexit\n!\nrouter bgp 65031\n bgp router-id 10.52.1.31\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.49 remote-as 65032\n neighbor 10.52.2.49 description boston\n neighbor 10.52.2.49 password zeaphM8E9U\n neighbor 10.52.2.49 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.31/32\n  network 10.52.47.0/24\n exit-address-family\nexit\n!\n",
+     "prague.conf": "frr defaults traditional\nhostname prague\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.33/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.51/31\nexit\n!\nrouter bgp 65033\n bgp router-id 10.52.1.33\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.50 remote-as 65032\n neighbor 10.52.2.50 description boston\n neighbor 10.52.2.50 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.33/32\n  network 10.52.49.0/24\n exit-address-family\nexit\n!\n"
+    },
+    "run": {
+     "err": "",
+     "out": "",
+     "seconds": 0.1,
+     "status": 0
+    },
+    "syntax": {
+     "boston.conf": 0,
+     "hanoi.conf": 0,
+     "lisbon.conf": 0,
+     "prague.conf": 0
+    }
+   }
+  },
+  "rollout": {
+   "again": {
+    "routers": {
+     "milan": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:52.044",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:23:54.058",
+        "10.52.2.36",
+        "Up"
+       ],
+       [
+        "12:24:00.115",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:24:00.115",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:24:02.128",
+        "10.52.2.34",
+        "Up"
+       ],
+       [
+        "12:24:02.129",
+        "10.52.2.36",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "quito": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:52.044",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:23:52.044",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:23:54.057",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:23:54.057",
+        "10.52.2.37",
+        "Up"
+       ],
+       [
+        "12:24:00.115",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:24:02.128",
+        "10.52.2.37",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:52.044",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:54.058",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:24:00.115",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:24:02.129",
+        "10.52.2.35",
+        "Up"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis unchanged\nquito changed\nmilan changed\n",
+     "seconds": 17.5,
+     "status": 0
+    }
+   },
+   "silent": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "sofia unreachable\n",
+     "seconds": 3.4,
+     "status": 1
+    }
+   },
+   "wrong": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:31.722",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:23:33.735",
+        "10.52.2.34",
+        "Up"
+       ],
+       [
+        "12:23:39.799",
+        "10.52.2.36",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:31.722",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:23:33.736",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:23:39.799",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:23:39.800",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:23:41.812",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:23:47.283",
+        "10.52.2.32",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "tunis": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:31.722",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:31.722",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:23:33.735",
+        "10.52.2.35",
+        "Up"
+       ],
+       [
+        "12:23:33.736",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:23:39.799",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:41.812",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:23:47.284",
+        "10.52.2.33",
+        "Down"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis changed\nquito restored\n",
+     "seconds": 17.0,
+     "status": 1
+    }
+   }
+  },
+  "seconds": 41.5,
+  "survey": {
+   "run": {
+    "err": "",
+    "out": "sydney 1/2\nlondon 1/2\nhavana 2/2\nhelsinki 1/2\nlagos 1/2\nsofia unreachable\ndelhi 2/2\ntallinn 1/2\nberlin 1/2\nlyon 2/2\nbruges 1/2\nwarsaw 1/2\n",
+    "seconds": 3.2,
+    "status": 0
+   }
+  }
+ },
+ "unprepared": {
+  "backup": {
+   "after_first": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_second": {
+    "commits": 1,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "marked": []
+   },
+   "after_third": {
+    "commits": 2,
+    "complete": {
+     "cairo": true,
+     "lima": true,
+     "oslo": true
+    },
+    "files": [
+     "cairo.conf",
+     "lima.conf",
+     "oslo.conf"
+    ],
+    "last": [
+     "cairo.conf"
+    ],
+    "marked": [
+     "cairo"
+    ]
+   },
+   "first": {
+    "err": "",
+    "out": "",
+    "seconds": 0.4,
+    "status": 0
+   },
+   "second": {
+    "err": "",
+    "out": "",
+    "seconds": 0.5,
+    "status": 0
+   },
+   "third": {
+    "err": "",
+    "out": "lima unreachable\n",
+    "seconds": 3.4,
+    "status": 1
+   }
+  },
+  "change": {
+   "good": {
+    "as_before": false,
+    "events": [
+     [
+      "12:23:26.840",
+      "10.52.2.17",
+      "Down"
+     ],
+     [
+      "12:23:28.853",
+      "10.52.2.17",
+      "Up"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto changed\n",
+     "seconds": 8.1,
+     "status": 0
+    },
+    "running": [
+     "bgp router-id 10.52.1.200",
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "bgp router-id 10.52.1.200",
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   },
+   "late": {
+    "as_before": true,
+    "events": [
+     [
+      "12:23:53.028",
+      "10.52.2.17",
+      "Down"
+     ],
+     [
+      "12:23:56.041",
+      "10.52.2.17",
+      "Up"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 8.4,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": true
+   },
+   "lost": {
+    "as_before": true,
+    "events": [
+     [
+      "12:23:38.505",
+      "10.52.2.17",
+      "Down"
+     ]
+    ],
+    "run": {
+     "err": "",
+     "out": "porto restored\n",
+     "seconds": 8.4,
+     "status": 1
+    },
+    "running": [],
+    "saved": [],
+    "up": false
+   },
+   "refused": {
+    "as_before": false,
+    "events": [],
+    "run": {
+     "err": "gpd, line:  neighbor 10.52.2.255 timers 5 15\n\n[1486|bgpd] Configuration file[/etc/frr/frr.conf] processing failure: 13\n[1494|watchfrr] done\n[1496|staticd] done\n",
+     "out": "",
+     "seconds": 1.1,
+     "status": 1
+    },
+    "running": [
+     "network 10.52.105.0/24"
+    ],
+    "saved": [
+     "network 10.52.105.0/24"
+    ],
+    "up": true
+   },
+   "same": {
+    "as_before": true,
+    "events": [],
+    "run": {
+     "err": "",
+     "out": "porto unchanged\n",
+     "seconds": 0.8,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.103.0/24"
+    ],
+    "saved": [
+     "network 10.52.103.0/24"
+    ],
+    "up": true
+   }
+  },
+  "confirmed": {
+   "cut": {
+    "answers": true,
+    "as_before": true,
+    "cut_off": true,
+    "run": {
+     "err": "seoul: no end after 7 s: /usr/lib/frr/frr-reload.py --reload /root/new.conf\n",
+     "out": "seoul unconfirmed\n",
+     "seconds": 7.6,
+     "status": 1
+    },
+    "running": []
+   },
+   "good": {
+    "answers": true,
+    "as_before": false,
+    "cut_off": false,
+    "run": {
+     "err": "",
+     "out": "seoul changed\n",
+     "seconds": 0.8,
+     "status": 0
+    },
+    "running": [
+     "network 10.52.106.0/24"
+    ]
+   }
+  },
+  "drift": {
+   "differences": {
+    "cairo": [],
+    "lima": [],
+    "oslo": []
+   },
+   "fix": {
+    "err": "",
+    "out": "oslo ok\nlima fixed\nsofia unreachable\ncairo fixed\n",
+    "seconds": 4.5,
+    "status": 1
+   },
+   "left_alone": {
+    "cairo": true,
+    "lima": true,
+    "oslo": true
+   },
+   "look": {
+    "err": "",
+    "out": "oslo ok\nlima drift\nsofia unreachable\ncairo drift\n",
+    "seconds": 4.1,
+    "status": 1
+   }
+  },
+  "neighbors": {
+   "clean": {
+    "err": "",
+    "out": "",
+    "seconds": 1.4,
+    "status": 0
+   },
+   "faults": {
+    "err": "",
+    "out": "oslo 10.52.2.1 down\nlima 10.52.2.253 missing\nlima 10.52.2.0 down\nsofia unreachable\ncairo 10.52.2.255 missing\n",
+    "seconds": 3.8,
+    "status": 1
+   }
+  },
+  "render": {
+   "broken": {
+    "files": {},
+    "run": {
+     "err": "hanoi: 'dict object' has no attribute 'asn'\n",
+     "out": "",
+     "seconds": 0.1,
+     "status": 1
+    },
+    "syntax": {}
+   },
+   "full": {
+    "files": {
+     "boston.conf": "frr defaults traditional\nhostname boston\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.32/32\nexit\n!\ninterface eth1\n description to lisbon\n ip address 10.52.2.49/31\nexit\n!\ninterface eth2\n description to prague\n ip address 10.52.2.50/31\nexit\n!\ninterface eth3\n description to hanoi\n ip address 10.52.2.52/31\nexit\n!\nrouter bgp 65032\n bgp router-id 10.52.1.32\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.48 remote-as 65031\n neighbor 10.52.2.48 description lisbon\n neighbor 10.52.2.48 password zeaphM8E9U\n neighbor 10.52.2.48 timers 5 17\n neighbor 10.52.2.48 timers connect 9\n neighbor 10.52.2.51 remote-as 65033\n neighbor 10.52.2.51 description prague\n neighbor 10.52.2.51 timers 5 17\n neighbor 10.52.2.51 timers connect 9\n neighbor 10.52.2.53 remote-as 65034\n neighbor 10.52.2.53 description hanoi\n neighbor 10.52.2.53 password ZiOmuxUwAW\n neighbor 10.52.2.53 timers 5 17\n neighbor 10.52.2.53 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.32/32\n  network 10.52.48.0/24\n  neighbor 10.52.2.51 maximum-prefix 74\n  neighbor 10.52.2.53 maximum-prefix 59\n exit-address-family\nexit\n!\n",
+     "hanoi.conf": "frr defaults traditional\nhostname hanoi\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.34/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.53/31\nexit\n!\nrouter bgp 65034\n bgp router-id 10.52.1.34\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.52 remote-as 65032\n neighbor 10.52.2.52 description boston\n neighbor 10.52.2.52 timers 5 17\n neighbor 10.52.2.52 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.34/32\n  network 10.52.50.0/24\n exit-address-family\nexit\n!\n",
+     "lisbon.conf": "frr defaults traditional\nhostname lisbon\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.31/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.48/31\nexit\n!\nrouter bgp 65031\n bgp router-id 10.52.1.31\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.49 remote-as 65032\n neighbor 10.52.2.49 description boston\n neighbor 10.52.2.49 password zeaphM8E9U\n neighbor 10.52.2.49 timers 5 17\n neighbor 10.52.2.49 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.31/32\n  network 10.52.47.0/24\n exit-address-family\nexit\n!\n",
+     "prague.conf": "frr defaults traditional\nhostname prague\nno ipv6 forwarding\nservice integrated-vtysh-config\n!\ninterface eth0\n description management\nexit\n!\ninterface lo\n ip address 10.52.1.33/32\nexit\n!\ninterface eth1\n description to boston\n ip address 10.52.2.51/31\nexit\n!\nrouter bgp 65033\n bgp router-id 10.52.1.33\n no bgp ebgp-requires-policy\n no bgp network import-check\n neighbor 10.52.2.50 remote-as 65032\n neighbor 10.52.2.50 description boston\n neighbor 10.52.2.50 timers 5 17\n neighbor 10.52.2.50 timers connect 9\n !\n address-family ipv4 unicast\n  network 10.52.1.33/32\n  network 10.52.49.0/24\n exit-address-family\nexit\n!\n"
+    },
+    "run": {
+     "err": "",
+     "out": "",
+     "seconds": 0.1,
+     "status": 0
+    },
+    "syntax": {
+     "boston.conf": 0,
+     "hanoi.conf": 0,
+     "lisbon.conf": 0,
+     "prague.conf": 0
+    }
+   }
+  },
+  "rollout": {
+   "again": {
+    "routers": {
+     "milan": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:41.794",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:23:41.795",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:23:43.807",
+        "10.52.2.36",
+        "Up"
+       ],
+       [
+        "12:23:43.807",
+        "10.52.2.34",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "quito": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:41.794",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:23:41.795",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:23:43.807",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:23:43.808",
+        "10.52.2.37",
+        "Up"
+       ]
+      ],
+      "new": true
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:41.794",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:41.795",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:23:43.807",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:23:43.808",
+        "10.52.2.35",
+        "Up"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis unchanged\nquito changed\nmilan changed\n",
+     "seconds": 8.6,
+     "status": 0
+    }
+   },
+   "silent": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     },
+     "tunis": {
+      "as_before": true,
+      "events": [],
+      "new": false
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "sofia unreachable\n",
+     "seconds": 3.4,
+     "status": 1
+    }
+   },
+   "wrong": {
+    "routers": {
+     "milan": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:30.767",
+        "10.52.2.34",
+        "Down"
+       ],
+       [
+        "12:23:30.767",
+        "10.52.2.36",
+        "Down"
+       ],
+       [
+        "12:23:32.780",
+        "10.52.2.34",
+        "Up"
+       ],
+       [
+        "12:23:38.146",
+        "10.52.2.34",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "quito": {
+      "as_before": true,
+      "events": [
+       [
+        "12:23:30.767",
+        "10.52.2.37",
+        "Down"
+       ],
+       [
+        "12:23:30.768",
+        "10.52.2.32",
+        "Down"
+       ],
+       [
+        "12:23:32.781",
+        "10.52.2.32",
+        "Up"
+       ],
+       [
+        "12:23:38.158",
+        "10.52.2.32",
+        "Down"
+       ]
+      ],
+      "new": false
+     },
+     "tunis": {
+      "as_before": false,
+      "events": [
+       [
+        "12:23:30.767",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:23:30.768",
+        "10.52.2.33",
+        "Down"
+       ],
+       [
+        "12:23:32.780",
+        "10.52.2.35",
+        "Up"
+       ],
+       [
+        "12:23:32.782",
+        "10.52.2.33",
+        "Up"
+       ],
+       [
+        "12:23:38.146",
+        "10.52.2.35",
+        "Down"
+       ],
+       [
+        "12:23:38.158",
+        "10.52.2.33",
+        "Down"
+       ]
+      ],
+      "new": true
+     }
+    },
+    "run": {
+     "err": "",
+     "out": "tunis changed\nmilan restored\nquito restored\n",
+     "seconds": 8.7,
+     "status": 0
+    }
+   }
+  },
+  "seconds": 33.4,
+  "survey": {
+   "run": {
+    "err": "",
+    "out": "sydney 1/2\nlondon 1/2\nhavana 2/2\nhelsinki 1/2\nlagos 1/2\nsofia unreachable\ndelhi 2/2\ntallinn 1/2\nberlin 1/2\nlyon 2/2\nbruges 1/2\nwarsaw 1/2\n",
+    "seconds": 3.1,
+    "status": 0
+   }
+  }
+ }
+}

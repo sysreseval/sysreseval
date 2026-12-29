@@ -131,4 +131,13 @@ RUN apt-get update \
     && apt-get clean \
     && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
 
+# The network automation lab (since 1.66): Python programs that read routers over SSH (Netmiko, on
+# Paramiko) and write their configurations from data (Jinja2, PyYAML).  In a layer of its own, after
+# the others.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3-netmiko python3-jinja2 python3-yaml \
+    && python3 -c "import jinja2, netmiko, yaml" \
+    && apt-get clean \
+    && rm -rf /tmp/* /var/lib/apt/lists/* /var/tmp/*
+
 WORKDIR /

@@ -21,6 +21,7 @@ VERSION_mongo13 := 1.56
 VERSION_storage13 := 1.64
 VERSION_wifi13 := 1.64
 VERSION_podman13 := 1.63
+VERSION_netdev13 := 1.66
 # What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
@@ -43,6 +44,7 @@ VERSION_podman13 := 1.63
 # kea-dhcp6-server, wide-dhcpv6-client and /etc/radiusclient for the ISP access lab
 # (lab/sre/_DRAFT_misc/isp-access.py); nothing is built FROM identity13
 # netdev13 1.48: tayga and clatd for the IPv6 transition lab (lab/sre/_DRAFT_misc/ipv6-transition.py);
+# 1.66: Netmiko, Jinja2 and PyYAML for the network automation lab (lab/sre/_DRAFT_misc/network-automation.py);
 # nothing is built FROM netdev13
 # mobile13 1.49: a new image, Open5GS (the 5G core functions), MongoDB and UERANSIM for the 5G core lab
 # (lab/sre/_DRAFT_misc/5g-core.py), FROM init13; amd64 only; nothing is built FROM mobile13

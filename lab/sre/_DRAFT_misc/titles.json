@@ -54,6 +54,7 @@
     "multicast.py": 174,
     "nagios.py": 71,
     "netflow.py": 32,
+    "network-automation.py": 125,
     "network-performance.py": 28,
     "nfs.py": 459,
     "nsm-forensics.py": 94,
@@ -328,6 +329,9 @@
       "fr",
       "en"
     ],
+    "network-automation.py": [
+      "en"
+    ],
     "network-performance.py": [
       "en",
       "fr"
@@ -516,6 +520,7 @@
     "host-performance.py": true,
     "host-security.py": true,
     "lvm.py": true,
+    "network-automation.py": true,
     "nfs.py": true,
     "quic.py": true,
     "wifi.py": true
@@ -927,6 +932,9 @@
   "ansible.py": {
     "en": "Ansible: configuration automation",
     "fr": "Ansible : automatisation de la configuration"
+  },
+  "network-automation.py": {
+    "en": "Network automation: routers read, configured and checked by programs (Python, Netmiko, Jinja2, FRR)"
   },
   "vagrant.py": {
     "en": "Vagrant: reproducible environments",
