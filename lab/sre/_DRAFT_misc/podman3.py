@@ -9,14 +9,17 @@ Docker-compatible API (``podman.socket``, the ``docker`` CLI and ``docker compos
 
 Machines, one network ``lan`` (a switch, a /24 drawn in 192.168.0.0/16):
 
-- ``host1``: the student's Podman host (``sysreseval/devops13`` 1.44, privileged, systemd): the Docker Hub images of
-  the lab in root's store, the lab registry declared insecure, the application ``/root/app/`` (``app.py`` and the
-  ``Containerfile`` of its version 1), a Compose project ``/root/<project>/compose.yaml``, a user ``dev`` (name
-  drawn) with its subordinate ids and its images, **without** linger;
+- ``host1``: the student's Podman host: the Docker Hub images of the lab in root's store, the lab registry declared
+  insecure, the application ``/root/app/`` (``app.py`` and the ``Containerfile`` of its version 1), a Compose project
+  ``/root/<project>/compose.yaml``, a user ``dev`` (name drawn) with its subordinate ids and its images, **without**
+  linger;
 - ``host2``: a second Podman host, root's SSH key accepted by root of host1;
 - ``registry``: the lab registry (``registry:3`` as a rootful Quadlet unit, drawn port, plain HTTP) holding
   version 1 of the application under a drawn tag;
 - ``client``: base13, from which the published services are reached.
+
+host1, host2 and registry are machines with a kernel of their own (``lib/uml.py``, image ``sysreseval/podman13``:
+Podman and its systemd run in their guest): no privileged machine, every engine.
 
 Parts (100 + 6), each on units of its own: 1 a Quadlet container (published, a read-only volume, restarted,
 installed) 14 · 2 an application of several units (``.network``, ``.volume``, cache and web with ``Requires=``) 16 ·
@@ -26,17 +29,17 @@ version 2 built and pushed, ``podman auto-update``, the timer) 16 · 6 Kubernete
 ConfigMap) 14 · 7 the Docker-compatible API (``podman.socket``, ``docker compose``, a container created from host2
 through a connection) 14 · bonus a Quadlet secret 6.
 
-States: ``initial`` addresses the machines, prepares the Podman hosts, starts the registry and pushes version 1
-of the application, writes the given files, creates dev with its range and images (no linger), gives host2's
-root an SSH key accepted by host1. ``restore_images`` (allowed to the students) loads the images again. Each
-``solve_partN`` applies its part, ``solve_bonus`` the bonus, ``final`` all of them.
+States: ``initial`` starts the guests, starts the registry and pushes version 1 of the application, writes the given
+files, creates dev with its range and images (no linger), gives host2's root an SSH key accepted by host1. For the
+students: ``restore_images`` loads the images again, ``restart_host1`` and ``restart_host2`` give a host back as it was
+at the beginning. Each ``solve_partN`` applies its part, ``solve_bonus`` the bonus, ``final`` all of them.
 
 Grading: on host1 a snapshot of root's store and of dev's (``podman_helpers.snapshot_cmd``), ``systemctl show``
 of the units (root's and dev's), the linger, the secret probe; on registry what it holds; on host2 its
 connections; from client the published services.
 
 Written in English first, its French in ``_TRANSLATIONS['fr']`` (2026-12-19). Checked live with Podman 5.4.2
-(Debian 13, Kathara, 2026-12-17).
+(Debian 13, Kathara, 2026-12-17; on guests since 2026-12-29).
 """
 import base64
 import random
@@ -48,17 +51,17 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
-from SRE.params import sre_docker_image
 from docker_helpers import app_document, app_source, blocks_cmd, parse_blocks
 from http_proxy import parse_reply, request_cmd
 from ips import random_ipv4networks
 from net_config import set_net_config_entry
 from podman_helpers import (
-    LOAD_CMD, add_user_cmd, as_user, create_command, files_cmd, has_subnet, health, healthcheck, labels_of,
-    mount_at, on_failure, parse_files, parse_registry, parse_snapshot, parse_units, prepare_host, published,
-    quadlet_reload_cmd, registry_cmd, running, same_image, secret_leaks, snapshot_cmd, subid_range, unit_generated,
-    units_cmd, wait_http_cmd,
+    LOAD_CMD, PODMAN_HOST, add_user_cmd, as_user, create_command, files_cmd, has_subnet, health, healthcheck,
+    host_test, labels_of, mount_at, on_failure, parse_files, parse_registry, parse_snapshot, parse_units, published,
+    quadlet_reload_cmd, registry_cmd, running, same_image, secret_leaks, snapshot_cmd, start_podman_host, subid_range,
+    unit_generated, units_cmd, wait_http_cmd,
 )
+import uml
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -72,22 +75,18 @@ delay_between_self_grade = 30
 allow_user_states = True
 eval_interval_without_exam_mode = 180
 eval_before_exit = True
-# nested rootless Podman needs the standard subordinate ranges, which a machine of the Podman engine
-# (65536 ids) cannot give: the Docker engines only
-container_engines = ("kathara", "kathara-kvm")
+
 
 # ---------------------------------------------------------------------------
 # constants
 # ---------------------------------------------------------------------------
 
-IMAGE = sre_docker_image("devops13")
-INIT = {"image": IMAGE, "privileged": True, "entrypoint": "/sbin/init"}
-# memory measured (memory.current - inactive_file): a Podman host with a dozen containers 168 MiB, the
-# registry 60 MiB, a host with no container ~40 MiB (about MiB / 4, like the other DevOps labs)
-HOST_WEIGHT = 50
-HOST2_WEIGHT = 10
-REGISTRY_WEIGHT = 15
+# MiB: the memory of the guests, which they fill in the end and never give back (weight: MiB / 4, like the other labs)
+HOST_MEMORY = 384
+HOST2_MEMORY = 160
+REGISTRY_MEMORY = 192
 MACHINES = ("host1", "host2", "registry", "client")
+GUESTS = ("host1", "host2", "registry")
 
 QUADLET_DIR = "/etc/containers/systemd"
 USER_QUADLET = ".config/containers/systemd"
@@ -351,9 +350,9 @@ def _code(lines, lang: str = '') -> str:
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "host1": {**INIT, "color": "lightblue", "weight": HOST_WEIGHT},
-        "host2": {**INIT, "color": "lightcyan", "weight": HOST2_WEIGHT},
-        "registry": {**INIT, "color": "lightyellow", "weight": REGISTRY_WEIGHT},
+        "host1": {**PODMAN_HOST, "color": "lightblue", "weight": HOST_MEMORY // 4},
+        "host2": {**PODMAN_HOST, "color": "lightcyan", "weight": HOST2_MEMORY // 4},
+        "registry": {**PODMAN_HOST, "color": "lightyellow", "weight": REGISTRY_MEMORY // 4},
         "client": {"color": "lightgrey"},
     }
     _network_specs = {"lan": {"mode": "switch", "color": "lightblue"}}
@@ -362,13 +361,11 @@ class NetScheme(NetScheme0):
     def __init__(self, data, running_lab_name):
         super().__init__(data=data, running_lab_name=running_lab_name)
         d = self.data
-        # a default route on every machine, as on any host: pasta gives a rootless container the addresses and
-        # routes of the host's interface that has the default route; without one it takes the first interface
-        # with an address, which is podman0 once root runs a container, and the container's replies are lost
-        # (measured with Podman 5.4.2, 2026-12-17)
-        gateway = IPv4Interface(f"{list(d.nets.lan.hosts())[0]}/{d.nets.lan.prefixlen}").ip
+        # a default route on every machine, as on any host, which rootless containers need (start_podman_host())
+        self.gateway = list(d.nets.lan.hosts())[0]
         default = IPv4Network("0.0.0.0/0")
-        self.net_config = {m: [([getattr(d.ips, m)], [(default, gateway)])] for m in MACHINES}
+        self.net_config = {m: [([getattr(d.ips, m)], [(default, self.gateway)])] for m in MACHINES}
+        self.inside = uml.Inside(self, GUESTS)
         self.informations = self._informations()
 
     # -- the course ----------------------------------------------------------------------------
@@ -602,9 +599,18 @@ Secret=db-password,type=env,target=DB_PASSWORD
 
     # -- the states ------------------------------------------------------------------------------
 
-    def hosts_content(self) -> str:
-        d = self.data
-        return "127.0.0.1 localhost\n" + "".join(f"{d.ip(m)} {m}\n" for m in MACHINES)
+    def hosts_lines(self) -> str:
+        return "".join(f"{self.data.ip(m)} {m}\n" for m in MACHINES)
+
+    def start_host(self, machine: str, memory: int, step: int = 1, fresh: bool = False):
+        """The guest of *machine*, a Podman host with nothing in its stores yet."""
+        start_podman_host(self, machine, getattr(self.data.ips, machine), self.gateway, hosts=self.hosts_lines(),
+                          memory=memory, step=step, fresh=fresh)
+
+    def set_client(self):
+        set_net_config_entry(net_scheme=self, machine_name="client", nc_entry=self.net_config["client"])
+        self.file("client", "/etc/hosts", "127.0.0.1 localhost\n" + self.hosts_lines())
+        self.file("client", "/etc/resolv.conf", "")
 
     def registry_unit(self) -> str:
         return ("[Unit]\nDescription=The lab registry\n\n[Container]\nImage=docker.io/library/registry:latest\n"
@@ -614,73 +620,92 @@ Secret=db-password,type=env,target=DB_PASSWORD
 
     def start_registry(self, step: int = 1):
         d = self.data
-        self.cmd("registry", f"{LOAD_CMD} registry python >/dev/null", step=step, timeout=120)
-        self.file("registry", "/etc/containers/systemd/registry.container", self.registry_unit(), step=step)
-        self.cmd("registry", f"systemctl daemon-reload && systemctl start {REGISTRY_UNIT} && "
-                             + wait_http_cmd(f"http://localhost:{d.registry_port}/v2/", 30), step=step, timeout=60)
+        self.inside.cmd("registry", f"{LOAD_CMD} registry python >/dev/null", step=step, timeout=120)
+        self.inside.file("registry", "/etc/containers/systemd/registry.container", self.registry_unit(), step=step)
+        self.inside.cmd("registry", f"systemctl daemon-reload && systemctl start {REGISTRY_UNIT} && "
+                                    + wait_http_cmd(f"http://localhost:{d.registry_port}/v2/", 30), step=step, timeout=60)
 
     def user_file(self, path: str, content: str, step: int = 1):
         """A file of dev's home written by dev itself (its directories belong to dev)."""
         encoded = base64.b64encode(content.encode()).decode()
-        self.cmd("host1", as_user(self.data.dev, f"mkdir -p \"$(dirname ~/{path})\" && echo {encoded} | base64 -d > ~/{path}"),
-                 step=step, allow_error=True)
+        script = f"mkdir -p \"$(dirname ~/{path})\" && echo {encoded} | base64 -d > ~/{path}"
+        self.inside.cmd("host1", as_user(self.data.dev, script), step=step, allow_error=True)
+
+    def set_host1(self, fresh: bool = False):
+        """host1 as at the beginning: the images, the registry declared, the application, the Compose project, host2's
+        key accepted, dev with its range and its image but no linger (part 3)."""
+        d = self.data
+        self.start_host("host1", HOST_MEMORY, fresh=fresh)
+        self.inside.cmd("host1", add_user_cmd(d.dev, d.dev_start))
+        self.inside.cmd("host1", f"{LOAD_CMD} >/dev/null", timeout=180)
+        self.inside.file("host1", "/etc/containers/registries.conf.d/50-lab-registry.conf",
+                         f'[[registry]]\nlocation = "{d.registry}"\ninsecure = true\n')
+        self.inside.file("host1", f"{APP_DIR}/app.py", app_source())
+        self.inside.file("host1", f"{APP_DIR}/Containerfile", app_containerfile(d.version1))
+        self.inside.file("host1", f"/root/{d.project}/compose.yaml", compose_yaml(d))
+        self.inside.file("host1", "/root/.ssh/authorized_keys", d.ssh_public, permissions=0o600)
+        self.inside.cmd("host1", "chmod 700 /root/.ssh")
+        self.inside.cmd("host1", as_user(d.dev, f"{LOAD_CMD} nginx >/dev/null"), timeout=180)
+
+    def set_host2(self, fresh: bool = False):
+        """host2 as at the beginning: an image and root's key."""
+        d = self.data
+        self.start_host("host2", HOST2_MEMORY, fresh=fresh)
+        self.inside.cmd("host2", f"{LOAD_CMD} alpine >/dev/null", timeout=120)
+        self.inside.file("host2", SSH_KEY, d.ssh_private, permissions=0o600)
+        self.inside.file("host2", SSH_KEY + ".pub", d.ssh_public)
+        self.inside.cmd("host2", "chmod 700 /root/.ssh")
 
     @sre_state(user_allowed=False)
     def initial(self):
         d = self.data
-        for m, nc in self.net_config.items():
-            set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
-            self.file(m, "/etc/hosts", self.hosts_content())
-            self.file(m, "/etc/resolv.conf", "nameserver 127.0.0.1\n" if m != "client" else "")
-        for m in ("host1", "host2", "registry"):
-            prepare_host(self, m, step=1)
+        self.set_client()
+        self.set_host1()
+        self.set_host2()
         # registry: version 1 of the application under its channel
-        self.start_registry(step=2)
+        self.start_host("registry", REGISTRY_MEMORY)
+        self.start_registry()
         local = f"localhost:{d.registry_port}/{d.app_repo}:{d.channel}"
-        self.file("registry", "/root/seed/app.py", app_source(), step=2)
-        self.file("registry", "/root/seed/Containerfile", app_containerfile(d.version1), step=2)
-        self.cmd("registry", f"podman build -q -t {local} /root/seed >/dev/null && podman push -q --tls-verify=false "
-                             f"{local} && podman rmi -f {local} >/dev/null; rm -rf /root/seed", step=3, timeout=180)
-        # host1: the images, the registry declared, the application, the Compose project, sshd and host2's key
-        self.cmd("host1", f"{LOAD_CMD} >/dev/null", step=2, timeout=180)
-        self.file("host1", "/etc/containers/registries.conf.d/50-lab-registry.conf",
-                  f'[[registry]]\nlocation = "{d.registry}"\ninsecure = true\n', step=2)
-        self.file("host1", f"{APP_DIR}/app.py", app_source(), step=2)
-        self.file("host1", f"{APP_DIR}/Containerfile", app_containerfile(d.version1), step=2)
-        self.file("host1", f"/root/{d.project}/compose.yaml", compose_yaml(d), step=2)
-        self.file("host1", "/root/.ssh/authorized_keys", d.ssh_public, permissions=0o600, step=2)
-        self.cmd("host1", "chmod 700 /root/.ssh && systemctl start ssh", step=2)
-        # dev: its range and its images, no linger (part 3)
-        self.cmd("host1", add_user_cmd(d.dev, d.dev_start), step=1)
-        self.cmd("host1", as_user(d.dev, f"{LOAD_CMD} nginx >/dev/null"), step=2, timeout=180)
-        # host2: root's key
-        self.cmd("host2", f"{LOAD_CMD} alpine >/dev/null", step=2, timeout=120)
-        self.file("host2", SSH_KEY, d.ssh_private, permissions=0o600, step=2)
-        self.file("host2", SSH_KEY + ".pub", d.ssh_public, step=2)
-        self.cmd("host2", "chmod 700 /root/.ssh", step=2)
+        self.inside.file("registry", "/root/seed/app.py", app_source())
+        self.inside.file("registry", "/root/seed/Containerfile", app_containerfile(d.version1))
+        self.inside.cmd("registry", f"podman build -q -t {local} /root/seed >/dev/null && podman push -q "
+                                    f"--tls-verify=false {local} && podman rmi -f {local} >/dev/null; "
+                                    "rm -rf /root/seed", timeout=180)
 
     @sre_state(user_allowed=True, description=tr(
         "Loads the lab's images again into the stores of host1 (root's and the given user's), and starts the "
         "registry (after a `podman system prune -a`, for example).",
         fr="Recharge les images du TP dans les stockages de host1 (celui de root et celui de l'utilisateur donné), et démarre le registre (après un `podman system prune -a`, par exemple)."))
     def restore_images(self):
-        self.cmd("host1", f"{LOAD_CMD} >/dev/null", timeout=180)
-        self.cmd("host1", as_user(self.data.dev, f"{LOAD_CMD} nginx >/dev/null"), timeout=180)
+        self.inside.cmd("host1", f"{LOAD_CMD} >/dev/null", timeout=180)
+        self.inside.cmd("host1", as_user(self.data.dev, f"{LOAD_CMD} nginx >/dev/null"), timeout=180)
         self.start_registry()
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start host1 again as at the beginning: everything you did on host1 is lost.",
+        fr="Rend host1 telle qu'elle était au début : tout ce que vous avez fait sur host1 est perdu."))
+    def restart_host1(self):
+        self.set_host1(fresh=True)
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start host2 again as at the beginning: everything you did on host2 is lost.",
+        fr="Rend host2 telle qu'elle était au début : tout ce que vous avez fait sur host2 est perdu."))
+    def restart_host2(self):
+        self.set_host2(fresh=True)
 
     # one helper per part, used by its solve_ state and by final
 
     def _run(self, machine, commands, timeout=180, step=1):
         for command in commands:
-            self.cmd(machine, command, allow_error=True, timeout=timeout, step=step)
+            self.inside.cmd(machine, command, allow_error=True, timeout=timeout, step=step)
 
     def _solve_part1(self):
-        self.file("host1", f"{QUADLET_DIR}/{self.data.web_unit}.container", web_container(self.data))
+        self.inside.file("host1", f"{QUADLET_DIR}/{self.data.web_unit}.container", web_container(self.data))
         self._run("host1", sol_part1(self.data))
 
     def _solve_part2(self):
         for name, content in stack_files(self.data).items():
-            self.file("host1", f"{QUADLET_DIR}/{name}", content)
+            self.inside.file("host1", f"{QUADLET_DIR}/{name}", content)
         self._run("host1", sol_part2(self.data))
 
     def _solve_part3(self):
@@ -690,17 +715,17 @@ Secret=db-password,type=env,target=DB_PASSWORD
         self._run("host1", [as_user(d.dev, c) for c in sol_part3_dev(d)])
 
     def _solve_part4(self):
-        self.file("host1", f"{QUADLET_DIR}/{self.data.health_unit}.container", health_container(self.data))
+        self.inside.file("host1", f"{QUADLET_DIR}/{self.data.health_unit}.container", health_container(self.data))
         self._run("host1", sol_part4(self.data))
 
     def _solve_part5(self):
-        self.file("host1", f"{QUADLET_DIR}/{self.data.auto_unit}.container", auto_container(self.data))
+        self.inside.file("host1", f"{QUADLET_DIR}/{self.data.auto_unit}.container", auto_container(self.data))
         self._run("host1", sol_part5(self.data))
 
     def _solve_part6(self):
         d = self.data
-        self.file("host1", f"{QUADLET_DIR}/{d.kube}.yaml", kube_yaml(d))
-        self.file("host1", f"{QUADLET_DIR}/{d.kube}.kube", kube_unit(d))
+        self.inside.file("host1", f"{QUADLET_DIR}/{d.kube}.yaml", kube_yaml(d))
+        self.inside.file("host1", f"{QUADLET_DIR}/{d.kube}.kube", kube_unit(d))
         self._run("host1", sol_part6(d))
 
     def _solve_part7(self):
@@ -710,7 +735,7 @@ Secret=db-password,type=env,target=DB_PASSWORD
         self._run("host2", sol_part7_host2(self.data), step=2)
 
     def _solve_bonus(self):
-        self.file("host1", f"{QUADLET_DIR}/{self.data.secret_unit}.container", secret_container(self.data))
+        self.inside.file("host1", f"{QUADLET_DIR}/{self.data.secret_unit}.container", secret_container(self.data))
         self._run("host1", sol_bonus(self.data))
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (the Quadlet container)",
@@ -793,7 +818,7 @@ class Grade(Grade0):
         dev = d.dev
 
         def run(machine, command, timeout=60):
-            return self.test(machine, command, timeout=timeout, allow_error=True)[0]
+            return host_test(self, machine, command, timeout=timeout)
 
         root_units = [f"{d.web_unit}.service", f"{d.stack}-cache.service", f"{d.stack}-web.service",
                       f"{d.health_unit}.service", f"{d.auto_unit}.service", f"{d.kube}.service",
@@ -862,6 +887,10 @@ image nginx in its store, no linger). root of host2 has a key root of host1 acce
 **How to work.** The parts are independent: do them in any order; a part done gives all its points. The
 machines have no Internet access. If you remove the images, the state *restore_images* loads them again.
 
+`host1` and `host2` have a **kernel of their own**: you may `reboot` them, to see what comes back by itself (about ten
+seconds; the terminal comes back alone, and the containers that nothing starts at boot stay stopped). The states
+*restart_host1* and *restart_host2* give them back as they were at the beginning: what you did there is lost.
+
 **What the evaluation does.** It reads root's and {dev}'s containers and units on host1 (`podman inspect`,
 `systemctl show`), the registry, the connections of host2, asks the published services from `client`, and
 pings the Redis of the bonus with and without its password.
@@ -877,7 +906,8 @@ pings the Redis of the bonus with and without its password.
             + instructor(tr("""
 **For the instructor.** Every question ends with its solution. `final` applies every part and the bonus
 (100 + 6); `solve_part1` to `solve_part7` and `solve_bonus` apply one part each. The registry holds version
-{version1} of the application under `{image}`.
+{version1} of the application under `{image}`. host1, host2 and registry are User Mode Linux guests (`lib/uml.py`): no
+privileged machine.
 """).format(version1=d.version1, image=d.app_image)),
         )
 
@@ -1378,7 +1408,7 @@ Section @@ref:api@@.
 **Hint 2.**
 
 - `systemctl enable` alone starts nothing before the next boot: add `--now`.
-- `failed to connect to the docker API at unix:///var/run/docker.sock`: that is Docker's own socket, and no
+- `Cannot connect to the Docker daemon at unix:///var/run/docker.sock`: that is Docker's own socket, and no
   Docker daemon runs here. Give `DOCKER_HOST` on the same line as `docker compose`.
 - `docker compose` reads the `compose.yaml` of the current directory: `cd /root/{project}` first.
 - On `host2`, `unable to connect to Podman socket`: the socket of `host1` is not started. The container must
@@ -1924,6 +1954,8 @@ Secret=db-password,type=env,target=DB_PASSWORD
 """,
     "Loads the lab's images again into the stores of host1 (root's and the given user's), and starts the "
         "registry (after a `podman system prune -a`, for example).": "Recharge les images du TP dans les stockages de host1 (celui de root et celui de l'utilisateur donné), et démarre le registre (après un `podman system prune -a`, par exemple).",
+    "Start host1 again as at the beginning: everything you did on host1 is lost.": "Rend host1 telle qu'elle était au début : tout ce que vous avez fait sur host1 est perdu.",
+    "Start host2 again as at the beginning: everything you did on host2 is lost.": "Rend host2 telle qu'elle était au début : tout ce que vous avez fait sur host2 est perdu.",
     "Part 1: solution (the Quadlet container)": "Partie 1 : solution (le conteneur Quadlet)",
     "Part 2: solution (network, volume, cache and web)": "Partie 2 : solution (réseau, volume, cache et web)",
     "Part 3: solution (the user's linger and unit)": "Partie 3 : solution (le linger et l'unité de l'utilisateur)",
@@ -1966,6 +1998,10 @@ image nginx in its store, no linger). root of host2 has a key root of host1 acce
 **How to work.** The parts are independent: do them in any order; a part done gives all its points. The
 machines have no Internet access. If you remove the images, the state *restore_images* loads them again.
 
+`host1` and `host2` have a **kernel of their own**: you may `reboot` them, to see what comes back by itself (about ten
+seconds; the terminal comes back alone, and the containers that nothing starts at boot stay stopped). The states
+*restart_host1* and *restart_host2* give them back as they were at the beginning: what you did there is lost.
+
 **What the evaluation does.** It reads root's and {dev}'s containers and units on host1 (`podman inspect`,
 `systemctl show`), the registry, the connections of host2, asks the published services from `client`, and
 pings the Redis of the bonus with and without its password.
@@ -2002,6 +2038,11 @@ subordonnés, l'image nginx dans son stockage, pas de linger). root de host2 a u
 rapporte tous ses points. Les machines n'ont pas accès à Internet. Si vous supprimez les images, l'état
 *restore_images* les charge de nouveau.
 
+`host1` et `host2` ont **leur propre noyau** : vous pouvez les redémarrer avec `reboot`, pour voir ce qui revient tout
+seul (une dizaine de secondes ; le terminal revient de lui-même, et les conteneurs que rien ne lance au démarrage
+restent arrêtés). Les états *restart_host1* et *restart_host2* les rendent telles qu'elles étaient au début : ce
+que vous y avez fait est perdu.
+
 **Ce que fait l'évaluation.** Elle lit les conteneurs et les unités de root et de {dev} sur host1
 (`podman inspect`, `systemctl show`), le registre, les connexions de host2, interroge les services publiés depuis
 `client`, et envoie un ping au Redis du bonus avec et sans son mot de passe.
@@ -2009,11 +2050,13 @@ rapporte tous ses points. Les machines n'ont pas accès à Internet. Si vous sup
     """
 **For the instructor.** Every question ends with its solution. `final` applies every part and the bonus
 (100 + 6); `solve_part1` to `solve_part7` and `solve_bonus` apply one part each. The registry holds version
-{version1} of the application under `{image}`.
+{version1} of the application under `{image}`. host1, host2 and registry are User Mode Linux guests (`lib/uml.py`): no
+privileged machine.
 """: """
 **Pour l'enseignant.** Chaque question se termine par sa solution. `final` applique toutes les parties et le
 bonus (100 + 6) ; `solve_part1` à `solve_part7` et `solve_bonus` appliquent chacun une partie. Le registre
-contient la version {version1} de l'application sous `{image}`.
+contient la version {version1} de l'application sous `{image}`. host1, host2 et registry sont des systèmes invités sous
+User Mode Linux (`lib/uml.py`) : aucune machine privilégiée.
 """,
     "Part 1 — A Quadlet container": "Partie 1 — Un conteneur Quadlet",
     "A Quadlet container": "Un conteneur Quadlet",
@@ -2636,7 +2679,7 @@ Section @@ref:api@@.
 **Hint 2.**
 
 - `systemctl enable` alone starts nothing before the next boot: add `--now`.
-- `failed to connect to the docker API at unix:///var/run/docker.sock`: that is Docker's own socket, and no
+- `Cannot connect to the Docker daemon at unix:///var/run/docker.sock`: that is Docker's own socket, and no
   Docker daemon runs here. Give `DOCKER_HOST` on the same line as `docker compose`.
 - `docker compose` reads the `compose.yaml` of the current directory: `cd /root/{project}` first.
 - On `host2`, `unable to connect to Podman socket`: the socket of `host1` is not started. The container must
@@ -2645,7 +2688,7 @@ Section @@ref:api@@.
 **Indice 2.**
 
 - `systemctl enable` seul ne démarre rien avant le prochain démarrage : ajoutez `--now`.
-- `failed to connect to the docker API at unix:///var/run/docker.sock` : c'est le socket de Docker lui-même,
+- `Cannot connect to the Docker daemon at unix:///var/run/docker.sock` : c'est le socket de Docker lui-même,
   et aucun démon Docker ne tourne ici. Donnez `DOCKER_HOST` sur la même ligne que `docker compose`.
 - `docker compose` lit le `compose.yaml` du répertoire courant : `cd /root/{project}` d'abord.
 - Sur `host2`, `unable to connect to Podman socket` : le socket de `host1` n'est pas démarré. Le conteneur

@@ -64,9 +64,9 @@
     "openvpn.py": 42,
     "openvswitch.py": 26,
     "ospfv3-bgp-ipv6.py": 210,
-    "podman1.py": 61,
-    "podman2.py": 101,
-    "podman3.py": 76,
+    "podman1.py": 129,
+    "podman2.py": 97,
+    "podman3.py": 185,
     "postgresql.py": 187,
     "prometheus.py": 58,
     "quic.py": 126,
@@ -102,18 +102,6 @@
   },
   "@engines": {
     "isp-access.py": [
-      "kathara",
-      "kathara-kvm"
-    ],
-    "podman1.py": [
-      "kathara",
-      "kathara-kvm"
-    ],
-    "podman2.py": [
-      "kathara",
-      "kathara-kvm"
-    ],
-    "podman3.py": [
       "kathara",
       "kathara-kvm"
     ],

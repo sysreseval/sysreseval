@@ -1,15 +1,18 @@
-"""Helpers of the Podman labs (``podman1.py``, ``podman2.py``, ``podman3.py``): Podman inside a lab
-machine (image ``sysreseval/devops13`` 1.44 and later: podman 5.4, skopeo, podman-compose, the Docker Hub
-images of the labs as tarballs), rootful and rootless, states that prepare and fill it, and a grader that
-reads it.
+"""Helpers of the Podman labs (``podman1.py``, ``podman2.py``, ``podman3.py``): Podman, rootful and rootless,
+in the guest of a lab machine (``lib/uml.py``: a small Debian 13 with a kernel of its own; image
+``sysreseval/podman13``: podman 5.4, skopeo, podman-compose, Docker's client, the Docker Hub images of the labs
+as tarballs), states that prepare and fill it, and a grader that reads it.  No privileged machine, every engine.
+The same helpers work without a guest on a privileged machine of ``sysreseval/devops13`` (1.44 and later), with the
+Docker engines only.
 
 Named ``podman_helpers`` like ``docker_helpers``: a ``lib/podman.py`` would shadow a ``podman`` Python
 package (``lib/`` comes first on ``sys.path``).
 
-State side: :func:`prepare_host`, :func:`load_images`, :func:`as_user`, :func:`add_user_cmd`,
-:func:`linger_cmd`, :func:`quadlet_reload_cmd`, :func:`wait_http_cmd`.
+State side: :func:`start_podman_host` (:func:`prepare_host` for a machine of ``devops13``), :func:`load_images`,
+:func:`as_user`, :func:`add_user_cmd`, :func:`linger_cmd`, :func:`quadlet_reload_cmd`, :func:`wait_http_cmd`.  What a
+lab does on a guest goes through ``uml.Inside(self, [machines])``, which the helpers take in place of the ``NetScheme``.
 
-Grade side, one command per scope (root, or one rootless user):
+Grade side (:func:`host_test` runs the commands in the guest), one command per scope (root, or one rootless user):
 
 - :func:`snapshot_cmd` prints the containers, pods, networks, volumes, images, secrets, the registries of
   ``podman info`` and, for every running container, what ``/proc`` and the cgroup of its process say
@@ -33,6 +36,8 @@ import shlex
 from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
 
+import uml
+from SRE.params import sre_docker_image
 from docker_helpers import normalize_ref
 from state_helpers import WAIT_FOR_SYSTEMD_CMD
 
@@ -56,6 +61,13 @@ MISSING_MARK = "=== missing"
 NO_SESSION = "=== nosession"
 PULL_MARK = "=== pull "
 
+#: the usual keys of the specification of a machine whose guest is a Podman host; the lab gives its weight
+PODMAN_HOST = {**uml.GUEST_MACHINE, "image": sre_docker_image("podman13")}
+#: its disks, MiB: the home directories (the stores of the rootless users) and root's store.  Files with holes: they
+#: take what is written in them
+HOST_DISKS = {"b": 4000, "c": 4000}
+HOST_MEMORY = 384                       # MiB: about ten small containers
+
 #: the kernel's default: Docker gives its containers 0, which would hide what a rootless user meets
 UNPRIVILEGED_PORT_START = 1024
 
@@ -65,10 +77,34 @@ UNPRIVILEGED_PORT_START = 1024
 # ---------------------------------------------------------------------------
 
 
+def start_podman_host(net_scheme, machine: str, address, gateway=None, hosts: str = "",
+                      memory: int = HOST_MEMORY, step: int = 1, fresh: bool = False):
+    """Start the guest of *machine* (:data:`PODMAN_HOST`) as a Podman host on the network of its ``eth0``: its *address*
+    (an ``IPv4Interface``), a default route by *gateway* (an address; none by default), the lines *hosts* of
+    ``/etc/hosts``, no name server, ``/home`` and ``/var/lib/containers`` on disks of their own, for good.  With *fresh*,
+    what the guest was before is thrown away.
+
+    A lab with rootless containers gives a gateway, there or not: pasta gives a rootless container the addresses of the
+    interface that has the default route; without one it takes the first interface with an address, which is ``podman0``
+    once root runs a container, and the replies of the container are lost (measured with Podman 5.4.2)."""
+    uml.start_guest(net_scheme, machine, disks=HOST_DISKS, memory=memory, nets=["eth0"], step=step, fresh=fresh)
+    routes = [("eth0", "0.0.0.0/0", str(gateway))] if gateway is not None else []
+    script = uml.network_script({"eth0": [str(address)]}, routes=routes, hosts=hosts)
+    # a name server that refuses at once: with none, the lookup of a missing name would wait
+    script += "echo nameserver 127.0.0.1 > /etc/resolv.conf\n"
+    for letter, label, place in (("b", "home", "/home"), ("c", "containers", "/var/lib/containers")):
+        script += (f"mkfs.ext4 -q -L {label} -m 0 /dev/ubd{letter}\nmkdir -p {place}\n"
+                   f"echo '/dev/ubd{letter} {place} ext4 defaults 0 2' >> /etc/fstab\n")
+    script += "systemctl daemon-reload\nmount /home\nmount /var/lib/containers\n"
+    # the Quadlet units of a user wait for this target, which nothing else asks for on this host: 90 s, then they give up
+    script += "systemctl add-wants -q multi-user.target network-online.target\nsystemctl start network-online.target\n"
+    uml.guest_script(net_scheme, machine, script, step=step)
+
+
 def prepare_host(net_scheme, machine: str, step: int = 1,
                  unprivileged_port_start: Optional[int] = UNPRIVILEGED_PORT_START):
-    """Make a lab machine a Podman host like a real one: wait for systemd, make ``/`` a shared mount
-    (a Kathara machine's is private: every rootless command would warn), and give
+    """Make a privileged machine of ``devops13`` (no guest) a Podman host like a real one: wait for systemd, make ``/`` a
+    shared mount (a Kathara machine's is private: every rootless command would warn), and give
     ``net.ipv4.ip_unprivileged_port_start`` the kernel's default (Docker sets 0 in its containers)."""
     net_scheme.cmd(machine, WAIT_FOR_SYSTEMD_CMD, step=step, timeout=40)
     command = "mount --make-rshared /"
@@ -144,6 +180,12 @@ def write_files(net_scheme, machine: str, files: Dict[str, str], step: int = 1, 
 # ---------------------------------------------------------------------------
 # grade side: who runs the commands
 # ---------------------------------------------------------------------------
+
+
+def host_test(grade, machine: str, command: str, timeout: int = 60, step: int = 1) -> str:
+    """What *command* prints in the guest of *machine*, during an evaluation.  It runs in ``/``: a command starts in
+    ``/root`` there, where a rootless user may not go, and Podman then refuses (``cannot chdir to /root``)."""
+    return uml.Inside(grade, [machine]).test(machine, f"cd /; {command}", step=step, timeout=timeout, allow_error=True)[0]
 
 
 def user_prefix(user: str) -> str:

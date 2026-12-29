@@ -323,6 +323,50 @@ class TestImage:
         assert text.count('more modules.kept') == text.count('more modules.required') == 1
 
 
+class TestPodmanImage:
+    """images/podman13: the guest of storage13 with Podman."""
+    IMAGE = _REPO / 'images' / 'podman13'
+
+    def lines(self, name):
+        text = (self.IMAGE / 'kernel' / name).read_text()
+        return [line for line in text.splitlines() if line and not line.startswith('#')]
+
+    def test_the_modules_of_the_containers(self):
+        assert {'drivers/net/tun.ko', 'net/bridge'} <= set(self.lines('modules.kept'))
+        names = self.lines('modules.required')
+        assert len(names) == len(set(names)) and all(re.fullmatch(r'[a-z0-9_]+', name) for name in names)
+        assert {'tun', 'bridge', 'veth', 'overlay'} <= set(names)
+
+    def test_what_it_copies_from_the_other_images_is_there(self):
+        text = (self.IMAGE / 'Dockerfile').read_text()
+        copied = re.findall(r'^COPY --from=(storage13|devops13)(?: --chmod=\d+)? (\S+) ', text, re.M)
+        assert {directory for directory, _ in copied} == {'storage13', 'devops13'}
+        for directory, path in copied:
+            if '*' not in path:                         # the tarballs: made by `make docker-hub-images`
+                assert (_REPO / 'images' / directory / path).exists(), path
+        makefile = (_REPO / 'images' / 'Makefile').read_text()
+        assert re.search(r'^CONTEXTS_podman13 := storage13 devops13$', makefile, re.M)
+        assert re.search(r'^podman13: base13 docker-hub-images$', makefile, re.M)
+
+    def test_the_machine_keeps_its_way_in(self):
+        """The labs and their students write /root/.ssh/authorized_keys: the key of the machine is read elsewhere too."""
+        sshd = (self.IMAGE / 'guest/etc/ssh/sshd_config.d/20-machine-key.conf').read_text()
+        tmpfiles = (self.IMAGE / 'guest/usr/lib/tmpfiles.d/sre-machine-key.conf').read_text()
+        assert re.search(r'^AuthorizedKeysFile \.ssh/authorized_keys /etc/ssh/machine_keys/%u$', sshd, re.M)
+        assert re.search(r'^f\+\^ /etc/ssh/machine_keys/root 0600 root root - ssh\.authorized_keys\.root$', tmpfiles, re.M)
+        assert 'ssh.authorized_keys.root' in (_REPO / 'lib' / 'uml_guest.py').read_text()
+
+    def test_each_guest_makes_its_own_machine_id(self):
+        """systemd takes the id of D-Bus when /etc/machine-id is empty: one id, hence one address of bridge, for every guest."""
+        text = (self.IMAGE / 'Dockerfile').read_text()
+        assert ': > etc/machine-id; rm -f var/lib/dbus/machine-id;' in text
+
+    def test_no_unit_of_podman_is_enabled(self):
+        text = (self.IMAGE / 'Dockerfile').read_text()
+        disabled = re.search(r'systemctl disable ([^;]*?)2>', text).group(1).replace('\\\n', ' ').split()
+        assert {'podman.socket', 'podman-restart.service', 'podman-auto-update.timer'} <= set(disabled)
+
+
 class TestTool:
     def test_no_guest(self, tool):
         assert tool.pid() is None and not tool.connected()

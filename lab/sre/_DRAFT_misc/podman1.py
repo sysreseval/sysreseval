@@ -9,11 +9,14 @@ limits; bonus, moving an image to another host (``podman image scp``).
 
 Machines, one network ``lan`` (a switch, a /24 drawn in 192.168.0.0/16):
 
-- ``host1``: the student's Podman host (``sysreseval/devops13`` 1.44, privileged, systemd; the Docker Hub images
-  of the lab loaded in root's store; the application of part 4 in ``/root/app/``);
+- ``host1``: the student's Podman host (the Docker Hub images of the lab loaded in root's store; the application
+  of part 4 in ``/root/app/``);
 - ``registry``: the lab registry (``registry:3`` as a rootful Quadlet unit, on a drawn port, plain HTTP),
   filled by ``initial``; its root accepts the SSH key of host1's root (bonus);
 - ``client``: base13, from which the published service is reached.
+
+host1 and registry are machines with a kernel of their own (``lib/uml.py``, image ``sysreseval/podman13``: Podman
+runs in their guest, whose root is the root of that kernel): no privileged machine, every engine.
 
 Parts (90 + 6), each on objects of its own: 1 a container without a daemon (``web``, published, read-only
 bind mount, restarted at boot) 14 · 2 ``registries.conf``: the lab registry, a short-name alias, a mirror of
@@ -23,11 +26,11 @@ built and pushed (non-root user, label, health check in the Docker format) 16 ·
 container in a user namespace of its own, hardened and limited (``sandbox``) 14 · bonus ``podman image scp``
 to registry 6.
 
-States: ``initial`` addresses the machines, prepares the Podman hosts (shared ``/``, the kernel's
-``ip_unprivileged_port_start``), loads the images, starts the registry and pushes the seed images (the tool,
+States: ``initial`` starts the guests, loads the images, starts the registry and pushes the seed images (the tool,
 the mirror copies of alpine and busybox, the catalog of part 3 with a revision label per tag, the unsigned
-``rogue``), gives host1's root an SSH key accepted by registry. ``restore_images`` (allowed to the students)
-loads the images again and starts the registry. Each ``solve_partN`` applies its part, ``solve_bonus`` the bonus,
+``rogue``), gives host1's root an SSH key accepted by registry. For the students: ``restore_images`` loads the images
+again and starts the registry, ``restart_host1`` gives host1 back as it was at the beginning. Each ``solve_partN``
+applies its part, ``solve_bonus`` the bonus,
 ``final`` all of them and the typed answers.
 
 Grading: on host1 a snapshot of root's store (``podman_helpers.snapshot_cmd``), the configuration files, the
@@ -37,7 +40,7 @@ student's ``policy.json``); on registry what the registry holds (``registry_cmd`
 from client the page of ``web``.
 
 Written in English first, its French in ``_TRANSLATIONS['fr']`` (2026-12-19). Checked live with Podman 5.4.2
-(Debian 13, Kathara, 2026-12-17).
+(Debian 13, Kathara, 2026-12-17; on guests since 2026-12-29).
 """
 import json
 import random
@@ -49,16 +52,16 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
-from SRE.params import sre_docker_image
 from docker_helpers import app_source
 from http_proxy import parse_reply, request_cmd
 from ips import random_ipv4networks
 from net_config import set_net_config_entry
 from podman_helpers import (
-    LOAD_CMD, create_command, files_cmd, id_maps, mount_at, parse_files, parse_registry, parse_scratch_pull,
-    parse_snapshot, parse_units, prepare_host, published, registry_cmd, restart_policy, running, same_image,
-    scratch_pull_cmd, snapshot_cmd, subid_entries, units_cmd, wait_http_cmd,
+    LOAD_CMD, PODMAN_HOST, create_command, files_cmd, host_test, id_maps, mount_at, parse_files, parse_registry,
+    parse_scratch_pull, parse_snapshot, parse_units, published, registry_cmd, restart_policy, running, same_image,
+    scratch_pull_cmd, snapshot_cmd, start_podman_host, subid_entries, units_cmd, wait_http_cmd,
 )
+import uml
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -72,21 +75,17 @@ delay_between_self_grade = 30
 allow_user_states = True
 eval_interval_without_exam_mode = 180
 eval_before_exit = True
-# nested rootless Podman needs the standard subordinate ranges, which a machine of the Podman engine
-# (65536 ids) cannot give: the Docker engines only
-container_engines = ("kathara", "kathara-kvm")
+
 
 # ---------------------------------------------------------------------------
 # constants
 # ---------------------------------------------------------------------------
 
-IMAGE = sre_docker_image("devops13")
-INIT = {"image": IMAGE, "privileged": True, "entrypoint": "/sbin/init"}
-# memory (memory.current - inactive_file) measured: a Podman host with a dozen containers 168 MiB, the
-# registry 60 MiB (about MiB / 4, like the other DevOps labs)
-HOST_WEIGHT = 45
-REGISTRY_WEIGHT = 15
+# MiB: the memory of the guests, which they fill in the end and never give back (weight: MiB / 4, like the other labs)
+HOST_MEMORY = 320
+REGISTRY_MEMORY = 192
 MACHINES = ("host1", "registry", "client")
+GUESTS = ("host1", "registry")
 
 SITE_DIR = "/srv/www"
 NGINX_ROOT = "/usr/share/nginx/html"
@@ -354,8 +353,8 @@ def _code(lines, lang: str = '') -> str:
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "host1": {**INIT, "color": "lightblue", "weight": HOST_WEIGHT},
-        "registry": {**INIT, "color": "lightyellow", "weight": REGISTRY_WEIGHT},
+        "host1": {**PODMAN_HOST, "color": "lightblue", "weight": HOST_MEMORY // 4},
+        "registry": {**PODMAN_HOST, "color": "lightyellow", "weight": REGISTRY_MEMORY // 4},
         "client": {"color": "lightgrey"},
     }
     _network_specs = {"lan": {"mode": "switch", "color": "lightblue"}}
@@ -365,6 +364,7 @@ class NetScheme(NetScheme0):
         super().__init__(data=data, running_lab_name=running_lab_name)
         d = self.data
         self.net_config = {m: [([getattr(d.ips, m)], [])] for m in MACHINES}
+        self.inside = uml.Inside(self, GUESTS)
         self.informations = self._informations()
 
     # -- the course ----------------------------------------------------------------------------
@@ -406,7 +406,8 @@ podman stop web; podman rm web        # podman rm -f: both
 - `-v source:destination[:options]` bind-mounts a directory of the host; `ro` makes it read-only
   (`:Z` / `:z`, SELinux labels, mean nothing on Debian);
 - the process of a container is an ordinary process of the host: `ps` shows it with its uid **as the
-  host names it** (the nginx workers of Alpine run as uid 101, which a Debian host calls `tcpdump`).
+  host names it** (the nginx workers of Alpine run as uid 101: `ps` prints the number when no account of the host
+  has it).
 """)
             + info_subtitle(tr("No daemon: who restarts the containers?"), tag="restart")
             + tr("""
@@ -607,9 +608,18 @@ remote Podman (`podman --connection web2 ps`, lab *Podman 3*).
 
     # -- the states ------------------------------------------------------------------------------
 
-    def hosts_content(self) -> str:
-        d = self.data
-        return "127.0.0.1 localhost\n" + "".join(f"{d.ip(m)} {m}\n" for m in MACHINES)
+    def hosts_lines(self) -> str:
+        return "".join(f"{self.data.ip(m)} {m}\n" for m in MACHINES)
+
+    def start_host(self, machine: str, memory: int, step: int = 1, fresh: bool = False):
+        """The guest of *machine*, a Podman host with nothing in its stores yet."""
+        start_podman_host(self, machine, getattr(self.data.ips, machine), hosts=self.hosts_lines(), memory=memory,
+                          step=step, fresh=fresh)
+
+    def set_client(self):
+        set_net_config_entry(net_scheme=self, machine_name="client", nc_entry=self.net_config["client"])
+        self.file("client", "/etc/hosts", "127.0.0.1 localhost\n" + self.hosts_lines())
+        self.file("client", "/etc/resolv.conf", "")
 
     def seed_script(self) -> str:
         """Run on registry by initial: the images of the lab pushed to the registry, then removed from the
@@ -646,77 +656,82 @@ remote Podman (`podman --connection web2 ps`, lab *Podman 3*).
 
     def start_registry(self, step: int = 1):
         d = self.data
-        self.cmd("registry", f"{LOAD_CMD} registry alpine busybox >/dev/null", step=step, timeout=120)
-        self.file("registry", "/etc/containers/systemd/registry.container", self.registry_unit(), step=step)
-        self.cmd("registry", f"systemctl daemon-reload && systemctl start {REGISTRY_UNIT} && "
-                             + wait_http_cmd(f"http://localhost:{d.registry_port}/v2/", 30), step=step, timeout=60)
+        self.inside.cmd("registry", f"{LOAD_CMD} registry alpine busybox >/dev/null", step=step, timeout=120)
+        self.inside.file("registry", "/etc/containers/systemd/registry.container", self.registry_unit(), step=step)
+        self.inside.cmd("registry", f"systemctl daemon-reload && systemctl start {REGISTRY_UNIT} && "
+                                    + wait_http_cmd(f"http://localhost:{d.registry_port}/v2/", 30), step=step, timeout=60)
+
+    def set_host1(self, fresh: bool = False):
+        """host1 as at the beginning: the images, the application of part 4, root's SSH key."""
+        d = self.data
+        self.start_host("host1", HOST_MEMORY, fresh=fresh)
+        self.inside.cmd("host1", f"{LOAD_CMD} >/dev/null", timeout=180)
+        self.inside.file("host1", f"{APP_DIR}/app.py", app_source())
+        self.inside.file("host1", SSH_KEY, d.ssh_private, permissions=0o600)
+        self.inside.file("host1", SSH_KEY + ".pub", d.ssh_public)
+        self.inside.cmd("host1", "chmod 700 /root/.ssh")
 
     @sre_state(user_allowed=False)
     def initial(self):
-        d = self.data
-        for m, nc in self.net_config.items():
-            set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
-            self.file(m, "/etc/hosts", self.hosts_content())
-            # no name server: a lookup fails at once (docker.io without the mirror of part 2)
-            self.file(m, "/etc/resolv.conf", "nameserver 127.0.0.1\n" if m != "client" else "")
-        for m in ("host1", "registry"):
-            prepare_host(self, m, step=1)
+        self.set_client()
+        self.set_host1()
         # registry: the registry, the seed images, root's SSH key of host1 accepted
-        self.start_registry(step=2)
-        self.file("registry", "/root/seed.sh", self.seed_script(), permissions=0o700, step=3)
-        self.cmd("registry", "sh /root/seed.sh; rm -f /root/seed.sh", step=3, timeout=180)
-        self.file("registry", "/root/.ssh/authorized_keys", d.ssh_public, permissions=0o600, step=2)
-        self.cmd("registry", "chmod 700 /root/.ssh && systemctl start ssh", step=2)
-        # host1: the images, the application of part 4, root's SSH key
-        self.cmd("host1", f"{LOAD_CMD} >/dev/null", step=2, timeout=180)
-        self.file("host1", f"{APP_DIR}/app.py", app_source(), step=2)
-        self.file("host1", SSH_KEY, d.ssh_private, permissions=0o600, step=2)
-        self.file("host1", SSH_KEY + ".pub", d.ssh_public, step=2)
-        self.cmd("host1", "chmod 700 /root/.ssh", step=2)
+        self.start_host("registry", REGISTRY_MEMORY)
+        self.start_registry()
+        self.inside.file("registry", "/root/seed.sh", self.seed_script(), permissions=0o700)
+        self.inside.cmd("registry", "sh /root/seed.sh; rm -f /root/seed.sh", timeout=180)
+        self.inside.file("registry", "/root/.ssh/authorized_keys", self.data.ssh_public, permissions=0o600)
+        self.inside.cmd("registry", "chmod 700 /root/.ssh")
 
     @sre_state(user_allowed=True, description=tr(
         "Loads the lab's images again into root's store of host1 and starts the registry (after a "
         "`podman system prune -a`, for example).",
         fr="Recharge les images du TP dans le stockage de root sur host1 et démarre le registre (après un `podman system prune -a`, par exemple)."))
     def restore_images(self):
-        self.cmd("host1", f"{LOAD_CMD} >/dev/null", timeout=180)
+        self.inside.cmd("host1", f"{LOAD_CMD} >/dev/null", timeout=180)
         self.start_registry()
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start host1 again as at the beginning: everything you did on host1 is lost.",
+        fr="Rend host1 telle qu'elle était au début : tout ce que vous avez fait sur host1 est perdu."))
+    def restart_host1(self):
+        self.set_host1(fresh=True)
 
     # one helper per part, used by its solve_ state and by final
 
     def _solve_part1(self):
         for command in sol_part1(self.data):
-            self.cmd("host1", command, allow_error=True, timeout=60)
+            self.inside.cmd("host1", command, allow_error=True, timeout=60)
 
     def _solve_part2(self):
-        self.file("host1", REGISTRIES_DROPIN, registries_dropin(self.data))
+        self.inside.file("host1", REGISTRIES_DROPIN, registries_dropin(self.data))
         for command in sol_part2(self.data):
-            self.cmd("host1", command, allow_error=True, timeout=60)
+            self.inside.cmd("host1", command, allow_error=True, timeout=60)
 
     def _solve_part3(self):
-        self.cmd("host1", sol_part3(self.data)[-1], allow_error=True, timeout=60)
+        self.inside.cmd("host1", sol_part3(self.data)[-1], allow_error=True, timeout=60)
 
     def _solve_part4(self):
-        self.file("host1", f"{APP_DIR}/Containerfile", containerfile(self.data))
+        self.inside.file("host1", f"{APP_DIR}/Containerfile", containerfile(self.data))
         for command in sol_part4(self.data):
-            self.cmd("host1", command, allow_error=True, timeout=180)
+            self.inside.cmd("host1", command, allow_error=True, timeout=180)
 
     def _solve_part5(self):
         d = self.data
         for command in sol_part5_keys(d):
-            self.cmd("host1", command, allow_error=True)
-        self.file("host1", f"{REGISTRIES_D}/lab.yaml", registries_d_file(d))
+            self.inside.cmd("host1", command, allow_error=True)
+        self.inside.file("host1", f"{REGISTRIES_D}/lab.yaml", registries_d_file(d))
         for command in sol_part5_push(d):
-            self.cmd("host1", command, allow_error=True, timeout=60)
-        self.file("host1", POLICY, policy(d))
+            self.inside.cmd("host1", command, allow_error=True, timeout=60)
+        self.inside.file("host1", POLICY, policy(d))
 
     def _solve_part6(self):
         for command in sol_part6(self.data):
-            self.cmd("host1", command, allow_error=True, timeout=60)
+            self.inside.cmd("host1", command, allow_error=True, timeout=60)
 
     def _solve_bonus(self):
         for command in sol_bonus(self.data):
-            self.cmd("host1", command, allow_error=True, timeout=60)
+            self.inside.cmd("host1", command, allow_error=True, timeout=60)
 
     @sre_state(user_allowed=False, description=tr("Part 1: solution (the container web, restarted at boot)",
                                                   fr="Partie 1 : solution (le conteneur web, relancé au démarrage)"))
@@ -794,7 +809,7 @@ class Grade(Grade0):
         reg = d.registry
 
         def run(machine, command, timeout=60):
-            return self.test(machine, command, timeout=timeout, allow_error=True)[0]
+            return host_test(self, machine, command, timeout=timeout)
 
         # -- every test first (no short circuit: the commands are the same on every pass) --
         host = parse_snapshot(run("host1", snapshot_cmd(), timeout=90))
@@ -850,6 +865,10 @@ root's store on host1 (`podman images`; `docker.io/library/nginx:alpine`, `pytho
 any order; a part done gives all its points. If you remove the images, the state *restore_images* loads
 them again.
 
+`host1` has a **kernel of its own**: you may `reboot` it, to see what comes back by itself (about ten seconds; the
+terminal comes back alone, and the containers that nothing starts at boot stay stopped: `podman start`). The state
+*restart_host1* gives host1 back as it was at the beginning: what you did there is lost.
+
 **What the evaluation does.** It reads root's store of host1 (`podman inspect` of everything), its
 configuration files and units, and **pulls into empty, temporary stores** (your short name, an image of
 docker.io, the signed and unsigned images): what your configuration makes of them, without touching your
@@ -864,7 +883,7 @@ store. It reads what the registry holds with skopeo, and asks the page of `web` 
 (90 + 6, the typed answers through the cheat answers); `solve_part1` to `solve_part6` and `solve_bonus`
 apply one part each. `initial` pushed to the registry: `{tool}:{tool_tag}`, the mirror copies
 `{mirror_ns}/library/alpine:latest` and `busybox:latest`, the catalog `{catalog}` ({ntags} tags), the
-unsigned `{rogue}:1`.
+unsigned `{rogue}:1`. host1 and registry are User Mode Linux guests (`lib/uml.py`): no privileged machine.
 """).format(tool=d.tool, tool_tag=d.tool_tag, mirror_ns=d.mirror_ns, catalog=d.catalog,
             ntags=len(d.catalog_tags), rogue=d.rogue)),
         )
@@ -1438,7 +1457,8 @@ podman stop web; podman rm web        # podman rm -f: both
 - `-v source:destination[:options]` bind-mounts a directory of the host; `ro` makes it read-only
   (`:Z` / `:z`, SELinux labels, mean nothing on Debian);
 - the process of a container is an ordinary process of the host: `ps` shows it with its uid **as the
-  host names it** (the nginx workers of Alpine run as uid 101, which a Debian host calls `tcpdump`).
+  host names it** (the nginx workers of Alpine run as uid 101: `ps` prints the number when no account of the host
+  has it).
 """: """
 ```
 podman run -d --name web -p 8080:80 -v /srv/site:/usr/share/nginx/html:ro docker.io/library/nginx:alpine
@@ -1453,7 +1473,8 @@ podman stop web; podman rm web        # podman rm -f : les deux
 - `-v source:destination[:options]` monte un répertoire de l'hôte (*bind mount*) ; `ro` le met en lecture seule
   (`:Z` / `:z`, les étiquettes SELinux, ne signifient rien sous Debian) ;
 - le processus d'un conteneur est un processus ordinaire de l'hôte : `ps` l'affiche avec son uid **tel que
-  l'hôte le nomme** (les workers nginx d'Alpine tournent sous l'uid 101, qu'un hôte Debian appelle `tcpdump`).
+  l'hôte le nomme** (les workers nginx d'Alpine tournent sous l'uid 101 : `ps` affiche le numéro quand aucun compte
+  de l'hôte ne l'a).
 """,
     "No daemon: who restarts the containers?": "Pas de démon : qui redémarre les conteneurs ?",
     """
@@ -1833,6 +1854,7 @@ Podman distant (`podman --connection web2 ps`, TP *Podman 3*).
 """,
     "Loads the lab's images again into root's store of host1 and starts the registry (after a "
         "`podman system prune -a`, for example).": "Recharge les images du TP dans le stockage de root sur host1 et démarre le registre (après un `podman system prune -a`, par exemple).",
+    "Start host1 again as at the beginning: everything you did on host1 is lost.": "Rend host1 telle qu'elle était au début : tout ce que vous avez fait sur host1 est perdu.",
     "Part 1: solution (the container web, restarted at boot)": "Partie 1 : solution (le conteneur web, relancé au démarrage)",
     "Part 2: solution (registries.conf and the container tool)": "Partie 2 : solution (registries.conf et le conteneur tool)",
     "Part 3: solution (the copy to stable; the answers)": "Partie 3 : solution (la copie vers stable ; les réponses)",
@@ -1872,6 +1894,10 @@ root's store on host1 (`podman images`; `docker.io/library/nginx:alpine`, `pytho
 any order; a part done gives all its points. If you remove the images, the state *restore_images* loads
 them again.
 
+`host1` has a **kernel of its own**: you may `reboot` it, to see what comes back by itself (about ten seconds; the
+terminal comes back alone, and the containers that nothing starts at boot stay stopped: `podman start`). The state
+*restart_host1* gives host1 back as it was at the beginning: what you did there is lost.
+
 **What the evaluation does.** It reads root's store of host1 (`podman inspect` of everything), its
 configuration files and units, and **pulls into empty, temporary stores** (your short name, an image of
 docker.io, the signed and unsigned images): what your configuration makes of them, without touching your
@@ -1906,6 +1932,11 @@ partie 2, donnez `--tls-verify=false` à toute commande qui parle au registre. L
 faites-les dans l'ordre que vous voulez ; une partie faite rapporte tous ses points. Si vous supprimez les images,
 l'état *restore_images* les charge de nouveau.
 
+`host1` a **son propre noyau** : vous pouvez la redémarrer avec `reboot`, pour voir ce qui revient tout seul (une
+dizaine de secondes ; le terminal revient de lui-même, et les conteneurs que rien ne lance au démarrage restent
+arrêtés : `podman start`). L'état *restart_host1* rend host1 telle qu'elle était au début : ce que vous y avez fait est
+perdu.
+
 **Ce que fait l'évaluation.** Elle lit le stockage de root sur host1 (`podman inspect` de tout), ses fichiers de
 configuration et ses unités, et **récupère des images dans des stockages vides et temporaires** (votre nom court,
 une image de docker.io, les images signée et non signée) : elle voit ce que votre configuration en fait, sans
@@ -1917,13 +1948,14 @@ toucher à votre stockage. Elle lit avec skopeo ce que contient le registre, et 
 (90 + 6, the typed answers through the cheat answers); `solve_part1` to `solve_part6` and `solve_bonus`
 apply one part each. `initial` pushed to the registry: `{tool}:{tool_tag}`, the mirror copies
 `{mirror_ns}/library/alpine:latest` and `busybox:latest`, the catalog `{catalog}` ({ntags} tags), the
-unsigned `{rogue}:1`.
+unsigned `{rogue}:1`. host1 and registry are User Mode Linux guests (`lib/uml.py`): no privileged machine.
 """: """
 **Pour l'enseignant.** Chaque question se termine par sa solution. `final` applique toutes les parties et le
 bonus (90 + 6, les réponses saisies par les réponses de triche) ; `solve_part1` à `solve_part6` et `solve_bonus`
 appliquent chacun une partie. `initial` a poussé dans le registre : `{tool}:{tool_tag}`, les copies du miroir
 `{mirror_ns}/library/alpine:latest` et `busybox:latest`, le catalogue `{catalog}` ({ntags} tags), l'image non
-signée `{rogue}:1`.
+signée `{rogue}:1`. host1 et registry sont des systèmes invités sous User Mode Linux (`lib/uml.py`) : aucune machine
+privilégiée.
 """,
     "Part 1 — A container without a daemon": "Partie 1 — Un conteneur sans démon",
     "A container without a daemon": "Un conteneur sans démon",

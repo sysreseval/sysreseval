@@ -1,0 +1,4 @@
+# What build.sh keeps for the guests of podman13 besides the modules of storage13: paths under kernel/ of the modules, one
+# per line.  tun: pasta, the network of the rootless containers; bridge: the networks of root's containers.
+drivers/net/tun.ko
+net/bridge

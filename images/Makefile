@@ -20,6 +20,7 @@ VERSION_init12 := 1.38
 VERSION_mongo13 := 1.56
 VERSION_storage13 := 1.64
 VERSION_wifi13 := 1.64
+VERSION_podman13 := 1.63
 # What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
@@ -29,8 +30,8 @@ VERSION_wifi13 := 1.64
 # (nothing is built FROM web13)
 # devops13 1.42: Forgejo, forgejo-runner, the CI job image and actions/checkout for the CI/CD lab
 # (lab/sre/_DRAFT_misc/cicd.py); 1.44: Podman, skopeo and podman-compose for the Podman labs
-# (podman1.py, podman2.py, podman3.py); 1.45: OpenTofu with its Docker provider and OpenBao for the
-# labs opentofu.py and openbao.py; nothing is built FROM devops13
+# (podman1.py, podman2.py, podman3.py, which run on podman13 since 1.63); 1.45: OpenTofu with its Docker
+# provider and OpenBao for the labs opentofu.py and openbao.py; nothing is built FROM devops13
 # monitoring13 1.52: RabbitMQ 4.0 (Erlang 27), python3-pika and amqp-tools for the RabbitMQ lab
 # (lab/sre/_DRAFT_misc/rabbitmq.py); observability13 is built FROM it and takes a new version with it
 # observability13 1.43: Grafana, Loki, Alloy, otelcol and Jaeger for the observability lab
@@ -65,8 +66,11 @@ VERSION_wifi13 := 1.64
 # (lab/sre/_DRAFT_misc/host-security.py); 1.63 is podman13
 # wifi13 1.64: a new image, a guest as that of storage13 with the simulated radios of Linux, hostapd and wpa_supplicant, for the
 # Wi-Fi lab (lab/sre/_DRAFT_misc/wifi.py), FROM base13; amd64 only; nothing is built FROM wifi13
+# podman13 1.63: a new image, a guest as that of storage13 with Podman, skopeo, Docker's client and the Docker Hub images of the
+# labs, for the Podman labs (lab/sre/_DRAFT_misc/podman1.py, podman2.py, podman3.py) with every engine, FROM base13; amd64 only;
+# nothing is built FROM podman13
 
-IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 storage13 wifi13 base12 init12
+IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 storage13 podman13 wifi13 base12 init12
 
 .PHONY: all $(IMAGES) push $(addprefix push-,$(IMAGES)) help docker-hub-images
 
@@ -180,8 +184,15 @@ CONTEXTS_wifi13 := storage13
 wifi13: base13
 	$(BUILD)
 
-# The Docker Hub images shipped in the devops13 image: one `docker save` per tag into devops13/cache/
-# (<repository>_<tag>.tar), pulled through the build host's own Docker daemon (its registry mirror
+# The Podman labs (podman1.py, podman2.py, podman3.py): a guest as that of storage13 (the recipe of its kernel and the files of
+# its system are taken there) with Podman, skopeo, Docker's client and the Docker Hub tarballs of devops13/cache/: subordinate
+# ids, bridges and mounts of a kernel of its own, in a machine without any privilege.  amd64 only.
+CONTEXTS_podman13 := storage13 devops13
+podman13: base13 docker-hub-images
+	$(BUILD)
+
+# The Docker Hub images shipped in the devops13 image and in the guest of podman13: one `docker save` per tag into
+# devops13/cache/ (<repository>_<tag>.tar), pulled through the build host's own Docker daemon (its registry mirror
 # and proxy apply), for the architecture of that daemon.  A tarball already there is kept.  The
 # tags are pinned: the labs name only the aliases that devops13/sre-docker-load gives them
 # (nginx:alpine, python:alpine, redis:alpine, alpine, busybox, registry, hello-world).
@@ -219,9 +230,9 @@ $(PUSH_TARGETS): push-%:
 
 help:
 	@echo "Targets:"
-	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + mongo13 + storage13 + wifi13 + base12 + init12"
-	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | mongo13 | storage13 | wifi13 | base12 | init12  build one image (deps included)"
-	@echo "  docker-hub-images the Docker Hub tarballs of the devops13 image (devops13/cache/)"
+	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + mongo13 + storage13 + podman13 + wifi13 + base12 + init12"
+	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | mongo13 | storage13 | podman13 | wifi13 | base12 | init12  build one image (deps included)"
+	@echo "  docker-hub-images the Docker Hub tarballs of the devops13 and podman13 images (devops13/cache/)"
 	@echo "  push              push all images"
 	@echo "  push-<name>       push one image"
 	@echo "Variables:"

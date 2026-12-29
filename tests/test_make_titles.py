@@ -5,6 +5,7 @@ the lab tree listed in the titles.json of their parent), the computed options, a
 ``--keep-titles`` (the titles written in the file kept)."""
 import ast
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -660,6 +661,24 @@ class TestShippedWeights:
 
 
 # --- the engines the labs accept ("@engines") ------------------------------------------------------
+
+class TestShippedEngines:
+    """The three READMEs tell how many labs the Podman engine cannot run."""
+
+    @pytest.mark.parametrize('name, sentence, numbers', [
+        ('README.md', r'for the (\w+) labs? Podman cannot run today', ('one', 'two', 'three', 'four', 'five')),
+        ('README.fr.md', r'pour les (\w+) TP que Podman ne sait pas', ('un', 'deux', 'trois', 'quatre', 'cinq')),
+        ('README.de.md', r'für die (\w+) Labore, die Podman heute nicht', ('ein', 'zwei', 'drei', 'vier', 'fünf')),
+    ])
+    def test_the_number_in_the_readmes(self, name, sentence, numbers):
+        files = sorted(SHIPPED_LABS.rglob(params.titles_file_name)) if SHIPPED_LABS.is_dir() else []
+        readme = SHIPPED_LABS.parent.parent / name
+        if not files or not readme.is_file():
+            pytest.skip("the shipped labs or the README are not here")
+        engines = {lab: value for path in files for lab, value in _read_titles(path).get(params.titles_engines_key, {}).items()}
+        refused = sorted(lab for lab, value in engines.items() if 'podman' not in value)
+        assert re.search(sentence, readme.read_text(encoding='utf-8')).group(1) == numbers[len(refused) - 1], refused
+
 
 class TestEngines:
     """`sre make-titles` stores the engines of every lab that restricts them (its

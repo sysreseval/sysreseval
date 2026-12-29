@@ -302,6 +302,8 @@ image_weights = {
     "storage13": 50,                # a guest system under a kernel of its own (lib/uml.py): 115 to 185 MiB measured in
                                     # projects just solved, some 200 for a guest used for long
     "wifi13": 33,                   # the same with 128 MiB for its guest: a radio, hostapd or wpa_supplicant
+    "podman13": 80,                 # such a guest with Podman and its containers: it fills the memory it is given (the
+                                    # Podman labs give each machine its own weight)
 }
 
 
@@ -479,7 +481,7 @@ default_docker_image_version = "1.55"
 # Version of the images that have their own, e.g. {"identity13": "1.35"}; the others take
 # default_docker_image_version.  Both lines are written by `make images` from images/Makefile
 # (VERSION and its VERSION_<image> lines): keep this one on a single line.
-docker_image_versions = {"base12": "1.38", "init12": "1.38", "mongo13": "1.56", "storage13": "1.64", "wifi13": "1.64"}
+docker_image_versions = {"base12": "1.38", "init12": "1.38", "mongo13": "1.56", "storage13": "1.64", "podman13": "1.63", "wifi13": "1.64"}
 # The last version of the images renamed since: base → base12 and init → init12 (2026-11-18), frr →
 # routing-frr, and the images built on base13 / init13 took a 13 suffix (monitoring → monitoring13...,
 # 2026-11-25), some of them merged the same day (routing-frr, sdn, ntp → netdev13; ldap-mail, aaa →

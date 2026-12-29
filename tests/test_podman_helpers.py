@@ -7,6 +7,7 @@ shop, the volume cachedata, the secret dbpw, sandbox in --userns=auto:size=2048,
 its health check), a rootless user alice (subordinate ids 524288:65536, linger), a user without a session,
 the lab registry (signed and unsigned images, a Docker-format and an OCI build), pulls into empty stores.
 """
+import ipaddress
 import shlex
 import subprocess
 import sys
@@ -16,8 +17,12 @@ import pytest
 
 _REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_REPO / 'lib'))
+sys.path.insert(0, str(_REPO / 'tests' / 'lab'))
 
+import guest_helpers  # noqa: E402
 import podman_helpers as ph  # noqa: E402
+import uml  # noqa: E402
+from SRE import params  # noqa: E402
 
 MOCK = _REPO / 'tests' / 'mock_data' / 'podman_helpers'
 
@@ -303,3 +308,70 @@ class TestCommands:
         files = ph.parse_files(out)
         # the final newline of a file is not kept (the echo after each file adds one in any case)
         assert files == {f"{tmp_path}/a.conf": 'x = 1', f"{tmp_path}/b.conf": 'y = 2'}
+
+
+class _Scheme:
+    """What a state asks of its NetScheme: (machine, command, step) and the files."""
+
+    def __init__(self):
+        self.commands, self.files = [], []
+
+    def cmd(self, machine, command, step=1, timeout=0, **options):
+        self.commands.append((machine, command, step))
+
+    def file(self, machine, filename, content, permissions=0o644, owner='root:root', step=1, **options):
+        self.files.append((machine, filename))
+
+
+class TestHostInAGuest:
+    ADDRESS = ipaddress.IPv4Interface('192.0.2.7/24')
+
+    def start(self, **options):
+        scheme = _Scheme()
+        ph.start_podman_host(scheme, 'host1', self.ADDRESS, **options)
+        script, = [text for text in (guest_helpers.script(c) for _m, c, _s in scheme.commands) if text]
+        return scheme, script
+
+    def test_the_specification_of_a_machine(self):
+        assert ph.PODMAN_HOST == {**uml.GUEST_MACHINE, 'image': params.sre_docker_image('podman13')}
+        assert 'privileged' not in ph.PODMAN_HOST and 'entrypoint' not in ph.PODMAN_HOST
+
+    def test_the_script(self):
+        scheme, script = self.start(gateway=ipaddress.IPv4Address('192.0.2.1'), hosts='192.0.2.9 registry\n', step=3)
+        assert {(m, s) for m, _c, s in scheme.commands} == {('host1', 3)} and {m for m, _f in scheme.files} == {'host1'}
+        _syntax_ok(script)
+        _commands, files = guest_helpers.done(c for _m, c, _s in scheme.commands)
+        network = '\n'.join(text for text, _mode, _owner in files.values())
+        assert 'Address=192.0.2.7/24' in network and 'Gateway=192.0.2.1' in network and '192.0.2.9 registry' in network
+        # the disks are made and mounted once, before anything is written in them
+        lines = script.splitlines()
+        for letter, place in (('b', '/home'), ('c', '/var/lib/containers')):
+            order = [lines.index(f'mkfs.ext4 -q -L {place.rpartition("/")[2]} -m 0 /dev/ubd{letter}'),
+                     lines.index(f"echo '/dev/ubd{letter} {place} ext4 defaults 0 2' >> /etc/fstab"),
+                     lines.index('systemctl daemon-reload'), lines.index(f'mount {place}')]
+            assert order == sorted(order)
+        assert set(ph.HOST_DISKS) == {'b', 'c'}
+        # podman-user-wait-network-online.service of a user waits for it, now and after a reboot
+        assert lines.index('systemctl add-wants -q multi-user.target network-online.target') < lines.index('systemctl start network-online.target')
+
+    def test_no_gateway(self):
+        _scheme, script = self.start()
+        assert 'Gateway=' not in script and '0.0.0.0/0' not in script
+
+    @pytest.mark.parametrize('fresh', [False, True])
+    def test_a_fresh_start_throws_the_host_away_first(self, fresh):
+        scheme, _script = self.start(fresh=fresh)
+        orders = [c.split()[1] for _m, c, _s in scheme.commands if c.startswith(uml.TOOL_PATH) and ' run ' not in c]
+        assert orders == (['reset', 'start'] if fresh else ['start'])
+
+    def test_a_command_of_the_grader(self):
+        class Grade:
+            def test(self, machine, command, step=1, timeout=0, **options):
+                self.asked = (machine, command, step, timeout, options)
+                return 'out', 0
+
+        grade = Grade()
+        assert ph.host_test(grade, 'host1', "echo 'a b'", timeout=5, step=2) == 'out'
+        machine, command, step, timeout, options = grade.asked
+        assert (machine, step, timeout, options) == ('host1', 2, uml.TEST_TIMEOUT, {'allow_error': True})
+        assert guest_helpers.plain(command) == "cd /; echo 'a b'" and guest_helpers.graded(command) == "echo 'a b'"

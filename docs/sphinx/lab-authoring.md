@@ -1865,7 +1865,10 @@ Things to know when writing such a lab:
 - the evaluation goes through ssh inside the machine: one `test()` with every command (`marked_cmd()` of `sysadmin.py`) rather than twenty;
 - an interface given to the guest (`nets`) is no longer the machine's: no address is left there, and `tcpdump` belongs in the guest. The guest has a hardware address of its own, always the same for a machine and an interface;
 - root may load an eBPF program there (`quic_bpf on` of nginx, in `quic.py`), which a rootless machine refuses. nginx, the one of nginx.org, is installed and disabled at boot: the lab that wants it starts it;
-- the kernel is built with the image (`images/storage13/kernel/`): the source and the configuration of the User Mode Linux of Debian, and the lines of `sre.config` over them. They add what a guest needs to be a router: the families `ip`, `ip6`, `inet` and `netdev` of nftables, and address translation. `nft`, `iptables`, `tc`, `pppd` and `pppoe-server` work in a guest (`isp-access-uml.py`). A lab that needs one more module names it in `modules.required`: the build of the image fails when it is missing;
+- the kernel is built with the image (`images/storage13/kernel/`): the source and the configuration of the User Mode Linux of Debian, the lines of `sre.config` over them, and the patches beside them (`lost-alarm.patch`: a guest that lost its timer signal, whose commands never ended and which took a whole processor). The lines of `sre.config` add what a guest needs to be a router: the families `ip`, `ip6`, `inet` and `netdev` of nftables, and address translation. `nft`, `iptables`, `tc`, `pppd` and `pppoe-server` work in a guest (`isp-access-uml.py`). A lab that needs one more module names it in `modules.required`: the build of the image fails when it is missing;
+- another image may have a guest of its own: `podman13` (Podman, `skopeo`, Docker's client; see [Podman helpers](#podman-helpers-from-optsrelibpodman_helperspy)) takes the recipe of the kernel and the files of the system from `images/storage13/` (`CONTEXTS_podman13` of `images/Makefile`: a build context of Docker per directory) and gives `build.sh` a directory with its own `modules.kept` and `modules.required`. The specification of a machine names it: `{**uml.GUEST_MACHINE, "image": sre_docker_image("podman13")}`;
+- the machine enters its guest as root with a key that systemd writes at boot in `/root/.ssh/authorized_keys` when there is no such file. A lab whose students write that file needs what `podman13` has: the key read in a second file, `/etc/ssh/machine_keys/root`;
+- a command of a guest starts in `/root`. One that changes user (`runuser -u`) goes to another directory first;
 - `nftables.service` is disabled in the image: a lab that wants the rules of `/etc/nftables.conf` back after a reboot enables it;
 - a guest knows its own name by the line the lab gives in `/etc/hosts` (`hosts=` of `network_script()`), where a machine has the one of its engine: the RADIUS plugin of `pppd` refuses every subscriber without it;
 - the kernel has no asymmetric key type: no client certificate for NFS over TLS (`xprtsec=mtls`);
@@ -3088,22 +3091,42 @@ container (`image_weights`), 400 to 500 MiB with the containers of a lab. Exampl
 
 ### Podman helpers (from `/opt/sre/lib/podman_helpers.py`)
 
-Since version 1.44 a machine of the image `sysreseval/devops13` is also a Podman host (Debian 13's podman 5.4,
-skopeo, podman-compose, netavark and aardvark-dns, passt, uidmap), rootful and rootless: give it `"privileged":
-True` and `"entrypoint": "/sbin/init"`. A rootless user of such a machine needs the standard subordinate ranges
-(65536 ids above 100000), which a machine of the Podman engine (65536 ids in all) cannot give: a lab with rootless
-users declares `container_engines = ("kathara", "kathara-kvm")`.
+A machine of the image `sysreseval/podman13` is a Podman host, rootful and rootless (Debian 13's podman 5.4, skopeo,
+podman-compose, netavark and aardvark-dns, passt, uidmap, and Docker's client with Compose, without a daemon). It is a
+[machine with a kernel of its own](#machines-with-a-kernel-of-their-own-from-optsrelibumlpy-and-optsrelibuml_guestpy):
+Podman runs in the guest, where a rootless user has the 65536 subordinate ids above 100000 that a machine of the Podman
+engine (65536 ids in all) cannot give. No privileged machine, every engine, and the students may reboot their host.
 
 ```python
-from podman_helpers import (prepare_host, load_images, as_user, add_user_cmd, linger_cmd, quadlet_reload_cmd,
-                            wait_http_cmd, snapshot_cmd, parse_snapshot, units_cmd, parse_units, unit_generated,
-                            files_cmd, parse_files, subid_entries, registry_cmd, parse_registry, scratch_pull_cmd,
-                            parse_scratch_pull, same_image)
+import uml
+from podman_helpers import (PODMAN_HOST, start_podman_host, host_test, load_images, as_user, add_user_cmd, linger_cmd,
+                            quadlet_reload_cmd, wait_http_cmd, snapshot_cmd, parse_snapshot, units_cmd, parse_units,
+                            unit_generated, files_cmd, parse_files, subid_entries, registry_cmd, parse_registry,
+                            scratch_pull_cmd, parse_scratch_pull, same_image)
+
+HOST_MEMORY = 320                                                                      # MiB
+
+class NetScheme(NetScheme0):
+    _machine_specs = {"host1": {**PODMAN_HOST, "color": "lightblue", "weight": HOST_MEMORY // 4}, "client": {}}
+
+    @sre_state(user_allowed=False)
+    def initial(self):
+        start_podman_host(self, "host1", self.data.ips.host1, gateway, memory=HOST_MEMORY)
+        inside = uml.Inside(self, ["host1"])            # what the helpers do on host1 is done in its guest
+        load_images(inside, "host1")
+        inside.file("host1", "/srv/www/index.html", "hello\n")
+
+class Grade(Grade0):
+    def grade(self):
+        host1 = parse_snapshot(host_test(self, "host1", snapshot_cmd()))
 ```
 
 | Function | Returns / does |
 |----------|----------------|
-| `prepare_host(ns, m, step)` | waits for systemd, makes `/` a shared mount (a Kathara machine's is private: every rootless command would warn) and sets `net.ipv4.ip_unprivileged_port_start` back to the kernel's 1024 (Docker gives its containers 0) |
+| `PODMAN_HOST` | the keys of the specification of such a machine; the lab adds its weight |
+| `start_podman_host(ns, m, address, gateway=None, hosts="", memory=384, step=1, fresh=False)` | starts the guest of a machine as a Podman host: its address on `eth0`, the default route, `/etc/hosts`, a name server that refuses at once, `/home` and `/var/lib/containers` on disks of their own. `fresh=True` throws away what was there: a state that gives the students their host back |
+| `host_test(grade, m, cmd, timeout=60, step=1)` | what a command prints in the guest, during an evaluation; it runs in `/` |
+| `prepare_host(ns, m, step)` | for a machine of `devops13` instead (below): waits for systemd, makes `/` a shared mount (a Kathara machine's is private: every rootless command would warn) and sets `net.ipv4.ip_unprivileged_port_start` back to the kernel's 1024 (Docker gives its containers 0) |
 | `load_images(ns, m, user=None, repositories=(), step)` | `sre-podman-load`: the Docker Hub tarballs of the image loaded into root's store or *user*'s, with the aliases of `sre-docker-load` (`docker.io/library/nginx:alpine`, `alpine:latest`...) |
 | `as_user(user, cmd)` | the command in a login session of *user* (`runuser -l`: pam_systemd gives it its runtime directory and user manager, as `su -l` does) |
 | `add_user_cmd(user, start, count=65536, password=None)`, `subid_range(start)`, `linger_cmd(user)` | a user with exactly one subordinate range (`useradd -K SUB_UID_COUNT=0` + `usermod --add-subuids/--add-subgids`), its linger and a wait for its manager |
@@ -3114,8 +3137,15 @@ from podman_helpers import (prepare_host, load_images, as_user, add_user_cmd, li
 | `registry_cmd(port, repositories, refs)` / `parse_registry(text)` | run on the registry's machine with skopeo: the tags of repositories, and per reference the manifest digest, the configuration digest (the image id) and the **raw** configuration (`skopeo inspect --config` alone converts to OCI and drops a `HEALTHCHECK`) → `RegistryView`: `image(ref)`, `config`, `labels`, `signed(ref)` (a sigstore attachment `sha256-<hex>.sig`) |
 | `scratch_pull_cmd(ref, open_policy=False, insecure=False)` / `parse_scratch_pull(text)`, `same_image(id, digest)` | a pull into an empty temporary store (vfs, removed afterwards) that proves what the machine's `registries.conf` (aliases, mirrors, insecure registries) and `policy.json` make of a reference without touching its stores; `open_policy` ignores the policy, `insecure` adds `--tls-verify=false` → `PullResult` (`ok`, `refused_unsigned`, `image_id`, `message`) |
 
-The image: the Podman layer is a RUN of its own of `images/devops13/Dockerfile`, after those of the earlier labs
-(`VERSION_devops13 := 1.44`; since 1.45 the layer of OpenTofu and OpenBao follows it); no Podman
+The image: `images/podman13/Dockerfile`, amd64 only, built by `make -C images podman13` with the kernel of `storage13` and
+the Docker Hub tarballs of `devops13` (`make docker-hub-images`); no Podman unit is enabled. The guest fills the memory it
+is given, whatever runs in it, and never gives it back: the weight of the machine is that memory divided by 4. 320 MiB are
+enough for a host with ten small containers, 192 for the registry of a lab. Measured (Podman and Kathara engines, 2026-12-29): a start of
+25 to 35 s for one to three guests, an evaluation of 4 to 12 s, a reboot of 10 s.
+
+Without a guest, a machine of the image `sysreseval/devops13` (1.44 and later) is a Podman host too, with `"privileged":
+True`, `"entrypoint": "/sbin/init"` and `prepare_host()`: a lab with rootless users then declares
+`container_engines = ("kathara", "kathara-kvm")`. Its Podman layer is a RUN of its own of `images/devops13/Dockerfile`; no Podman
 unit is enabled, netavark's DHCP proxy and firewalld reload links and `machines.target` are removed,
 `/etc/containers/containers.conf.d/sre-lab.conf` sets `apparmor_profile = "unconfined"` (the inner Podman never
 loads its profile into the host's kernel), `/var/lib/containers` is a `VOLUME` (rootful overlay on the host's

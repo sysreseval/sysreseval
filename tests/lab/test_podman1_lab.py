@@ -23,6 +23,8 @@ _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
 
 import podman_helpers as ph  # noqa: E402
+import uml  # noqa: E402
+from guest_helpers import done, graded, plain  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'podman1.py'
 MOCK = _REPO / 'tests' / 'mock_data' / 'podman1'
@@ -32,6 +34,8 @@ BONUS_PARTS = ('bonus',)
 NON_BONUS_TOTAL = sum(v for k, v in POINTS.items() if k not in BONUS_PARTS)   # 90
 BONUS_TOTAL = sum(v for k, v in POINTS.items() if k in BONUS_PARTS)           # 6
 STATES = {p: f'solve_{p}' for p in POINTS}
+GUESTS = {'host1', 'registry'}
+RESTARTS = {'restart_host1': 'host1'}
 
 # some aliases of Debian's /etc/containers/registries.conf.d/shortnames.conf (podman 5.4.2, measured): a drawn
 # short name must not be one of them
@@ -79,14 +83,17 @@ def _state_ops(ns, name):
     return ops
 
 
+def _done(ops, machine=None):
+    return done([op for (s, m), op_list in ops.items() for op in op_list if machine is None or m == machine])
+
+
 def _cmds(ops, machine=None):
-    return [str(op) for (s, m), op_list in ops.items() for op in op_list
-            if (machine is None or m == machine) and isinstance(op, str)]
+    """The commands of a machine, or of its guest when it has one."""
+    return _done(ops, machine)[0]
 
 
 def _files(ops, machine=None):
-    return {op.filename: op.content.decode() for (s, m), op_list in ops.items() for op in op_list
-            if (machine is None or m == machine) and hasattr(op, 'filename')}
+    return {path: content for path, (content, _mode, _owner) in _done(ops, machine)[1].items()}
 
 
 def _simulate(lab, data, outputs, answer_states=(), answers=None):
@@ -114,7 +121,7 @@ def _simulate(lab, data, outputs, answer_states=(), answers=None):
         for (m, s), cmds in grade.get_tests().items():
             if s == step:
                 for key in list(cmds):
-                    cmds[key] = outputs(m, key[0], s)
+                    cmds[key] = outputs(m, graded(key[0]), s)
         step += 1
     return grade
 
@@ -367,17 +374,14 @@ class TestInitial:
         for tag, revision in data.revisions.items():
             assert f"{local}/{data.catalog}:{tag}" in seed and revision in seed
         assert data.ssh_public in files['/root/.ssh/authorized_keys']
-        assert any('systemctl start ssh' in c for c in _cmds(ops, 'registry'))
 
     def test_host1(self, lab, ns, data):
         ops = _state_ops(ns, 'initial')
         files = _files(ops, 'host1')
         assert files[lab.SSH_KEY] == data.ssh_private
         assert 'def main' in files[f"{lab.APP_DIR}/app.py"]
-        assert files['/etc/resolv.conf'] == 'nameserver 127.0.0.1\n'
+        assert "echo nameserver 127.0.0.1 > /etc/resolv.conf" in _cmds(ops, 'host1')
         assert any(lab.LOAD_CMD in c for c in _cmds(ops, 'host1'))
-        assert any('mount --make-rshared /' in c and 'ip_unprivileged_port_start=1024' in c
-                   for c in _cmds(ops, 'host1'))
         # nothing of a part is given: no drop-in, no policy, no key, no subordinate ids of containers
         for path in (lab.REGISTRIES_DROPIN, lab.POLICY, f"{lab.APP_DIR}/Containerfile"):
             assert path not in files
@@ -412,6 +416,74 @@ class TestStates:
         final = _cmds(_state_ops(ns, 'final'))
         parts = [c for p in POINTS for c in _cmds(_state_ops(ns, f'solve_{p}'))]
         assert sorted(final) == sorted(parts)
+
+
+class TestGuests:
+    """The machines with a kernel of their own (lib/uml.py): the terminal and every command go into the guest."""
+
+    def test_no_privileged_machine_every_engine(self, lab):
+        assert not hasattr(lab, 'container_engines')
+        specs = lab.NetScheme._machine_specs
+        assert {m for m, spec in specs.items() if spec.get('shell') == uml.GUEST_SHELL} == GUESTS
+        for name, spec in specs.items():
+            assert not spec.get('privileged') and 'entrypoint' not in spec, name
+        assert {specs[m]['image'] for m in GUESTS} == {ph.PODMAN_HOST['image']}
+
+    def test_nothing_is_written_on_the_machine_of_a_guest(self, ns):
+        """The students are in the guest: a file of the machine would never be seen by them."""
+        for state in ['initial', 'restore_images', *RESTARTS, *SOLVE_MACHINES]:
+            for (_step, machine), ops in _state_ops(ns, state).items():
+                for op in ops if machine in GUESTS else ():
+                    written = getattr(op, 'filename', None)
+                    assert written in (None, uml.TOOL_PATH, uml.SHELL_PATH, uml.CONF_PATH), (state, machine)
+                    assert written or uml.TOOL_PATH in op, (state, machine, op)
+
+    @pytest.mark.parametrize('machine', sorted(GUESTS))
+    def test_the_network_and_the_disks_of_a_guest(self, lab, ns, data, machine):
+        commands, files = _done(_state_ops(ns, 'initial'), machine)
+        assert any(f'{uml.TOOL_PATH} start' in c for c in commands)
+        assert any(f"Address={getattr(data.ips, machine)}" in text for text, *_ in files.values())
+        routes = [text for text, *_ in files.values() if 'Gateway=' in text]
+        assert routes == []
+        for m in lab.MACHINES:
+            assert f"{data.ip(m)} {m}" in files['/etc/hosts'][0]
+        script = '\n'.join(commands)
+        for disk, place in (('b', '/home'), ('c', '/var/lib/containers')):
+            assert f"echo '/dev/ubd{disk} {place} ext4 defaults 0 2' >> /etc/fstab" in script
+            assert f"mount {place}" in commands
+
+    def test_the_commands_of_the_grader_start_in_a_directory_of_everybody(self, lab, data, tmp_pub_dir):
+        """A rootless user may not go to /root, where a command of a guest starts."""
+        grade = lab.Grade(net_scheme=lab.NetScheme(data=data, running_lab_name=_running_name()))
+        grade.grade()
+        for (machine, _step), commands in grade.get_tests().items():
+            for command, timeout in commands:
+                if machine in GUESTS:
+                    assert plain(command).startswith('cd /; ') and timeout >= uml.TEST_TIMEOUT
+                else:
+                    assert uml.TOOL_PATH not in command
+
+
+class TestRestart:
+    @pytest.mark.parametrize('state', sorted(RESTARTS))
+    def test_the_host_is_what_it_was(self, lab, ns, state):
+        """Allowed to the students: the guest thrown away, then what ``initial`` did to this host and nothing else."""
+        assert lab.NetScheme.is_state_user_allowed(state)
+        machine = RESTARTS[state]
+        ops = _state_ops(ns, state)
+        assert {m for (_s, m) in ops} == {machine}
+        again, first = _done(ops), _done(_state_ops(ns, 'initial'), machine)
+        assert again[1] == first[1]
+        reset = [c for c in again[0] if c.startswith(f'{uml.TOOL_PATH} reset')]
+        assert len(reset) == 1 and not any('reset' in c for c in first[0])
+        assert [c for c in again[0] if c not in reset] == first[0]
+
+    def test_the_students_know_it(self, lab, data, tmp_pub_dir):
+        grade = _simulate(lab, data, _nothing)
+        session = grade.get_questions_ordered()[0].description
+        for language in ('en', 'fr'):
+            for state in RESTARTS:
+                assert f'*{state}*' in session.resolve(language)
 
 
 # ---------------------------------------------------------------------------
@@ -533,8 +605,11 @@ def _replay(lab, kind):
     stored['__type__'] = f"{lab.Data.__module__}.{lab.Data.__qualname__}"
     data = lab.Data.from_json(json.dumps(stored))
 
+    outputs = {key: {graded(command): tuple(result) for command, result in commands.items()}
+               for key, commands in captured['outputs'].items()}
+
     def output(machine, command, step):
-        return tuple(captured['outputs'][f"{machine} {step}"][command])
+        return outputs[f"{machine} {step}"][command]
 
     return data, output, captured
 

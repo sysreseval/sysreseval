@@ -1,0 +1,12 @@
+# What the labs podman1.py, podman2.py and podman3.py ask of the kernel of the guests, besides the modules.required of
+# storage13: one module per line, build.sh stops when one is missing.
+tun
+bridge
+stp
+llc
+br_netfilter
+veth
+overlay
+nft_redir
+nft_fib_ipv4
+nft_fib_ipv6

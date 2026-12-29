@@ -10,7 +10,7 @@ again at boot (``podman-restart.service`` of the user).
 
 Machines, one network ``lan`` (a switch, a /24 drawn in 192.168.0.0/16):
 
-- ``host1``: ``sysreseval/devops13`` 1.44, privileged, systemd; a user ``dev`` (name drawn) given with a
+- ``host1``: a Podman host with a kernel of its own (below); a user ``dev`` (name drawn) given with a
   subordinate range of its own (drawn), its linger on, the Docker Hub images of the lab in its store and the
   application ``~/app/app.py``;
 - ``client``: base13, from which the published services are reached.
@@ -22,8 +22,10 @@ uid of the containers, ``notes`` with ``--userns=keep-id``) 16 · 4 a network of
 resolving each other) 14 · 5 a pod (``web`` and ``cache`` over localhost) 16 · 6 the limits of ``cruncher``
 (memory, processes, processor) 12 · bonus a container of dev started again at boot 6.
 
-States: ``initial`` addresses the machines, prepares host1 (shared ``/``, the kernel's
-``ip_unprivileged_port_start`` 1024), creates dev with its range and linger and loads its images.
+host1 is a machine with a kernel of its own (``lib/uml.py``, image ``sysreseval/podman13``: Podman runs in its
+guest, where a user has the 65536 subordinate ids it needs): no privileged machine, every engine.
+
+States: ``initial`` starts the guest, creates dev with its range and linger and loads its images.
 ``restore_images`` (allowed to the students) loads dev's images again. Each ``solve_partN`` applies its part,
 ``solve_bonus`` the bonus, ``final`` all of them and the typed answers.
 
@@ -41,18 +43,16 @@ from dataclasses import dataclass
 from ipaddress import IPv4Interface, IPv4Network
 
 from SRE.lib_sre import Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle, info_toc
-from SRE.params import sre_docker_image
 from docker_helpers import app_document, app_source, blocks_cmd, parse_blocks
 from http_proxy import parse_reply, request_cmd
 from ips import random_ipv4networks
 from net_config import set_net_config_entry
 from podman_helpers import (
-    LOAD_CMD, add_user_cmd, as_user, files_cmd, has_subnet, id_maps, linger_cmd, mount_at, networks_of,
-    parse_files,
-    parse_snapshot, parse_units, pod_published, prepare_host, published, published_ports, restart_policy, running,
-    same_net_ns,
-    snapshot_cmd, subid_entries, subid_range, units_cmd,
+    LOAD_CMD, PODMAN_HOST, add_user_cmd, as_user, files_cmd, has_subnet, host_test, id_maps, linger_cmd, mount_at,
+    networks_of, parse_files, parse_snapshot, parse_units, pod_published, published, published_ports, restart_policy,
+    running, same_net_ns, snapshot_cmd, start_podman_host, subid_entries, subid_range, units_cmd,
 )
+import uml
 
 default_language = "en"
 tr = make_tr(default_language)
@@ -66,19 +66,15 @@ delay_between_self_grade = 30
 allow_user_states = True
 eval_interval_without_exam_mode = 180
 eval_before_exit = True
-# nested rootless Podman needs the standard subordinate ranges, which a machine of the Podman engine
-# (65536 ids) cannot give: the Docker engines only
-container_engines = ("kathara", "kathara-kvm")
+
 
 # ---------------------------------------------------------------------------
 # constants
 # ---------------------------------------------------------------------------
 
-IMAGE = sre_docker_image("devops13")
-INIT = {"image": IMAGE, "privileged": True, "entrypoint": "/sbin/init"}
-# memory (memory.current - inactive_file) measured: a host with a rootless user's nine containers
-# 390 MiB (about MiB / 4, like the other DevOps labs)
-HOST_WEIGHT = 100
+# MiB: the memory of the guest, which it fills in the end and never gives back (weight: MiB / 4, like the other labs).
+# Measured with every part solved: complete at 384 and 320; at 256 the kernel kills dev's systemd for lack of memory
+HOST_MEMORY = 384
 MACHINES = ("host1", "client")
 
 SUBUID, SUBGID = "/etc/subuid", "/etc/subgid"
@@ -243,7 +239,7 @@ def _code(lines, lang: str = '') -> str:
 
 class NetScheme(NetScheme0):
     _machine_specs = {
-        "host1": {**INIT, "color": "lightblue", "weight": HOST_WEIGHT},
+        "host1": {**PODMAN_HOST, "color": "lightblue", "weight": HOST_MEMORY // 4},
         "client": {"color": "lightgrey"},
     }
     _network_specs = {"lan": {"mode": "switch", "color": "lightblue"}}
@@ -252,13 +248,11 @@ class NetScheme(NetScheme0):
     def __init__(self, data, running_lab_name):
         super().__init__(data=data, running_lab_name=running_lab_name)
         d = self.data
-        # a default route on every machine, as on any host: pasta gives a rootless container the addresses and
-        # routes of the host's interface that has the default route; without one it takes the first interface
-        # with an address, which is podman0 once root runs a container, and the container's replies are lost
-        # (measured with Podman 5.4.2, 2026-12-17)
-        gateway = IPv4Interface(f"{list(d.nets.lan.hosts())[0]}/{d.nets.lan.prefixlen}").ip
+        # a default route on every machine, as on any host, which rootless containers need (start_podman_host())
+        self.gateway = list(d.nets.lan.hosts())[0]
         default = IPv4Network("0.0.0.0/0")
-        self.net_config = {m: [([getattr(d.ips, m)], [(default, gateway)])] for m in MACHINES}
+        self.net_config = {m: [([getattr(d.ips, m)], [(default, self.gateway)])] for m in MACHINES}
+        self.inside = uml.Inside(self, ["host1"])
         self.informations = self._informations()
 
     # -- the course ----------------------------------------------------------------------------
@@ -426,47 +420,63 @@ The cleaner way is a unit of systemd per container, written with Quadlet (lab *P
 
     # -- the states ------------------------------------------------------------------------------
 
-    def hosts_content(self) -> str:
-        d = self.data
-        return "127.0.0.1 localhost\n" + "".join(f"{d.ip(m)} {m}\n" for m in MACHINES)
+    def hosts_lines(self) -> str:
+        return "".join(f"{self.data.ip(m)} {m}\n" for m in MACHINES)
+
+    def start_host(self, machine: str, memory: int, step: int = 1, fresh: bool = False):
+        """The guest of *machine*, a Podman host with nothing in its stores yet."""
+        start_podman_host(self, machine, getattr(self.data.ips, machine), self.gateway, hosts=self.hosts_lines(),
+                          memory=memory, step=step, fresh=fresh)
+
+    def set_client(self):
+        set_net_config_entry(net_scheme=self, machine_name="client", nc_entry=self.net_config["client"])
+        self.file("client", "/etc/hosts", "127.0.0.1 localhost\n" + self.hosts_lines())
+        self.file("client", "/etc/resolv.conf", "")
 
     def as_dev(self, commands, step: int = 1, timeout: int = 120):
         for command in commands:
-            self.cmd("host1", as_user(self.data.dev, command), step=step, timeout=timeout, allow_error=True)
+            self.inside.cmd("host1", as_user(self.data.dev, command), step=step, timeout=timeout, allow_error=True)
+
+    def set_host1(self, fresh: bool = False):
+        """host1 as at the beginning: dev, its range, its linger, its application and its images."""
+        d = self.data
+        self.start_host("host1", HOST_MEMORY, fresh=fresh)
+        self.inside.cmd("host1", add_user_cmd(d.dev, d.dev_start))
+        self.inside.cmd("host1", linger_cmd(d.dev), timeout=40)
+        self.inside.file("host1", f"/home/{d.dev}/app/app.py", app_source(), owner=f"{d.dev}:{d.dev}")
+        self.inside.cmd("host1", f"chown {d.dev}: /home/{d.dev}/app")
+        self.inside.cmd("host1", as_user(d.dev, f"{LOAD_CMD} >/dev/null"), timeout=240)
 
     @sre_state(user_allowed=False)
     def initial(self):
-        d = self.data
-        for m, nc in self.net_config.items():
-            set_net_config_entry(net_scheme=self, machine_name=m, nc_entry=nc)
-            self.file(m, "/etc/hosts", self.hosts_content())
-            self.file(m, "/etc/resolv.conf", "nameserver 127.0.0.1\n" if m == "host1" else "")
-        prepare_host(self, "host1", step=1)
-        self.cmd("host1", add_user_cmd(d.dev, d.dev_start), step=1)
-        self.cmd("host1", linger_cmd(d.dev), step=1, timeout=40)
-        self.file("host1", f"/home/{d.dev}/app/app.py", app_source(), owner=f"{d.dev}:{d.dev}", step=2)
-        self.cmd("host1", f"chown {d.dev}: /home/{d.dev}/app", step=2)
-        self.cmd("host1", as_user(d.dev, f"{LOAD_CMD} >/dev/null"), step=2, timeout=240)
+        self.set_client()
+        self.set_host1()
 
     @sre_state(user_allowed=True, description=tr(
         "Loads the lab's images again into the store of the given user (after a `podman system prune -a`, "
         "for example).",
         fr="Recharge les images du TP dans le stockage de l'utilisateur donné (après un `podman system prune -a`, par exemple)."))
     def restore_images(self):
-        self.cmd("host1", as_user(self.data.dev, f"{LOAD_CMD} >/dev/null"), timeout=240)
+        self.inside.cmd("host1", as_user(self.data.dev, f"{LOAD_CMD} >/dev/null"), timeout=240)
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start host1 again as at the beginning: everything you did on host1 is lost.",
+        fr="Rend host1 telle qu'elle était au début : tout ce que vous avez fait sur host1 est perdu."))
+    def restart_host1(self):
+        self.set_host1(fresh=True)
 
     # one helper per part, used by its solve_ state and by final
 
     def _solve_part1(self):
         d = self.data
         for command in sol_part1_root(d):
-            self.cmd("host1", command, allow_error=True, timeout=40)
+            self.inside.cmd("host1", command, allow_error=True, timeout=40)
         for command in sol_part1_user(d):
-            self.cmd("host1", as_user(d.user, command), allow_error=True, timeout=240)
+            self.inside.cmd("host1", as_user(d.user, command), allow_error=True, timeout=240)
 
     def _solve_part2(self):
         for command in sol_part2_root(self.data):
-            self.cmd("host1", command, allow_error=True)
+            self.inside.cmd("host1", command, allow_error=True)
         self.as_dev(sol_part2_dev(self.data))
 
     def _solve_part3(self):
@@ -567,7 +577,7 @@ class Grade(Grade0):
         dev, user = d.dev, d.user
 
         def run(machine, command, timeout=60):
-            return self.test(machine, command, timeout=timeout, allow_error=True)[0]
+            return host_test(self, machine, command, timeout=timeout)
 
         # -- every test first (no short circuit: the commands are the same on every pass) --
         snap_dev = parse_snapshot(run("host1", snapshot_cmd(dev), timeout=90))
@@ -623,6 +633,10 @@ The values of your session:
 order; a part done gives all its points. If {dev}'s images are removed, the state *restore_images* loads them
 again.
 
+`host1` has a **kernel of its own**: you may `reboot` it, to see what comes back by itself (about ten seconds; the
+terminal comes back alone, and the containers that nothing starts at boot stay stopped: `podman start`). The state
+*restart_host1* gives host1 back as it was at the beginning: what you did there is lost.
+
 **What the evaluation does.** As root, it reads the containers of {dev} and of `{user}` **with their own
 podman** (only when the user has a session or the linger: a user without either has no running
 containers), `/etc/subuid`, `/etc/subgid`, `/etc/sysctl.d/`, the linger, the owners of two paths, and asks the
@@ -635,7 +649,8 @@ published services from `client`.
             + instructor(tr("""
 **For the instructor.** Every question ends with its solution. `final` applies every part and the bonus
 (82 + 6, the typed answers through the cheat answers); `solve_part1` to `solve_part6` and `solve_bonus` apply
-one part each, as root and as the users (`runuser -l`).
+one part each, as root and as the users (`runuser -l`). host1 is a User Mode Linux guest (`lib/uml.py`): no
+privileged machine.
 """)),
         )
 
@@ -1414,6 +1429,7 @@ La façon la plus propre est une unité systemd par conteneur, écrite avec Quad
 """,
     "Loads the lab's images again into the store of the given user (after a `podman system prune -a`, "
         "for example).": "Recharge les images du TP dans le stockage de l'utilisateur donné (après un `podman system prune -a`, par exemple).",
+    "Start host1 again as at the beginning: everything you did on host1 is lost.": "Rend host1 telle qu'elle était au début : tout ce que vous avez fait sur host1 est perdu.",
     "Part 1: solution (the second user, its range, site)": "Partie 1 : solution (le second utilisateur, sa plage, site)",
     "Part 2: solution (the sysctl, front on a low port)": "Partie 2 : solution (le sysctl, front sur un port bas)",
     "Part 3: solution (uploads, notes; the answers)": "Partie 3 : solution (uploads, notes ; les réponses)",
@@ -1451,6 +1467,10 @@ The values of your session:
 order; a part done gives all its points. If {dev}'s images are removed, the state *restore_images* loads them
 again.
 
+`host1` has a **kernel of its own**: you may `reboot` it, to see what comes back by itself (about ten seconds; the
+terminal comes back alone, and the containers that nothing starts at boot stay stopped: `podman start`). The state
+*restart_host1* gives host1 back as it was at the beginning: what you did there is lost.
+
 **What the evaluation does.** As root, it reads the containers of {dev} and of `{user}` **with their own
 podman** (only when the user has a session or the linger: a user without either has no running
 containers), `/etc/subuid`, `/etc/subgid`, `/etc/sysctl.d/`, the linger, the owners of two paths, and asks the
@@ -1483,6 +1503,11 @@ Les valeurs de votre séance :
 dans l'ordre que vous voulez ; une partie faite rapporte tous ses points. Si les images de {dev} sont supprimées,
 l'état *restore_images* les charge de nouveau.
 
+`host1` a **son propre noyau** : vous pouvez la redémarrer avec `reboot`, pour voir ce qui revient tout seul (une
+dizaine de secondes ; le terminal revient de lui-même, et les conteneurs que rien ne lance au démarrage restent
+arrêtés : `podman start`). L'état *restart_host1* rend host1 telle qu'elle était au début : ce que vous y avez fait est
+perdu.
+
 **Ce que fait l'évaluation.** En root, elle lit les conteneurs de {dev} et de `{user}` **avec leur propre
 podman** (seulement quand l'utilisateur a une session ou le linger : un utilisateur qui n'a ni l'un ni l'autre n'a
 aucun conteneur en marche), `/etc/subuid`, `/etc/subgid`, `/etc/sysctl.d/`, le linger, les propriétaires de deux
@@ -1491,11 +1516,13 @@ chemins, et interroge les services publiés depuis `client`.
     """
 **For the instructor.** Every question ends with its solution. `final` applies every part and the bonus
 (82 + 6, the typed answers through the cheat answers); `solve_part1` to `solve_part6` and `solve_bonus` apply
-one part each, as root and as the users (`runuser -l`).
+one part each, as root and as the users (`runuser -l`). host1 is a User Mode Linux guest (`lib/uml.py`): no
+privileged machine.
 """: """
 **Pour l'enseignant.** Chaque question se termine par sa solution. `final` applique toutes les parties et le
 bonus (82 + 6, les réponses saisies par les réponses de triche) ; `solve_part1` à `solve_part6` et `solve_bonus`
-appliquent chacun une partie, en root et sous l'identité des utilisateurs (`runuser -l`).
+appliquent chacun une partie, en root et sous l'identité des utilisateurs (`runuser -l`). host1 est un système invité
+sous User Mode Linux (`lib/uml.py`) : aucune machine privilégiée.
 """,
     "Part 1 — A rootless user from scratch": "Partie 1 — Un utilisateur rootless de A à Z",
     "A rootless user from scratch": "Un utilisateur rootless de A à Z",
