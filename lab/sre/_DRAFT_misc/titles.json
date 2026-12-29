@@ -211,7 +211,8 @@
       "fr"
     ],
     "host-performance.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "host-security.py": [
       "en",
@@ -592,7 +593,8 @@
     "fr": "Volumes logiques avec LVM : redimensionnement, instantanés, volumes fins, RAID et réparations"
   },
   "host-performance.py": {
-    "en": "Why is this host slow? Processor, memory, disks, limits and history"
+    "en": "Why is this host slow? Processor, memory, disks, limits and history",
+    "fr": "Pourquoi cet hôte est-il lent ? Processeur, mémoire, disques, limites et historique"
   },
   "@subtitle lan": {
     "en": "Ethernet and local networks",
