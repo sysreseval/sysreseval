@@ -23,6 +23,7 @@ seed, `secrets` drawn from it too), then checked:
 - a second instance (another seed): the course must be the same, the hash of a question without hash= too;
 - every text of every language of the lab through markdown_to_html, with and without the instructor texts (the
   hints drawn with them, every level, as the instructor view shows them);
+- lab_version (rule 19): there, "<major>.<minor>", and raised when the file differs from its last commit;
 - the source (AST): and / or / a conditional expression around a test in the Grade class, .format() with a tr()
   argument, instructor() at module level, tr() run at import time or on an f-string without its inline
   translations;
@@ -76,7 +77,7 @@ from SRE.instructor_text import (  # noqa: E402
 )
 from SRE.utils import (  # noqa: E402
     generate_default_data, hints_ignored, lab_hint_penalties, lab_languages, lab_module_as_srelab,
-    offline_net_scheme, set_hint_settings,
+    lab_version, offline_net_scheme, set_hint_settings,
 )
 
 LIFECYCLE_STATES = set(params.lifecycle_state_names)
@@ -627,6 +628,43 @@ def exam_checks(audit, path, rel, module, ns, states):
                   "may hold the answer of a question; check each one live after final")
 
 
+def committed_version(path):
+    """The lab_version of the last commit of the file when that commit differs from the file as it is, as
+    (True, its value or None); (False, None) when they are the same or no commit has the file. Asked from the
+    directory of the lab: some lab directories are repositories of their own."""
+    real = path.resolve()
+    try:
+        p = subprocess.run(['git', 'show', f'HEAD:./{real.name}'], cwd=real.parent, capture_output=True, timeout=30)
+        if p.returncode or p.stdout == real.read_bytes():
+            return False, None
+        for node in ast.parse(p.stdout).body:
+            if isinstance(node, ast.Assign) and any(getattr(t, 'id', None) == params.lab_version_attribute
+                                                    for t in node.targets):
+                return True, str(ast.literal_eval(node.value))
+    except (OSError, subprocess.SubprocessError, SyntaxError, ValueError):
+        return False, None
+    return True, None
+
+
+def version_checks(audit, path, module):
+    """lab_version: rule 19 of sre-standard-lab-fr/reference/rules.md."""
+    version, fault = lab_version(module)
+    audit.summary['lab_version'] = version
+    if fault:
+        audit.add('error', 'version', f"{fault} (rule 19: a text, \"1.0\" for a new lab)")
+        return
+    if version is None:
+        audit.add('warn', 'version', "no lab_version: write lab_version = \"1.0\" after the title (rule 19)")
+        return
+    if not re.fullmatch(r'\d+\.\d+', version):
+        audit.add('look', 'version', f"lab_version {version!r} is not \"<major>.<minor>\" (rule 19)")
+    changed, before = committed_version(path)
+    if changed and before == version:
+        audit.add('warn', 'version', f"the file differs from its last commit and lab_version is still {version!r}: "
+                  "raise the minor number, or the major one when the archives of before cannot be re-evaluated with "
+                  "the new file (rule 19; the list is in reference/change-costs.md)")
+
+
 def run(path, seed, html_dir=None, exam=False):
     audit = Audit()
     isolate()
@@ -644,6 +682,7 @@ def run(path, seed, html_dir=None, exam=False):
         return audit
     default = getattr(module, 'default_language', 'en')
     audit.summary['default_language'] = default
+    version_checks(audit, path, module)
 
     # build
     try:
@@ -981,7 +1020,8 @@ def main():
     audit = run(path, args.seed, args.html, exam=args.exam)
     s = audit.summary
     kind = 'exam' if s.get('exam') else 'published' if s.get('published') else 'draft'
-    print(f"== {s.get('lab')}  ({kind}, default {s.get('default_language')}, languages {s.get('languages')})")
+    print(f"== {s.get('lab')}  ({kind}, version {s.get('lab_version')}, default {s.get('default_language')}, "
+          f"languages {s.get('languages')})")
     if 'maximum' in s:
         print(f"   maximum {s['maximum'][0]:g} + bonus {s['maximum'][1]:g}; {s.get('questions')} questions "
               f"({s.get('forms')} forms); {s.get('tests_registered')} tests registered; "

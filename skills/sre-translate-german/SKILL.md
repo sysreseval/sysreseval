@@ -88,6 +88,10 @@ agent can run its own `-k <lab>` cases. Then, for each lab: `de_tool.py extract 
    followed by a new `merge`.
 3. `de_tool.py titles <lab>` for each lab; the German of a subtitle by hand when the whole group is translated.
 4. Module docstrings (`reference/code-and-tests.md` *Docstrings*).
+5. Raise the `lab_version` of each lab once, when its German is in place: the minor number (`"1.0"` → `"1.1"`), a
+   translation leaving the archives as easy to re-evaluate as before. The exception, a question without `hash=` in a
+   lab with archives up to 0.19.0 (its `legacy_hash` moves), is a major step:
+   `skills/sre-review-lab/reference/change-costs.md`, *The version of the lab*.
 
 ## 6. Verify
 

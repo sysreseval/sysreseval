@@ -92,6 +92,10 @@ certificates, the date: `--noise` leaves those texts out of the comparison).
    fr= differs`; edit that `fr=` by hand to the new text.
 3. `G/de_tool.py titles <lab> --lang fr` for each lab; the French of a group's subtitle by hand only if it has none.
 4. Docstrings (`reference/code-and-tests.md` *Docstrings*).
+5. Raise the `lab_version` of each lab once, when its French is in place: the minor number (`"1.0"` → `"1.1"`), a
+   translation leaving the archives as easy to re-evaluate as before. The exception, a question without `hash=` in a
+   lab with archives up to 0.19.0 (its `legacy_hash` moves), is a major step:
+   `skills/sre-review-lab/reference/change-costs.md`, *The version of the lab*.
 
 ## 6. Verify
 

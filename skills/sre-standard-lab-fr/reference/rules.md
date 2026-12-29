@@ -158,6 +158,26 @@ Numbered after the others too.
       description is shown to nobody (`sre check` and `audit.py` note it). The hash of a question ignores its
       hints.
 
+## The version of the lab
+
+Numbered after the others too.
+
+19. **`lab_version = "1.0"` in a new lab**, on the line after the `title` statement: a text, `"<major>.<minor>"`
+    (never the number `1.0`: `sre check` refuses it). It stays `"1.0"` while the lab is being written, until its
+    first commit. Then **every change of the lab file raises it**:
+    - the **minor** number for a change after which the archives of before can still be re-evaluated with the new
+      file (`"1.0"` → `"1.1"`, `"1.9"` → `"1.10"`): a text, a hint, a translation, a solution, a state, points, the
+      logic of `grade()` over the outputs already stored;
+    - the **major** number, the minor back to 0 (`"1.4"` → `"2.0"`), whenever they **cannot**: `sre re-eval` fails
+      on them, or no longer finds in them what the grading needs (a `Data` field renamed, a question whose hash
+      moved, a new graded question, another test command). The list, change by change:
+      `skills/sre-review-lab/reference/change-costs.md`, *The version of the lab*.
+
+    One step per piece of work (what makes one commit), not per edit; one breaking change among ten makes it a major
+    step. Why: each archive records the version that graded it, so the version alone tells which archives the present
+    file can re-evaluate: those of its own major number. API: `docs/sphinx/lab-authoring.md`, *Which code graded an
+    evaluation*.
+
 ## Libraries and images
 
 12. **Reuse `lib/` first.** A new helper of the subject (parser, probe, state writer, hidden service) goes in

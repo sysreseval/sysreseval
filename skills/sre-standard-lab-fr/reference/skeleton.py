@@ -29,6 +29,9 @@ tr = make_tr(default_language)
 # _TRANSLATIONS, defined at the end of the file: its translation goes inline too, equal to the dict entry.
 # Title convention of _DRAFT_misc: the software or the topic, a colon, the details (the same in titles.json).
 title = tr("Adressage IPv4 : premiers pas", en="IPv4 addressing: first steps")
+# "1.0" for a new lab, a text. Every later change of the file raises it (rule 19 of rules.md): the minor number, or
+# the major one when the archives of before can no longer be re-evaluated with the new file.
+lab_version = "1.0"
 
 allow_self_grade = True
 no_mark_on_self_grade = True

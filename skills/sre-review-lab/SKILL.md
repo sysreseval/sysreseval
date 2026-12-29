@@ -131,6 +131,10 @@ the answer.
   `titles.json` line by hand (deliverables.md).
 - Hints chosen: written as rule 18 says (three free levels on every question of a part, in every language of the
   lab, on the model of `lab/sre/dhcp.py`), with their tests (deliverables.md); no `hash=` is needed for them.
+- **Raise `lab_version`** once for the whole review (rule 19), whatever was changed in the lab file: the minor number,
+  or the major one when one of the changes makes the archives of before impossible to re-evaluate with the new file
+  (`reference/change-costs.md`, *The version of the lab*). The findings say which changes are major, so that
+  the user chooses them knowingly.
 
 ## 8. Verify
 
@@ -147,9 +151,9 @@ the answer.
 
 ## 9. Report
 
-The findings chosen and those left (with their cost), the changes, the `diff.py` summary, the tests with numbers,
-the live results with the host and the image versions (the solutions run included: its verdict, the steps given in
-prose and how you typed them; the hints run and its verdict when the lab has hints), what was not checked and
-why. Nothing is committed. When
+The findings chosen and those left (with their cost), the changes, the new `lab_version` and why it is a minor or a
+major step, the `diff.py` summary, the tests with numbers, the live results with the host and the image versions (the
+solutions run included: its verdict, the steps given in prose and how you typed them; the hints run and its verdict
+when the lab has hints), what was not checked and why. Nothing is committed. When
 the user asks: only your files (`git commit -F <msg> -- <files>`), with a message that says what was asked and
 chosen, each change, what was checked live, and the test counts.

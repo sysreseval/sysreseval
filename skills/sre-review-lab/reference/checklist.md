@@ -6,7 +6,7 @@ its place (section number, question number, grade element) and, when the fix tou
 `reference/change-costs.md`.
 
 The rules of a lab and the traps already met are those of the new-lab skill, read them first:
-`skills/sre-standard-lab-fr/reference/rules.md` (rules 1–18) and `…/pitfalls.md`. A rule broken by an
+`skills/sre-standard-lab-fr/reference/rules.md` (rules 1–19) and `…/pitfalls.md`. A rule broken by an
 older lab is a gap to propose with its cost, not a defect to fix silently.
 
 ## Before reading
@@ -126,6 +126,7 @@ read:
 - Grade titles in `no_tr()` with a `description=tr(…)` (rule 9)? Question `hash=` (rule 10)? Hints (rule 18,
   above)?
 - `grade()` only registering (rule 11)? Helpers that belong in `lib/` (rule 12)?
+- `lab_version` there, a text `"<major>.<minor>"` (rule 19; the audit's area `version`)?
 - Each gap is a proposal with its cost (`reference/change-costs.md`): renaming a grade title or a `Data` field is
   not free on a lab students have used.
 

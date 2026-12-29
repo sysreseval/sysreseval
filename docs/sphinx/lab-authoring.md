@@ -4059,13 +4059,22 @@ script = (LIB / f"{kind}_probe.py").read_text()                    # not found
 
 `sre check <lab>` prints the list (`ok  sources: 1a2b3c4d5e6f (lab file <id>, 9 file(s) of lib/: …)`): read it once for a new lab. A file listed that the lab does not really use does no harm, since each file has its own id. The files beside the `srelab.py` of a lab that is a directory, and anything in `lib/` that is not a Python file at its top, are not covered.
 
-**`lab_version`.** The ids tell exactly which content graded an evaluation, and `git log --find-object=<id>` finds the commit of a file from its id, but they say nothing to a reader. A lab may add a label of its own:
+**`lab_version`.** The ids tell exactly which content graded an evaluation, and `git log --find-object=<id>` finds the commit of a file from its id, but they say nothing to a reader. A lab adds a version of its own, written by hand after its title:
 
 ```python
-lab_version = 3              # or "2026-12 b"
+lab_version = "1.0"          # "<major>.<minor>", a text: the number 1.0 is refused by sre check
 ```
 
-It is recorded beside the ids and shown before the digest (`3 (1a2b3c4d5e6f)`). Change it when the grading changes in a way an instructor should know of (a question added, a tolerance widened); two evaluations with one `lab_version` and two digests were still graded by different contents, and `sre check-eval` names the files that differ. A `titles.json` may not set it.
+It is recorded beside the ids and shown before the digest (`1.0 (1a2b3c4d5e6f)`). The convention of the labs of this repository: `"1.0"` for a new lab, then one step for each change of the lab file (what makes one commit, not each edit), whose number answers one question: **can the archives of before still be re-evaluated with the new file**, with `sre re-eval`?
+
+| Step | When | Changes of this kind |
+|------|------|----------------------|
+| minor: `"1.0"` → `"1.1"`, `"1.9"` → `"1.10"` | they can, even if some grades move | a text of a question with a fixed `hash=`, the course, a solution, a hint, a translation, a state, the points, a question removed, a `Data` field added with a default that the grading accepts, the logic of `grade()` over the answers and outputs already stored |
+| major: `"1.4"` → `"2.0"` | they cannot: the re-evaluation fails, or no longer finds in the archive what the grading needs | a `Data` field renamed, removed, or added without a default; a question whose hash changes (its stored answers are no longer found); a new graded question; a graded test whose command or timeout is new or changed (no archive holds its output); another value expected for the same work |
+
+So the version of an archive tells whether the present file can re-evaluate it: it can when the major number is the same. In doubt, `sre check-eval -s <new lab> <archives of before>` shows it without writing anything. A change of a library alone does not touch the version of the labs that use it, even when it changes the commands their tests run: the ids of the library files tell it.
+
+The commands only record and show the version, none of them reads a meaning in its numbers: they accept any whole number or text of one line (`3`, `"2026-12 b"`). Two evaluations with one `lab_version` and two digests were still graded by different contents, and `sre check-eval` names the files that differ. A `titles.json` may not set it.
 
 **What the commands tell.** `sre cat --grades` prints the sources of an archive; `sre check-eval` adds a line under its verdict when the sources changed since the stored grade (`sources: 1a2b3c4d5e6f → 9f8e7d6c5b4a (lab file, lib/dhcp.py)`); `sre re-eval` counts on stderr the archives by the sources that had graded them, and writes its own in the new archive; `sre sheet` and the summary of `sre outline` have a `sources` column. See the [CLI Reference](cli.md#post-exam-management).
 
@@ -4140,7 +4149,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 |-----------|------|---------|-------------|
 | `archive_dirs` | `list[str]` | `[]` | Extra directories to write evaluation archives (`.zst`) to, in addition to `params.archive_dirs`. An entry ending with `@@@day` (`"/net/archives/r306@@@day"`) gets one subdirectory per day, as in `params.py`; `@@@daystart` takes the day the project started, `@@@start` adds one subdirectory per running project (`"/net/archives/r306@@@daystart@@@start"`): see [One subdirectory per day](installation.md#4-sharing-evaluation-archives-for-sre-watch) and the section after it |
 | `files_to_save_in_archives` | `list[str]` | `[]` | Name patterns (`"*"`, `"*.pcap"`) of the files copied into each evaluation archive (under the `files` key), among the files the project keeps on the host (`.private/files/`). A file of a machine or of the shared directory is not there by itself: a state copies it with `cp_to_host()`. See [Files a re-evaluation needs](#files-a-re-evaluation-needs) |
-| `lab_version` | `int` \| `str` | unset | A version of the lab written by hand (`lab_version = 3`, `lab_version = "2026-12 b"`: a whole number, or a text of one line and 64 characters at most), recorded in each project and each evaluation archive beside the ids of the lab file and of the libraries it uses, and shown before their digest in the spreadsheets of `sre sheet` and `sre outline`. A label for people: what tells two versions apart is the content of the files. See [Which code graded an evaluation](#which-code-graded-an-evaluation-lab_version-and-the-sources) |
+| `lab_version` | `int` \| `str` | unset | The version of the lab, written by hand: `"1.0"` for a new lab, the minor number raised by each change, the major one when the archives of before can no longer be re-evaluated with the new file (any whole number, or text of one line and 64 characters at most, is accepted). It is recorded in each project and each evaluation archive beside the ids of the lab file and of the libraries it uses, and shown before their digest in the spreadsheets of `sre sheet` and `sre outline`. A label for people: what tells two versions apart is the content of the files. See [Which code graded an evaluation](#which-code-graded-an-evaluation-lab_version-and-the-sources) |
 | `record_sessions` | `bool` | `False` | If `True`, the terminal sessions opened from the GUI are recorded (asciinema) outside an exam. During an exam this attribute is not read: the setting of the exam decides (`record_sessions` of [`exam.json`](exam-reference.md)) |
 | `save_record_interval_during_exams` | `int` | `params.default_save_record_interval_during_exams` (`60`) | Minimum delay in seconds between two automatic session-record saves for the same project during an exam; the `.tar.gz` files are written in the directories of the evaluation archives (`params.archive_dirs` and the `archive_dirs` of the lab). Set to `0` to disable automatic saving for this lab |
 
@@ -4205,6 +4214,7 @@ from state_helpers import set_nat_gateway
 
 tr = make_tr('en')
 title = tr("Example: Router", fr="Exemple : Routeur")
+lab_version = "1.0"
 allow_self_grade = True
 delay_between_self_grade = 60
 eval_interval_without_exam_mode = 120

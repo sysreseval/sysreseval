@@ -36,6 +36,40 @@ decides, knowing the cost.
 | A test command added or changed (its command string or its timeout) | `sre re-eval` / `check-eval` load the archived outputs, keyed by `(command, timeout)`, and run `grade()`: an older archive has no output for it, so the test keeps its placeholder (`default_value`, `default_code`: `''` and 0 unless given) and its element may score or not, for nothing. | Prefer gating an element on tests that exist already; else say that older archives re-grade that element on the placeholder. |
 | The grading logic | Re-evaluated archives may get other grades. | When archives exist (the user's, or `tests/mock_data/<lab>/*.zst`): `sre check-eval -s <new lab> <archives>` on a test host shows the differences; replay tests show them offline. |
 
+## The version of the lab (`lab_version`)
+
+Every change of a lab file raises its `lab_version` (rule 19 of `rules.md`), one step per piece of work, counted from
+the last commit of the file (`git show HEAD:<lab> | grep ^lab_version`). One question decides which number: **can the
+archives of before still be re-evaluated with the new file** (`sre re-eval -s <new lab>` ends, and finds in the archive
+the answers and the outputs its grading needs)?
+
+**No: the major number** (`"1.4"` → `"2.0"`). One of these is enough:
+
+- a `Data` field renamed or removed, or added without a default (`TypeError` on every archive);
+- a question whose answers are no longer found: its hash moved (the text of a question without `hash=`, a `hash=` added
+  that is not the hash its answers are stored under), or its `legacy_hash` when the lab has archives up to 0.19.0;
+- a new graded question, a bonus included, or a dropdown replaced by another question: no archive holds its answer;
+- a graded element that reads a test command the archives do not hold: a new one, or one whose string or timeout
+  changed (also when a helper of `lib/` builds it), a machine added and graded, a file newly kept by
+  `save_in_archive()`;
+- something else expected for the same work (a value, a path or a name written in the lab file, not in `Data`): right
+  work of before is graded as wrong.
+
+**Yes: the minor number** (`"1.0"` → `"1.1"`). Everything else: texts of questions with `hash=`, the course, solutions,
+hints and their cost, translations, states, descriptions, a `Data` field with a default the grading accepts, a draw
+range, a question or an element removed, the points, a grade title renamed, the logic of `grade()` over the outputs and
+answers already stored (re-evaluating the archives is what such a fix is for), a command that no element reads, the
+module attributes, the image. The grades may move: that is no reason for a major step.
+
+In doubt, try it: `sre check-eval -s <new lab> <archives of before>` on a test host, or the replay tests of the lab.
+An error, or an element that drops because its output or its answer is missing, means the major number.
+
+- A lab without `lab_version` (older than the rule) gets `"1.0"` with the change. A whole number (`3`) counts as
+  `"3.0"`; for any other label, ask the user.
+- A change of `lib/` alone does not touch the versions of the labs that use it (each archive records the id of every
+  library file). When it changes a test command, name in the report the labs whose archives no longer re-evaluate: their
+  versions are the user's choice.
+
 **Published labs** (`lab/sre/*.py` outside `_DRAFT_`): students use them now. Ask the user when the change should
 reach production (not during an exam, perhaps between two terms), and prefer the free column. **Draft labs**
 (`_DRAFT_misc`): the same mechanics, fewer projects at stake.
