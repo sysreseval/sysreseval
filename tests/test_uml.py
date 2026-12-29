@@ -273,6 +273,24 @@ class TestImage:
         assert {'dm-thin-pool', 'dm-crypt', 'raid456', 'nfsd', 'rpcsec_gss_krb5', 'tls', 'pppoe', 'nft_nat', 'sch_tbf', 'act_police',
                 'dm-delay', 'zram'} <= set(names)
 
+    def test_both_ends_of_iscsi_and_the_several_paths(self):
+        """The iSCSI lab: Debian's kernel has all of it, our fragment used to leave SCSI out."""
+        config = set(self.lines('sre.config'))
+        assert {'CONFIG_SCSI=m', 'CONFIG_ISCSI_TCP=m', 'CONFIG_TARGET_CORE=m', 'CONFIG_ISCSI_TARGET=m', 'CONFIG_DM_MULTIPATH=m'} <= config
+        assert not {'# CONFIG_SCSI is not set', '# CONFIG_TARGET_CORE is not set'} & config
+        assert {'iscsi_tcp', 'sd_mod', 'iscsi_target_mod', 'target_core_iblock', 'dm-multipath', 'dm-service-time'} <= set(self.lines('modules.required'))
+        kept = next(line for line in self.lines('build.sh') if 'drivers/scsi' in line)
+        assert 'drivers/target' in kept
+
+    def test_nothing_of_iscsi_starts_by_itself(self):
+        """Nor is a name of initiator written in the image: it would be that of every guest."""
+        text = (_REPO / 'images' / 'storage13' / 'Dockerfile').read_text()
+        layer = next(part for part in text.split('\nRUN ') if 'targetcli-fb' in part)
+        disabled = set(re.search(r'systemctl disable ([^;]*);', layer).group(1).split())
+        assert disabled == {'multipathd.service', 'iscsid.service', 'iscsid.socket', 'open-iscsi.service',
+                            'rtslib-fb-targetctl.service'}
+        assert "echo 'GenerateName=yes' > /etc/iscsi/initiatorname.iscsi" in layer
+
     def test_the_build_script(self):
         assert subprocess.run(['bash', '-n', str(self.KERNEL / 'build.sh')]).returncode == 0
         text = (self.KERNEL / 'build.sh').read_text()

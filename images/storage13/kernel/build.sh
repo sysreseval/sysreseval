@@ -72,7 +72,7 @@ strip --strip-unneeded -o "$work/linux.uml" linux
 cd "$work"
 
 # ----- the modules kept: device-mapper and md, NFS, SMB (and the UTF-8 table of its file names), overlay and FUSE, the ciphers and TLS, quotas, netfilter (nftables and
-# iptables), the traffic control, PPP, the packet sockets of tcpdump, the sockets as ss reads them, IPv6, and every module one
+# iptables), the traffic control, PPP, SCSI and iSCSI (both ends), the packet sockets of tcpdump, the sockets as ss reads them, IPv6, and every module one
 # of them needs (modules.dep: dm-crypt needs encrypted-keys, of security/keys)
 from=$work/all/lib/modules/$release
 to=/out/modules/$release
@@ -82,6 +82,7 @@ cd "$from"
 for d in arch crypto lib drivers/md fs/autofs fs/configfs fs/fuse fs/lockd fs/netfs fs/nfs fs/nfs_common fs/nfsd \
          fs/nls/nls_utf8.ko fs/overlayfs fs/quota fs/smb net/ipv4 net/ipv6 net/netfilter net/packet net/sched net/sunrpc net/tls net/unix \
          drivers/block/loop.ko drivers/block/zram drivers/net/dummy.ko drivers/net/ifb.ko drivers/net/veth.ko drivers/net/ppp drivers/net/slip \
+         drivers/scsi drivers/target \
          $(more modules.kept); do
     if [ -e "kernel/$d" ]; then find "kernel/$d" -name '*.ko'; fi
 done | sort -u > "$work/wanted"

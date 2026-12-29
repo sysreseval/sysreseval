@@ -1829,7 +1829,7 @@ Facts worth knowing (Debian 13, measured live): losing all the nodes in a simula
 
 ### Machines with a kernel of their own (from `/opt/sre/lib/uml.py` and `/opt/sre/lib/uml_guest.py`)
 
-LVM, software RAID, device encryption, the NFS server, a CIFS mount, PPP and the loading of an eBPF program belong to the kernel, and all the machines of a host share one kernel: the volume groups of two projects would meet, what a project leaves active would outlive it, the disks of the host would be in reach, and the rootless machines of the Podman engine have none of it. With the image `storage13` (amd64 only), a machine runs a small Debian 13, **the guest**, under a kernel that is an ordinary process (User Mode Linux). No KVM, no privileged machine, the same thing with the three engines; everything ends with the machine. The students work in the guest: *Connect* opens a terminal in it, and it may be rebooted.
+LVM, software RAID, device encryption, the NFS server, a CIFS mount, iSCSI and multipath, PPP and the loading of an eBPF program belong to the kernel, and all the machines of a host share one kernel: the volume groups of two projects would meet, what a project leaves active would outlive it, the disks of the host would be in reach, and the rootless machines of the Podman engine have none of it. With the image `storage13` (amd64 only), a machine runs a small Debian 13, **the guest**, under a kernel that is an ordinary process (User Mode Linux). No KVM, no privileged machine, the same thing with the three engines; everything ends with the machine. The students work in the guest: *Connect* opens a terminal in it, and it may be rebooted.
 
 ```python
 import uml
@@ -1947,6 +1947,32 @@ The files and the state of the machines:
 - `mount_here_cmd(server, path, options, command)`: mounts an export for the time of one command, on a machine of the students, without a trace.
 
 Facts worth knowing (Debian 13, nfs-utils 2.8, measured): the kernel keeps what a Kerberos ticket gave as long as the export stays mounted, after `kdestroy` too; `rpc-gssd` does not start without a keytab, and `mount` then says *an incorrect mount option was specified*; `rpc.rquotad` starts only when `/etc/fstab` has a quota option; Debian sets `manage-gids=y`, so the groups of a user are those **the server** knows; no lock is given for about 50 s after a start of the server with clients to wait for; a file written some seconds before a power cut is lost, the configuration of the students too: a program that cuts the power calls `sync` first. A server that starts again from nothing leaves its clients with stale mounts (`Stale file handle`), on which `find`, `mountpoint` and `mount` fail: a state that does it also takes them away on the clients (`umount -i -l`) and mounts again.
+
+### iSCSI helpers (from `/opt/sre/lib/iscsi.py` and `/opt/sre/lib/iscsi_probe.py`)
+
+Helpers of the iSCSI lab (`lab/sre/_DRAFT_misc/iscsi.py`: a target made from nothing with `targetcli`; a disk for a client, mounted at each boot; a target open to everybody that is closed, then CHAP both ways; one disk by two networks with multipath, and a network that fails; two disks in use that grow; three repairs; bonuses a persistent reservation, a thin volume that gets its blocks back, an encrypted disk). The target (LIO), the initiator (open-iscsi) and multipath belong to the kernel: the machines are guests with a kernel of their own (`uml.py`, above), so that the lab runs with every engine.
+
+```python
+import iscsi, uml
+from sysadmin import marked_cmd, parse_marked
+
+plans = iscsi.Disk("plans", "/dev/san/plans", uuid)                       # a volume of the server, and the number that its clients see
+target = iscsi.Target(iscsi.iqn("atlas.lan", "plans"), (plans,), (array_ip,), {iscsi.iqn("atlas.lan", "app"): iscsi.Access()})
+config = iscsi.render_config([target])                                    # for iscsi.SAVE_FILE, then iscsi.TARGET_UNIT is started again
+
+jobs = [iscsi.job("mine", array_ip, iscsi.iqn("atlas.lan", "app"), target.name),
+        iscsi.job("stranger", array_ip, "iqn.2026-01.org.example:{random}", target.name)]
+probe = iscsi.Probe(self.test("probe", iscsi.probe_cmd(jobs), timeout=60)[0])
+probe.login("mine") and probe.disk("mine", uuid)["size"] == size and probe.refused("stranger")
+```
+
+- **What a target really gives** is asked by a program of the grader, `iscsi-probe` (`install_probe()` writes it on a hidden machine, of any image with Python): an iSCSI initiator in user space, which takes any initiator name, with or without CHAP, and **writes nothing** on a disk. It tells the size, the serial number, the model and the write protection of each disk, what its first blocks look like, the keys and the holder of a reservation. `login()`, `refused()` (the target is there and says no: never true for a silence), `absent()` (the machine answers, nothing listens there), `proved()` (the second secret of mutual CHAP). Do not do this with open-iscsi: a second session under the name of a student's machine ends the first one;
+- the name of a stranger has `{random}` in it: a target that was open remembers the initiators that came in, and lets them in again once it is closed;
+- `Config(text)` reads `saveconfig.json` and the configuration that runs (`TARGET_CMDS`) alike; `lasting(running, saved, name)`: the next boot brings the same target back;
+- `Initiator(found)` reads the outputs of `INITIATOR_CMDS` (and of `MULTIPATH_CMDS`): `sessions_of(target)`, `node(target, address)` (a record of `iscsiadm` and its settings), `automatic()` (what it logs in to at boot), `map(wwid)` (the disk of multipath, its paths and its policy), `mounted(directory)`, `stands_on(directory, uuid)` (which disk is under a mount, through a partition, LUKS or multipath), `in_fstab(directory)` (with `_netdev` and a name that does not change);
+- `session_script()`: the lines of a script that make a record without a discovery, log in and wait for the disks; `wait_script()`: this wait alone; `wwid(uuid)`, `disk_path(uuid)` and `by_path(target, address, lun)`: the names of a disk on its clients.
+
+Facts worth knowing (Debian 13, targetcli 2.1.53, open-iscsi 2.1.11, multipath-tools 0.11.1, measured): the commands of `targetcli` typed on one line are not saved, `exit` and `saveconfig` do; a target whose volumes belong to LVM comes back empty after a boot when LVM is late (`VOLUMES_FIRST`: a drop-in of the unit); LIO keeps a reservation over a boot with `--param-aptpl`, in `/etc/rtslib-fb-target/pr`, a directory that the packages do not make: without it each registration answers *Device not ready*, and is done all the same; a record for an address where nothing listens makes a boot last some 40 s more; the disks come up to a second after the end of `iscsiadm --login`, and `udevadm settle` is not enough to wait for them (`udevadm wait` with their names is); a second discovery starts the records of this server again from their default values, unless it has `-o new`; multipath takes no disk by itself without `find_multipaths yes` (`strict` by default); it sets `recovery_tmo` of the sessions itself (5 s, or `fast_io_fail_tmo`), whatever the record of `iscsiadm` says; `no_path_retry` in `defaults` loses against what multipath knows of LIO, and wins in `multipaths`.
 
 ### Wi-Fi helpers (from `/opt/sre/lib/wifi.py`, `/opt/sre/lib/wifi_air.py` and `/opt/sre/lib/wifi_probe.py`)
 

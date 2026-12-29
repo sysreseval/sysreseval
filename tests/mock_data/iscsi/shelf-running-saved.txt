@@ -1,0 +1,195 @@
+===SRE-CMD running
+{"storage_objects": [{"attributes": {"alua_support": 1, "block_size": 512, "emulate_3pc": 1, "emulate_caw": 1, "emulate_dpo": 1, "emulate_fua_read": 1, "emulate_fua_write": 1, "emulate_model_alias": 1, "emulate_pr": 1, "emulate_rest_reord": 0, "emulate_rsoc": 1, "emulate_tas": 1, "emulate_tpu": 0, "emulate_tpws": 0, "emulate_ua_intlck_ctrl": 0, "emulate_write_cache": 0, "enforce_pr_isids": 1, "force_pr_aptpl": 0, "is_nonrot": 1, "max_unmap_block_desc_count": 1, "max_unmap_lba_count": 131072, "max_write_same_len": 65535, "optimal_sectors": 248, "pgr_support": 1, "pi_prot_format": 0, "pi_prot_type": 0, "pi_prot_verify": 0, "queue_depth": 128, "submit_type": 0, "unmap_granularity": 128, "unmap_granularity_alignment": 0, "unmap_zeroes_data": 0}, "name": "library", "plugin": "block", "alua_tpgs": [{"name": "default_tg_pt_gp", "tg_pt_gp_id": 0, "alua_access_state": 0, "alua_access_status": 0, "alua_write_metadata": 0, "alua_access_type": 3, "preferred": 0, "nonop_delay_msecs": 100, "trans_delay_msecs": 0, "implicit_trans_secs": 0, "alua_support_offline": 1, "alua_support_standby": 1, "alua_support_transitioning": 1, "alua_support_active_nonoptimized": 1, "alua_support_unavailable": 1, "alua_support_active_optimized": 1}], "write_back": false, "readonly": false, "wwn": "6edd989c-4b82-496c-b22e-d7e61b1dda78", "dev": "/dev/san/library"}, {"attributes": {"alua_support": 1, "block_size": 512, "emulate_3pc": 1, "emulate_caw": 1, "emulate_dpo": 1, "emulate_fua_read": 1, "emulate_fua_write": 1, "emulate_model_alias": 1, "emulate_pr": 1, "emulate_rest_reord": 0, "emulate_rsoc": 1, "emulate_tas": 1, "emulate_tpu": 0, "emulate_tpws": 0, "emulate_ua_intlck_ctrl": 0, "emulate_write_cache": 0, "enforce_pr_isids": 1, "force_pr_aptpl": 0, "is_nonrot": 1, "max_unmap_block_desc_count": 1, "max_unmap_lba_count": 64, "max_write_same_len": 64, "optimal_sectors": 248, "pgr_support": 1, "pi_prot_format": 0, "pi_prot_type": 0, "pi_prot_verify": 0, "queue_depth": 128, "submit_type": 0, "unmap_granularity": 1, "unmap_granularity_alignment": 0, "unmap_zeroes_data": 0}, "name": "stock", "plugin": "block", "alua_tpgs": [{"name": "default_tg_pt_gp", "tg_pt_gp_id": 0, "alua_access_state": 0, "alua_access_status": 0, "alua_write_metadata": 0, "alua_access_type": 3, "preferred": 0, "nonop_delay_msecs": 100, "trans_delay_msecs": 0, "implicit_trans_secs": 0, "alua_support_offline": 1, "alua_support_standby": 1, "alua_support_transitioning": 1, "alua_support_active_nonoptimized": 1, "alua_support_unavailable": 1, "alua_support_active_optimized": 1}], "write_back": false, "readonly": false, "wwn": "aeba6569-26f3-4664-b2ce-70a066cf5e24", "dev": "/dev/san/stock"}, {"attributes": {"alua_support": 1, "block_size": 512, "emulate_3pc": 1, "emulate_caw": 1, "emulate_dpo": 1, "emulate_fua_read": 1, "emulate_fua_write": 1, "emulate_model_alias": 1, "emulate_pr": 1, "emulate_rest_reord": 0, "emulate_rsoc": 1, "emulate_tas": 1, "emulate_tpu": 0, "emulate_tpws": 0, "emulate_ua_intlck_ctrl": 0, "emulate_write_cache": 0, "enforce_pr_isids": 1, "force_pr_aptpl": 0, "is_nonrot": 1, "max_unmap_block_desc_count": 1, "max_unmap_lba_count": 64, "max_write_same_len": 64, "optimal_sectors": 248, "pgr_support": 1, "pi_prot_format": 0, "pi_prot_type": 0, "pi_prot_verify": 0, "queue_depth": 128, "submit_type": 0, "unmap_granularity": 1, "unmap_granularity_alignment": 0, "unmap_zeroes_data": 0}, "name": "videos", "plugin": "block", "alua_tpgs": [{"name": "default_tg_pt_gp", "tg_pt_gp_id": 0, "alua_access_state": 0, "alua_access_status": 0, "alua_write_metadata": 0, "alua_access_type": 3, "preferred": 0, "nonop_delay_msecs": 100, "trans_delay_msecs": 0, "implicit_trans_secs": 0, "alua_support_offline": 1, "alua_support_standby": 1, "alua_support_transitioning": 1, "alua_support_active_nonoptimized": 1, "alua_support_unavailable": 1, "alua_support_active_optimized": 1}], "write_back": false, "readonly": false, "wwn": "445d21c9-2cd6-48ba-8bf9-09045dd4b286", "dev": "/dev/san/videos"}, {"attributes": {"alua_support": 1, "block_size": 512, "emulate_3pc": 1, "emulate_caw": 1, "emulate_dpo": 1, "emulate_fua_read": 1, "emulate_fua_write": 1, "emulate_model_alias": 1, "emulate_pr": 1, "emulate_rest_reord": 0, "emulate_rsoc": 1, "emulate_tas": 1, "emulate_tpu": 0, "emulate_tpws": 0, "emulate_ua_intlck_ctrl": 0, "emulate_write_cache": 0, "enforce_pr_isids": 1, "force_pr_aptpl": 0, "is_nonrot": 1, "max_unmap_block_desc_count": 1, "max_unmap_lba_count": 64, "max_write_same_len": 64, "optimal_sectors": 248, "pgr_support": 1, "pi_prot_format": 0, "pi_prot_type": 0, "pi_prot_verify": 0, "queue_depth": 128, "submit_type": 0, "unmap_granularity": 1, "unmap_granularity_alignment": 0, "unmap_zeroes_data": 0}, "name": "invoices", "plugin": "block", "alua_tpgs": [{"name": "default_tg_pt_gp", "tg_pt_gp_id": 0, "alua_access_state": 0, "alua_access_status": 0, "alua_write_metadata": 0, "alua_access_type": 3, "preferred": 0, "nonop_delay_msecs": 100, "trans_delay_msecs": 0, "implicit_trans_secs": 0, "alua_support_offline": 1, "alua_support_standby": 1, "alua_support_transitioning": 1, "alua_support_active_nonoptimized": 1, "alua_support_unavailable": 1, "alua_support_active_optimized": 1}], "write_back": false, "readonly": false, "wwn": "780b8fbe-41fd-425f-834b-6fe66f3f7dd7", "dev": "/dev/san/invoices"}, {"attributes": {"alua_support": 1, "block_size": 512, "emulate_3pc": 1, "emulate_caw": 1, "emulate_dpo": 1, "emulate_fua_read": 1, "emulate_fua_write": 1, "emulate_model_alias": 1, "emulate_pr": 1, "emulate_rest_reord": 0, "emulate_rsoc": 1, "emulate_tas": 1, "emulate_tpu": 0, "emulate_tpws": 0, "emulate_ua_intlck_ctrl": 0, "emulate_write_cache": 0, "enforce_pr_isids": 1, "force_pr_aptpl": 0, "is_nonrot": 1, "max_unmap_block_desc_count": 1, "max_unmap_lba_count": 64, "max_write_same_len": 64, "optimal_sectors": 248, "pgr_support": 1, "pi_prot_format": 0, "pi_prot_type": 0, "pi_prot_verify": 0, "queue_depth": 128, "submit_type": 0, "unmap_granularity": 1, "unmap_granularity_alignment": 0, "unmap_zeroes_data": 0}, "name": "press", "plugin": "block", "alua_tpgs": [{"name": "default_tg_pt_gp", "tg_pt_gp_id": 0, "alua_access_state": 0, "alua_access_status": 0, "alua_write_metadata": 0, "alua_access_type": 3, "preferred": 0, "nonop_delay_msecs": 100, "trans_delay_msecs": 0, "implicit_trans_secs": 0, "alua_support_offline": 1, "alua_support_standby": 1, "alua_support_transitioning": 1, "alua_support_active_nonoptimized": 1, "alua_support_unavailable": 1, "alua_support_active_optimized": 1}], "write_back": false, "readonly": false, "wwn": "eef01738-72e7-44bc-89b8-eaaf6fb898e7", "dev": "/dev/san/press"}, {"attributes": {"alua_support": 1, "block_size": 512, "emulate_3pc": 1, "emulate_caw": 1, "emulate_dpo": 1, "emulate_fua_read": 1, "emulate_fua_write": 1, "emulate_model_alias": 1, "emulate_pr": 1, "emulate_rest_reord": 0, "emulate_rsoc": 1, "emulate_tas": 1, "emulate_tpu": 0, "emulate_tpws": 0, "emulate_ua_intlck_ctrl": 0, "emulate_write_cache": 0, "enforce_pr_isids": 1, "force_pr_aptpl": 0, "is_nonrot": 1, "max_unmap_block_desc_count": 1, "max_unmap_lba_count": 64, "max_write_same_len": 64, "optimal_sectors": 248, "pgr_support": 1, "pi_prot_format": 0, "pi_prot_type": 0, "pi_prot_verify": 0, "queue_depth": 128, "submit_type": 0, "unmap_granularity": 1, "unmap_granularity_alignment": 0, "unmap_zeroes_data": 0}, "name": "drawings", "plugin": "block", "alua_tpgs": [{"name": "default_tg_pt_gp", "tg_pt_gp_id": 0, "alua_access_state": 0, "alua_access_status": 0, "alua_write_metadata": 0, "alua_access_type": 3, "preferred": 0, "nonop_delay_msecs": 100, "trans_delay_msecs": 0, "implicit_trans_secs": 0, "alua_support_offline": 1, "alua_support_standby": 1, "alua_support_transitioning": 1, "alua_support_active_nonoptimized": 1, "alua_support_unavailable": 1, "alua_support_active_optimized": 1}], "write_back": false, "readonly": false, "wwn": "188e27a1-b6bd-41e2-9dfa-159e58d4ff31", "dev": "/dev/san/drawings"}], "targets": [{"parameters": {"cmd_completion_affinity": "-1"}, "wwn": "iqn.2017-01.lan.indigo:library", "fabric": "iscsi", "tpgs": [{"attributes": {"authentication": 0, "cache_dynamic_acls": 1, "default_cmdsn_depth": 64, "default_erl": 0, "demo_mode_discovery": 1, "demo_mode_write_protect": 0, "fabric_prot_type": 0, "generate_node_acls": 1, "login_keys_workaround": 1, "login_timeout": 15, "prod_mode_write_protect": 0, "t10_pi": 0, "tpg_enabled_sendtargets": 1}, "parameters": {"AuthMethod": "CHAP,None", "DataDigest": "CRC32C,None", "DataPDUInOrder": "Yes", "DataSequenceInOrder": "Yes", "DefaultTime2Retain": "20", "DefaultTime2Wait": "2", "ErrorRecoveryLevel": "0", "FirstBurstLength": "65536", "HeaderDigest": "CRC32C,None", "IFMarkInt": "Reject", "IFMarker": "No", "ImmediateData": "Yes", "InitialR2T": "Yes", "MaxBurstLength": "262144", "MaxConnections": "1", "MaxOutstandingR2T": "1", "MaxRecvDataSegmentLength": "8192", "MaxXmitDataSegmentLength": "262144", "OFMarkInt": "Reject", "OFMarker": "No", "TargetAlias": "LIO Target"}, "tag": 1, "enable": true, "luns": [{"storage_object": "/backstores/block/library", "index": 0, "alias": "ce9dc33afd", "alua_tg_pt_gp_name": "default_tg_pt_gp"}], "portals": [{"port": 3260, "ip_address": "172.27.95.150", "iser": false, "offload": false}], "node_acls": []}]}, {"parameters": {"cmd_completion_affinity": "-1"}, "wwn": "iqn.2017-01.lan.indigo:novels", "fabric": "iscsi", "tpgs": [{"attributes": {"authentication": 0, "cache_dynamic_acls": 1, "default_cmdsn_depth": 64, "default_erl": 0, "demo_mode_discovery": 1, "demo_mode_write_protect": 0, "fabric_prot_type": 0, "generate_node_acls": 1, "login_keys_workaround": 1, "login_timeout": 15, "prod_mode_write_protect": 0, "t10_pi": 0, "tpg_enabled_sendtargets": 1}, "parameters": {"AuthMethod": "CHAP,None", "DataDigest": "CRC32C,None", "DataPDUInOrder": "Yes", "DataSequenceInOrder": "Yes", "DefaultTime2Retain": "20", "DefaultTime2Wait": "2", "ErrorRecoveryLevel": "0", "FirstBurstLength": "65536", "HeaderDigest": "CRC32C,None", "IFMarkInt": "Reject", "IFMarker": "No", "ImmediateData": "Yes", "InitialR2T": "Yes", "MaxBurstLength": "262144", "MaxConnections": "1", "MaxOutstandingR2T": "1", "MaxRecvDataSegmentLength": "8192", "MaxXmitDataSegmentLength": "262144", "OFMarkInt": "Reject", "OFMarker": "No", "TargetAlias": "LIO Target"}, "tag": 1, "enable": true, "luns": [{"storage_object": "/backstores/block/stock", "index": 1, "alias": "6f1a6cddd7", "alua_tg_pt_gp_name": "default_tg_pt_gp"}, {"storage_object": "/backstores/block/videos", "index": 0, "alias": "c0e6be5ddb", "alua_tg_pt_gp_name": "default_tg_pt_gp"}], "portals": [{"port": 3260, "ip_address": "172.27.95.150", "iser": false, "offload": false}], "node_acls": []}]}, {"parameters": {"cmd_completion_affinity": "-1"}, "wwn": "iqn.2017-01.lan.indigo:patterns", "fabric": "iscsi", "tpgs": [{"attributes": {"authentication": 0, "cache_dynamic_acls": 1, "default_cmdsn_depth": 64, "default_erl": 0, "demo_mode_discovery": 1, "demo_mode_write_protect": 0, "fabric_prot_type": 0, "generate_node_acls": 1, "login_keys_workaround": 1, "login_timeout": 15, "prod_mode_write_protect": 0, "t10_pi": 0, "tpg_enabled_sendtargets": 1}, "parameters": {"AuthMethod": "CHAP,None", "DataDigest": "CRC32C,None", "DataPDUInOrder": "Yes", "DataSequenceInOrder": "Yes", "DefaultTime2Retain": "20", "DefaultTime2Wait": "2", "ErrorRecoveryLevel": "0", "FirstBurstLength": "65536", "HeaderDigest": "CRC32C,None", "IFMarkInt": "Reject", "IFMarker": "No", "ImmediateData": "Yes", "InitialR2T": "Yes", "MaxBurstLength": "262144", "MaxConnections": "1", "MaxOutstandingR2T": "1", "MaxRecvDataSegmentLength": "8192", "MaxXmitDataSegmentLength": "262144", "OFMarkInt": "Reject", "OFMarker": "No", "TargetAlias": "LIO Target"}, "tag": 1, "enable": true, "luns": [{"storage_object": "/backstores/block/invoices", "index": 1, "alias": "d943438806", "alua_tg_pt_gp_name": "default_tg_pt_gp"}, {"storage_object": "/backstores/block/press", "index": 0, "alias": "91d062c881", "alua_tg_pt_gp_name": "default_tg_pt_gp"}], "portals": [{"port": 3260, "ip_address": "172.27.95.150", "iser": false, "offload": false}], "node_acls": []}]}, {"parameters": {"cmd_completion_affinity": "-1"}, "wwn": "iqn.2017-01.lan.indigo:drawings", "fabric": "iscsi", "tpgs": [{"attributes": {"authentication": 0, "cache_dynamic_acls": 1, "default_cmdsn_depth": 64, "default_erl": 0, "demo_mode_discovery": 1, "demo_mode_write_protect": 0, "fabric_prot_type": 0, "generate_node_acls": 1, "login_keys_workaround": 1, "login_timeout": 15, "prod_mode_write_protect": 0, "t10_pi": 0, "tpg_enabled_sendtargets": 1}, "parameters": {"AuthMethod": "CHAP,None", "DataDigest": "CRC32C,None", "DataPDUInOrder": "Yes", "DataSequenceInOrder": "Yes", "DefaultTime2Retain": "20", "DefaultTime2Wait": "2", "ErrorRecoveryLevel": "0", "FirstBurstLength": "65536", "HeaderDigest": "CRC32C,None", "IFMarkInt": "Reject", "IFMarker": "No", "ImmediateData": "Yes", "InitialR2T": "Yes", "MaxBurstLength": "262144", "MaxConnections": "1", "MaxOutstandingR2T": "1", "MaxRecvDataSegmentLength": "8192", "MaxXmitDataSegmentLength": "262144", "OFMarkInt": "Reject", "OFMarker": "No", "TargetAlias": "LIO Target"}, "tag": 1, "enable": true, "luns": [{"storage_object": "/backstores/block/drawings", "index": 0, "alias": "82731060e3", "alua_tg_pt_gp_name": "default_tg_pt_gp"}], "portals": [{"port": 3260, "ip_address": "172.27.95.150", "iser": false, "offload": false}], "node_acls": []}]}], "fabric_modules": []}
+===SRE-CMD-RC running 0
+===SRE-CMD saved
+{
+  "storage_objects": [
+    {
+      "plugin": "block",
+      "name": "drawings",
+      "dev": "/dev/san/drawings",
+      "wwn": "188e27a1-b6bd-41e2-9dfa-159e58d4ff31",
+      "attributes": {
+        "emulate_tpu": 0,
+        "emulate_model_alias": 1
+      }
+    },
+    {
+      "plugin": "block",
+      "name": "press",
+      "dev": "/dev/san/press",
+      "wwn": "eef01738-72e7-44bc-89b8-eaaf6fb898e7",
+      "attributes": {
+        "emulate_tpu": 0,
+        "emulate_model_alias": 1
+      }
+    },
+    {
+      "plugin": "block",
+      "name": "invoices",
+      "dev": "/dev/san/invoices",
+      "wwn": "780b8fbe-41fd-425f-834b-6fe66f3f7dd7",
+      "attributes": {
+        "emulate_tpu": 0,
+        "emulate_model_alias": 1
+      }
+    },
+    {
+      "plugin": "block",
+      "name": "videos",
+      "dev": "/dev/san/videos",
+      "wwn": "445d21c9-2cd6-48ba-8bf9-09045dd4b286",
+      "attributes": {
+        "emulate_tpu": 0,
+        "emulate_model_alias": 1
+      }
+    },
+    {
+      "plugin": "block",
+      "name": "stock",
+      "dev": "/dev/san/stock",
+      "wwn": "aeba6569-26f3-4664-b2ce-70a066cf5e24",
+      "attributes": {
+        "emulate_tpu": 0,
+        "emulate_model_alias": 1
+      }
+    },
+    {
+      "plugin": "block",
+      "name": "library",
+      "dev": "/dev/san/library",
+      "wwn": "6edd989c-4b82-496c-b22e-d7e61b1dda78",
+      "attributes": {
+        "emulate_tpu": 0,
+        "emulate_model_alias": 1
+      }
+    }
+  ],
+  "targets": [
+    {
+      "fabric": "iscsi",
+      "wwn": "iqn.2017-01.lan.indigo:drawings",
+      "tpgs": [
+        {
+          "tag": 1,
+          "enable": true,
+          "attributes": {
+            "authentication": 0,
+            "generate_node_acls": 1,
+            "cache_dynamic_acls": 1,
+            "demo_mode_write_protect": 0
+          },
+          "luns": [
+            {
+              "index": 0,
+              "storage_object": "/backstores/block/drawings"
+            }
+          ],
+          "portals": [
+            {
+              "ip_address": "172.27.95.150",
+              "port": 3260
+            }
+          ],
+          "node_acls": []
+        }
+      ]
+    },
+    {
+      "fabric": "iscsi",
+      "wwn": "iqn.2017-01.lan.indigo:patterns",
+      "tpgs": [
+        {
+          "tag": 1,
+          "enable": true,
+          "attributes": {
+            "authentication": 0,
+            "generate_node_acls": 1,
+            "cache_dynamic_acls": 1,
+            "demo_mode_write_protect": 0
+          },
+          "luns": [
+            {
+              "index": 0,
+              "storage_object": "/backstores/block/press"
+            },
+            {
+              "index": 1,
+              "storage_object": "/backstores/block/invoices"
+            }
+          ],
+          "portals": [
+            {
+              "ip_address": "172.27.95.150",
+              "port": 3260
+            }
+          ],
+          "node_acls": []
+        }
+      ]
+    },
+    {
+      "fabric": "iscsi",
+      "wwn": "iqn.2017-01.lan.indigo:novels",
+      "tpgs": [
+        {
+          "tag": 1,
+          "enable": true,
+          "attributes": {
+            "authentication": 0,
+            "generate_node_acls": 1,
+            "cache_dynamic_acls": 1,
+            "demo_mode_write_protect": 0
+          },
+          "luns": [
+            {
+              "index": 0,
+              "storage_object": "/backstores/block/videos"
+            },
+            {
+              "index": 1,
+              "storage_object": "/backstores/block/stock"
+            }
+          ],
+          "portals": [
+            {
+              "ip_address": "172.27.95.150",
+              "port": 3260
+            }
+          ],
+          "node_acls": []
+        }
+      ]
+    },
+    {
+      "fabric": "iscsi",
+      "wwn": "iqn.2017-01.lan.indigo:library",
+      "tpgs": [
+        {
+          "tag": 1,
+          "enable": true,
+          "attributes": {
+            "authentication": 0,
+            "generate_node_acls": 1,
+            "cache_dynamic_acls": 1,
+            "demo_mode_write_protect": 0
+          },
+          "luns": [
+            {
+              "index": 0,
+              "storage_object": "/backstores/block/library"
+            }
+          ],
+          "portals": [
+            {
+              "ip_address": "172.27.95.150",
+              "port": 3260
+            }
+          ],
+          "node_acls": []
+        }
+      ]
+    }
+  ]
+}
+===SRE-CMD-RC saved 0

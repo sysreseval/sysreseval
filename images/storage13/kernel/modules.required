@@ -69,3 +69,21 @@ iptable_nat
 # host-performance.py: the slow disk, and a swap area kept compressed in memory
 dm-delay
 zram
+
+# iscsi.py: the target, the initiator, one disk by several paths
+configfs
+target_core_mod
+target_core_iblock
+target_core_file
+iscsi_target_mod
+scsi_mod
+sd_mod
+sg
+scsi_transport_iscsi
+libiscsi
+iscsi_tcp
+scsi_dh_alua
+dm-multipath
+dm-round-robin
+dm-queue-length
+dm-service-time

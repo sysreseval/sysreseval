@@ -4,7 +4,7 @@ ARG PARENT_VERSION=${VERSION}
 ARG NAMESPACE=sysreseval
 
 #
-# Storage image (the labs lvm.py, nfs.py, quic.py, file-services.py and isp-access-uml.py of lab/sre/_DRAFT_misc), on top
+# Storage image (the labs lvm.py, nfs.py, iscsi.py, quic.py, file-services.py, isp-access-uml.py... of lab/sre/_DRAFT_misc), on top
 # of base13: a small Linux system ("the guest") that a lab machine runs with a kernel of its own, User Mode Linux, as an
 # ordinary process.
 #
@@ -132,6 +132,20 @@ RUN set -e; \
     apt-get install -y --no-install-recommends auditd audispd-plugins apparmor apparmor-utils aide lynis sudo; \
     systemctl disable auditd audit-rules apparmor lynis.timer 2>/dev/null || true; \
     test -x /usr/sbin/audisp-remote; test -x /usr/sbin/aa-logprof; test -x /usr/bin/aide; test -x /usr/sbin/lynis; \
+    apt-get clean; rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/cache/debconf/*-old /var/log/*.log /var/log/apt; mandb -q || true
+# Disks over the network (lab iscsi.py): targetcli and the unit that gives a target its configuration back at a boot, the
+# initiator, multipath, the tools of SCSI (sg_persist, lsscsi).  Nothing of it starts by itself, so that the other labs see no
+# difference, and each guest makes its own initiator name at the first start of iscsid (GenerateName: a name written here would
+# be that of every guest, and a target ends the session of the first when the second comes in)
+RUN set -e; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends targetcli-fb open-iscsi multipath-tools sg3-utils lsscsi; \
+    systemctl disable multipathd.service iscsid.service iscsid.socket open-iscsi.service rtslib-fb-targetctl.service; \
+    echo 'GenerateName=yes' > /etc/iscsi/initiatorname.iscsi; chmod 600 /etc/iscsi/initiatorname.iscsi; \
+    grep -q GenerateName /usr/lib/open-iscsi/startup-checks.sh; \
+    test -x /usr/bin/targetcli; test -x /usr/sbin/iscsiadm; test -x /usr/sbin/multipath; test -x /usr/bin/sg_persist; \
+    for unit in multipathd.service iscsid.service iscsid.socket open-iscsi.service rtslib-fb-targetctl.service; do \
+        [ "$(systemctl is-enabled $unit)" = disabled ]; done; \
     apt-get clean; rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin /var/cache/debconf/*-old /var/log/*.log /var/log/apt; mandb -q || true
 
 # ----------------------------------------------------------------------------------------------------------------------

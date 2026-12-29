@@ -18,7 +18,7 @@ NAMESPACE ?= sysreseval
 VERSION_base12 := 1.38
 VERSION_init12 := 1.38
 VERSION_mongo13 := 1.56
-VERSION_storage13 := 1.64
+VERSION_storage13 := 1.65
 VERSION_wifi13 := 1.64
 VERSION_podman13 := 1.63
 VERSION_netdev13 := 1.66
@@ -66,6 +66,8 @@ VERSION_netdev13 := 1.66
 # (lab/sre/_DRAFT_misc/host-performance.py)
 # storage13 1.64: auditd, AppArmor, AIDE, Lynis and sudo in the guest, for the host security lab
 # (lab/sre/_DRAFT_misc/host-security.py); 1.63 is podman13
+# storage13 1.65: targetcli, open-iscsi, multipath-tools and sg3-utils in the guest, SCSI and the iSCSI target in its kernel, for the
+# iSCSI lab (lab/sre/_DRAFT_misc/iscsi.py); each guest has a machine id of its own
 # wifi13 1.64: a new image, a guest as that of storage13 with the simulated radios of Linux, hostapd and wpa_supplicant, for the
 # Wi-Fi lab (lab/sre/_DRAFT_misc/wifi.py), FROM base13; amd64 only; nothing is built FROM wifi13
 # podman13 1.63: a new image, a guest as that of storage13 with Podman, skopeo, Docker's client and the Docker Hub images of the
