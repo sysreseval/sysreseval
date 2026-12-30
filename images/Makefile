@@ -65,7 +65,7 @@ VERSION_ad13 := 1.67
 # storage13 1.60: cifs-utils, smbclient, curl, lftp, tftp-hpa and ipxe in the guest, for the file services lab
 # (lab/sre/_DRAFT_misc/file-services.py: mount.cifs)
 # storage13 1.61: a kernel of our own (Debian's sources and configuration, with nftables for IPv4 and IPv6), ppp, pppoe, nftables,
-# iptables and iperf3 in the guest, for the UML version of the ISP access lab (lab/sre/_DRAFT_misc/isp-access-uml.py)
+# iptables and iperf3 in the guest, for the ISP access lab (lab/sre/_DRAFT_misc/isp-access.py)
 # storage13 1.62: sysstat and iotop in the guest, /proc/pressure, the modules dm-delay and zram, for the host performance lab
 # (lab/sre/_DRAFT_misc/host-performance.py)
 # storage13 1.64: auditd, AppArmor, AIDE, Lynis and sudo in the guest, for the host security lab
@@ -182,7 +182,7 @@ ad13: init13
 mongo13: init13
 	$(BUILD)
 
-# The labs lvm.py, nfs.py, quic.py, file-services.py and isp-access-uml.py: /usr/local/lib/sre-guest holds a User Mode Linux
+# The labs lvm.py, nfs.py, quic.py, file-services.py and isp-access.py: /usr/local/lib/sre-guest holds a User Mode Linux
 # kernel (compiled from the Debian 13 sources of the day of the build, storage13/kernel/: some minutes) and the system it
 # runs, a Debian 13 made in stages of the same Dockerfile (lvm2, mdadm, cryptsetup, the NFS server, mount.cifs, pppd...):
 # device-mapper, md, nfsd, cifs, PPP and nftables of a kernel of their own, in a machine without any privilege.  amd64 only.

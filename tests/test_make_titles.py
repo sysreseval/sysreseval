@@ -663,21 +663,26 @@ class TestShippedWeights:
 # --- the engines the labs accept ("@engines") ------------------------------------------------------
 
 class TestShippedEngines:
-    """The three READMEs tell how many labs the Podman engine cannot run."""
+    """The Podman engine runs every shipped lab, and the three READMEs say so."""
 
-    @pytest.mark.parametrize('name, sentence, numbers', [
-        ('README.md', r'for the (\w+) labs? Podman cannot run today', ('one', 'two', 'three', 'four', 'five')),
-        ('README.fr.md', r'pour les? (\w+) TP que Podman ne sait pas', ('seul', 'deux', 'trois', 'quatre', 'cinq')),
-        ('README.de.md', r'für (?:das|die) (\w+) Labore?, (?:das|die) Podman heute nicht', ('eine', 'zwei', 'drei', 'vier', 'fünf')),
-    ])
-    def test_the_number_in_the_readmes(self, name, sentence, numbers):
+    def test_no_shipped_lab_refuses_podman(self):
         files = sorted(SHIPPED_LABS.rglob(params.titles_file_name)) if SHIPPED_LABS.is_dir() else []
-        readme = SHIPPED_LABS.parent.parent / name
-        if not files or not readme.is_file():
-            pytest.skip("the shipped labs or the README are not here")
+        if not files:
+            pytest.skip("the shipped labs are not here")
         engines = {lab: value for path in files for lab, value in _read_titles(path).get(params.titles_engines_key, {}).items()}
         refused = sorted(lab for lab, value in engines.items() if 'podman' not in value)
-        assert re.search(sentence, readme.read_text(encoding='utf-8')).group(1) == numbers[len(refused) - 1], refused
+        assert refused == [], "a lab refuses Podman: the READMEs and docs/sphinx/installation.md say that none does"
+
+    @pytest.mark.parametrize('name, sentence', [
+        ('README.md', 'Podman then runs all the labs.'),
+        ('README.fr.md', 'Podman fait alors tourner tous les TP.'),
+        ('README.de.md', 'Dann betreibt Podman alle Labore.'),
+    ])
+    def test_the_readmes_say_it(self, name, sentence):
+        readme = SHIPPED_LABS.parent.parent / name
+        if not readme.is_file():
+            pytest.skip("the README is not here")
+        assert sentence in readme.read_text(encoding='utf-8')
 
 
 class TestEngines:

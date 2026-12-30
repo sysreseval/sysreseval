@@ -7,12 +7,20 @@ state alone.  From the outputs of `final` they also build what no state gives: a
 everything but a part (the machines of the other parts answer nothing), and wrong solutions (one
 answer of one machine changed: PAP accepted, an address outside the pool, a port outside the block, a
 rate that is not the plan's…), each of which must lose its own grade elements and nothing else.
+
+The machines that run pppd have a kernel of their own (lib/uml.py): what is done in such a guest is a
+command of its machine that holds it.  The helpers of this file read it as if it were done on the
+machine (`_plain()`, `_script()`), so a test names a file or a command, not the way it travels; what the
+guests have of their own (their start, a reboot, the states that start one again) is tested apart.
 """
+import base64
 import copy
 import datetime
 import importlib.util
 import json
 import re
+import shlex
+import subprocess
 import sys
 from ipaddress import IPv4Network, IPv6Network
 from pathlib import Path
@@ -30,6 +38,7 @@ sys.path.insert(0, str(_REPO / 'lib'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import isp_access  # noqa: E402
+import uml  # noqa: E402
 from hint_helpers import has_solution  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'isp-access.py'
@@ -52,12 +61,15 @@ PARTS = {
 }
 FORM_PART = 'part4'
 FORM_ELEMENTS = {'p4_report1': 2, 'p4_report2': 2, 'p4_capacity': 2}
-QUESTION_HASHES = ['5d0c2f7a91e4b386', 'b7e3a41c06d92f58', '2c94e0b6f1a3d875', 'e15a7c3d48b0926f',
-                   '93f6b2d7a5c1e04b', '6a08d5e2c7f41b39', '0fd87a13b6e5c942', 'c4b19e60d27a8f35']
+QUESTION_HASHES = ['f63afe5ac4382314', '51104006b5c99ab0', 'c3b9f6ee7c7f75e3', '70e775d7c145581b',
+                   '435ebc1a13679e0a', '7e430e846b651a99', '29523912eed24c21', 'd348a1f94ae0c45d']
 FORM_HASH = QUESTION_HASHES[4]
 HIDDEN = {'sub1', 'sub2', 'sub3', 'sub4c', 'radius5', 'sub5', 'sub6', 'sub7'}
 VISIBLE = {'bng1', 'cpe1', 'pc1', 'bng2', 'radius2', 'test2', 'bng3', 'cpe3', 'pc3', 'cgn4', 'sub4a', 'sub4b',
            'bng5', 'test5', 'bng6', 'radius6', 'cpe6', 'pc6', 'test6', 'an7', 'bng7', 'home7'}
+#: the machines with a kernel of their own: those that run pppd
+GUESTS = {'bng1', 'cpe1', 'sub1', 'bng2', 'test2', 'sub2', 'bng5', 'test5', 'sub5', 'bng6', 'cpe6', 'test6', 'sub6'}
+RESTARTED = sorted(GUESTS - HIDDEN)                      # those a student may start again as they were
 SECTIONS = ('access', 'pppoe', 'auth', 'mtu', 'radius', 'pd', 'cgnat', 'shaping', 'ipoe', 'method')
 DRAWS = 200
 
@@ -140,14 +152,50 @@ def _state_ops(ns, name):
     return ops
 
 
-def _cmds(ops, machine=None):
-    return [str(op) for (_s, m), op_list in ops.items() for op in op_list
-            if (machine is None or m == machine) and isinstance(op, str)]
+_SCRIPT_RE = re.compile(rf'echo (\S+) \| {re.escape(uml.TOOL_PATH)} run ')
+_WRITE_RE = re.compile(r'mkdir -p \S+\necho (\S*) \| base64 -d > (\S+)\nchmod (\d+) \2\nchown (\S+) \2\n')
 
 
-def _files(ops, machine=None):
-    return {op.filename: op.content.decode() for (_s, m), op_list in ops.items() for op in op_list
-            if (machine is None or m == machine) and hasattr(op, 'filename')}
+def _script(command):
+    """The bash script a command of the machine runs in its guest, or None."""
+    found = _SCRIPT_RE.match(command)
+    return base64.b64decode(found[1]).decode() if found else None
+
+
+def _plain(command):
+    """The command itself, or the one it runs in the guest of its machine."""
+    words = shlex.split(command) if command.startswith(f'{uml.TOOL_PATH} run ') else []
+    return words[2] if len(words) == 3 else command
+
+
+def _ops_of(ops, machine):
+    return [op for (_s, m), op_list in ops.items() for op in op_list if m == machine]
+
+
+def _cmds(ops, machine):
+    """The commands a state runs on one machine, in its guest when it has one."""
+    commands = []
+    for op in _ops_of(ops, machine):
+        if isinstance(op, str):
+            script = _script(op)
+            commands += [_plain(op)] if script is None else [line for line in _WRITE_RE.sub('', script).splitlines() if line]
+    return commands
+
+
+def _written(ops, machine):
+    """{path: (content, mode)}: the files a state writes on one machine, in its guest when it has one."""
+    files = {}
+    for op in _ops_of(ops, machine):
+        if hasattr(op, 'filename'):
+            files[op.filename] = (op.content.decode(), op.permissions)
+        else:
+            for found in _WRITE_RE.finditer(_script(op) or ''):
+                files[found[2]] = (base64.b64decode(found[1]).decode(), int(found[3], 8))
+    return files
+
+
+def _files(ops, machine):
+    return {name: content for name, (content, _mode) in _written(ops, machine).items()}
 
 
 def _everything(ops, machine):
@@ -250,7 +298,7 @@ def _states_of(parts):
 def _change(outputs, machine, fragment, new):
     """The one recorded command of *machine* that holds *fragment* answers `new(stdout)` instead."""
     found = [(key, command) for key, commands in outputs.items() if key[0] == machine
-             for command in commands if fragment in command]
+             for command in commands if fragment in _plain(command)]
     assert len(found) == 1, (machine, fragment, len(found))
     key, command = found[0]
     out, code = outputs[key][command]
@@ -276,8 +324,10 @@ class TestModule:
         assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
         assert _en(lab.title) == 'ISP access network: PPPoE, RADIUS, prefix delegation and CGNAT'
         assert _fr(lab.title) == "Réseau d'accès d'un FAI : PPPoE, RADIUS, délégation de préfixe et CGNAT"
-        assert lab.container_engines == ('kathara', 'kathara-kvm')        # pppd needs /dev/ppp
-        assert lab.allow_self_grade and lab.no_mark_on_self_grade
+        assert not hasattr(lab, 'container_engines')                      # every engine runs it, Podman included
+        # not 1.x: the archives named isp-access.py 1.0 are those of a former lab this file cannot grade again
+        assert int(lab.lab_version.split('.')[0]) >= 2
+        assert lab.allow_self_grade and lab.no_mark_on_self_grade and lab.allow_user_states
         assert not getattr(lab, 'allow_save_restore', False)
         assert not hasattr(lab, 'hint_penalties')                         # the hints are free
 
@@ -286,16 +336,22 @@ class TestModule:
         assert set(specs) == VISIBLE | HIDDEN | {'www'}
         assert {m for m, spec in specs.items() if spec.get('hidden')} == HIDDEN
         assert {m for m, spec in specs.items() if spec.get('allow_connection') is False} == HIDDEN | {'www'}
-        assert {spec['image'] for spec in specs.values()} == {params.sre_docker_image('identity13')}
-        # every machine that runs pppd is privileged: the box, the servers, the test lines, the probes
-        ppp = {'bng1', 'cpe1', 'sub1', 'bng2', 'test2', 'sub2', 'bng5', 'test5', 'sub5', 'bng6', 'cpe6', 'test6',
-               'sub6'}
-        assert all(specs[m].get('privileged') for m in ppp)
+        assert {spec['image'] for m, spec in specs.items() if m not in GUESTS} == {params.sre_docker_image('identity13')}
         assert not any(specs[m].get('privileged') for m in ('www', 'pc1', 'pc3', 'pc6', 'cgn4', 'sub4a', 'home7'))
+
+    def test_every_machine_that_runs_pppd_is_a_guest(self, lab):
+        """A rootless machine may not open /dev/ppp: these have a kernel of their own, and none is privileged."""
+        assert set(lab.GUESTS) == GUESTS
+        for name in GUESTS:
+            spec = lab.NetScheme._machine_specs[name]
+            assert spec['image'] == params.sre_docker_image('storage13') and spec['shell'] == uml.GUEST_SHELL
+            assert not spec.get('privileged') and 'entrypoint' not in spec
+            # every interface of the machine is its guest's
+            assert lab.GUESTS[name] == sum(name in machines for machines in lab.NetScheme._topology.values()), name
 
     def test_every_machine_declares_its_weight(self, lab, ns):
         assert all('weight' in spec for spec in lab.NetScheme._machine_specs.values())
-        assert 100 <= ns.get_weight() <= 200
+        assert 450 <= ns.get_weight() <= 600                              # a guest never gives its memory back
 
     def test_a_line_carries_its_site_only(self, lab):
         topology = lab.NetScheme._topology
@@ -536,7 +592,6 @@ class TestStates:
     def test_the_states(self, lab, ns):
         names = {name for name in dir(lab.NetScheme) if name.startswith('solve_')} | {'initial', 'final'}
         assert names == {'initial', 'final', *(state for state, _, _ in PARTS.values())}
-        assert not hasattr(lab.NetScheme, 'solve_part7')
 
     def test_the_states_are_described_in_french(self, lab):
         description = lab.NetScheme.solve_part4._sre_state_description
@@ -571,6 +626,105 @@ class TestStates:
         assert 'agent.circuit-id = "eth0"' in _files(bonus, 'bng7')['/etc/dhcp/dhcpd.conf']
         assert any('dhcrelay -a -i eth0 -i eth1 -i eth2' in c for c in _cmds(bonus, 'an7'))
         assert any('INTERFACESv4="eth1"' in c for c in _cmds(bonus, 'bng7'))
+
+
+# ---------------------------------------------------------------------------
+# the guests: the machines with a kernel of their own
+# ---------------------------------------------------------------------------
+
+
+class TestGuests:
+    def test_nothing_is_written_on_the_machine_of_a_guest(self, ns):
+        """The students are in the guest: a file of the machine would never be seen by them."""
+        for state in ('initial', 'final', *(f'restart_{m}' for m in RESTARTED)):
+            ops = _state_ops(ns, state)
+            for op in (op for machine in GUESTS for op in _ops_of(ops, machine)):
+                if hasattr(op, 'filename'):
+                    assert op.filename in (uml.TOOL_PATH, uml.SHELL_PATH, uml.CONF_PATH), (state, op.filename)
+                else:
+                    assert uml.TOOL_PATH in op, (state, op[:80])
+
+    def test_what_a_guest_has_at_the_start(self, lab, ns, data):
+        ops, ips = _state_ops(ns, 'initial'), data.ips
+        for machine, own in {'bng1': ips.bng1_core, 'cpe1': ips.cpe1_lan, 'bng2': ips.bng2_mgmt, 'bng5': ips.bng5_mgmt,
+                             'bng6': ips.bng6_mgmt, 'cpe6': ips.cpe6_lan}.items():
+            files = _files(ops, machine)
+            # pppd's RADIUS plugin finds its own address by the name of the machine
+            assert f'{own.ip} {machine}\n' in files['/etc/hosts']
+            assert files[lab.FORWARD_CONF] == 'net.ipv4.ip_forward = 1\n'
+            assert 'systemctl enable -q --now nftables' in _cmds(ops, machine)
+            assert ('oifname "ppp0" masquerade' in files.get(lab.NAT_NFT, '')) == (machine in lab.BOXES)
+        for machine in GUESTS:
+            networks = [name for name in _files(ops, machine) if name.startswith('/etc/systemd/network/')]
+            assert len(networks) == lab.GUESTS[machine], machine
+        # the lines carry no address: a session does
+        for machine, line in (('bng1', 'eth1'), ('cpe1', 'eth0'), ('sub1', 'eth0'), ('test5', 'eth0'), ('bng6', 'eth1')):
+            text = _files(ops, machine)[f'/etc/systemd/network/20-{line}.network']
+            assert 'Address=' not in text.replace('LinkLocalAddressing', '') and 'RequiredForOnline=carrier' in text
+
+    def test_every_script_is_read_by_bash(self, ns):
+        for state in ('initial', 'final', 'restart_bng6', 'restart_cpe6'):
+            ops = _state_ops(ns, state)
+            scripts = [_script(op) for machine in GUESTS for op in _ops_of(ops, machine) if isinstance(op, str)]
+            assert any(scripts)
+            done = subprocess.run(['bash', '-n'], input='\n'.join(s for s in scripts if s), capture_output=True, text=True)
+            assert done.returncode == 0, (state, done.stderr)
+
+    def test_the_tests_leave_a_guest_the_time_to_start(self, lab, data, tmp_pub_dir):
+        for (machine, _step), commands in _simulate(lab, data, _nothing).get_tests().items():
+            if machine in GUESTS:
+                assert all(timeout >= uml.TEST_TIMEOUT for _command, timeout in commands), machine
+
+
+class TestRestart:
+    """What a student may do: start one of the visible guests again as it was."""
+
+    def test_the_states(self, lab):
+        states = {name: getattr(lab.NetScheme, name) for name in dir(lab.NetScheme)
+                  if hasattr(getattr(lab.NetScheme, name), '_sre_state_description')}
+        allowed = {name for name, state in states.items() if state._sre_state_user_allowed}
+        assert allowed == {f'restart_{machine}' for machine in RESTARTED}
+        for machine in RESTARTED:
+            description = states[f'restart_{machine}']._sre_state_description
+            assert _en(description).startswith(f'Start {machine} again')
+            assert _fr(description).startswith(f'Recommencer avec {machine} ')
+            assert lab._TRANSLATIONS['fr'][_en(description)] == _fr(description)
+
+    @pytest.mark.parametrize('machine', RESTARTED)
+    def test_the_guest_is_what_it_was(self, ns, machine):
+        """Thrown away, then given everything it had at the start of the project, its faults included."""
+        initial, again = _state_ops(ns, 'initial'), _state_ops(ns, f'restart_{machine}')
+        mine, reset = _ops_of(again, machine), f'{uml.TOOL_PATH} reset'
+        assert mine.count(reset) == 1 and mine.index(reset) < mine.index(f'{uml.TOOL_PATH} start')
+        assert [c for c in _cmds(again, machine) if c != reset] == _cmds(initial, machine)
+        assert _written(again, machine) == _written(initial, machine)
+
+    @pytest.mark.parametrize('machine', RESTARTED)
+    def test_the_other_machines_keep_their_work(self, lab, ns, machine):
+        ops = _state_ops(ns, f'restart_{machine}')
+        others = {m: (_cmds(ops, m), _files(ops, m)) for (_s, m) in ops if m != machine}
+        # the other end of the session of a box: it dials again, or its session is ended
+        expected = {'bng1': {'cpe1': lab.DIAL_AGAIN_CMD}, 'bng6': {'cpe6': lab.BACK_ONLINE_CMD},
+                    'cpe1': {'bng1': 'pkill -x pppd; true'}, 'cpe6': {'bng6': 'pkill -x pppd; true'}}.get(machine, {})
+        assert others == {m: ([command], {}) for m, command in expected.items()}
+
+    def test_a_box_dials_again_with_the_pppd_it_has(self, lab):
+        """SIGHUP: pppd hangs up and, being told to persist, dials again; ended, the box would stay offline."""
+        assert lab.DIAL_AGAIN_CMD == 'pkill -HUP -x pppd; true'
+
+    @pytest.mark.parametrize('before, after, sleeps', [('1', 3, 3), ('1', 99, 21), ('', 99, 1)])
+    def test_a_box_that_was_online_is_waited_for(self, lab, tmp_path, before, after, sleeps):
+        """After restart_bng6: as long as it takes, 20 s at most; not at all for a box that was offline (its fault is there)."""
+        (tmp_path / 'log').write_text('')
+        stand_ins = {'ip': f'n=$(grep -c sleep {tmp_path}/log); h=$(grep -c pkill {tmp_path}/log)\n'
+                           f'if [ $h = 0 ]; then [ -n "{before}" ]; else [ $n -ge {after} ]; fi && echo "ppp0 inet 10.0.0.9"\n',
+                     'sleep': f'echo "sleep $*" >> {tmp_path}/log\n', 'pkill': f'echo "pkill $*" >> {tmp_path}/log\n'}
+        for name, text in stand_ins.items():
+            (tmp_path / name).write_text('#!/bin/sh\n' + text)
+            (tmp_path / name).chmod(0o755)
+        done = subprocess.run(['sh', '-c', lab.BACK_ONLINE_CMD], env={'PATH': f'{tmp_path}:/usr/bin:/bin'}, capture_output=True, text=True)
+        log = (tmp_path / 'log').read_text().splitlines()
+        assert done.returncode == 0 and log[0] == 'pkill -HUP -x pppd' and log.count('sleep 1') == sleeps
 
 
 # ---------------------------------------------------------------------------
@@ -717,6 +871,21 @@ class TestReplay:
         assert pap.rc == 16 and pap.refused and not pap.auth_failed
         assert any('LCP terminated by peer (peer refused to authenticate)' in line for line in pap.log)
         assert not run.errors and run.ended - run.started < 15
+
+    @pytest.mark.parametrize('machine, part', [('sub1', 'part1'), ('sub2', 'part2'), ('sub5', 'part5'), ('sub6', 'part6')])
+    def test_a_guest_that_does_not_answer(self, lab, tmp_pub_dir, machine, part):
+        """No point without the subscriber of the site, and the other parts keep theirs."""
+        d, outputs, _ = _capture(lab, 'final')
+        grade = _simulate(lab, d, lambda m, c, s: ('', 255) if m == machine else outputs[(m, s)][c], ('final',))
+        assert {p for p, points in _by_part(grade).items() if points < POINTS[p]} == {part}
+
+    def test_the_rates_of_a_guest(self, lab, tmp_pub_dir):
+        """tbf and the policer in a guest give the plan, as on an ordinary machine."""
+        d, outputs, _ = _capture(lab, 'final')
+        run = isp_access.parse_pppoe_probe(next(iter(outputs[('sub5', 1)].values()))[0])
+        for name, down, up in (('first', d.p5_downs[1], d.p5_ups[1]), ('second', d.p5_downs[2], d.p5_ups[2])):
+            checks = run.dial(name).checks
+            assert 0.9 <= checks['down']['kbit'] / down <= 1.05 and 0.9 <= checks['up']['kbit'] / up <= 1.05
 
 
 # ---------------------------------------------------------------------------
@@ -1136,6 +1305,17 @@ class TestQuestions:
         assert str(data.ips.www.ip) in text and str(data.ips6.www.ip) in text
         assert 'hang up before an' in text and hint_levels(text) == []
 
+    def test_the_session_question_tells_what_a_guest_keeps(self, questions):
+        for language, words in (('en', ('kernel of their own', '`reboot`', '`pppoe-server`', '*Start … again*')),
+                                ('fr', ('un noyau à elles', '`reboot`', '`pppoe-server`', 'raccrochez avant une',
+                                        '*Recommencer avec …*'))):
+            text = questions[0].description.resolve(language)
+            student = strip_instructor(text)
+            for word in words:
+                assert word in ' '.join(student.split()), (language, word)
+            # how they are made is for the instructor; the lab names no other one
+            assert 'User Mode Linux' in text and 'User Mode Linux' not in student and 'isp-access' not in text
+
     def test_every_part_has_three_free_hints(self, questions):
         assert hint_levels(_en(questions[0].description)) == []
         for q in questions[1:]:
@@ -1164,6 +1344,9 @@ class TestQuestions:
             text = _en(q.description)
             assert not has_solution(text) and 'Solution.' not in text and 'For the instructor' not in text
             assert hint_levels(text) == ([] if q.question_hash == QUESTION_HASHES[0] else [1, 2, 3])
+            french = _fr(q.description)
+            assert not has_solution(french) and "Pour l'enseignant" not in french and 'User Mode Linux' not in french
+            assert not any(f'`{name}`' in french for name in HIDDEN)
 
     def test_the_texts_are_drawn_with_their_references_resolved(self, lab, data, questions, tmp_pub_dir):
         _, numbering = resolve_informations(_scheme(lab, data).informations)

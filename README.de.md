@@ -21,9 +21,9 @@ Jedes „Labor“ oder Projekt ist ein kleines virtuelles Netzwerk aus Linux-Mas
 
 - **Kathara** — Docker-Container auf dem Rechner, gestartet über das [Kathara-Framework](https://github.com/KatharaFramework/Kathara);
 - **Podman** — Rootless-Container von [Podman](https://podman.io) unter einem unprivilegierten Konto: kein Docker auf dem Rechner, der Root einer Maschine ist dort ein gewöhnlicher Benutzer, und der Code eines Labors läuft nie als Root;
-- **kathara-kvm** — Kathara und Docker in einer virtuellen KVM-Maschine des Rechners, der ebenfalls kein Docker braucht: für die Labore, die einen eigenen Kernel benötigen.
+- **kathara-kvm** — Kathara und Docker in einer virtuellen KVM-Maschine des Rechners, der ebenfalls kein Docker braucht: eine Option für eigene Labore eines Standorts, wenn sie das root eines Kernels benötigen.
 
-In der Praxis hat ein Rechner entweder Docker (Kathara) oder gar kein Docker: Dann betreibt Podman die Labore, mit kathara-kvm daneben für das eine Labor, das Podman heute nicht betreiben kann (es braucht das root eines Kernels: PPP). Siehe die [Installationsanleitung](docs/sphinx/installation.md).
+In der Praxis hat ein Rechner entweder Docker (Kathara) oder gar kein Docker: Dann betreibt Podman alle Labore. Diejenigen, die einen eigenen Kernel benötigen (LVM, NFS, PPP…), starten ihn in ihren Maschinen mit User Mode Linux: ein gewöhnlicher Prozess, derselbe mit jeder Engine. Siehe die [Installationsanleitung](docs/sphinx/installation.md).
 
 Die Studierenden bearbeiten die Labore **in einem Browser, über das Webportal**, und **in der Desktop-GUI eines Arbeitsplatzes**: zwei Oberflächen für dieselben Labore, mit denselben Reitern und derselben Bewertung. Ein Standort richtet eine davon ein oder beide.
 Die Lehrkräfte verfolgen die Sitzungen und führen zeitlich begrenzte Prüfungen mit automatischer, reproduzierbarer Bewertung durch, über die Seiten des Portals oder von der Kommandozeile aus.
@@ -140,7 +140,7 @@ Die vollständige Schritt-für-Schritt-Einrichtung, die manuelle Installation, d
 
 Die Dokumentation ist auf Englisch:
 
-- **Aktuelle Labore:** [die 124 Labore, nach Themen](https://sysreseval.github.io/sysreseval/html/main/labs.html): **20 veröffentlichte Labore** und **104 Entwürfe**
+- **Aktuelle Labore:** [die 123 Labore, nach Themen](https://sysreseval.github.io/sysreseval/html/main/labs.html): **20 veröffentlichte Labore** und **103 Entwürfe**
 - **Benutzung:** [Überblick](https://sysreseval.github.io/sysreseval/html/main/overview.html) · [Webportal](https://sysreseval.github.io/sysreseval/html/main/web.html) · [Desktop-GUI](https://sysreseval.github.io/sysreseval/html/main/gui.html)
 - **Prüfungen:** [im Portal](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html#exams) · [auf den Arbeitsplätzen](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [Prüfungsreferenz](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
 - **Labore verfassen:** [Labore verfassen](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [Hubs, Switches und VLANs](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [Übersetzungen](https://sysreseval.github.io/sysreseval/html/main/translations.html)

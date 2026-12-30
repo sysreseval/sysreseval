@@ -202,7 +202,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 #
 #   - ppp (pppd 2.5 with its plugins pppoe.so, radius.so and radattr.so) and pppoe (rp-pppoe 4.0:
 #     pppoe-server, the access concentrator of a BNG).  PPP needs /dev/ppp: a privileged machine
-#     of the Kathara engines (a rootless Podman machine cannot open it);
+#     of the Kathara engines (a rootless Podman machine cannot open it).  The lab no longer uses them
+#     here: its machines that run pppd have a kernel of their own, on storage13;
 #   - kea-dhcp6-server (the DHCPv6 server of an operator: prefix delegation) and
 #     wide-dhcpv6-client (dhcp6c, the client of a CPE, which puts the subnets of the prefix it was
 #     delegated on its LAN interfaces);

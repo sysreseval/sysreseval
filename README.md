@@ -21,9 +21,9 @@ Each "lab" or project is a small virtual network of Linux machines: containers l
 
 - **Kathara** — Docker containers on the host, started through the [Kathara framework](https://github.com/KatharaFramework/Kathara);
 - **Podman** — rootless [Podman](https://podman.io) containers of an unprivileged account: no Docker on the host, the root of a machine is an ordinary user there, and the code of a lab never runs as root;
-- **kathara-kvm** — Kathara and Docker inside a KVM virtual machine of the host, which needs no Docker either: for the labs that need a kernel of their own.
+- **kathara-kvm** — Kathara and Docker inside a KVM virtual machine of the host, which needs no Docker either: an option for a site's own labs, when they need the root of a kernel.
 
-In practice a host has either Docker (Kathara), or no Docker at all: Podman then runs the labs, with kathara-kvm beside it for the one lab Podman cannot run today (it needs the root of a kernel: PPP). See the [installation guide](docs/sphinx/installation.md).
+In practice a host has either Docker (Kathara), or no Docker at all: Podman then runs all the labs. Those that need a kernel of their own (LVM, NFS, PPP…) start one inside their machines, with User Mode Linux: an ordinary process, the same with every engine. See the [installation guide](docs/sphinx/installation.md).
 
 Students work on the labs **in a browser, through the web portal**, and **in the desktop GUI of a workstation**: two interfaces on the same labs, with the same tabs and the same grading. A site sets up one of them, or both.
 Instructors monitor the sessions and run time-limited exams with automatic, reproducible grading, from the pages of the portal or from the command line.
@@ -138,7 +138,7 @@ Full step-by-step setup, manual install, post-install steps and the choice of th
 
 ## Documentation
 
-- **Current labs:** [the 124 labs, by subject](https://sysreseval.github.io/sysreseval/html/main/labs.html): **20 published labs** and **104 draft labs**
+- **Current labs:** [the 123 labs, by subject](https://sysreseval.github.io/sysreseval/html/main/labs.html): **20 published labs** and **103 draft labs**
 - **Using it:** [Overview](https://sysreseval.github.io/sysreseval/html/main/overview.html) · [Web portal](https://sysreseval.github.io/sysreseval/html/main/web.html) · [Desktop GUI](https://sysreseval.github.io/sysreseval/html/main/gui.html)
 - **Exams:** [on the portal](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html#exams) · [on the workstations](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [exam reference](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
 - **Authoring labs:** [Authoring labs](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [hubs, switches and VLANs](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [translations](https://sysreseval.github.io/sysreseval/html/main/translations.html)

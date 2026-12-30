@@ -247,9 +247,9 @@ What runs the machines of the labs on this host. Several engines can be installe
   podman       rootless Podman containers of the sre user (no Docker needed)
   kathara-kvm  Kathara and Docker inside a KVM virtual machine of this host (no Docker needed
                on the host; needs hardware virtualization)
-The default is kathara alone. The alternative is "podman kathara-kvm": a host without Docker,
-where nothing of a lab runs as root. Podman runs the labs, and the virtual machine the few
-labs Podman cannot run.
+The default is kathara alone. The alternative is "podman": a host without Docker, where nothing
+of a lab runs as root. Podman runs every lab that comes with SRE; add kathara-kvm for labs of
+your own that Podman cannot run.
 EOF
 # the default answer is what params.py says already (this script run again), Kathara on a first run
 current_engines=$(engines_of_params "$PARAMS")

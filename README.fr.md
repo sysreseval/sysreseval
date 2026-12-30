@@ -22,9 +22,9 @@ Chaque « lab » ou projet est un petit réseau virtuel de machines Linux : des 
 
 - **Kathara** — des conteneurs Docker sur l'hôte, démarrés via le [framework Kathara](https://github.com/KatharaFramework/Kathara) ;
 - **Podman** — des conteneurs [Podman](https://podman.io) *rootless* d'un compte sans privilège : pas de Docker sur l'hôte, le root d'une machine y est un utilisateur ordinaire, et le code d'un TP ne tourne jamais en root ;
-- **kathara-kvm** — Kathara et Docker dans une machine virtuelle KVM de l'hôte, qui n'a pas besoin de Docker non plus : pour les TP qui ont besoin de leur propre noyau.
+- **kathara-kvm** — Kathara et Docker dans une machine virtuelle KVM de l'hôte, qui n'a pas besoin de Docker non plus : une option pour les TP propres à un site, quand il leur faut le root d'un noyau.
 
-En pratique un hôte a soit Docker (Kathara), soit pas de Docker du tout : Podman fait alors tourner les TP, avec kathara-kvm à ses côtés pour le seul TP que Podman ne sait pas faire tourner aujourd'hui (il lui faut le root d'un noyau : PPP). Voir le [guide d'installation](docs/sphinx/installation.md).
+En pratique un hôte a soit Docker (Kathara), soit pas de Docker du tout : Podman fait alors tourner tous les TP. Ceux qui ont besoin de leur propre noyau (LVM, NFS, PPP…) en démarrent un dans leurs machines, avec User Mode Linux : un processus ordinaire, le même avec chaque moteur. Voir le [guide d'installation](docs/sphinx/installation.md).
 
 Les étudiants travaillent sur les TP **dans un navigateur, via le portail web**, et **dans l'interface graphique d'un poste de travail** : deux interfaces sur les mêmes TP, avec les mêmes onglets et la même notation. Un site met en place l'une des deux, ou les deux.
 Les enseignants supervisent les séances et organisent des examens à durée limitée avec une notation automatique et reproductible, depuis les pages du portail ou en ligne de commande.
@@ -142,7 +142,7 @@ L'installation pas à pas, l'installation manuelle, les étapes post-installatio
 
 ## Documentation
 
-- **TP actuels :** [les 124 TPs actuels par thème](https://sysreseval.github.io/sysreseval/html/main/labs.html) : **20 TPs publiés** et **104 en cours**
+- **TP actuels :** [les 123 TPs actuels par thème](https://sysreseval.github.io/sysreseval/html/main/labs.html) : **20 TPs publiés** et **103 en cours**
 - **Utilisation :** [Aperçu](https://sysreseval.github.io/sysreseval/html/main/overview.html) · [Portail web](https://sysreseval.github.io/sysreseval/html/main/web.html) · [Interface graphique](https://sysreseval.github.io/sysreseval/html/main/gui.html)
 - **Examens :** [sur le portail](https://sysreseval.github.io/sysreseval/html/main/web-configuration.html#exams) · [sur les postes](https://sysreseval.github.io/sysreseval/html/main/exam.html) · [référence examen](https://sysreseval.github.io/sysreseval/html/main/exam-reference.html)
 - **Écrire des TP :** [Écrire des TP](https://sysreseval.github.io/sysreseval/html/main/lab-authoring.html) · [hubs, switchs et VLAN](https://sysreseval.github.io/sysreseval/html/main/switches.html) · [traductions](https://sysreseval.github.io/sysreseval/html/main/translations.html)

@@ -1755,7 +1755,7 @@ class TestTheInstallerAsksForTheEngines:
         assert 'The default is kathara alone.' in text
         alternative = re.search(r'The alternative is "([^"]*)"', text).group(1)
         # what the text gives as the alternative is an answer the question takes as written
-        assert self.lines('prompt_engines kathara', alternative + '\n') == ['podman kathara-kvm']
+        assert self.lines('prompt_engines kathara', alternative + '\n') == ['podman']
         assert self.no_engine_needs_root(alternative)
 
     def no_engine_needs_root(self, engines: str) -> bool:

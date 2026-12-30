@@ -12,7 +12,7 @@ on anything else you must install the prerequisites yourself.
   - *Podman*: no Docker at all. The machines are rootless containers of the `sre` user; the host needs systemd (see [Podman engine](#podman-engine-rootless-containers)).
   - *kathara-kvm*: no Docker on the host either. Kathara and Docker run inside a KVM virtual machine of the host, which needs systemd and processors with hardware virtualization (see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)).
 
-  The alternative to Kathara alone is Podman together with kathara-kvm: a host without Docker, where nothing of a lab runs as root; Podman runs the labs, and the virtual machine the few labs Podman cannot run.
+  The alternative to Kathara is Podman: a host without Docker, where nothing of a lab runs as root. Podman runs every lab that comes with SRE; kathara-kvm beside it is for labs of your own that Podman cannot run.
 - **Python 3.13**. On Ubuntu < 24.04 you may need the `deadsnakes` PPA; on Debian < 13 you need to upgrade or build it from source. The installer will offer to `apt-get install python3.13` on Debian-likes.
 - **AppArmor** (on by default on Debian and Ubuntu) needs no action: the Kathara fork runs the non-privileged machines with the Docker option `apparmor=unconfined`, because Docker's `docker-default` profile denies the remount of `/proc/sys` and every write under `/proc/sys/net/` (the `initial` state of a lab could not reset `ip_forward`, and the students could not set it either; Docker runs the privileged machines unconfined by itself). With a stock Kathara, boot the host with `apparmor=0` on the kernel command line instead.
 
@@ -1202,7 +1202,7 @@ Rootless Podman keeps one user namespace per account, made by its first command 
 
 #### Both engines on one host
 
-A host may run projects with both engines at the same time. That is what lets a site whose default engine is Podman keep the few labs that need a machine whose root is root on the host (the two named under *The labs on both engines* below):
+A host may run projects with both engines at the same time. No lab that comes with SRE asks for it: this is for a site whose default engine is Podman and which has labs of its own that need a machine whose root is root on the host.
 
 ```python
 container_engine = "podman"
@@ -1236,7 +1236,7 @@ The choice is recorded in the project (`.private/origin.json`, which a student c
 - `nfs.py` (34 of 64 with Podman): the NFS server of the kernel cannot be started in a rootless machine. This lab has since been written again on machines that run a kernel of their own ([Machines with a kernel of their own](lab-authoring.md#machines-with-a-kernel-of-their-own-from-optsrelibumlpy-and-optsrelibuml_guestpy)), and every engine runs it;
 - `quic.py` (86 of 107 with Podman): nginx does not start with `quic_bpf on`, which loads an eBPF program; the four elements of that server were lost. This lab has been written again too, with that server alone on such a machine, and every engine runs it.
 
-One lab written since needs more than a rootless machine gives and declares `container_engines = ("kathara", "kathara-kvm")` (`isp-access.py`): on a host that allows Podman and one of those two it runs with Docker, on the host or in a virtual machine (see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)), without anyone choosing, and on a host that allows Podman alone `sre start` refuses it instead of starting a project that cannot earn its points. `isp-access-uml.py` is the lab of `isp-access.py` for every engine, Podman included: the machines that run `pppd` have a kernel of their own there. So have the controllers and the members of a domain in `samba-ad.py`, which every engine runs for that reason. The three Podman labs (`podman1.py` to `podman3.py`), whose rootless users need more subordinate ids than a machine of the Podman engine has, run with every engine for the same reason: their hosts are such machines.
+No lab that comes with SRE refuses Podman today. A lab that needs more than a rootless machine gives may say so with `container_engines = ("kathara", "kathara-kvm")`: on a host that allows Podman and one of those two it runs with Docker, on the host or in a virtual machine (see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)), without anyone choosing, and on a host that allows Podman alone `sre start` refuses it instead of starting a project that cannot earn its points. The labs of SRE give such machines a kernel of their own instead, which every engine runs: the machines that run `pppd` in `isp-access.py`, the controllers and the members of a domain in `samba-ad.py`, the hosts of the three Podman labs (`podman1.py` to `podman3.py`), whose rootless users need more subordinate ids than a machine of the Podman engine has.
 
 `kubernetes.py` gets every point with both since the setup script hands the `cpuset` controller down to the machines. Six drafts give an untouched project a point or more (`ipv6.py`, `lan-attacks.py`, `openvpn.py`, `tcp.py`, `vlan.py`, `wireguard.py`): the same elements and the same points with both engines. The two labs that allow saving keep, after a save and a restore, the same elements with both engines and across them (`dhcp.py` all of them; `traceroute.py` loses the same ten in the four combinations: its `restore` state does not redo what `final` did).
 
@@ -1255,7 +1255,7 @@ container_engine = "podman"
 container_engines_allowed = ("podman", "kathara-kvm")     # or host by host: container_engines_allowed_by_host
 ```
 
-Podman then runs every lab it can run, and the few labs that need the root of a kernel (`pppd` in `isp-access.py`: those that accept `("kathara", "kathara-kvm")` alone) are started in the virtual machine without anyone choosing; a privileged caller sends any other lab there with `sre start --engine kathara-kvm`. What it brings over Docker on the host: the root of a machine, and a privileged machine that escapes, are root in the virtual machine, not on the workstation, and **the code of a lab never runs as root** for this engine, as with Podman.
+Podman then runs every lab that accepts it, which all the labs that come with SRE do, and a lab of your own that needs the root of a kernel (one that accepts `("kathara", "kathara-kvm")` alone) is started in the virtual machine without anyone choosing; a privileged caller sends any other lab there with `sre start --engine kathara-kvm`. What it brings over Docker on the host: the root of a machine, and a privileged machine that escapes, are root in the virtual machine, not on the workstation, and **the code of a lab never runs as root** for this engine, as with Podman.
 
 **What the host needs**: processors with hardware virtualization (KVM), the Debian packages `qemu-system-x86`, `virtiofsd`, `passt` and `uidmap`, and Kathara with the Docker SDK for Python (they are in the virtual environment of a checkout). No Docker. The engine is set up from a checkout; it is not in the Debian packages yet. `scripts/install.sh` installs those packages and runs the two commands below when asked for the engine. By hand:
 

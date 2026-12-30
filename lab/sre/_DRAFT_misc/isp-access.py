@@ -1,5 +1,9 @@
 """ISP access network: PPPoE, subscriber RADIUS, DHCPv6 prefix delegation, CGNAT, shaping, option 82.
 
+For every engine.  PPP belongs to the kernel, and a rootless machine (the Podman engine) may not
+open ``/dev/ppp``: each machine that runs ``pppd`` is a small Debian 13 with a **kernel of its own** (User Mode Linux,
+``lib/uml.py``, image ``storage13``), which is an ordinary process of its machine.
+
 What it teaches: how an operator attaches its subscribers. A PPPoE access concentrator and its clients
 (discovery, CHAP, the address pool, the MTU of 1492 and the MSS clamp it calls for), the authentication
 and the accounting of the sessions by RADIUS (fixed addresses), IPv6 for a subscriber (a prefix
@@ -7,7 +11,7 @@ delegated by DHCPv6 and announced behind the box), carrier-grade NAT with determ
 what an abuse report needs, a rate per subscriber taken from a RADIUS attribute, the troubleshooting of
 a line, and as a bonus IPoE with DHCP option 82.
 
-Machines (31, image identity13; `www` and the hidden ones have no terminal). One site per part, around
+Machines (31; `www` and the hidden ones have no terminal). One site per part, around
 the server `www` (echo page, a large file behind a firewall that drops the ICMP errors of path MTU
 discovery, iperf3):
 
@@ -19,8 +23,10 @@ discovery, iperf3):
   - site 6: `bng6`, `radius6`, `cpe6`, `pc6`, `test6` (a test line); hidden `sub6`;
   - site 7 (bonus): `an7` (relay), `bng7` (dhcpd), `home7`; hidden `sub7`.
 
-Every machine that runs pppd is privileged (it opens /dev/ppp), so the lab runs with Kathara and
-kathara-kvm only. The machines whose daemons log to the journal are systemd machines.
+The thirteen machines of `GUESTS` (the BNGs and the boxes of sites 1, 2, 5 and 6, the test lines and the
+hidden subscribers that dial) have a kernel of their own; the eighteen others are ordinary machines of the
+image identity13. No machine is refused by an engine. The helpers of `lib/isp_access.py` work on the
+guests through `uml.Inside`.
 
 Parts (100 + 6), each graded alone:
 
@@ -44,7 +50,9 @@ Parts (100 + 6), each graded alone:
 
 States: `initial` gives the addresses, the routes, `www`, the hidden RADIUS server of site 5, the
 faulty site 6 and the tools; `solve_part1` … `solve_part6` and `solve_bonus` apply the reference
-solution of one part (the form of part 4 through its cheat answers); `final` applies them all.
+solution of one part (the form of part 4 through its cheat answers); `final` applies them all. The
+students may start one of the nine visible guests again as it was (`restart_...`): `_given()` is what a
+guest has at the start, for `initial` and for these states. No save / restore.
 
 Grading is behavioural: sessions dialled by hidden subscribers (`lib/pppoe_probe.py`), what `www`
 saw, DHCPv6 and DHCP probes; nothing is read from a configuration file but Kea's leases.
@@ -58,6 +66,7 @@ from SRE.common import TranslatedText
 from SRE.lib_sre import (Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, instructor, hint, info_subtitle,
                          info_toc)
 from SRE.params import sre_docker_image
+import uml
 from ips import random_ipv4networks, random_ipv4s, random_ipv6networks
 from net_config import set_net_config_entry, set_ip_forward, set_ipv6_forward
 from state_helpers import set_slaac_client, WAIT_FOR_SYSTEMD_CMD
@@ -86,17 +95,14 @@ tr = make_tr(default_language)
 
 title = tr("ISP access network: PPPoE, RADIUS, prefix delegation and CGNAT",
            fr="Réseau d'accès d'un FAI : PPPoE, RADIUS, délégation de préfixe et CGNAT")
-lab_version = "1.0"
+lab_version = "2.0"
 
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
-allow_user_states = True
+allow_user_states = True              # only "Start ... again" (restart_...)
 eval_interval_without_exam_mode = 180
 eval_before_exit = True
-
-#: pppd opens /dev/ppp, which a rootless Podman machine does not have
-container_engines = ("kathara", "kathara-kvm")
 
 # ---------------------------------------------------------------------------
 # Constants (English identifiers; no value of the instance appears in the course)
@@ -104,13 +110,33 @@ container_engines = ("kathara", "kathara-kvm")
 
 IMAGE = sre_docker_image("identity13")
 # The weights are what the machines used in a solved project (3.9 MiB a unit): 30 MiB for a systemd machine,
-# 73 MiB with FreeRADIUS, 15 MiB for www, 1 to 2 MiB for a plain one.
+# 73 MiB with FreeRADIUS, 15 MiB for www, 1 to 2 MiB for a plain one,
+# up to 130 MiB for a guest, which never gives its memory back (115 MiB after a first evaluation).
 SYSTEMD = {"image": IMAGE, "privileged": True, "entrypoint": "/sbin/init", "weight": 8}
 RADIUS = {**SYSTEMD, "weight": 19}
-PPP_HOST = {"image": IMAGE, "privileged": True, "weight": 1}       # a plain machine that runs pppd
+GUEST = {**uml.GUEST_MACHINE, "weight": 33}                     # a kernel of its own: it runs pppd
 HOST = {"image": IMAGE, "weight": 1}
 HIDDEN = {"hidden": True, "allow_connection": False}
 IPV6 = {"ipv6": True}
+
+#: the machines with a kernel of their own and the interfaces they have on the networks of the lab
+GUESTS = {"bng1": 2, "cpe1": 2, "sub1": 1,
+          "bng2": 3, "test2": 1, "sub2": 1,
+          "bng5": 3, "test5": 1, "sub5": 1,
+          "bng6": 3, "cpe6": 2, "test6": 1, "sub6": 1}
+GUEST_MEMORY = 128                   # MiB
+GUEST_ROUTERS = ("bng1", "cpe1", "bng2", "bng5", "bng6", "cpe6")
+BOXES = {"cpe1": "bng1", "cpe6": "bng6"}               # a box and the BNG of its line
+TEST_LINES = ("test2", "test5", "test6")
+FORWARD_CONF = "/etc/sysctl.d/90-forward.conf"
+#: what nftables.service loads when a guest starts: the files of /etc/nftables.d
+NFTABLES_CONF = "#!/usr/sbin/nft -f\nflush ruleset\ninclude \"/etc/nftables.d/*.nft\"\n"
+#: a pppd that keeps its session dials again: the BNG it was talking to is not the same any more
+DIAL_AGAIN_CMD = "pkill -HUP -x pppd; true"
+#: the same where a server answers: a box that was online is so again when the command ends (10 s: pppd first waits for the
+#: farewell of the server that is gone), or an evaluation just after the state would find it offline
+BACK_ONLINE_CMD = ("online() { ip -o -4 addr show dev ppp0 2>/dev/null | grep -q inet; }; online && was=1; pkill -HUP -x pppd; sleep 1; "
+                   "n=0; while [ -n \"$was\" ] && ! online && [ $n -lt 20 ]; do sleep 1; n=$((n + 1)); done; true")
 
 #: host parts on the drawn /24 networks
 CORE_PARTS = {"www": 80, "bng1": 1, "bng2": 2, "bng3": 3, "cgn4": 4, "bng5": 5, "bng6": 6, "bng7": 7}
@@ -319,14 +345,14 @@ DEFAULT6 = IPv6Network("::/0")
 class NetScheme(NetScheme0):
     _machine_specs = {
         "www": {**HOST, **IPV6, "weight": 4, "allow_connection": False, "color": "lightgrey"},
-        "bng1": {**SYSTEMD, "color": "lightyellow"},
-        "cpe1": {**SYSTEMD, "color": "lightyellow"},
+        "bng1": {**GUEST, "color": "lightyellow"},
+        "cpe1": {**GUEST, "color": "lightyellow"},
         "pc1": {**HOST, "color": "lightyellow"},
-        "sub1": {**PPP_HOST, **HIDDEN},
-        "bng2": {**SYSTEMD, "color": "lightgreen"},
+        "sub1": {**GUEST, **HIDDEN},
+        "bng2": {**GUEST, "color": "lightgreen"},
         "radius2": {**RADIUS, "color": "lightgreen"},
-        "test2": {**PPP_HOST, "color": "lightgreen"},
-        "sub2": {**PPP_HOST, **HIDDEN},
+        "test2": {**GUEST, "color": "lightgreen"},
+        "sub2": {**GUEST, **HIDDEN},
         "bng3": {**SYSTEMD, **IPV6, "color": "lightblue"},
         "cpe3": {**SYSTEMD, **IPV6, "color": "lightblue"},
         "pc3": {**HOST, **IPV6, "color": "lightblue"},
@@ -335,16 +361,16 @@ class NetScheme(NetScheme0):
         "sub4a": {**HOST, "color": "lightpink"},
         "sub4b": {**HOST, "color": "lightpink"},
         "sub4c": {**HOST, **HIDDEN},
-        "bng5": {**SYSTEMD, "color": "lightsalmon"},
-        "test5": {**PPP_HOST, "color": "lightsalmon"},
+        "bng5": {**GUEST, "color": "lightsalmon"},
+        "test5": {**GUEST, "color": "lightsalmon"},
         "radius5": {**RADIUS, **HIDDEN},
-        "sub5": {**PPP_HOST, **HIDDEN},
-        "bng6": {**SYSTEMD, "color": "lightcyan"},
+        "sub5": {**GUEST, **HIDDEN},
+        "bng6": {**GUEST, "color": "lightcyan"},
         "radius6": {**RADIUS, "color": "lightcyan"},
-        "cpe6": {**SYSTEMD, "color": "lightcyan"},
+        "cpe6": {**GUEST, "color": "lightcyan"},
         "pc6": {**HOST, "color": "lightcyan"},
-        "test6": {**PPP_HOST, "color": "lightcyan"},
-        "sub6": {**PPP_HOST, **HIDDEN},
+        "test6": {**GUEST, "color": "lightcyan"},
+        "sub6": {**GUEST, **HIDDEN},
         "an7": {**HOST, "color": "thistle"},
         "bng7": {**SYSTEMD, "color": "thistle"},
         "home7": {**HOST, "color": "thistle"},
@@ -752,16 +778,62 @@ reads its options when it starts.
     def _nc(self, machine: str, entries) -> None:
         set_net_config_entry(net_scheme=self, machine_name=machine, nc_entry=entries)
 
-    def _nft_file(self, machine: str, path: str, content: str, step: int = 1) -> None:
-        """Write an nftables file and load it."""
-        self.cmd(machine, "mkdir -p /etc/nftables.d", step=step)
-        self.file(machine, path, content, step=step)
-        self.cmd(machine, f"nft -f {path}", step=step)
+    @property
+    def inside(self) -> uml.Inside:
+        """This net scheme for the helpers of the libraries: what they do on a guest is done in it."""
+        return uml.Inside(self, GUESTS)
 
-    def _masquerade(self, machine: str) -> None:
-        self._nft_file(machine, NAT_NFT, "table ip sre_nat\ndelete table ip sre_nat\ntable ip sre_nat {\n"
-                       "    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n"
-                       "        oifname \"ppp0\" masquerade\n    }\n}\n")
+    def _start_guest(self, machine: str, fresh: bool = False) -> None:
+        uml.start_guest(self, machine, disks={}, memory=GUEST_MEMORY, fresh=fresh,
+                        nets=[f"eth{i}" for i in range(GUESTS[machine])])
+
+    def _given(self, machine: str) -> None:
+        """What a guest has at the start, in its files: a reboot keeps it."""
+        ips = self.data.ips
+        addresses = {"bng1": {"eth0": [ips.bng1_core], "eth1": []},
+                     "cpe1": {"eth0": [], "eth1": [ips.cpe1_lan]},
+                     "bng2": {"eth0": [ips.bng2_core], "eth1": [], "eth2": [ips.bng2_mgmt]},
+                     "bng5": {"eth0": [ips.bng5_core], "eth1": [], "eth2": [ips.bng5_mgmt]},
+                     "bng6": {"eth0": [ips.bng6_core], "eth1": [], "eth2": [ips.bng6_mgmt]},
+                     "cpe6": {"eth0": [], "eth1": [ips.cpe6_lan]}}
+        addresses = addresses.get(machine, {"eth0": []})
+        # pppd's RADIUS plugin looks its own machine up by its name: an engine writes that line, a guest has none
+        own = [interface.ip for interfaces in addresses.values() for interface in interfaces] or ["127.0.1.1"]
+        script = uml.network_script(addresses, hosts=f"{own[-1]} {machine}\n")
+        if machine in GUEST_ROUTERS:
+            script += (uml.write_file(FORWARD_CONF, "net.ipv4.ip_forward = 1\n") + f"sysctl -q -p {FORWARD_CONF}\n"
+                       + "mkdir -p /etc/nftables.d\n" + uml.write_file("/etc/nftables.conf", NFTABLES_CONF, mode=0o755))
+            if machine in BOXES:                    # the box masquerades what leaves by the session it does not have yet
+                script += uml.write_file(NAT_NFT, (
+                    "table ip sre_nat\ndelete table ip sre_nat\ntable ip sre_nat {\n"
+                    "    chain postrouting {\n        type nat hook postrouting priority srcnat; policy accept;\n"
+                    "        oifname \"ppp0\" masquerade\n    }\n}\n"))
+            script += "systemctl enable -q --now nftables\n"
+        uml.guest_script(self, machine, script)
+        if machine in TEST_LINES or machine.startswith("sub"):
+            install_pppoe_probe(self.inside, machine, dial_tool=machine in TEST_LINES)
+
+    def _again(self, machine: str) -> None:
+        """A guest as it was at the start of the project."""
+        self._start_guest(machine, fresh=True)
+        self._given(machine)
+        if machine == "bng6":
+            self._site6_bng(step=2)
+        for box, bng in BOXES.items():
+            if machine == bng:                          # the box still holds the session of before
+                if bng == "bng6":                       # whose server runs again
+                    self.inside.cmd(box, BACK_ONLINE_CMD, step=3)
+                else:
+                    self.inside.cmd(box, DIAL_AGAIN_CMD, step=3)
+            elif machine == box:                        # and the BNG that of the box, with its address
+                self.inside.cmd(bng, "pkill -x pppd; true", step=2)
+        if machine == "cpe6":
+            self._site6_box(step=3)
+
+    def _nft_file(self, machine: str, path: str, content: str, step: int = 1) -> None:
+        """Write an nftables file in a guest and load it."""
+        self.inside.file(machine, path, content, step=step)
+        self.inside.cmd(machine, f"nft -f {path}", step=step)
 
     def _radius(self, machine: str, client, secret: str, entries: str, step: int = 1) -> None:
         """A fresh FreeRADIUS: one client, the given entries above those of the package, restarted."""
@@ -777,18 +849,17 @@ reads its options when it starts.
     def _pppoe_server(self, site: int, radius=None, secret: str = "", radattr: bool = False,
                       accounts=(), step: int = 1) -> None:
         """The access concentrator of a site, with its accounts in chap-secrets or in RADIUS."""
-        d, m = self.data, f"bng{site}"
-        self.cmd(m, WAIT_FOR_SYSTEMD_CMD, step=step)
-        self.file(m, PPPOE_SERVER_OPTIONS, render_pppoe_server_options(radius=radius is not None, radattr=radattr),
-                  step=step)
+        d, m, guest = self.data, f"bng{site}", self.inside
+        guest.file(m, PPPOE_SERVER_OPTIONS, render_pppoe_server_options(radius=radius is not None, radattr=radattr),
+                   step=step)
         if radius is not None:
-            self.cmd(m, radiusclient_server_cmd(radius), step=step)
-            self.file(m, RADIUSCLIENT_SERVERS, render_radiusclient_servers(radius, secret), permissions=0o600,
-                      step=step)
+            guest.cmd(m, radiusclient_server_cmd(radius), step=step)
+            guest.file(m, RADIUSCLIENT_SERVERS, render_radiusclient_servers(radius, secret), permissions=0o600,
+                       step=step)
         else:
-            self.file(m, CHAP_SECRETS, render_secrets(accounts), permissions=0o600, step=step)
-        self.cmd(m, pppoe_server_restart_cmd("eth1", getattr(d.ips, f"bng{site}_ppp"), d.pool_first(site),
-                                             PPP_COUNT, m), step=step)
+            guest.file(m, CHAP_SECRETS, render_secrets(accounts), permissions=0o600, step=step)
+        guest.cmd(m, pppoe_server_restart_cmd("eth1", getattr(d.ips, f"bng{site}_ppp"), d.pool_first(site),
+                                              PPP_COUNT, m), step=step)
 
     def _p6_entries(self, faults: bool) -> str:
         """The three subscribers of radius6, as the colleague left them or as they should be."""
@@ -800,6 +871,28 @@ reads its options when it starts.
                 + radius_fault_entry(radius_fault, d.p6_logins[1], d.p6_passwords[1], d.fixed(6, d.p6_parts[1]),
                                      d.p6_wrong_passwords[1])
                 + radius_fault_entry(None, d.p6_logins[2], d.p6_passwords[2], y_address, ""))
+
+    def _site6_bng(self, step: int) -> None:
+        """The access concentrator of site 6 as the colleague left it, its fault included."""
+        d = self.data
+        self._pppoe_server(6, radius=d.ips.radius6, secret=d.p6_secret, step=step)
+        commands, files = bng_fault(d.p6_bng_fault, d.fixed(6, d.p6_parts[2]))
+        for path, content in files.items():
+            self.inside.file("bng6", path, content, permissions=0o755, step=step)
+        for command in commands:
+            self.inside.cmd("bng6", command, step=step)
+
+    def _site6_box(self, step: int) -> None:
+        """The box of site 6 as the colleague left it, its two faults included."""
+        d = self.data
+        peer, secrets = cpe_fault_files(d.p6_cpe_fault, "eth0", "eth1", d.p6_logins[0], d.p6_passwords[0],
+                                        d.p6_wrong_passwords[0])
+        self.inside.file("cpe6", f"{PEERS_DIR}/{PEER_NAME}", peer, step=step)
+        self.inside.file("cpe6", CHAP_SECRETS, secrets, permissions=0o600, step=step)
+        mss = render_mss_fault(d.p6_mss_fault, line="eth0", port=WWW_PORTS[0])
+        if mss:
+            self._nft_file("cpe6", MSS_NFT, mss, step=step)
+        self.inside.cmd("cpe6", f"pon {PEER_NAME}", step=step)
 
     # --- states ---------------------------------------------------------------------------------
 
@@ -821,13 +914,13 @@ reads its options when it starts.
         self.cmd("www", www_start_cmd())
         install_echo_server(self, "www", name="www", ports=(80, 8080), udp_ports=(530,))
 
-        # site 1: nothing of PPPoE; cpe1 masquerades what leaves by the session it does not have yet
-        self._nc("bng1", [([d.ips.bng1_core], []), ([], [])])
-        self._nc("cpe1", [([], []), ([d.ips.cpe1_lan], [])])
+        # the machines with a kernel of their own: their addresses, the NAT of the boxes, the tools
+        for m in GUESTS:
+            self._start_guest(m)
+            self._given(m)
+        # site 1: nothing of PPPoE
         self._nc("pc1", [([d.ips.pc1], [(DEFAULT4, d.ips.cpe1_lan)])])
-        self._masquerade("cpe1")
         # site 2
-        self._nc("bng2", [([d.ips.bng2_core], []), ([], []), ([d.ips.bng2_mgmt], [])])
         self._nc("radius2", [([d.ips.radius2], [(DEFAULT4, d.ips.bng2_mgmt)])])
         # site 3: IPv6 on the line (static), the DUID of the box
         self._nc("bng3", [([d.ips.bng3_core, d.ips6.bng3_core], []), ([d.ips6.bng3_line], [])])
@@ -848,33 +941,16 @@ reads its options when it starts.
         for m in ("sub4a", "sub4b", "sub4c"):
             self._nc(m, [([getattr(d.ips, m)], [(DEFAULT4, d.ips.cgn4_access)])])
         # site 5: the RADIUS server of another team (hidden), with the plans
-        self._nc("bng5", [([d.ips.bng5_core], []), ([], []), ([d.ips.bng5_mgmt], [])])
         self._nc("radius5", [([d.ips.radius5], [(DEFAULT4, d.ips.bng5_mgmt)])])
         self._radius("radius5", d.ips.bng5_mgmt, d.p5_secret, "".join(
             radius_fault_entry(None, d.p5_logins[n], d.p5_passwords[n], d.fixed(5, d.p5_parts[n]), "",
                                plan=d.plan(n)) for n in range(3)), step=2)
         # site 6: a whole chain, with one fault per ticket
-        self._nc("bng6", [([d.ips.bng6_core], []), ([], []), ([d.ips.bng6_mgmt], [])])
         self._nc("radius6", [([d.ips.radius6], [(DEFAULT4, d.ips.bng6_mgmt)])])
-        self._nc("cpe6", [([], []), ([d.ips.cpe6_lan], [])])
         self._nc("pc6", [([d.ips.pc6], [(DEFAULT4, d.ips.cpe6_lan)])])
-        self._masquerade("cpe6")
         self._radius("radius6", d.ips.bng6_mgmt, d.p6_secret, self._p6_entries(faults=True), step=2)
-        self._pppoe_server(6, radius=d.ips.radius6, secret=d.p6_secret, step=2)
-        commands, files = bng_fault(d.p6_bng_fault, d.fixed(6, d.p6_parts[2]))
-        for path, content in files.items():
-            self.file("bng6", path, content, permissions=0o755, step=2)
-        for command in commands:
-            self.cmd("bng6", command, step=2)
-        peer, secrets = cpe_fault_files(d.p6_cpe_fault, "eth0", "eth1", d.p6_logins[0], d.p6_passwords[0],
-                                        d.p6_wrong_passwords[0])
-        self.file("cpe6", f"{PEERS_DIR}/{PEER_NAME}", peer, step=2)
-        self.file("cpe6", CHAP_SECRETS, secrets, permissions=0o600, step=2)
-        mss = render_mss_fault(d.p6_mss_fault, line="eth0", port=WWW_PORTS[0])
-        if mss:
-            self._nft_file("cpe6", MSS_NFT, mss, step=2)
-        self.cmd("cpe6", WAIT_FOR_SYSTEMD_CMD, step=3)
-        self.cmd("cpe6", f"pon {PEER_NAME}", step=3)
+        self._site6_bng(step=2)
+        self._site6_box(step=3)
         # site 7: the access node has the gateway address on both lines and the route of each range
         self._nc("an7", [([d.ips.an7_gateway], []), ([d.ips.an7_gateway], []),
                          ([d.ips.an7_up], [(DEFAULT4, d.ips.bng7_up)])])
@@ -884,25 +960,18 @@ reads its options when it starts.
         self._nc("home7", [([], [])])
         self._nc("sub7", [([], []), ([], [])])
         install_dhcp_probe(self, "sub7")
-        # the routers, the lines without address, the tools
-        for m in ("bng1", "cpe1", "bng2", "cgn4", "bng5", "bng6", "cpe6", "an7", "bng7"):
+        for m in ("cgn4", "an7", "bng7"):
             set_ip_forward(self, m, True)
-        for m in ("sub1", "test2", "sub2", "test5", "sub5", "test6", "sub6"):
-            self._nc(m, [([], [])])
-        for m in ("sub1", "sub2", "sub5", "sub6"):
-            install_pppoe_probe(self, m)
-        for m in ("test2", "test5", "test6"):
-            install_pppoe_probe(self, m, dial_tool=True)
 
     def _solve_part1(self):
-        d = self.data
+        d, guest = self.data, self.inside
         self._pppoe_server(1, accounts=list(zip(d.p1_logins, d.p1_passwords)))
-        self.file("cpe1", f"{PEERS_DIR}/{PEER_NAME}", render_peer("eth0", d.p1_logins[0]), step=2)
-        self.file("cpe1", CHAP_SECRETS, render_secrets([(d.p1_logins[0], d.p1_passwords[0])]), permissions=0o600,
-                  step=2)
+        guest.file("cpe1", f"{PEERS_DIR}/{PEER_NAME}", render_peer("eth0", d.p1_logins[0]), step=2)
+        guest.file("cpe1", CHAP_SECRETS, render_secrets([(d.p1_logins[0], d.p1_passwords[0])]), permissions=0o600,
+                   step=2)
         self._nft_file("cpe1", MSS_NFT, render_mss_clamp(), step=2)
-        self.cmd("cpe1", redial_cmd(), step=2)
-        self.cmd("cpe1", wait_ppp_cmd(), step=2)
+        guest.cmd("cpe1", redial_cmd(), step=2)
+        guest.cmd("cpe1", wait_ppp_cmd(), step=2)
 
     def _solve_part2(self):
         d = self.data
@@ -933,20 +1002,20 @@ reads its options when it starts.
         self.cmd("cgn4", CGN_SCRIPT)
 
     def _solve_part5(self):
-        d = self.data
-        self.file("bng5", SHAPING_SCRIPT, render_shaping_script(), permissions=0o755)
+        d, guest = self.data, self.inside
+        guest.file("bng5", SHAPING_SCRIPT, render_shaping_script(), permissions=0o755)
         self._pppoe_server(5, radius=d.ips.radius5, secret=d.p5_secret, radattr=True)
 
     def _solve_part6(self):
-        d = self.data
+        d, guest = self.data, self.inside
         self._radius("radius6", d.ips.bng6_mgmt, d.p6_secret, self._p6_entries(faults=False))
-        self.cmd("bng6", bng_fault_clear_cmd(d.fixed(6, d.p6_parts[2])))
-        self.file("cpe6", f"{PEERS_DIR}/{PEER_NAME}", render_peer("eth0", d.p6_logins[0]), step=2)
-        self.file("cpe6", CHAP_SECRETS, render_secrets([(d.p6_logins[0], d.p6_passwords[0])]), permissions=0o600,
-                  step=2)
+        guest.cmd("bng6", bng_fault_clear_cmd(d.fixed(6, d.p6_parts[2])))
+        guest.file("cpe6", f"{PEERS_DIR}/{PEER_NAME}", render_peer("eth0", d.p6_logins[0]), step=2)
+        guest.file("cpe6", CHAP_SECRETS, render_secrets([(d.p6_logins[0], d.p6_passwords[0])]), permissions=0o600,
+                   step=2)
         self._nft_file("cpe6", MSS_NFT, render_mss_clamp(), step=2)
-        self.cmd("cpe6", redial_cmd(), step=2)
-        self.cmd("cpe6", wait_ppp_cmd(), step=2)
+        guest.cmd("cpe6", redial_cmd(), step=2)
+        guest.cmd("cpe6", wait_ppp_cmd(), step=2)
 
     def _dhcpd_conf(self) -> str:
         d = self.data
@@ -961,6 +1030,60 @@ reads its options when it starts.
         self.cmd("bng7", "systemctl restart isc-dhcp-server; sleep 1")
         self.cmd("an7", f"pkill -x dhcrelay; sleep 0.5; {dhcrelay_option82_cmd(d.ips.bng7_up.ip, ['eth0', 'eth1'], 'eth2')}")
         self.cmd("home7", "dhclient -r eth0 2>/dev/null; timeout 20 dhclient -1 eth0; true", step=2)
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start bng1 again as at the beginning (your work on bng1 for part 1 is lost).",
+        fr="Recommencer avec bng1 comme au début (votre travail sur bng1 pour la partie 1 est perdu)."))
+    def restart_bng1(self):
+        self._again("bng1")
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start cpe1 again as at the beginning (your work on cpe1 for part 1 is lost).",
+        fr="Recommencer avec cpe1 comme au début (votre travail sur cpe1 pour la partie 1 est perdu)."))
+    def restart_cpe1(self):
+        self._again("cpe1")
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start bng2 again as at the beginning (your work on bng2 for part 2 is lost).",
+        fr="Recommencer avec bng2 comme au début (votre travail sur bng2 pour la partie 2 est perdu)."))
+    def restart_bng2(self):
+        self._again("bng2")
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start test2 again as at the beginning (a test line: nothing to lose).",
+        fr="Recommencer avec test2 comme au début (une ligne de test : rien à perdre)."))
+    def restart_test2(self):
+        self._again("test2")
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start bng5 again as at the beginning (your work on bng5 for part 5 is lost).",
+        fr="Recommencer avec bng5 comme au début (votre travail sur bng5 pour la partie 5 est perdu)."))
+    def restart_bng5(self):
+        self._again("bng5")
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start test5 again as at the beginning (a test line: nothing to lose).",
+        fr="Recommencer avec test5 comme au début (une ligne de test : rien à perdre)."))
+    def restart_test5(self):
+        self._again("test5")
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start bng6 again as at the beginning, with the faults it had (your repairs on bng6 for part 6 are lost).",
+        fr="Recommencer avec bng6 comme au début, avec les pannes qu'il avait (vos réparations sur bng6 pour la partie 6 sont perdues)."))
+    def restart_bng6(self):
+        self._again("bng6")
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start cpe6 again as at the beginning, with the faults it had (your repairs on cpe6 for part 6 are lost).",
+        fr="Recommencer avec cpe6 comme au début, avec les pannes qu'il avait (vos réparations sur cpe6 pour la partie 6 sont perdues)."))
+    def restart_cpe6(self):
+        self._again("cpe6")
+
+    @sre_state(user_allowed=True, description=tr(
+        "Start test6 again as at the beginning (a test line: nothing to lose).",
+        fr="Recommencer avec test6 comme au début (une ligne de test : rien à perdre)."))
+    def restart_test6(self):
+        self._again("test6")
 
     @sre_state(user_allowed=False, description=tr(
         "Part 1: solution (PPPoE server of bng1, the session and the MSS clamp of cpe1)",
@@ -1077,6 +1200,7 @@ def pings(grade: Grade0, machine: str, address) -> bool:
 class Grade(Grade0):
     def grade(self):
         d = self.get_data()
+        inside = uml.Inside(self, GUESTS)                # the tests of a guest run in it
         www, www6 = d.ips.www.ip, d.ips6.www.ip
         public = d.ips.cgn4_public.ip
         pool, reserved, lan3 = d.nets6.pd_pool, d.nets6.reserved, d.nets6.lan3
@@ -1089,17 +1213,17 @@ class Grade(Grade0):
 
         # ----- every test is registered on every pass; the results are combined below -----
         # part 1
-        cpe1_links = get_ppp_links(self, "cpe1")
-        cpe1_ping = pings(self, "cpe1", www)
+        cpe1_links = get_ppp_links(inside, "cpe1")
+        cpe1_ping = pings(inside, "cpe1", www)
         pc1_check, _ = self.test("pc1", PC_CHECK_CMD, allow_error=True)
         pc1_echo = get_http_echo(self, "pc1", www, timeout=4)
         pc1_big, _ = self.test("pc1", download_cmd(www, WWW_PORTS[0]), timeout=15, allow_error=True)
-        run1 = pppoe_probe(self, "sub1", pppoe_probe_spec([
+        run1 = pppoe_probe(inside, "sub1", pppoe_probe_spec([
             pppoe_dial("good", d.p1_logins[1], d.p1_passwords[1]),
             pppoe_dial("badpw", d.p1_logins[1], "x" + d.p1_passwords[1]),
             pppoe_dial("pap", d.p1_logins[1], d.p1_passwords[1], auth="pap")]))
         # part 2
-        run2 = pppoe_probe(self, "sub2", pppoe_probe_spec([
+        run2 = pppoe_probe(inside, "sub2", pppoe_probe_spec([
             pppoe_dial("first", d.p2_logins[0], d.p2_passwords[0], checks=[echo_check("echo", www)]),
             pppoe_dial("second", d.p2_logins[1], d.p2_passwords[1], checks=[echo_check("echo", www)]),
             pppoe_dial("badpw", d.p2_logins[0], "x" + d.p2_passwords[0]),
@@ -1118,15 +1242,15 @@ class Grade(Grade0):
         udps = {m: get_udp_echo(self, m, www) for m in subs4}
         sub4a_ping = pings(self, "sub4a", www)
         # part 5
-        run5 = pppoe_probe(self, "sub5", pppoe_probe_spec([
+        run5 = pppoe_probe(inside, "sub5", pppoe_probe_spec([
             pppoe_dial(name, d.p5_logins[n], d.p5_passwords[n], checks=[
                 iperf3_check("down", www, WWW_IPERF_PORTS[1], reverse=True, udp=False),
                 iperf3_check("up", www, WWW_IPERF_PORTS[1], kbit=UPLOAD_FACTOR * d.p5_ups[n])])
             for name, n in (("first", 1), ("second", 2))]), timeout=90)
         # part 6
-        cpe6_links = get_ppp_links(self, "cpe6")
-        cpe6_ping = pings(self, "cpe6", www)
-        run6 = pppoe_probe(self, "sub6", pppoe_probe_spec([
+        cpe6_links = get_ppp_links(inside, "cpe6")
+        cpe6_ping = pings(inside, "cpe6", www)
+        run6 = pppoe_probe(inside, "sub6", pppoe_probe_spec([
             pppoe_dial("x", d.p6_logins[1], d.p6_passwords[1]),
             pppoe_dial("y", d.p6_logins[2], d.p6_passwords[2], checks=[echo_check("echo", www)])]))
         pc6_check, _ = self.test("pc6", PC_CHECK_CMD, allow_error=True)
@@ -1141,7 +1265,7 @@ class Grade(Grade0):
         # ----- the session sheet -----
         self.question_dummy(
             title=tr("How this lab works"),
-            hash="5d0c2f7a91e4b386",
+            hash="f63afe5ac4382314",
             description=tr("""
 Read the **Informations** tab first. You run the access network of a small operator: seven sites
 around one server, `www`. Each site is one part of the lab; the parts are independent and can be done in
@@ -1175,7 +1299,16 @@ session in the foreground, shows what `pppd` says, and hangs up on Ctrl-C (`--pa
 `--interface ethN` picks the line). A session left open keeps its address: **hang up before an
 evaluation**, or the subscriber of the grader that uses the same account is not routed.
 
-What you configure is not kept across a restart of the machines; nothing asks for it.
+**Machines with a kernel of their own.** PPP belongs to the kernel: the BNGs and the boxes of sites 1, 2,
+5 and 6 and the three test lines are small Debian systems with their own.
+
+- You may `reboot` them (about ten seconds; the terminal comes back by itself), and nothing asks for it. Your files,
+  the addresses and the NAT that were given are kept, and the files of `/etc/nftables.d` are loaded again. What was
+  started by hand is not running any more, on site 6 too: `pppoe-server`, the session of a box (`pon isp`).
+- If you spoilt one of them, *Start … again* gives it back as at the beginning; your work on that machine is lost,
+  the others keep theirs.
+
+What you configure on the other machines is not kept across a restart; nothing asks for it.
 """).format(www=www, www6=www6)
             + instructor(tr("""
 **For the instructor.** The states `solve_part1` … `solve_part6` and `solve_bonus` apply the reference
@@ -1183,7 +1316,10 @@ solution of one part, `final` applies them all (the form of part 4 is filled by 
 Every part is graded by behaviour: the hidden machines `sub1`, `sub2`, `sub5`, `sub6` dial PPPoE
 sessions (`/usr/local/sbin/pppoe_probe.py`), `sub3` asks for a prefix, `sub4c` is a third CGNAT
 subscriber, `sub7` asks for DHCP leases on both lines; `radius5` is the RADIUS server of site 5.
-An evaluation takes about half a minute (the rate measures of part 5). The faults drawn for site 6:
+The machines that run `pppd` are User Mode Linux guests: no privileged machine, and the lab runs with every
+engine. The states `restart_…` are the only ones the
+students may apply. An evaluation takes about half a minute (the rate measures of part 5). The faults drawn
+for site 6:
 box `{cpe_fault}`, RADIUS entry `{radius_fault}`, BNG `{bng_fault}`, MSS `{mss_fault}`.
 """).format(cpe_fault=d.p6_cpe_fault, radius_fault=d.p6_radius_fault, bng_fault=d.p6_bng_fault,
             mss_fault=d.p6_mss_fault)),
@@ -1195,7 +1331,7 @@ box `{cpe_fault}`, RADIUS entry `{radius_fault}`, BNG `{bng_fault}`, MSS `{mss_f
         self.question_dummy(
             section=self.section(0),
             title=tr("Part 1 — A PPPoE line"),
-            hash="b7e3a41c06d92f58",
+            hash="51104006b5c99ab0",
             description=tr("""
 Sections @@ref:pppoe@@, @@ref:auth@@ and @@ref:mtu@@.
 
@@ -1326,7 +1462,7 @@ would change nothing.
         self.question_dummy(
             section=self.section(0),
             title=tr("Part 2 — Subscribers in RADIUS"),
-            hash="2c94e0b6f1a3d875",
+            hash="c3b9f6ee7c7f75e3",
             description=tr("""
 Section @@ref:radius@@.
 
@@ -1459,7 +1595,7 @@ The accounting of a session: `cat /var/log/freeradius/radacct/{bng2_mgmt}/detail
         self.question_dummy(
             section=self.section(0),
             title=tr("Part 3 — A prefix for the box"),
-            hash="e15a7c3d48b0926f",
+            hash="70e775d7c145581b",
             description=tr("""
 Section @@ref:pd@@.
 
@@ -1578,7 +1714,7 @@ On `pc3`, at most ten seconds later: `ip -6 addr show dev eth0`, `ping -6 -c 2 {
         q4 = self.question_form(
             section=self.section(0),
             title=tr("Part 4 — One public address for many subscribers"),
-            hash="93f6b2d7a5c1e04b",
+            hash="435ebc1a13679e0a",
             description=tr("""
 Section @@ref:cgnat@@.
 
@@ -1692,7 +1828,7 @@ One address serves (65536 − 1024) div {block} = {capacity} subscribers.
         self.question_dummy(
             section=self.section(0),
             title=tr("Part 5 — The plan of each subscriber"),
-            hash="6a08d5e2c7f41b39",
+            hash="7e430e846b651a99",
             description=tr("""
 Sections @@ref:shaping@@ and @@ref:radius@@.
 
@@ -1784,7 +1920,7 @@ the plan.
         self.question_dummy(
             section=self.section(0),
             title=tr("Part 6 — Four tickets"),
-            hash="0fd87a13b6e5c942",
+            hash="29523912eed24c21",
             description=tr("""
 Section @@ref:method@@.
 
@@ -1900,7 +2036,7 @@ poff isp; sleep 3; pon isp
         self.question_dummy(
             section=self.section(0),
             title=tr("Bonus — Which line is asking?"),
-            hash="c4b19e60d27a8f35",
+            hash="d348a1f94ae0c45d",
             description=tr("""
 Section @@ref:ipoe@@.
 
@@ -2760,6 +2896,15 @@ Comparez avec la référence : ce que dit la base clients (login, mot de passe, 
 détient chaque machine. Changez une seule chose à la fois, et rouvrez la session après une modification sur le
 client : `pppd` lit ses options à son démarrage.
 """,
+    "Start bng1 again as at the beginning (your work on bng1 for part 1 is lost).": "Recommencer avec bng1 comme au début (votre travail sur bng1 pour la partie 1 est perdu).",
+    "Start cpe1 again as at the beginning (your work on cpe1 for part 1 is lost).": "Recommencer avec cpe1 comme au début (votre travail sur cpe1 pour la partie 1 est perdu).",
+    "Start bng2 again as at the beginning (your work on bng2 for part 2 is lost).": "Recommencer avec bng2 comme au début (votre travail sur bng2 pour la partie 2 est perdu).",
+    "Start test2 again as at the beginning (a test line: nothing to lose).": "Recommencer avec test2 comme au début (une ligne de test : rien à perdre).",
+    "Start bng5 again as at the beginning (your work on bng5 for part 5 is lost).": "Recommencer avec bng5 comme au début (votre travail sur bng5 pour la partie 5 est perdu).",
+    "Start test5 again as at the beginning (a test line: nothing to lose).": "Recommencer avec test5 comme au début (une ligne de test : rien à perdre).",
+    "Start bng6 again as at the beginning, with the faults it had (your repairs on bng6 for part 6 are lost).": "Recommencer avec bng6 comme au début, avec les pannes qu'il avait (vos réparations sur bng6 pour la partie 6 sont perdues).",
+    "Start cpe6 again as at the beginning, with the faults it had (your repairs on cpe6 for part 6 are lost).": "Recommencer avec cpe6 comme au début, avec les pannes qu'il avait (vos réparations sur cpe6 pour la partie 6 sont perdues).",
+    "Start test6 again as at the beginning (a test line: nothing to lose).": "Recommencer avec test6 comme au début (une ligne de test : rien à perdre).",
     "Part 1: solution (PPPoE server of bng1, the session and the MSS clamp of cpe1)": "Partie 1 : solution (serveur PPPoE de bng1, session et MSS clamping de cpe1)",
     "Part 2: solution (the subscribers of radius2, bng2 authenticating and accounting by RADIUS)": "Partie 2 : solution (les abonnés de radius2, authentification et comptabilité de bng2 par RADIUS)",
     "Part 3: solution (Kea and the route on bng3, dhcp6c and radvd on cpe3)": "Partie 3 : solution (Kea et la route sur bng3, dhcp6c et radvd sur cpe3)",
@@ -2802,7 +2947,16 @@ session in the foreground, shows what `pppd` says, and hangs up on Ctrl-C (`--pa
 `--interface ethN` picks the line). A session left open keeps its address: **hang up before an
 evaluation**, or the subscriber of the grader that uses the same account is not routed.
 
-What you configure is not kept across a restart of the machines; nothing asks for it.
+**Machines with a kernel of their own.** PPP belongs to the kernel: the BNGs and the boxes of sites 1, 2,
+5 and 6 and the three test lines are small Debian systems with their own.
+
+- You may `reboot` them (about ten seconds; the terminal comes back by itself), and nothing asks for it. Your files,
+  the addresses and the NAT that were given are kept, and the files of `/etc/nftables.d` are loaded again. What was
+  started by hand is not running any more, on site 6 too: `pppoe-server`, the session of a box (`pon isp`).
+- If you spoilt one of them, *Start … again* gives it back as at the beginning; your work on that machine is lost,
+  the others keep theirs.
+
+What you configure on the other machines is not kept across a restart; nothing asks for it.
 """: """
 Lisez d'abord l'onglet **Informations**. Vous exploitez le réseau d'accès d'un petit opérateur : sept sites
 autour d'un serveur, `www`. Chaque site est une partie du TP ; les parties sont indépendantes et peuvent être
@@ -2837,7 +2991,17 @@ PPPoE au premier plan, affiche ce que dit `pppd` et raccroche sur Ctrl-C (`--pap
 `--interface ethN` choisit la ligne). Une session laissée ouverte garde son adresse : **raccrochez avant une
 évaluation**, sinon l'abonné de l'évaluation qui utilise le même compte n'est pas routé.
 
-Ce que vous configurez n'est pas conservé au redémarrage des machines ; rien ne le demande.
+**Des machines avec un noyau à elles.** PPP est l'affaire du noyau : les BNG et les box des sites 1, 2, 5 et 6
+et les trois lignes de test sont de petits systèmes Debian qui ont le leur.
+
+- Vous pouvez les redémarrer (`reboot` : une dizaine de secondes, le terminal revient tout seul), et rien ne le
+  demande. Vos fichiers, les adresses et le NAT fournis sont conservés, et les fichiers de `/etc/nftables.d` sont
+  chargés à nouveau. Ce qui a été lancé à la main ne tourne plus, sur le site 6 non plus : `pppoe-server`, la
+  session d'une box (`pon isp`).
+- Si vous avez abîmé l'une d'elles, *Recommencer avec …* la rend comme au début ; votre travail sur cette machine est
+  perdu, les autres gardent le leur.
+
+Ce que vous configurez sur les autres machines n'est pas conservé à leur redémarrage ; rien ne le demande.
 """,
     """
 **For the instructor.** The states `solve_part1` … `solve_part6` and `solve_bonus` apply the reference
@@ -2845,7 +3009,10 @@ solution of one part, `final` applies them all (the form of part 4 is filled by 
 Every part is graded by behaviour: the hidden machines `sub1`, `sub2`, `sub5`, `sub6` dial PPPoE
 sessions (`/usr/local/sbin/pppoe_probe.py`), `sub3` asks for a prefix, `sub4c` is a third CGNAT
 subscriber, `sub7` asks for DHCP leases on both lines; `radius5` is the RADIUS server of site 5.
-An evaluation takes about half a minute (the rate measures of part 5). The faults drawn for site 6:
+The machines that run `pppd` are User Mode Linux guests: no privileged machine, and the lab runs with every
+engine. The states `restart_…` are the only ones the
+students may apply. An evaluation takes about half a minute (the rate measures of part 5). The faults drawn
+for site 6:
 box `{cpe_fault}`, RADIUS entry `{radius_fault}`, BNG `{bng_fault}`, MSS `{mss_fault}`.
 """: """
 **Pour l'enseignant.** Les états `solve_part1` … `solve_part6` et `solve_bonus` appliquent la solution de
@@ -2853,8 +3020,11 @@ référence d'une partie, `final` les applique toutes (le formulaire de la parti
 de triche). Chaque partie est évaluée sur le comportement : les machines cachées `sub1`, `sub2`, `sub5`, `sub6`
 ouvrent des sessions PPPoE (`/usr/local/sbin/pppoe_probe.py`), `sub3` demande un préfixe, `sub4c` est un
 troisième abonné du CGNAT, `sub7` demande des baux DHCP sur les deux lignes ; `radius5` est le serveur RADIUS du
-site 5. Une évaluation prend environ une demi-minute (les mesures de débit de la partie 5). Les pannes tirées
-pour le site 6 : box `{cpe_fault}`, entrée RADIUS `{radius_fault}`, BNG `{bng_fault}`, MSS `{mss_fault}`.
+site 5. Les machines où tourne `pppd` sont des invités User Mode Linux : aucune machine privilégiée, et le TP tourne
+avec tous les moteurs. Les états `restart_…` sont les seuls
+que les étudiants peuvent appliquer. Une évaluation prend environ une demi-minute (les mesures de débit de la
+partie 5). Les pannes tirées pour le site 6 : box `{cpe_fault}`, entrée RADIUS `{radius_fault}`, BNG
+`{bng_fault}`, MSS `{mss_fault}`.
 """,
     "Part 1 — PPPoE: the server, the box, the MSS": "Partie 1 — PPPoE : le serveur, la box, le MSS",
     "Part 1 — A PPPoE line": "Partie 1 — Une ligne PPPoE",

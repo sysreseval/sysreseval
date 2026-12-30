@@ -4,7 +4,7 @@ ARG PARENT_VERSION=${VERSION}
 ARG NAMESPACE=sysreseval
 
 #
-# Storage image (the labs lvm.py, nfs.py, iscsi.py, quic.py, file-services.py, isp-access-uml.py... of lab/sre/_DRAFT_misc), on top
+# Storage image (the labs lvm.py, nfs.py, iscsi.py, quic.py, file-services.py, isp-access.py... of lab/sre/_DRAFT_misc), on top
 # of base13: a small Linux system ("the guest") that a lab machine runs with a kernel of its own, User Mode Linux, as an
 # ordinary process.
 #

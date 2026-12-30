@@ -1,6 +1,7 @@
 """The access network of an operator: PPPoE, subscriber RADIUS, DHCPv6 prefix delegation, carrier-grade
 NAT with port blocks, per-subscriber shaping and DHCP option 82 (the ISP access lab,
-``lab/sre/_DRAFT_misc/isp-access.py``, on the ``identity13`` image).
+``lab/sre/_DRAFT_misc/isp-access.py``, on the images ``storage13``, for the machines that run ``pppd``, and
+``identity13``).
 
 Three kinds of helpers, all without side effect at import time:
 
