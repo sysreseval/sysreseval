@@ -458,7 +458,8 @@
       "en"
     ],
     "sockets.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "sso.py": [
       "en",
@@ -635,7 +636,8 @@
     "fr": "TCP : connexions, fenêtres, Nagle, congestion, MPTCP"
   },
   "sockets.py": {
-    "en": "Sockets: clients and servers in Python (TCP, UDP, threads, framing, service)"
+    "en": "Sockets: clients and servers in Python (TCP, UDP, threads, framing, service)",
+    "fr": "Sockets : clients et serveurs en Python (TCP, UDP, threads, délimitation des messages, service)"
   },
   "quic.py": {
     "en": "QUIC and HTTP/3: handshake, encryption, migration, 0-RTT",

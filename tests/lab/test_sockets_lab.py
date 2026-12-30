@@ -203,12 +203,21 @@ def _questions(lab, data, instructor=False):
     return _simulate(lab, data, lambda *_a: ('', 1)).get_questions_ordered()
 
 
+LANGS = ('en', 'fr')
+HINT = {'en': 'Hint', 'fr': 'Indice'}
+
+
 def _text(value, lang='en'):
     return value.resolve(lang) if hasattr(value, 'resolve') else str(value)
 
 
-def _texts(lab, data, **kwargs):
-    return {q.question_hash: _text(q.description) for q in _questions(lab, data, **kwargs)}
+def _texts(lab, data, lang='en', **kwargs):
+    return {q.question_hash: _text(q.description, lang) for q in _questions(lab, data, **kwargs)}
+
+
+def _blocks(text):
+    """The blocks of code of a text, without the comments of its examples."""
+    return [re.sub(r'(?m)\s*#.*$', '', block) for block in re.findall(r'(?ms)^```\w*\n(.*?)^```', text)]
 
 
 # ---------------------------------------------------------------------------
@@ -354,25 +363,28 @@ class TestCourse:
         a, b = (lab.NetScheme(data=lab.Data.generate(), running_lab_name=_running_name()) for _ in range(2))
         assert _text(a.informations) == _text(b.informations)
 
-    def test_every_reference_has_its_section(self, lab, data, ns):
-        course = _text(ns.informations)
-        texts = [course, *_texts(lab, data, instructor=True).values()]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_every_reference_has_its_section(self, lab, data, ns, lang):
+        course = _text(ns.informations, lang)
+        texts = [course, *_texts(lab, data, lang, instructor=True).values()]
         tags = {t for text in texts for t in re.findall(r'@@ref:([a-z]+)@@', text)}
         sections = set(re.findall(r'@@sec[^@]*:([a-z]+)@@', course))
         assert tags <= sections and len(sections) == 15
 
-    def test_the_course_does_not_hold_a_solution(self, lab, data, ns):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_course_does_not_hold_a_solution(self, lab, data, ns, lang):
         """No function of a solution in the course: the parts stay to be written."""
-        course = _text(ns.informations)
+        course = _text(ns.informations, lang)
         for name, text in lab.SOLUTIONS.items():
             solution = lab.fill(data.plan, text)
             for node in ast.parse(solution).body:
                 if isinstance(node, ast.FunctionDef):
                     assert ast.get_source_segment(solution, node) not in course, (name, node.name)
 
-    def test_the_examples_are_python(self, lab, data, ns):
-        questions = _texts(lab, data, instructor=True)      # (a ticket shows a few lines, not a whole piece)
-        texts = [_text(ns.informations), *(text for h, text in questions.items() if h not in TICKETS.values())]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_examples_are_python(self, lab, data, ns, lang):
+        questions = _texts(lab, data, lang, instructor=True)      # (a ticket shows a few lines, not a whole piece)
+        texts = [_text(ns.informations, lang), *(text for h, text in questions.items() if h not in TICKETS.values())]
         examples = [e for text in texts for e in re.findall(r'(?ms)^```python\n(.*?)^```', text)]
         assert len(examples) > 20
         for example in examples:
@@ -404,32 +416,36 @@ class TestQuestions:
         for kind in netprog_probe.SCENES:
             assert f'`{kind}`' in text, kind            # the kinds of try-server
 
-    def test_no_text_of_a_student_tells_the_hidden_side(self, lab, data):
-        for text in _texts(lab, data).values():
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_no_text_of_a_student_tells_the_hidden_side(self, lab, data, lang):
+        for text in _texts(lab, data, lang).values():
             shown = keep_fragments(text, instructor=False, hints=3)
             assert 'judge' not in shown and data.addresses['judge'] not in shown
 
-    def test_the_faults_are_named_to_the_instructor_only(self, lab, data):
-        text = _texts(lab, data, instructor=True)[HASHES['Sockets: this session']]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_faults_are_named_to_the_instructor_only(self, lab, data, lang):
+        text = _texts(lab, data, lang, instructor=True)[HASHES['Sockets: this session']]
         faults = f"`upload.py` *{data.plan['repair']['upload']}*"
         assert faults in text and faults not in keep_fragments(text, instructor=False, hints=3)
 
-    def test_the_numbers_of_the_project(self, lab, data):
-        texts, plan = _texts(lab, data), data.plan
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_numbers_of_the_project(self, lab, data, lang):
+        texts, plan = _texts(lab, data, lang), data.plan
         assert f"**{plan['hub']['documents']}**" in texts[PROGRAMS['fetch.py']]
         assert str(plan['hub']['stock']) in texts[PROGRAMS['ask.py']]
         assert f"**{plan['service']['port']}**" in texts[HASHES['.py becomes a service']]
         assert plan['service']['account'] in texts[HASHES['.py becomes a service']]
         assert str(plan['activation']['port']) in texts[HASHES[': started by its first client']]
 
-    def test_each_fault_has_its_own_ticket(self, lab, quick):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_each_fault_has_its_own_ticket(self, lab, quick, lang):
         d = lab.Data.generate()
         for name, faults in netprog.FAULTS.items():
             said = []
             for fault in faults:
                 d.plan['repair'][name] = fault
-                says, look, cause = (_text(text) for text in lab.ticket(d, name))
-                question = keep_fragments(_texts(lab, d)[TICKETS[name]], instructor=False, hints=0)
+                says, look, cause = (_text(text, lang) for text in lab.ticket(d, name))
+                question = keep_fragments(_texts(lab, d, lang)[TICKETS[name]], instructor=False, hints=0)
                 assert says.strip() in question and cause.strip() not in question and look.strip() not in question
                 said.append(says)
             assert len(set(said)) == len(faults)
@@ -438,28 +454,32 @@ class TestQuestions:
 class TestHints:
     """Three free levels on every question of a part or of a bonus, none on the session sheet."""
 
-    def test_three_levels(self, lab, data):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_three_levels(self, lab, data, lang):
         questions = _questions(lab, data)
-        assert hint_levels(_text(questions[0].description)) == []
+        assert hint_levels(_text(questions[0].description, lang)) == []
         for q in questions[1:]:
-            text = _text(q.description)
+            text = _text(q.description, lang)
             assert hint_levels(text) == list(LEVELS), _text(q.title)
-            assert [text.count(f"**Hint {n}.**") for n in LEVELS] == [1, 1, 1], _text(q.title)
+            assert [text.count(f"**{HINT[lang]} {n}.**") for n in LEVELS] == [1, 1, 1], _text(q.title)
 
-    def test_a_student_is_shown_the_levels_taken_and_no_solution(self, lab, data):
-        for question_hash, text in list(_texts(lab, data, instructor=True).items())[1:]:
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_a_student_is_shown_the_levels_taken_and_no_solution(self, lab, data, lang):
+        for question_hash, text in list(_texts(lab, data, lang, instructor=True).items())[1:]:
             assert '**Solution.**' in text
             for taken in (0, *LEVELS):
                 shown = keep_fragments(text, instructor=False, hints=taken)
-                assert [f"**Hint {n}.**" in shown for n in LEVELS] == [n <= taken for n in LEVELS], question_hash
+                labels = [f"**{HINT[lang]} {n}.**" in shown for n in LEVELS]
+                assert labels == [n <= taken for n in LEVELS], question_hash
                 assert '**Solution.**' not in shown
 
+    @pytest.mark.parametrize('lang', LANGS)
     @pytest.mark.parametrize('name', list(PROGRAMS))
-    def test_the_last_hint_and_the_solution_hold_the_functions_of_the_state(self, lab, data, name):
+    def test_the_last_hint_and_the_solution_hold_the_functions_of_the_state(self, lab, data, name, lang):
         """What the state installs is the skeleton with the functions of the text."""
-        text = _texts(lab, data, instructor=True)[PROGRAMS[name]]
+        text = _texts(lab, data, lang, instructor=True)[PROGRAMS[name]]
         solution = text[text.index('**Solution.**'):]
-        last = text[text.index('**Hint 3.**'):text.index('**Solution.**')]
+        last = text[text.index(f'**{HINT[lang]} 3.**'):text.index('**Solution.**')]
         right, given = (lab.fill(data.plan, some[name]) for some in (lab.SOLUTIONS, lab.SKELETONS))
         known = {node.name: ast.unparse(node) for node in ast.parse(given).body if isinstance(node, ast.FunctionDef)}
         changed = [node for node in ast.parse(right).body
@@ -469,13 +489,15 @@ class TestHints:
             source = ast.get_source_segment(right, node)
             assert source in solution and source in last, node.name
 
+    @pytest.mark.parametrize('lang', LANGS)
     @pytest.mark.parametrize('name, fault', [(n, f) for n, faults in netprog.FAULTS.items() for f in faults])
-    def test_the_lines_of_a_ticket_applied_as_written_repair_the_program(self, lab, quick, name, fault):
+    def test_the_lines_of_a_ticket_applied_as_written_repair_the_program(self, lab, quick, name, fault, lang):
         """Both texts show the wrong lines and what takes their place: nothing wrong may stay beside them."""
         d = lab.Data.generate()
         d.plan['repair'][name] = fault
-        text = _texts(lab, d, instructor=True)[TICKETS[name]]
-        for part in (text[text.index('**Hint 3.**'):text.index('**Solution.**')], text[text.index('**Solution.**'):]):
+        text = _texts(lab, d, lang, instructor=True)[TICKETS[name]]
+        last, solution = text.index(f'**{HINT[lang]} 3.**'), text.index('**Solution.**')
+        for part in (text[last:solution], text[solution:]):
             [now, right] = re.findall(r'(?ms)^```python\n(.*?)\n```', part)
             given = lab.broken(name, fault)
             assert given.count(now) == 1 and given.replace(now, right) == lab.REPAIRED[name]
@@ -489,14 +511,33 @@ class TestHints:
 
 class TestTitles:
     def test_english_first(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
         assert _text(lab.title).startswith("Sockets: clients and servers in Python")
+        assert _text(lab.title, 'fr').startswith("Sockets : clients et serveurs en Python")
+
+    def test_the_french_shows_the_same_code(self, lab, data, ns):
+        """Commands, programs and outputs are the same in both languages, but for the comments and three diagrams."""
+        english, french = (_blocks(_text(ns.informations, lang)) for lang in LANGS)
+        other = [n for n, pair in enumerate(zip(english, french, strict=True)) if pair[0] != pair[1]]
+        diagrams = [n for n, block in enumerate(english) if re.search('program A|receiver:|payload, ', block)]
+        assert other == diagrams and len(diagrams) == 3
+        questions = (_texts(lab, data, lang, instructor=True).values() for lang in LANGS)
+        for text, translated in zip(*questions, strict=True):
+            assert _blocks(text) == _blocks(translated)
+
+    def test_the_numbers_with_decimals(self, lab, data):
+        ask, service = PROGRAMS['ask.py'], HASHES['.py becomes a service']
+        delay, seconds = data.plan['udp']['delay'], f"{data.plan['service']['seconds']:.1f}"
+        english, french = (_texts(lab, data, lang) for lang in LANGS)
+        assert english[ask].count(f' {delay} s') == french[ask].count(f' {delay} s'.replace('.', ',')) == 3
+        assert f' {seconds} s.' in english[service] and f" {seconds.replace('.', ',')} s." in french[service]
+        assert not re.search(r'\d\.\d+ s\b', french[ask] + french[service])
 
     def test_the_entry_of_the_directory(self, lab, ns):
         titles = json.loads((_LAB_PATH.parent / 'titles.json').read_text(encoding='utf-8'))
-        assert titles[_LAB_PATH.name] == {'en': _text(lab.title)}
+        assert titles[_LAB_PATH.name] == {lang: _text(lab.title, lang) for lang in LANGS}
         assert titles['@weights'][_LAB_PATH.name] == ns.get_weight()
-        assert titles['@languages'][_LAB_PATH.name] == ['en']
+        assert titles['@languages'][_LAB_PATH.name] == list(LANGS)
         assert titles['@save_restore'][_LAB_PATH.name] is True
 
 

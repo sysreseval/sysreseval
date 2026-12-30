@@ -25,7 +25,7 @@ States: ``initial``; ``solve_part1`` ... ``solve_part7``, ``solve_bonus_tls``, `
 ``solve_bonus_activation``, each the solution of its part alone; ``final``, all of them.  ``save`` / ``restore`` keep
 the programs, the account and the units.  No form: every point is something that a program or a service does.
 
-Written in English first (``_TRANSLATIONS`` is empty until the French is asked for); identifiers in English.
+Written in English first, its French in ``_TRANSLATIONS['fr']``; identifiers and the files of the machines in English.
 """
 import ast
 import json
@@ -33,8 +33,8 @@ import re
 from dataclasses import dataclass, field
 
 import netprog
-from SRE.lib_sre import (Data0, NetScheme0, Grade0, sre_state, make_tr, no_tr, hint, instructor, info_subtitle,
-                         info_toc)
+from SRE.lib_sre import (Data0, NetScheme0, Grade0, TranslatedText, sre_state, make_tr, no_tr, hint, instructor,
+                         info_subtitle, info_toc)
 from SRE.params import sre_docker_image
 from ips import random_ipv4networks, random_ipv4s
 from state_helpers import WAIT_FOR_SYSTEMD_CMD
@@ -42,8 +42,9 @@ from state_helpers import WAIT_FOR_SYSTEMD_CMD
 default_language = "en"
 tr = make_tr(default_language)
 
-title = tr("Sockets: clients and servers in Python (TCP, UDP, threads, framing, service)")
-lab_version = "1.0"
+title = tr("Sockets: clients and servers in Python (TCP, UDP, threads, framing, service)",
+           fr="Sockets : clients et serveurs en Python (TCP, UDP, threads, délimitation des messages, service)")
+lab_version = "1.1"
 
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -857,6 +858,24 @@ def given_programs(d: Data) -> dict:
             **{f"repair/{name}.py": broken(name, d.plan["repair"][name]) for name in REPAIRED}}
 
 
+class _FrenchNumber(float):
+    """A number in a French text: written by the format spec of the text, with a decimal comma."""
+    def __format__(self, spec: str) -> str:
+        return super().__format__(spec).replace(".", ",")
+
+
+def _in_prose(value: float) -> dict:
+    """A number with decimals for :func:`_by_language`."""
+    return {"en": value, "fr": _FrenchNumber(value)}
+
+
+def _by_language(text: TranslatedText, **values) -> TranslatedText:
+    """*text* (a tr() text) formatted with *values*; a dict gives one value per language."""
+    return TranslatedText({lang: version.format(**{name: value[lang] if isinstance(value, dict) else value
+                                                   for name, value in values.items()})
+                           for lang, version in text.items()})
+
+
 def _code(text: str, language: str = "") -> str:
     """A block of code, outside the texts to translate; the indentation of its first line is kept."""
     body = text.strip("\n")
@@ -1435,47 +1454,53 @@ port is in use: by systemd.
                          f"systemctl enable {d.activated}.socket && systemctl restart {d.activated}.socket",
                  step=3, timeout=60)
 
-    @sre_state(user_allowed=False, description=tr("Part 1: solution (fetch.py)"))
+    @sre_state(user_allowed=False, description=tr("Part 1: solution (fetch.py)", fr="Partie 1 : solution (fetch.py)"))
     def solve_part1(self):
         self._solve_part1()
 
-    @sre_state(user_allowed=False, description=tr("Part 2: solution (calc.py)"))
+    @sre_state(user_allowed=False, description=tr("Part 2: solution (calc.py)", fr="Partie 2 : solution (calc.py)"))
     def solve_part2(self):
         self._solve_part2()
 
-    @sre_state(user_allowed=False, description=tr("Part 3: solution (room.py)"))
+    @sre_state(user_allowed=False, description=tr("Part 3: solution (room.py)", fr="Partie 3 : solution (room.py)"))
     def solve_part3(self):
         self._solve_part3()
 
-    @sre_state(user_allowed=False, description=tr("Part 4: solution (digest.py)"))
+    @sre_state(user_allowed=False, description=tr("Part 4: solution (digest.py)", fr="Partie 4 : solution (digest.py)"))
     def solve_part4(self):
         self._solve_part4()
 
-    @sre_state(user_allowed=False, description=tr("Part 5: solution (ask.py, stock.py)"))
+    @sre_state(user_allowed=False, description=tr("Part 5: solution (ask.py, stock.py)",
+                                                  fr="Partie 5 : solution (ask.py, stock.py)"))
     def solve_part5(self):
         self._solve_part5()
 
-    @sre_state(user_allowed=False, description=tr("Part 6: solution (the service of prod)"))
+    @sre_state(user_allowed=False, description=tr("Part 6: solution (the service of prod)",
+                                                  fr="Partie 6 : solution (le service de prod)"))
     def solve_part6(self):
         self._solve_part6()
 
-    @sre_state(user_allowed=False, description=tr("Part 7: solution (the three programs repaired)"))
+    @sre_state(user_allowed=False, description=tr("Part 7: solution (the three programs repaired)",
+                                                  fr="Partie 7 : solution (les trois programmes réparés)"))
     def solve_part7(self):
         self._solve_part7()
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (tls_server.py, tls_client.py)"))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (tls_server.py, tls_client.py)",
+                                                  fr="Bonus : solution (tls_server.py, tls_client.py)"))
     def solve_bonus_tls(self):
         self._solve_bonus_tls()
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (loop.py)"))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (loop.py)", fr="Bonus : solution (loop.py)"))
     def solve_bonus_loop(self):
         self._solve_bonus_loop()
 
-    @sre_state(user_allowed=False, description=tr("Bonus: solution (a port held by systemd)"))
+    @sre_state(user_allowed=False, description=tr("Bonus: solution (a port held by systemd)",
+                                                  fr="Bonus : solution (un port tenu par systemd)"))
     def solve_bonus_activation(self):
         self._solve_bonus_activation()
 
-    @sre_state(user_allowed=False, description=tr("Every part and every bonus."))
+    @sre_state(user_allowed=False, description=tr("Every part and every bonus.",
+                                                  fr="Toutes les parties et tous les bonus."))
     def final(self):
         """Every grade element at its maximum, bonuses included."""
         self._solve_part1()
@@ -1925,7 +1950,7 @@ empty and large, and prints what comes back in hexadecimal. `printf 'abc' | {has
             section=self.section(1),
             title=tr("ask.py: a client that asks again"),
             hash="0a85b22ea5325449",
-            description=tr("""
+            description=_by_language(tr("""
 Section @@ref:udp@@. `ask.py HOST PORT ITEM` takes one item from a stock. `hub` has four UDP servers:
 
 | port | behaviour |
@@ -1942,13 +1967,13 @@ Section @@ref:udp@@. `ask.py HOST PORT ITEM` takes one item from a stock. `hub` 
    for the rest of the delay, no more and no less.
 
 `tcpdump -n -i any -A udp` in a second terminal shows the datagrams that leave and arrive.
-""").format(delay=udp["delay"], tries=udp["tries"], item=next(iter(udp["stock"])),
+"""), delay=_in_prose(udp["delay"]), tries=udp["tries"], item=next(iter(udp["stock"])),
             **{name: hub[name] for name in ("stock", "deaf", "mixed", "mute")})
             + hint(tr("""
 **Hint 1.** Section @@ref:udp@@: what `connect()` does for a client, why a request has a number, and the time that is
 left.
 """))
-            + hint(tr("""
+            + hint(_by_language(tr("""
 **Hint 2.**
 
 - Choose the number once, before the loop. A new number for each attempt makes a new request, and the server would take
@@ -1960,7 +1985,7 @@ left.
   rubbish makes you wait for ever.
 - With `connect()`, an address where nobody listens gives `ConnectionRefusedError`: it is an `OSError` too, `main()`
   treats it.
-""").format(delay=udp["delay"]), level=2)
+"""), delay=_in_prose(udp["delay"])), level=2)
             + hint(tr("""
 **Hint 3.** The function `ask()`:
 """) + functions(*ASK), level=3)
@@ -2021,7 +2046,7 @@ A real server would forget the old answers after some minutes; the memory of thi
             section=self.section(0),
             title=tr("{service}.py becomes a service").format(service=d.service),
             hash="42b516e5d259f2a9",
-            description=tr("""
+            description=_by_language(tr("""
 Section @@ref:service@@. On `prod`, `/opt/{service}/{service}.py PORT` works: it sends a report of {lines} lines to each
 client, one after the other, and a report takes {seconds:.1f} s. Try it in a terminal, with `nc localhost {port}` in
 another one (type a name). It is not fit for service yet.
@@ -2037,8 +2062,8 @@ another one (type a name). It is not fit for service yet.
 `try-server service {port}`, on `prod`, asks for a report from another machine. Leave the program at its place,
 `/opt/{service}/{service}.py`, with the port as its argument: the evaluation runs a copy of it to send it signals. It
 also asks your service for one report: one more line in your journal at each evaluation.
-""").format(service=d.service, account=service["account"], port=service["port"], lines=service["lines"],
-            seconds=service["seconds"])
+"""), service=d.service, account=service["account"], port=service["port"], lines=service["lines"],
+            seconds=_in_prose(service["seconds"]))
             + hint(tr("""
 **Hint 1.** Section @@ref:service@@ has a complete unit, the command that creates an account, the two ways to have the
 lines at once, and what Python does when a signal comes.
@@ -2326,4 +2351,2001 @@ Then:
         ), bonus=True)
 
 
-_TRANSLATIONS = {}
+_TRANSLATIONS = {'fr': {
+    "Sockets: clients and servers in Python (TCP, UDP, threads, framing, service)": "Sockets : clients et serveurs en Python (TCP, UDP, threads, délimitation des messages, service)",
+    "**Contents**\n": """**Sommaire**
+""",
+    "What a socket is": "Ce qu'est une socket",
+    """
+A **socket** is the end of a conversation inside a program. The kernel does the work of TCP, UDP and IP; the program
+gets an object on which it writes and reads bytes, much like a file.
+
+```
+   program A                                       program B
+   socket  <---- 192.0.2.1:40312  TCP  192.0.2.2:5000 ---->  socket
+```
+
+A socket is created with a family and a type:
+
+| in Python | meaning |
+|---|---|
+| `socket.AF_INET`, `socket.AF_INET6` | IPv4, IPv6 |
+| `socket.SOCK_STREAM` | TCP: a **stream** of bytes, in order, nothing lost |
+| `socket.SOCK_DGRAM` | UDP: separate **datagrams**, each one may be lost, doubled or late |
+
+An address is a pair `(host, port)`, for example `("192.0.2.2", 5000)`. The host may be a name; `""` means *every
+address of this machine* and is used by servers. A TCP connection is known by four values: the address and the port of
+each side. This is why a server can talk to a thousand clients on its single port.
+
+Sockets carry **bytes**, never text. `"héllo".encode()` makes bytes from a text, `data.decode()` makes a text from
+bytes (UTF-8 when nothing else is said).
+""": """
+Une **socket** est l'extrémité d'une conversation, dans un programme. Le noyau fait le travail de TCP, d'UDP et d'IP ;
+le programme reçoit un objet sur lequel il écrit et lit des octets, un peu comme un fichier.
+
+```
+   programme A                                     programme B
+   socket  <---- 192.0.2.1:40312  TCP  192.0.2.2:5000 ---->  socket
+```
+
+Une socket est créée avec une famille et un type :
+
+| en Python | signification |
+|---|---|
+| `socket.AF_INET`, `socket.AF_INET6` | IPv4, IPv6 |
+| `socket.SOCK_STREAM` | TCP : un **flux** d'octets, dans l'ordre, sans perte |
+| `socket.SOCK_DGRAM` | UDP : des **datagrammes** séparés, chacun peut être perdu, doublé ou en retard |
+
+Une adresse est un couple `(hôte, port)`, par exemple `("192.0.2.2", 5000)`. L'hôte peut être un nom ; `""` signifie
+*toutes les adresses de cette machine* et sert aux serveurs. Une connexion TCP est identifiée par quatre valeurs :
+l'adresse et le port de chaque côté. C'est pourquoi un serveur peut parler à mille clients sur son unique port.
+
+Les sockets transportent des **octets**, jamais du texte. `"héllo".encode()` fait des octets à partir d'un texte,
+`data.decode()` fait un texte à partir d'octets (en UTF-8 si rien d'autre n'est précisé).
+""",
+    "A TCP client": "Un client TCP",
+    """
+```python
+import socket
+
+with socket.create_connection(("192.0.2.2", 5000), timeout=5) as server:
+    server.sendall(b"time?\\n")
+    data = server.recv(4096)
+print(data.decode())
+```
+
+- `create_connection()` finds the address of a name, creates the socket and connects it. Without it, the three steps are
+  `socket.socket()`, `settimeout()` and `connect()`.
+- `sendall(data)` returns when the kernel has taken all the bytes. `send(data)` may take **only a part** of them and
+  returns how many: the rest is for you to send. With a time-out on the socket and a few megabytes to send, this
+  happens.
+- `recv(4096)` waits until something is there, then returns **at least one byte and at most 4096**.
+- `with` closes the socket at the end of the block, also after an error.
+- The time-out holds for each operation, not for the whole conversation: five seconds *without anything*.
+""": """
+```python
+import socket
+
+with socket.create_connection(("192.0.2.2", 5000), timeout=5) as server:
+    server.sendall(b"time?\\n")
+    data = server.recv(4096)
+print(data.decode())
+```
+
+- `create_connection()` cherche l'adresse d'un nom, crée la socket et la connecte. Sans elle, les trois étapes sont
+  `socket.socket()`, `settimeout()` et `connect()`.
+- `sendall(data)` se termine quand le noyau a pris tous les octets. `send(data)` peut n'en prendre **qu'une partie** et
+  renvoie leur nombre : c'est à vous d'envoyer le reste. Avec un délai d'attente sur la socket et quelques mégaoctets à
+  envoyer, cela arrive.
+- `recv(4096)` attend qu'il y ait quelque chose, puis renvoie **au moins un octet et au plus 4096**.
+- `with` ferme la socket à la fin du bloc, même après une erreur.
+- Le délai d'attente vaut pour chaque opération, pas pour toute la conversation : cinq secondes *sans rien*.
+""",
+    "TCP carries bytes, not messages": "TCP transporte des octets, pas des messages",
+    """
+This is the most common fault of network programs. TCP keeps the order of the bytes and forgets how they were sent:
+
+```
+  sender:    send("one\\n")   send("two\\n")   send("three\\n")
+  receiver:  recv() -> "on"   recv() -> "e\\ntwo\\nth"   recv() -> "ree\\n"
+```
+
+On one machine, with short messages, a `recv()` often returns exactly what a `send()` sent. The program seems right, and
+breaks on a real network, or with a longer message. So the two programs need a rule that says **where a message ends**:
+
+| rule | how to read |
+|---|---|
+| a mark, often the end of the line | read until the mark is there; what comes after it belongs to the next message |
+| a length, sent first | read exactly this number of bytes |
+| the end of the connection | read until `recv()` returns `b""` |
+
+`recv()` returns `b""` in one case only: the other side closed its half of the connection, and nothing will ever come
+again. It is not an empty message. A loop that forgets this case turns for ever, at full speed.
+
+The usual shape keeps what was received and not used yet:
+
+```python
+def first_word(sock):
+    data = b""
+    while b" " not in data:
+        piece = sock.recv(4096)
+        if not piece:
+            raise EOFError("closed before the end of the word")
+        data += piece
+    word, rest = data.split(b" ", 1)
+    return word, rest
+```
+
+`rest` must not be thrown away: it is the beginning of what follows.
+
+**Closing one half.** A client that sends until the end, then waits for an answer, cannot close its socket: it would not
+receive the answer. `sock.shutdown(socket.SHUT_WR)` says "I have sent everything" and leaves the other direction open.
+""": """
+C'est l'erreur la plus courante des programmes réseau. TCP conserve l'ordre des octets et oublie comment ils ont été
+envoyés :
+
+```
+  émetteur :   send("one\\n")   send("two\\n")   send("three\\n")
+  récepteur :  recv() -> "on"   recv() -> "e\\ntwo\\nth"   recv() -> "ree\\n"
+```
+
+Sur une seule machine, avec des messages courts, un `recv()` renvoie souvent exactement ce qu'un `send()` a envoyé. Le
+programme semble juste, et casse sur un vrai réseau, ou avec un message plus long. Les deux programmes ont donc besoin
+d'une règle qui dit **où finit un message** :
+
+| règle | comment lire |
+|---|---|
+| une marque, souvent la fin de la ligne | lire jusqu'à la marque ; ce qui vient après appartient au message suivant |
+| une longueur, envoyée d'abord | lire exactement ce nombre d'octets |
+| la fin de la connexion | lire jusqu'à ce que `recv()` renvoie `b""` |
+
+`recv()` renvoie `b""` dans un seul cas : l'autre côté a fermé sa moitié de la connexion, et plus rien ne viendra
+jamais. Ce n'est pas un message vide. Une boucle qui oublie ce cas tourne sans fin, à pleine vitesse.
+
+La forme habituelle garde ce qui a été reçu et pas encore utilisé :
+
+```python
+def first_word(sock):
+    data = b""
+    while b" " not in data:
+        piece = sock.recv(4096)
+        if not piece:
+            raise EOFError("closed before the end of the word")
+        data += piece
+    word, rest = data.split(b" ", 1)
+    return word, rest
+```
+
+Il ne faut pas jeter `rest` : c'est le début de ce qui suit.
+
+**Fermer une moitié.** Un client qui envoie jusqu'à la fin, puis attend une réponse, ne peut pas fermer sa socket : il
+ne recevrait pas la réponse. `sock.shutdown(socket.SHUT_WR)` dit « j'ai tout envoyé » et laisse l'autre sens ouvert.
+""",
+    "A TCP server": "Un serveur TCP",
+    """
+```python
+import socket
+
+server = socket.create_server(("", 5000))
+while True:
+    client, address = server.accept()
+    with client:
+        client.sendall(b"hello\\n")
+```
+
+There are two kinds of sockets here. `server` **listens**: no byte ever goes through it. Each `accept()` waits for a
+client and returns a **new socket** connected to that one client, with its address. `create_server()` does in one call
+what is written in full like this:
+
+```python
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.bind(("", 5000))
+server.listen()
+```
+
+(and it sets one option more: section @@ref:port@@).
+
+This server deals with **one client at a time**. The connections of the others are not refused: the kernel accepts them
+and keeps them in a queue until the next `accept()`. They wait.
+
+A server must live longer than its clients. An exception that comes from *one* client must be caught inside the loop,
+and the next client is served. Caught outside, or not caught, it ends the server for everybody.
+""": """
+```python
+import socket
+
+server = socket.create_server(("", 5000))
+while True:
+    client, address = server.accept()
+    with client:
+        client.sendall(b"hello\\n")
+```
+
+Il y a ici deux sortes de sockets. `server` **écoute** : aucun octet n'y passe jamais. Chaque `accept()` attend un client
+et renvoie une **nouvelle socket**, connectée à ce seul client, avec son adresse. `create_server()` fait en un appel ce
+qui s'écrit en entier ainsi :
+
+```python
+server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+server.bind(("", 5000))
+server.listen()
+```
+
+(et elle active une option de plus : section @@ref:port@@).
+
+Ce serveur s'occupe d'**un client à la fois**. Les connexions des autres ne sont pas refusées : le noyau les accepte et
+les garde dans une file d'attente jusqu'au prochain `accept()`. Ils attendent.
+
+Un serveur doit vivre plus longtemps que ses clients. Une exception qui vient d'*un* client doit être attrapée à
+l'intérieur de la boucle, et le client suivant est servi. Attrapée à l'extérieur, ou pas attrapée, elle arrête le serveur
+pour tout le monde.
+""",
+    "The port of a server": "Le port d'un serveur",
+    """
+**The address.** `bind(("", 5000))` receives the clients that come by any address of the machine.
+`bind(("127.0.0.1", 5000))` receives those of the same machine only; the others get *Connection refused*, and every test
+made on the machine itself succeeds.
+
+**A port in use.** Two programs cannot listen on the same port: the second `bind()` raises
+`OSError: [Errno 98] Address already in use`. Ports below 1024 are for root.
+
+**The minute after.** Stop a server that had clients, start it again: the same error may come, though no program listens
+any more. The side that closes a connection first keeps it in the state `TIME-WAIT` for 60 seconds, in case a late
+packet comes, and this old connection holds the port. `ss -tan` shows it. For a server it is of no use, and one option
+set **before** `bind()` allows the port to be taken again:
+
+```python
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+```
+
+The old connection must have been made with the option too: after you add the line, the first restart may still fail.
+The option never allows two programs to listen at the same time. `create_server()` sets it by itself.
+""": """
+**L'adresse.** `bind(("", 5000))` reçoit les clients qui arrivent par n'importe quelle adresse de la machine.
+`bind(("127.0.0.1", 5000))` ne reçoit que ceux de la machine elle-même ; les autres obtiennent *Connection refused*, et
+tous les essais faits sur la machine réussissent.
+
+**Un port occupé.** Deux programmes ne peuvent pas écouter sur le même port : le second `bind()` lève
+`OSError: [Errno 98] Address already in use`. Les ports inférieurs à 1024 sont réservés à root.
+
+**La minute d'après.** Arrêtez un serveur qui avait des clients, relancez-le : la même erreur peut venir, alors
+qu'aucun programme n'écoute plus. Le côté qui ferme une connexion le premier la garde dans l'état `TIME-WAIT` pendant 60
+secondes, au cas où un paquet arriverait en retard, et cette ancienne connexion retient le port. `ss -tan` la montre.
+Pour un serveur, elle ne sert à rien, et une option activée **avant** `bind()` permet de reprendre le port :
+
+```python
+server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+```
+
+L'ancienne connexion doit avoir été faite avec l'option elle aussi : après l'ajout de la ligne, le premier redémarrage
+peut encore échouer. L'option ne permet jamais à deux programmes d'écouter en même temps. `create_server()` l'active
+d'elle-même.
+""",
+    "When the other side misbehaves": "Quand l'autre côté se comporte mal",
+    """
+A program on a network talks to programs written by others, over cables that people unplug. What a TCP program sees:
+
+| what happened | what your program gets |
+|---|---|
+| nobody listens on this port | `ConnectionRefusedError`, at once |
+| the machine does not answer at all | `TimeoutError` after your time-out; without one, an error after 3 s to 2 min |
+| the other side closed, or its program ended | `recv()` returns `b""` |
+| the same, with bytes that it had not read | `ConnectionResetError` from `recv()` |
+| you write to a connection that is gone | `BrokenPipeError` or `ConnectionResetError`, often at the second write only |
+| the other side is there and says nothing | nothing: `recv()` waits, for ever without a time-out |
+
+All these exceptions are kinds of `OSError`; `EOFError` is not, and `b""` is no exception at all: your code must look
+for it.
+
+**The exit status.** Other programs call yours. `sys.exit(0)` says that all went well, another number says what went
+wrong; error messages go to the *standard error*, `print(..., file=sys.stderr)`, so that they never mix with the result.
+An exception that nobody catches gives the status 1 and a *traceback*, which is for programmers.
+""": """
+Un programme réseau parle à des programmes écrits par d'autres, par des câbles que l'on débranche. Ce que voit un
+programme TCP :
+
+| ce qui s'est passé | ce que reçoit votre programme |
+|---|---|
+| personne n'écoute sur ce port | `ConnectionRefusedError`, tout de suite |
+| la machine ne répond pas du tout | `TimeoutError` après votre délai d'attente ; sans délai, une erreur après 3 s à 2 min |
+| l'autre côté a fermé, ou son programme s'est terminé | `recv()` renvoie `b""` |
+| la même chose, avec des octets qu'il n'avait pas lus | `recv()` lève `ConnectionResetError` |
+| vous écrivez dans une connexion disparue | `BrokenPipeError` ou `ConnectionResetError`, souvent à la seconde écriture seulement |
+| l'autre côté est là et ne dit rien | rien : `recv()` attend, indéfiniment sans délai d'attente |
+
+Toutes ces exceptions sont des sortes d'`OSError` ; `EOFError` n'en est pas une, et `b""` n'est pas une exception du
+tout : c'est à votre code d'y penser.
+
+**Le code de retour.** D'autres programmes appellent le vôtre. `sys.exit(0)` dit que tout s'est bien passé, un autre
+nombre dit ce qui n'a pas marché ; les messages d'erreur vont sur la *sortie d'erreur*, `print(..., file=sys.stderr)`,
+pour ne jamais se mêler au résultat. Une exception que personne n'attrape donne le code 1 et un *traceback*, qui
+s'adresse aux programmeurs.
+""",
+    "Several clients at the same time": "Plusieurs clients en même temps",
+    """
+While `recv()` waits for one client, the program does nothing else. The simplest way out is one **thread** per client:
+each one has its own conversation, and waits alone.
+
+```python
+import threading
+
+def talk(client):
+    with client:
+        ...
+
+while True:
+    client, address = server.accept()
+    threading.Thread(target=talk, args=(client,), daemon=True).start()
+```
+
+`accept()` must be alone in the main loop: whatever waits there makes everybody wait. `daemon=True` lets the program end
+without waiting for its threads.
+
+Threads share the variables of the program. When one adds to a dictionary while another goes through it, Python raises
+`RuntimeError: dictionary changed size during iteration`. A **lock** is held by one thread at a time:
+
+```python
+lock = threading.Lock()
+
+with lock:
+    clients[client] = name
+```
+
+Hold it for a short time: all the other threads wait for it. Whatever happens, a client that is gone must leave the
+shared dictionary; the end of its thread is the right place.
+""": """
+Pendant que `recv()` attend un client, le programme ne fait rien d'autre. La solution la plus simple est un **thread**
+par client : chacun a sa propre conversation, et attend seul.
+
+```python
+import threading
+
+def talk(client):
+    with client:
+        ...
+
+while True:
+    client, address = server.accept()
+    threading.Thread(target=talk, args=(client,), daemon=True).start()
+```
+
+`accept()` doit être seul dans la boucle principale : tout ce qui attend à cet endroit fait attendre tout le monde.
+`daemon=True` permet au programme de se terminer sans attendre ses threads.
+
+Les threads partagent les variables du programme. Quand l'un ajoute un élément à un dictionnaire pendant qu'un autre le
+parcourt, Python lève `RuntimeError: dictionary changed size during iteration`. Un **verrou** n'est tenu que par un
+thread à la fois :
+
+```python
+lock = threading.Lock()
+
+with lock:
+    clients[client] = name
+```
+
+Gardez-le peu de temps : tous les autres threads l'attendent. Quoi qu'il arrive, un client parti doit quitter le
+dictionnaire partagé ; la fin de son thread est le bon endroit.
+""",
+    "Somebody who does not read": "Quelqu'un qui ne lit pas",
+    """
+Bytes sent wait in two places: the send buffer of your kernel and the receive buffer of the other one. When a program
+stops reading, both fill up, after some megabytes at most, and from then on `sendall()` **waits**. The thread that sends
+is stuck, and everybody who waits for it too, in particular if it holds a lock.
+
+What a server can do for a client that does not read:
+
+- not wait: `client.send(data, socket.MSG_DONTWAIT)` returns at once. It takes what fits; it raises `BlockingIOError`
+  when nothing fits;
+- wait a little: `settimeout()` on the socket. It holds for `recv()` as well, which may not be what you want for a
+  client that has nothing to say;
+- give each client a queue (`queue.Queue`) and a second thread that empties it.
+
+Then comes a choice: keep the client and lose messages, or put it out. A client that has fallen far behind is usually
+put out. `client.shutdown(socket.SHUT_RDWR)` ends the conversation from any thread: the `recv()` that waits in another
+thread returns `b""`. A `close()` does not wake it up.
+""": """
+Les octets envoyés attendent à deux endroits : le tampon d'émission de votre noyau et le tampon de réception de l'autre.
+Quand un programme arrête de lire, les deux se remplissent, au bout de quelques mégaoctets au plus, et à partir de là
+`sendall()` **attend**. Le thread qui envoie est bloqué, et tous ceux qui l'attendent aussi, en particulier s'il tient
+un verrou.
+
+Ce qu'un serveur peut faire pour un client qui ne lit pas :
+
+- ne pas attendre : `client.send(data, socket.MSG_DONTWAIT)` se termine tout de suite. Il prend ce qui tient ; il lève
+  `BlockingIOError` quand rien ne tient ;
+- attendre un peu : `settimeout()` sur la socket. Il vaut aussi pour `recv()`, ce qui n'est peut-être pas ce que vous
+  voulez pour un client qui n'a rien à dire ;
+- donner à chaque client une file (`queue.Queue`) et un second thread qui la vide.
+
+Vient alors un choix : garder le client et perdre des messages, ou l'exclure. Un client qui a pris beaucoup de retard est
+en général exclu. `client.shutdown(socket.SHUT_RDWR)` met fin à la conversation depuis n'importe quel thread : le
+`recv()` qui attend dans un autre thread renvoie `b""`. Un `close()` ne le réveille pas.
+""",
+    "Binary messages": "Messages binaires",
+    """
+Text protocols are easy to read, binary ones easy to cut: a **header** of a fixed size says what follows and how long it
+is.
+
+```
+  +--------+--------+--------------------------+
+  | type   | length |  payload, "length" bytes |
+  +--------+--------+--------------------------+
+```
+
+The module `struct` turns numbers into bytes and back:
+
+```python
+import struct
+
+header = struct.Struct("!HH")           # two numbers of 2 bytes
+header.size                             # 4
+header.pack(3, 700)                     # b'\\x00\\x03\\x02\\xbc'
+header.unpack(b"\\x00\\x03\\x02\\xbc")      # (3, 700)
+```
+
+| letter | size | | letter | size |
+|---|---|---|---|---|
+| `B` | 1 byte | | `I` | 4 bytes |
+| `H` | 2 bytes | | `Q` | 8 bytes |
+
+The `!` is important. A number of several bytes can be written from either end; on a network the big end comes first
+(*network byte order*). Without the `!`, Python uses the order of the processor, the other one on a PC, and it may add
+empty bytes between the fields.
+
+A payload may hold any byte, a newline or a zero, and may be empty: only its length says where it ends. A length sent by
+somebody else is not to be trusted: a program that reserves memory for the size announced can be killed by one message
+of a few bytes. A protocol sets a limit, and the server checks it **before** it reads the payload.
+""": """
+Les protocoles textuels sont faciles à lire, les protocoles binaires faciles à découper : un **en-tête** de taille fixe
+dit ce qui suit et sur quelle longueur.
+
+```
+  +--------+----------+---------------------------------+
+  | type   | longueur | charge utile, "longueur" octets |
+  +--------+----------+---------------------------------+
+```
+
+Le module `struct` transforme des nombres en octets et inversement :
+
+```python
+import struct
+
+header = struct.Struct("!HH")           # deux nombres de 2 octets
+header.size                             # 4
+header.pack(3, 700)                     # b'\\x00\\x03\\x02\\xbc'
+header.unpack(b"\\x00\\x03\\x02\\xbc")      # (3, 700)
+```
+
+| lettre | taille | | lettre | taille |
+|---|---|---|---|---|
+| `B` | 1 octet | | `I` | 4 octets |
+| `H` | 2 octets | | `Q` | 8 octets |
+
+Le `!` est important. Un nombre de plusieurs octets peut s'écrire en commençant par un bout ou par l'autre ; sur un
+réseau, l'octet de poids fort vient en premier (*network byte order*). Sans le `!`, Python prend l'ordre du processeur,
+l'autre sur un PC, et peut ajouter des octets vides entre les champs.
+
+La charge utile (*payload*) peut contenir n'importe quel octet, un saut de ligne ou un zéro, et peut être vide : seule sa
+longueur dit où elle finit. Il ne faut pas faire confiance à une longueur envoyée par quelqu'un d'autre : un programme
+qui réserve de la mémoire pour la taille annoncée peut être tué par un seul message de quelques octets. Un protocole fixe
+une limite, et le serveur la vérifie **avant** de lire la charge utile.
+""",
+    "UDP: datagrams": "UDP : des datagrammes",
+    """
+No connection, no stream: each `sendto()` is one datagram, and each `recvfrom()` returns one, whole, with the address of
+its sender.
+
+```python
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+    server.bind(("", 5001))
+    while True:
+        data, address = server.recvfrom(2048)
+        server.sendto(b"received: " + data, address)
+```
+
+- `recvfrom(10)` of a datagram of 100 bytes gives 10 bytes, and **the 90 others are lost**. Give the largest size of the
+  protocol; about 1400 bytes go through any usual network in one packet.
+- One socket serves all the clients: `address` says to whom the answer goes, port included.
+- `connect(address)` sends nothing. It fixes the other side: `send()` and `recv()` can be used, and datagrams that come
+  from **anybody else** are thrown away by the kernel. Good for a client, wrong for a server.
+
+**A datagram can be lost**, the question or the answer, and nobody says so. The client sets a time-out and asks again.
+Two problems follow:
+
+- *the answer is late*, or comes from an earlier question. So each request carries a number, copied in the answer, and
+  the client drops the answers with another number. Then it goes on waiting, for **the time that was left**;
+- *the answer was lost, not the question*: the server receives the same request twice. For "what time is it?", no
+  matter. For "take ten euros from my account", it must not be done twice: the server remembers which requests it has
+  done, **by client and number**, and sends the same answer again.
+
+The client must send the *same* number when it asks again: with a new one, the server sees a new request.
+""": """
+Pas de connexion, pas de flux : chaque `sendto()` est un datagramme, et chaque `recvfrom()` en renvoie un, entier, avec
+l'adresse de son émetteur.
+
+```python
+with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as server:
+    server.bind(("", 5001))
+    while True:
+        data, address = server.recvfrom(2048)
+        server.sendto(b"received: " + data, address)
+```
+
+- `recvfrom(10)` sur un datagramme de 100 octets donne 10 octets, et **les 90 autres sont perdus**. Indiquez la plus
+  grande taille du protocole ; environ 1400 octets passent sur tout réseau courant en un seul paquet.
+- Une seule socket sert tous les clients : `address` dit à qui va la réponse, port compris.
+- `connect(address)` n'envoie rien. Il fixe l'autre côté : `send()` et `recv()` deviennent utilisables, et les
+  datagrammes qui viennent de **quelqu'un d'autre** sont jetés par le noyau. C'est bien pour un client, faux pour un
+  serveur.
+
+**Un datagramme peut se perdre**, la question ou la réponse, et personne ne le dit. Le client fixe un délai d'attente et
+redemande. Deux problèmes en découlent :
+
+- *la réponse est en retard*, ou répond à une question précédente. Chaque requête porte donc un numéro, recopié dans la
+  réponse, et le client écarte les réponses qui ont un autre numéro. Puis il continue d'attendre, pendant **le temps qui
+  restait** ;
+- *c'est la réponse qui s'est perdue, pas la question* : le serveur reçoit deux fois la même requête. Pour « quelle heure
+  est-il ? », peu importe. Pour « prenez dix euros sur mon compte », il ne faut pas le faire deux fois : le serveur
+  retient les requêtes qu'il a exécutées, **par client et par numéro**, et renvoie la même réponse.
+
+Le client doit envoyer le *même* numéro quand il redemande : avec un nouveau, le serveur voit une nouvelle requête.
+""",
+    "Looking at a program from outside": "Observer un programme de l'extérieur",
+    """
+A network program that "does not work" is doing something: look before you change it.
+
+| command | what it shows |
+|---|---|
+| `ss -tlnp`, `ss -ulnp` | the ports that listen, TCP and UDP: on which address, which program |
+| `ss -tnp` | the connections; `Recv-Q`: bytes the program has not read, `Send-Q`: bytes the other side has not taken |
+| `nc HOST PORT` | a client by hand: what you type is sent line by line; `nc -u` for UDP, `nc -l PORT` for a server |
+| `strace -f -e trace=network python3 PROGRAM ...` | every call to the kernel about sockets, its bytes and its result |
+| `tcpdump -n -i any -A port 5000` | the packets: who sent what, and who ended the connection |
+
+In the output of `strace`, a line without a result is where the program waits:
+
+```
+accept4(3, {sa_family=AF_INET, sin_port=htons(40312), sin_addr=inet_addr("192.0.2.1")}, [16], SOCK_CLOEXEC) = 4
+recvfrom(4,
+```
+
+Then compare with what the program *should* do at this point: who must speak now? Who must close? The answer is in the
+protocol, not in the code.
+""": """
+Un programme réseau qui « ne marche pas » fait pourtant quelque chose : regardez avant de le modifier.
+
+| commande | ce qu'elle montre |
+|---|---|
+| `ss -tlnp`, `ss -ulnp` | les ports en écoute, TCP et UDP : sur quelle adresse, quel programme |
+| `ss -tnp` | les connexions ; `Recv-Q` : octets que le programme n'a pas lus, `Send-Q` : octets que l'autre côté n'a pas pris |
+| `nc HÔTE PORT` | un client à la main : ce que vous tapez est envoyé ligne par ligne ; `nc -u` pour UDP, `nc -l PORT` pour un serveur |
+| `strace -f -e trace=network python3 PROGRAMME ...` | chaque appel au noyau qui concerne les sockets, ses octets et son résultat |
+| `tcpdump -n -i any -A port 5000` | les paquets : qui a envoyé quoi, et qui a mis fin à la connexion |
+
+Dans la sortie de `strace`, une ligne sans résultat est l'endroit où le programme attend :
+
+```
+accept4(3, {sa_family=AF_INET, sin_port=htons(40312), sin_addr=inet_addr("192.0.2.1")}, [16], SOCK_CLOEXEC) = 4
+recvfrom(4,
+```
+
+Comparez ensuite avec ce que le programme *devrait* faire à ce moment : qui doit parler maintenant ? Qui doit fermer ? La
+réponse est dans le protocole, pas dans le code.
+""",
+    "From a program to a service": "D'un programme à un service",
+    """
+A server started in a terminal dies with it. **systemd** starts it at boot, watches it and keeps what it prints. A unit,
+`/etc/systemd/system/clock.service`:
+
+```
+[Unit]
+Description=The time for everybody
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/clock/clock.py 5002
+User=clock
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`systemctl daemon-reload` reads the units again after a change, `systemctl enable --now clock` starts the service now
+and at each boot, `systemctl status clock` says how it is.
+
+**An account of its own.** Without `User=`, the service runs as root, and a fault in it opens the whole machine. A
+system account is enough: `useradd --system --no-create-home --shell /usr/sbin/nologin clock`.
+
+**The journal.** What the program prints goes to the journal: `journalctl -u clock`, with `-f` to follow it. In a
+terminal Python writes each line at once; into a pipe or the journal it keeps the text until there are some kilobytes.
+The lines appear hours later, and those that were kept are lost when the program is killed. `print(..., flush=True)`
+sends a line at once; so does the variable `PYTHONUNBUFFERED=1` for the whole program (`Environment=` in the unit).
+
+**The end.** `systemctl stop` sends the signal **SIGTERM** and waits up to 90 seconds before it kills. By default
+SIGTERM ends a program where it stands, in the middle of a sentence. A program can ask for a function of its own
+instead:
+
+```python
+import signal
+
+def stop(number, frame):
+    ...
+
+signal.signal(signal.SIGTERM, stop)
+```
+
+Python calls it in the main thread, between two instructions; a call that was waiting, such as `accept()`, `recv()` or
+`sleep()`, is interrupted for that, **then goes on waiting** if the function returns normally. If the function raises an
+exception, the exception comes out of the call. If it closes a listening socket, the `accept()` that would go on fails
+with an `OSError`.
+
+**A crash.** `Restart=on-failure` starts the program again when it ended with an error or was killed by another signal
+than those of a normal stop.
+""": """
+Un serveur lancé dans un terminal meurt avec lui. **systemd** le lance au démarrage, le surveille et garde ce qu'il
+affiche. Une unité, `/etc/systemd/system/clock.service` :
+
+```
+[Unit]
+Description=The time for everybody
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/clock/clock.py 5002
+User=clock
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`systemctl daemon-reload` relit les unités après une modification, `systemctl enable --now clock` lance le service
+maintenant et à chaque démarrage, `systemctl status clock` dit comment il va.
+
+**Un compte à lui.** Sans `User=`, le service tourne sous root, et une faille dans son code ouvre toute la machine. Un
+compte système suffit : `useradd --system --no-create-home --shell /usr/sbin/nologin clock`.
+
+**Le journal.** Ce que le programme affiche va dans le journal : `journalctl -u clock`, avec `-f` pour le suivre. Dans un
+terminal, Python écrit chaque ligne tout de suite ; dans un tube ou dans le journal, il garde le texte jusqu'à en avoir
+quelques kilooctets. Les lignes apparaissent des heures plus tard, et celles qui étaient retenues sont perdues quand le
+programme est tué. `print(..., flush=True)` envoie une ligne tout de suite ; la variable `PYTHONUNBUFFERED=1` aussi, pour
+tout le programme (`Environment=` dans l'unité).
+
+**La fin.** `systemctl stop` envoie le signal **SIGTERM** et attend jusqu'à 90 secondes avant de tuer. Par défaut,
+SIGTERM arrête un programme là où il en est, au milieu d'une phrase. Un programme peut demander à la place l'appel d'une
+fonction à lui :
+
+```python
+import signal
+
+def stop(number, frame):
+    ...
+
+signal.signal(signal.SIGTERM, stop)
+```
+
+Python l'appelle dans le thread principal, entre deux instructions ; un appel qui attendait, comme `accept()`, `recv()`
+ou `sleep()`, est interrompu pour cela, **puis se remet à attendre** si la fonction se termine normalement. Si la
+fonction lève une exception, l'exception sort de l'appel. Si elle ferme une socket en écoute, l'`accept()` qui allait se
+remettre à attendre échoue avec une `OSError`.
+
+**Un plantage.** `Restart=on-failure` relance le programme quand il s'est terminé avec une erreur ou a été tué par un
+autre signal que ceux d'un arrêt normal.
+""",
+    "TLS": "TLS",
+    """
+TLS is a layer over a connected TCP socket. The settings are in a **context**, and the socket is wrapped:
+
+```python
+import ssl
+
+context = ssl.create_default_context(cafile="authority.pem")
+with socket.create_connection(("clock.example", 5003), timeout=5) as plain:
+    with context.wrap_socket(plain, server_hostname="clock.example") as safe:
+        safe.sendall(b"time?\\n")
+```
+
+`wrap_socket()` does the whole handshake. The client then knows two things, or gets an exception: the certificate is
+signed by an authority it trusts (`cafile`), and it was made for the name it wanted (`server_hostname`). Both are
+checked by `create_default_context()`. `ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)` checks them too, but trusts nobody
+until authorities are loaded; `check_hostname = False` or `verify_mode = ssl.CERT_NONE`, seen in many examples, make the
+encryption useless: one talks in secret with anybody.
+
+A server shows a certificate and has its private key:
+
+```python
+context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+context.load_cert_chain("server.pem", "server.key")
+safe = context.wrap_socket(client, server_side=True)
+```
+
+Here too the handshake happens in `wrap_socket()`, with a client that may speak no TLS, refuse the certificate or leave.
+It then raises `ssl.SSLError`, or another error of the connection; `ssl.SSLError` is a kind of `OSError`. The bytes
+inside TLS are a stream like any other.
+""": """
+TLS est une couche posée sur une socket TCP connectée. Les réglages sont dans un **contexte**, et la socket est
+enveloppée :
+
+```python
+import ssl
+
+context = ssl.create_default_context(cafile="authority.pem")
+with socket.create_connection(("clock.example", 5003), timeout=5) as plain:
+    with context.wrap_socket(plain, server_hostname="clock.example") as safe:
+        safe.sendall(b"time?\\n")
+```
+
+`wrap_socket()` fait toute la poignée de main. Le client sait alors deux choses, ou reçoit une exception : le certificat
+est signé par une autorité à laquelle il fait confiance (`cafile`), et il a été fait pour le nom voulu
+(`server_hostname`). `create_default_context()` vérifie les deux. `ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)` les vérifie
+aussi, mais ne fait confiance à personne tant que l'on n'a pas chargé d'autorités ; `check_hostname = False` ou
+`verify_mode = ssl.CERT_NONE`, que l'on voit dans beaucoup d'exemples, rendent le chiffrement inutile : on parle en secret
+avec n'importe qui.
+
+Un serveur présente un certificat et détient sa clé privée :
+
+```python
+context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+context.load_cert_chain("server.pem", "server.key")
+safe = context.wrap_socket(client, server_side=True)
+```
+
+Ici aussi, la poignée de main se fait dans `wrap_socket()`, avec un client qui peut ne pas parler TLS, refuser le
+certificat ou partir. L'appel lève alors `ssl.SSLError`, ou une autre erreur de la connexion ; `ssl.SSLError` est une
+sorte d'`OSError`. À l'intérieur de TLS, les octets sont un flux comme un autre.
+""",
+    "One loop for all the clients": "Une seule boucle pour tous les clients",
+    """
+Thousands of threads that wait cost memory. The kernel can wait for many sockets at once and say **which ones are
+ready**. The module `selectors` asks it:
+
+```python
+import selectors
+
+selector = selectors.DefaultSelector()
+selector.register(server, selectors.EVENT_READ)
+while True:
+    for key, events in selector.select():
+        ...                             # key.fileobj is a socket that is ready, key.data what you attached to it
+```
+
+A listening socket is ready to read when a client waits for `accept()`. The rule is that **nothing else may wait**: the
+sockets are set to `setblocking(False)`, a `recv()` is done only when the selector says so, and each client has its own
+buffer, since its line may come in three pieces while others are served.
+
+Sending needs the same care: `send()` takes what fits. The rest stays in a second buffer of this client, and the
+selector is asked for `EVENT_WRITE` on its socket, as long as there is something to send. A socket with free space is
+always ready to write: asked for without need, the loop turns at full speed.
+
+**asyncio** is this loop, written once for all, with functions that look like ordinary ones. `await` marks the places
+where a function lets the others work:
+
+```python
+import asyncio
+
+async def talk(reader, writer):
+    writer.write(b"hello\\n")
+    await writer.drain()                # waits, alone, until the client has read enough
+    writer.close()
+
+async def main():
+    async with await asyncio.start_server(talk, "", 5004) as server:
+        await server.serve_forever()
+
+asyncio.run(main())
+```
+
+A long computation, or a `time.sleep()`, stops everybody: there is one thread.
+""": """
+Des milliers de threads qui attendent coûtent de la mémoire. Le noyau sait attendre beaucoup de sockets à la fois et dire
+**lesquelles sont prêtes**. Le module `selectors` le lui demande :
+
+```python
+import selectors
+
+selector = selectors.DefaultSelector()
+selector.register(server, selectors.EVENT_READ)
+while True:
+    for key, events in selector.select():
+        ...                             # key.fileobj est une socket prête, key.data ce que vous y avez attaché
+```
+
+Une socket en écoute est prête en lecture quand un client attend `accept()`. La règle est que **rien d'autre ne doit
+attendre** : les sockets sont réglées avec `setblocking(False)`, on ne fait un `recv()` que lorsque le sélecteur le dit,
+et chaque client a son propre tampon, puisque sa ligne peut arriver en trois morceaux pendant que d'autres sont servis.
+
+L'envoi demande le même soin : `send()` prend ce qui tient. Le reste demeure dans un second tampon de ce client, et l'on
+demande au sélecteur `EVENT_WRITE` sur sa socket, tant qu'il y a quelque chose à envoyer. Une socket qui a de la place est
+toujours prête en écriture : demandé sans besoin, cet événement fait tourner la boucle à pleine vitesse.
+
+**asyncio** est cette boucle, écrite une fois pour toutes, avec des fonctions qui ressemblent à des fonctions ordinaires.
+`await` marque les endroits où une fonction laisse travailler les autres :
+
+```python
+import asyncio
+
+async def talk(reader, writer):
+    writer.write(b"hello\\n")
+    await writer.drain()                # attend, seule, que le client ait assez lu
+    writer.close()
+
+async def main():
+    async with await asyncio.start_server(talk, "", 5004) as server:
+        await server.serve_forever()
+
+asyncio.run(main())
+```
+
+Un long calcul, ou un `time.sleep()`, arrête tout le monde : il n'y a qu'un thread.
+""",
+    "A port held by systemd": "Un port tenu par systemd",
+    """
+systemd can listen in place of the program and start it when the first client comes: **socket activation**. The machine
+starts faster, a program that is seldom used takes no memory, and a restart loses no client: they wait in the queue of a
+socket that was never closed.
+
+There are two units with the same name. `clock.socket` holds the port and is the one to enable:
+
+```
+[Socket]
+ListenStream=5002
+
+[Install]
+WantedBy=sockets.target
+```
+
+`clock.service` is an ordinary service, without an `[Install]` section: the socket starts it. The program does not
+create a socket: it inherits one that already listens, as the **file descriptor 3** (0, 1 and 2 are the standard input,
+output and error). systemd sets `LISTEN_FDS` to the number of sockets it gives:
+
+```python
+server = socket.socket(fileno=3)
+```
+
+This socket is an IPv6 one that takes IPv4 clients as well. If the program still calls `bind()` on the same port, the
+port is in use: by systemd.
+""": """
+systemd peut écouter à la place du programme et le lancer quand le premier client arrive : c'est l'**activation par
+socket** (*socket activation*). La machine démarre plus vite, un programme rarement utilisé ne prend pas de mémoire, et
+un redémarrage ne perd aucun client : ils attendent dans la file d'une socket qui n'a jamais été fermée.
+
+Il y a deux unités du même nom. `clock.socket` tient le port, et c'est elle qu'il faut activer :
+
+```
+[Socket]
+ListenStream=5002
+
+[Install]
+WantedBy=sockets.target
+```
+
+`clock.service` est un service ordinaire, sans section `[Install]` : c'est la socket qui le lance. Le programme ne crée
+pas de socket : il hérite d'une socket qui écoute déjà, sous le **descripteur de fichier 3** (0, 1 et 2 sont l'entrée
+standard, la sortie standard et la sortie d'erreur). systemd met dans `LISTEN_FDS` le nombre de sockets qu'il donne :
+
+```python
+server = socket.socket(fileno=3)
+```
+
+Cette socket est une socket IPv6 qui accepte aussi les clients IPv4. Si le programme appelle encore `bind()` sur le même
+port, le port est occupé : par systemd.
+""",
+    "Part 1: solution (fetch.py)": "Partie 1 : solution (fetch.py)",
+    "Part 2: solution (calc.py)": "Partie 2 : solution (calc.py)",
+    "Part 3: solution (room.py)": "Partie 3 : solution (room.py)",
+    "Part 4: solution (digest.py)": "Partie 4 : solution (digest.py)",
+    "Part 5: solution (ask.py, stock.py)": "Partie 5 : solution (ask.py, stock.py)",
+    "Part 6: solution (the service of prod)": "Partie 6 : solution (le service de prod)",
+    "Part 7: solution (the three programs repaired)": "Partie 7 : solution (les trois programmes réparés)",
+    "Bonus: solution (tls_server.py, tls_client.py)": "Bonus : solution (tls_server.py, tls_client.py)",
+    "Bonus: solution (loop.py)": "Bonus : solution (loop.py)",
+    "Bonus: solution (a port held by systemd)": "Bonus : solution (un port tenu par systemd)",
+    "Every part and every bonus.": "Toutes les parties et tous les bonus.",
+    "*\"Small files arrive. For the photo, the server says that it received much less than the file "
+                   "holds, and the program is happy with it.\"*": "*« Les petits fichiers arrivent. Pour la photo, le serveur dit qu'il a reçu beaucoup moins que ce que contient le fichier, et le programme s'en satisfait. »*",
+    "Compare the size of `samples/photo.bin` with the number that the server gives, then find in "
+                   "`strace -f -e trace=network` how many bytes the program gave to the kernel, and how many calls "
+                   "it made. Section @@ref:client@@ says what such a call returns.": "Comparez la taille de `samples/photo.bin` avec le nombre que donne le serveur, puis cherchez dans `strace -f -e trace=network` combien d'octets le programme a donnés au noyau, et combien d'appels il a faits. La section @@ref:client@@ dit ce que renvoie un tel appel.",
+    "`send()` takes what fits and returns how many bytes that was; the program does not look at it. "
+                   "`sendall()` goes on until the last byte.": "`send()` prend ce qui tient et renvoie le nombre d'octets pris ; le programme ne le regarde pas. `sendall()` continue jusqu'au dernier octet.",
+    "*\"It never works. The program waits three seconds and stops with an error, whatever the file. "
+                   "The people of the server say that they got everything and were waiting for the rest.\"*": "*« Ça ne marche jamais. Le programme attend trois secondes et s'arrête avec une erreur, quel que soit le fichier. Les gens du serveur disent qu'ils ont tout reçu et qu'ils attendaient la suite. »*",
+    "With `strace -f -e trace=network`, look at the last call before the error: the program waits "
+                   "for the answer. The server waits too: for what? The protocol is at the top of the file. Section"
+                   " @@ref:stream@@ ends with this very case.": "Avec `strace -f -e trace=network`, regardez le dernier appel avant l'erreur : le programme attend la réponse. Le serveur attend aussi : quoi ? Le protocole est en haut du fichier. La section @@ref:stream@@ se termine sur ce cas précis.",
+    "The server reads until the end of what the client sends, and the client never says that it has "
+                   "finished. `shutdown(socket.SHUT_WR)` says so, and leaves the other direction open for the "
+                   "answer.": "Le serveur lit jusqu'à la fin de ce qu'envoie le client, et le client ne dit jamais qu'il a fini. `shutdown(socket.SHUT_WR)` le dit, et laisse l'autre sens ouvert pour la réponse.",
+    "*\"The list of numbers arrives, the photo does not: the program stops with an error before it "
+                   "sends anything.\"*": "*« La liste de nombres arrive, la photo non : le programme s'arrête avec une erreur avant d'envoyer quoi que ce soit. »*",
+    "Read the last line of the traceback, then the line of the program it names. Section "
+                   "@@ref:socket@@: what is a photo, bytes or a text?": "Lisez la dernière ligne du traceback, puis la ligne du programme qu'il désigne. Section @@ref:socket@@ : une photo, ce sont des octets ou un texte ?",
+    "The file is opened as a text: Python tries to read UTF-8 characters in a photo. `\"rb\"` reads "
+                   "the bytes as they are, for every kind of file.": "Le fichier est ouvert comme un texte : Python essaie de lire des caractères UTF-8 dans une photo. `\"rb\"` lit les octets tels qu'ils sont, pour toute sorte de fichier.",
+    "*\"On `dev` it answers. From the monitoring, on another machine: connection refused. And there "
+                   "is no firewall.\"*": "*« Sur `dev`, il répond. Depuis la supervision, sur une autre machine : connexion refusée. Et il n'y a pas de pare-feu. »*",
+    "`ss -tlnp` on `dev` shows the address on which each port listens. Compare with the other "
+                   "servers of the machine, and with section @@ref:port@@.": "`ss -tlnp` sur `dev` montre l'adresse sur laquelle chaque port écoute. Comparez avec les autres serveurs de la machine, et avec la section @@ref:port@@.",
+    "The program listens on 127.0.0.1, which only the machine itself can reach. `\"\"` is every "
+                   "address.": "Le programme écoute sur 127.0.0.1, que seule la machine elle-même peut joindre. `\"\"` désigne toutes les adresses.",
+    "*\"The three lines come, then the monitoring goes on waiting and never shows them.\"*": "*« Les trois lignes arrivent, puis la supervision continue d'attendre et ne les affiche jamais. »*",
+    "`nc localhost PORT` shows the lines and does not end. `ss -tnp` shows the connection still open"
+                   " after that. Who must close it? The top of the file says how a client knows that it has read "
+                   "everything.": "`nc localhost PORT` affiche les lignes et ne se termine pas. `ss -tnp` montre que la connexion est encore ouverte ensuite. Qui doit la fermer ? Le haut du fichier dit comment un client sait qu'il a tout lu.",
+    "The program never closes the connection, and the client reads until the end. `client.close()` "
+                   "after the lines, or `with client:` around them.": "Le programme ne ferme jamais la connexion, et le client lit jusqu'à la fin. `client.close()` après les lignes, ou `with client:` autour d'elles.",
+    "*\"The monitoring connects, and nothing comes. Yet when I try with `nc` and press Enter, the "
+                   "lines are there.\"*": "*« La supervision se connecte, et rien ne vient. Pourtant, quand j'essaie avec `nc` et que j'appuie sur Entrée, les lignes sont là. »*",
+    "Run the program with `strace -f -e trace=network` and connect without typing anything: the last"
+                   " line has no result, the program waits there. What does the protocol say of what a client "
+                   "sends?": "Lancez le programme avec `strace -f -e trace=network` et connectez-vous sans rien taper : la dernière ligne n'a pas de résultat, c'est là que le programme attend. Que dit le protocole de ce qu'envoie un client ?",
+    "The program waits for a request before it answers, and a client of this protocol sends nothing."
+                   " The `recv()` has no place here.": "Le programme attend une requête avant de répondre, et un client de ce protocole n'envoie rien. Le `recv()` n'a pas sa place ici.",
+    "*\"`roof` is right. `cellar`, which sends a long list of measures, always gets a number of "
+                   "measures that is too small, and a wrong sum.\"*": "*« `roof` est juste. `cellar`, qui envoie une longue liste de mesures, reçoit toujours un nombre de mesures trop petit, et une somme fausse. »*",
+    "Send a long datagram and look at the `recvfrom` line of `strace -f -e trace=network`: compare "
+                   "the number of bytes returned with what `tcpdump` says was sent. Section @@ref:udp@@ says what "
+                   "becomes of the end.": "Envoyez un long datagramme et regardez la ligne `recvfrom` de `strace -f -e trace=network` : comparez le nombre d'octets renvoyés avec ce que `tcpdump` dit avoir vu partir. La section @@ref:udp@@ dit ce que devient la fin.",
+    "`recvfrom()` is called with a size smaller than the largest datagram of the protocol: the rest "
+                   "of the datagram is lost.": "`recvfrom()` est appelé avec une taille plus petite que le plus grand datagramme du protocole : le reste du datagramme est perdu.",
+    "*\"The first sensor that speaks gets its answers. All the others are ignored until we restart "
+                   "the program.\"*": "*« Le premier capteur qui parle reçoit ses réponses. Tous les autres sont ignorés jusqu'à ce que nous relancions le programme. »*",
+    "`ss -unap` on `dev`, before and after the first datagram: the socket has got a *peer*. Section "
+                   "@@ref:udp@@ says what this does to the datagrams of the others.": "`ss -unap` sur `dev`, avant et après le premier datagramme : la socket a maintenant un correspondant (*peer*). La section @@ref:udp@@ dit ce que cela fait aux datagrammes des autres.",
+    "`connect()` ties the socket to one address: from then on the kernel throws away the datagrams "
+                   "of everybody else. A server answers with `sendto()`, to the address that `recvfrom()` gave.": "`connect()` attache la socket à une seule adresse : à partir de là, le noyau jette les datagrammes de tous les autres. Un serveur répond avec `sendto()`, à l'adresse qu'a donnée `recvfrom()`.",
+    "*\"No sensor ever gets an answer. The program seems to work: it receives the measures, and "
+                   "`tcpdump` even shows answers going out.\"*": "*« Aucun capteur ne reçoit jamais de réponse. Le programme semble marcher : il reçoit les mesures, et `tcpdump` montre même des réponses qui partent. »*",
+    "In `tcpdump -n -i any udp`, compare the port from which a sensor sends with the port to which "
+                   "the answer goes. Section @@ref:udp@@ says where the right one is known.": "Dans `tcpdump -n -i any udp`, comparez le port depuis lequel un capteur envoie avec le port vers lequel part la réponse. La section @@ref:udp@@ dit où l'on trouve le bon.",
+    "The answer goes to a fixed port of the sensor's machine. A client sends from any port: the "
+                   "answer goes to the whole address that `recvfrom()` gave, port included.": "La réponse part vers un port fixe de la machine du capteur. Un client envoie depuis n'importe quel port : la réponse va à l'adresse complète qu'a donnée `recvfrom()`, port compris.",
+    "\nThese lines of the program:\n": """
+Ces lignes du programme :
+""",
+    "\nmust become:\n": """
+doivent devenir :
+""",
+    "Sockets: this session": "Sockets : cette séance",
+    """
+**The machines** are on one network, `{network}`.
+
+| machine | address | role |
+|---|---|---|
+| `dev` | {dev} | you write and try your programs here, in `{directory}` |
+| `hub` | {hub} | given, no terminal: servers for your clients, and difficult clients for your servers |
+| `prod` | {prod} | where a program becomes a service (part 6 and one bonus) |
+
+**In `{directory}` on `dev`**:
+
+| file | content |
+|---|---|
+| `fetch.py`, `calc.py`, `room.py`, `digest.py`, `ask.py`, `stock.py` | the programs to complete (parts 1 to 5) |
+| `repair/` | three programs that somebody else wrote, with one fault each (part 7) |
+| `loop.py`, `tls_server.py`, `tls_client.py`, `tls/` | for two of the bonuses |
+| `samples/` | a text and a large file to send |
+| `given/` | all these programs as they were at the start, in case you need one again |
+
+Each program says at its top what it must do: **this text is the protocol**, and the other side follows it to the
+letter. The body stops with `NotImplementedError` where your work begins. You may change everything in it, add
+functions, use any module of Python; keep the name of the file and its arguments. `nano`, `vim`, `tmux` and `screen` are
+installed.
+
+**How to try a server.** Start it in a terminal of `dev`, on any free port, for example `./calc.py 9000`, and open a
+second terminal. `nc localhost 9000` is a client by hand (Ctrl-C to leave). Then ask `hub` for its difficult clients:
+
+```
+try-server calc 9000
+```
+
+It tells what each client sends and receives, and **does not say whether it is right**: compare with the protocol. The
+kinds are `calc`, `room`, `digest`, `stock`, `status`, `sensors`, `loop`, `tls`; on `prod`, `service` and `activation`.
+
+**What the evaluation does.** It copies the `*.py` files of `{directory}` and of `repair/` to a machine that you do not
+see, and runs each program there, against partners that cut their messages, stop reading or leave without a word. It
+looks at what goes over the network, what the program prints and its exit status, never at how it is written. The
+programs run under an account without rights, on other ports, with a time limit. It takes about ten seconds.
+
+The parts are independent: do them in any order; a part done gives all its points.
+""": """
+**Les machines** sont sur un seul réseau, `{network}`.
+
+| machine | adresse | rôle |
+|---|---|---|
+| `dev` | {dev} | vous écrivez et essayez vos programmes ici, dans `{directory}` |
+| `hub` | {hub} | donnée, sans terminal : des serveurs pour vos clients, et des clients difficiles pour vos serveurs |
+| `prod` | {prod} | là où un programme devient un service (partie 6 et un bonus) |
+
+**Dans `{directory}` sur `dev`** :
+
+| fichier | contenu |
+|---|---|
+| `fetch.py`, `calc.py`, `room.py`, `digest.py`, `ask.py`, `stock.py` | les programmes à compléter (parties 1 à 5) |
+| `repair/` | trois programmes écrits par quelqu'un d'autre, avec un défaut chacun (partie 7) |
+| `loop.py`, `tls_server.py`, `tls_client.py`, `tls/` | pour deux des bonus |
+| `samples/` | un texte et un gros fichier à envoyer |
+| `given/` | tous ces programmes tels qu'ils étaient au départ, si vous en avez de nouveau besoin |
+
+Chaque programme dit en tête de fichier ce qu'il doit faire : **ce texte est le protocole**, et l'autre côté le suit à la
+lettre. Le corps s'arrête sur `NotImplementedError` là où commence votre travail. Vous pouvez tout y changer, ajouter des
+fonctions, utiliser n'importe quel module de Python ; gardez le nom du fichier et ses arguments. `nano`, `vim`, `tmux` et
+`screen` sont installés.
+
+**Comment essayer un serveur.** Lancez-le dans un terminal de `dev`, sur un port libre quelconque, par exemple
+`./calc.py 9000`, et ouvrez un second terminal. `nc localhost 9000` est un client à la main (Ctrl-C pour le quitter).
+Demandez ensuite à `hub` ses clients difficiles :
+
+```
+try-server calc 9000
+```
+
+La commande raconte ce que chaque client envoie et reçoit, et **ne dit pas si c'est juste** : comparez avec le protocole.
+Les sortes sont `calc`, `room`, `digest`, `stock`, `status`, `sensors`, `loop`, `tls` ; sur `prod`, `service` et
+`activation`.
+
+**Ce que fait l'évaluation.** Elle copie les fichiers `*.py` de `{directory}` et de `repair/` sur une machine que vous ne
+voyez pas, et y lance chaque programme, face à des partenaires qui coupent leurs messages, cessent de lire ou partent sans
+un mot. Elle regarde ce qui passe sur le réseau, ce que le programme affiche et son code de retour, jamais la façon dont
+il est écrit. Les programmes tournent sous un compte sans droits, sur d'autres ports, avec un temps limité. Elle dure
+environ dix secondes.
+
+Les parties sont indépendantes : faites-les dans l'ordre que vous voulez ; une partie terminée donne tous ses points.
+""",
+    """
+**For the instructor.** `final` applies every part and every bonus (117 + 16); `solve_part1` to `solve_part7` and the
+three `solve_bonus_…` states apply one part each. Every question ends with its solution.
+
+The programs run on the hidden machine `judge` ({judge}). `sre cat --tests` on an archive shows the JSON document of
+facts that the tool printed there: what each program answered, printed and returned, and its last error messages. The
+words of the protocols, the header, the limits, the delays, the ports, the names of the services and the three faults
+are drawn for each project: a program of a neighbour does not answer in the right words.
+
+The faults of part 7 here: `upload.py` *{upload}*, `status.py` *{status}*, `sensors.py` *{sensors}*.
+""": """
+**Pour l'enseignant.** `final` applique toutes les parties et tous les bonus (117 + 16) ; `solve_part1` à `solve_part7`
+et les trois états `solve_bonus_…` appliquent une seule partie chacun. Chaque question se termine par sa solution.
+
+Les programmes tournent sur la machine cachée `judge` ({judge}). `sre cat --tests` sur une archive montre le document
+JSON de faits que l'outil y a affiché : ce que chaque programme a répondu, affiché et renvoyé, et ses derniers messages
+d'erreur. Les mots des protocoles, l'en-tête, les limites, les délais, les ports, les noms des services et les trois
+défauts sont tirés au sort pour chaque projet : le programme d'un voisin ne répond pas avec les bons mots.
+
+Les défauts de la partie 7, ici : `upload.py` *{upload}*, `status.py` *{status}*, `sensors.py` *{sensors}*.
+""",
+    "Part 1 — A client of a text protocol": "Partie 1 — Un client d'un protocole textuel",
+    "fetch.py: a document, whole or not at all": "fetch.py : un document, entier ou rien",
+    """
+Sections @@ref:client@@, @@ref:stream@@ and @@ref:errors@@. The document server of `hub` is on port **{port}**. Read the
+top of `fetch.py`, then talk to the server by hand: `nc hub {port}`, and type
+
+```
+{list}
+```
+
+then, in another `nc`, `{get} tides.txt`. Look at the end: one of the two answers closes the connection, the other does
+not.
+
+1. Write the beginning of `main()`: a connected socket, with its time-out.
+2. Write `document()`. The first line and the first bytes of the document may come together, or the line may come in two
+   pieces.
+3. Write `names()`.
+4. A refusal, a server that is silent, an answer that stops too early: the program prints **nothing** on its standard
+   output, one line on the standard error, and ends with the status asked for.
+
+| command | what must happen |
+|---|---|
+| `./fetch.py hub {port}` | the list |
+| `./fetch.py hub {port} tides.txt` | 288 lines, status 0, at once (`echo $?` shows the status) |
+| `./fetch.py hub {port} photo.bin > /tmp/photo` | a file of 30000 bytes |
+| `./fetch.py hub {port} broken.bin > /tmp/broken` | status 4 and an empty file: the server leaves in the middle |
+| `./fetch.py hub {port} mute.txt` | status 4 after 2 seconds |
+| `./fetch.py hub {port} nothing.txt` | the reason of the refusal, status 3 |
+| `./fetch.py hub 1` | nobody listens there: status 4 |
+""": """
+Sections @@ref:client@@, @@ref:stream@@ et @@ref:errors@@. Le serveur de documents de `hub` est sur le port **{port}**.
+Lisez le haut de `fetch.py`, puis parlez au serveur à la main : `nc hub {port}`, et tapez
+
+```
+{list}
+```
+
+puis, dans un autre `nc`, `{get} tides.txt`. Regardez la fin : l'une des deux réponses ferme la connexion, l'autre non.
+
+1. Écrivez le début de `main()` : une socket connectée, avec son délai d'attente.
+2. Écrivez `document()`. La première ligne et les premiers octets du document peuvent arriver ensemble, ou la ligne peut
+   arriver en deux morceaux.
+3. Écrivez `names()`.
+4. Un refus, un serveur muet, une réponse qui s'arrête trop tôt : le programme n'affiche **rien** sur sa sortie standard,
+   une ligne sur la sortie d'erreur, et se termine avec le code de retour demandé.
+
+| commande | ce qui doit se passer |
+|---|---|
+| `./fetch.py hub {port}` | la liste |
+| `./fetch.py hub {port} tides.txt` | 288 lignes, code 0, tout de suite (`echo $?` affiche le code) |
+| `./fetch.py hub {port} photo.bin > /tmp/photo` | un fichier de 30000 octets |
+| `./fetch.py hub {port} broken.bin > /tmp/broken` | code 4 et un fichier vide : le serveur part au milieu |
+| `./fetch.py hub {port} mute.txt` | code 4 après 2 secondes |
+| `./fetch.py hub {port} nothing.txt` | la raison du refus, code 3 |
+| `./fetch.py hub 1` | personne n'écoute là : code 4 |
+""",
+    """
+**Hint 1.** Section @@ref:client@@ has a complete small client, section @@ref:stream@@ the loop that reads until a mark
+and keeps the rest, section @@ref:errors@@ the exceptions of each failure.
+""": """
+**Indice 1.** La section @@ref:client@@ contient un petit client complet, la section @@ref:stream@@ la boucle qui lit
+jusqu'à une marque et garde le reste, la section @@ref:errors@@ les exceptions de chaque panne.
+""",
+    """
+**Hint 2.**
+
+- Do not wait for the end of the connection when you read a document: the server keeps it open, and your program would
+  end with a time-out after having received everything. Count the bytes.
+- After the first line, `split(b"\\n", 1)` gives two pieces: the line, and the beginning of the document.
+- `recv()` returned `b""` before the N bytes were there: the document is cut. Raise `EOFError`; `main()` already turns
+  it into the status 4. For the list, the same `b""` is the normal end.
+- `raise Refused(...)` from `document()` with the reason; `main()` does the rest.
+- `sys.stdout.buffer.write()` writes bytes. `print()` would add a newline, and a photo is not a text.
+""": """
+**Indice 2.**
+
+- N'attendez pas la fin de la connexion quand vous lisez un document : le serveur la garde ouverte, et votre programme se
+  terminerait par un délai dépassé après avoir tout reçu. Comptez les octets.
+- Après la première ligne, `split(b"\\n", 1)` donne deux morceaux : la ligne, et le début du document.
+- `recv()` a renvoyé `b""` avant que les N octets soient là : le document est coupé. Levez `EOFError` ; `main()` en fait
+  déjà le code 4. Pour la liste, le même `b""` est la fin normale.
+- `raise Refused(...)` depuis `document()`, avec la raison ; `main()` fait le reste.
+- `sys.stdout.buffer.write()` écrit des octets. `print()` ajouterait un saut de ligne, et une photo n'est pas un texte.
+""",
+    """
+**Hint 3.** The functions of `fetch.py`:
+""": """
+**Indice 3.** Les fonctions de `fetch.py` :
+""",
+    """
+**Solution.** The functions of `fetch.py` (the rest is the file that was given):
+""": """
+**Solution.** Les fonctions de `fetch.py` (le reste est le fichier donné) :
+""",
+    """
+The evaluation sends a document in seven pieces, the first one of three bytes, over more than two seconds: the time-out
+counts the silence, not the whole transfer. Then it keeps the connection open.
+""": """
+L'évaluation envoie un document en sept morceaux, le premier de trois octets, sur plus de deux secondes : le délai
+d'attente compte le silence, pas tout le transfert. Ensuite, elle garde la connexion ouverte.
+""",
+    "a document that comes in pieces is written whole, byte for byte, without "
+                                     "waiting for the end of the connection": "un document qui arrive en morceaux est écrit entier, octet pour octet, sans attendre la fin de la connexion",
+    "the list is read until the server closes": "la liste est lue jusqu'à ce que le serveur ferme",
+    "a refusal: the reason on the standard error, nothing else, status 3": "un refus : la raison sur la sortie d'erreur, rien d'autre, code 3",
+    "an answer that stops before its end, or a server that leaves without a word: status"
+                                " 4": "une réponse qui s'arrête avant sa fin, ou un serveur qui part sans un mot : code 4",
+    "a silent server is given up after 2 seconds, an absent one at once: status 4": "un serveur muet est abandonné après 2 secondes, un serveur absent tout de suite : code 4",
+    "Part 2 — A server that stays up": "Partie 2 — Un serveur qui ne tombe pas",
+    "calc.py: one client after the other": "calc.py : un client après l'autre",
+    """
+Sections @@ref:server@@, @@ref:port@@ and @@ref:errors@@. `calc.py PORT` computes: to `{example}` it answers `{answer}`.
+`compute()` is given: it takes a line without its newline and returns the answer without a newline.
+
+1. Write `listen()`, then a `main()` that accepts one client. Try it with `nc localhost 9000`.
+2. Write `serve()`: a client may send many lines on one connection. One `recv()` may hold half a line, or three lines.
+3. After a client, the next one, for ever; also when the client did not say goodbye. `try-server calc 9000` sends you
+   clients that leave in the middle of a line, or with a reset of the connection.
+4. Stop your server with Ctrl-C **while a client is connected** (an `nc` that waits), and start it again at once on the
+   same port: it must start.
+5. Start a second one on the same port while the first one runs: one line on the standard error that names the port, no
+   traceback, status 4.
+""": """
+Sections @@ref:server@@, @@ref:port@@ et @@ref:errors@@. `calc.py PORT` calcule : à `{example}` il répond `{answer}`.
+`compute()` est donnée : elle prend une ligne sans son saut de ligne et renvoie la réponse sans saut de ligne.
+
+1. Écrivez `listen()`, puis un `main()` qui accepte un client. Essayez-le avec `nc localhost 9000`.
+2. Écrivez `serve()` : un client peut envoyer beaucoup de lignes sur une connexion. Un `recv()` peut contenir une
+   demi-ligne, ou trois lignes.
+3. Après un client, le suivant, sans fin ; même quand le client est parti sans prévenir. `try-server calc 9000` vous
+   envoie des clients qui partent au milieu d'une ligne, ou en réinitialisant la connexion.
+4. Arrêtez votre serveur avec Ctrl-C **pendant qu'un client est connecté** (un `nc` qui attend), et relancez-le tout de
+   suite sur le même port : il doit démarrer.
+5. Lancez-en un second sur le même port pendant que le premier tourne : une ligne sur la sortie d'erreur qui nomme le
+   port, pas de traceback, code 4.
+""",
+    """
+**Hint 1.** Section @@ref:server@@ has the loop of a server, section @@ref:port@@ explains the points 4 and 5, section
+@@ref:errors@@ what a client that leaves badly does to your program.
+""": """
+**Indice 1.** La section @@ref:server@@ contient la boucle d'un serveur, la section @@ref:port@@ explique les points 4 et
+5, la section @@ref:errors@@ ce que fait à votre programme un client qui part mal.
+""",
+    """
+**Hint 2.**
+
+- `serve()` has two loops: the outer one receives, the inner one takes the whole lines out of what was received. What is
+  left after the last newline waits for the next `recv()`.
+- `Connection reset by peer` comes out of `recv()` or `sendall()`, thus out of `serve()`. The `try` goes inside the
+  `while True` of `main()`, around the work for one client.
+- Point 4: `Address already in use` though `ss -tlnp` shows nobody: `ss -tan` shows old connections in `TIME-WAIT`. The
+  option goes before `bind()`, and the server you stop must have had it as well.
+- Point 5: the exception comes from `listen()`. Return 4 from `main()`: the last line of the file gives it to
+  `sys.exit()`.
+""": """
+**Indice 2.**
+
+- `serve()` a deux boucles : celle de l'extérieur reçoit, celle de l'intérieur sort les lignes entières de ce qui a été
+  reçu. Ce qui reste après le dernier saut de ligne attend le `recv()` suivant.
+- `Connection reset by peer` sort de `recv()` ou de `sendall()`, donc de `serve()`. Le `try` se place à l'intérieur du
+  `while True` de `main()`, autour du travail pour un client.
+- Point 4 : `Address already in use` alors que `ss -tlnp` ne montre personne : `ss -tan` montre d'anciennes connexions en
+  `TIME-WAIT`. L'option se place avant `bind()`, et le serveur que vous arrêtez doit l'avoir eue aussi.
+- Point 5 : l'exception vient de `listen()`. Renvoyez 4 depuis `main()` : la dernière ligne du fichier le donne à
+  `sys.exit()`.
+""",
+    """
+**Hint 3.** The functions of `calc.py`:
+""": """
+**Indice 3.** Les fonctions de `calc.py` :
+""",
+    """
+**Solution.** The functions of `calc.py`:
+""": """
+**Solution.** Les fonctions de `calc.py` :
+""",
+    """
+`socket.create_server(("", port))` is as good as `listen()`: it sets `SO_REUSEADDR` by itself. A thread per client is
+accepted too. The evaluation calls the server by an address other than 127.0.0.1.
+""": """
+`socket.create_server(("", port))` convient aussi bien que `listen()` : elle active `SO_REUSEADDR` d'elle-même. Un thread
+par client est accepté aussi. L'évaluation appelle le serveur par une adresse autre que 127.0.0.1.
+""",
+    "a client of another machine gets the right answers to several lines, however they"
+                                  " are cut": "un client d'une autre machine reçoit les bonnes réponses à plusieurs lignes, quelle que soit leur découpe",
+    "the next clients are served after one that left in the middle of a line": "les clients suivants sont servis après un client parti au milieu d'une ligne",
+    "the server goes on after a client that resets the connection": "le serveur continue après un client qui réinitialise la connexion",
+    "stopped and started again at once on the same port": "arrêté et relancé tout de suite sur le même port",
+    "a port in use: one message that names it, no traceback, status 4": "un port occupé : un seul message qui le nomme, pas de traceback, code 4",
+    "Part 3 — Many clients at the same time": "Partie 3 — Beaucoup de clients en même temps",
+    "room.py: a chat room": "room.py : un salon de discussion",
+    """
+Sections @@ref:threads@@ and @@ref:slow@@. `room.py PORT` is a room where people talk; the top of the file has the exact
+form of the lines. One member writes, all the others read, and nobody waits for anybody.
+
+1. Write `main()`: one thread per client.
+2. Write `member()`: the name first, then the messages; at the end, whatever its cause, the member leaves `members`. A
+   name that never comes must not stop the others: a client may connect and say nothing.
+3. Write `tell()`. Try with three `nc localhost 9000`.
+4. Now a member that is there but **no longer reads**: its computer sleeps. The messages for it pile up, then
+   `sendall()` waits, and the whole room with it. Make sure that the others go on talking without a delay; the one that
+   does not read may be put out.
+5. `try-server room 9000` plays all this: forty members, one that leaves without a goodbye, one that stops reading.
+
+A line has fewer than 1000 bytes.
+""": """
+Sections @@ref:threads@@ et @@ref:slow@@. `room.py PORT` est un salon où des gens discutent ; le haut du fichier donne la
+forme exacte des lignes. Un membre écrit, tous les autres lisent, et personne n'attend personne.
+
+1. Écrivez `main()` : un thread par client.
+2. Écrivez `member()` : le nom d'abord, puis les messages ; à la fin, quelle qu'en soit la cause, le membre quitte
+   `members`. Un nom qui ne vient jamais ne doit pas arrêter les autres : un client peut se connecter et ne rien dire.
+3. Écrivez `tell()`. Essayez avec trois `nc localhost 9000`.
+4. Maintenant, un membre qui est là mais **ne lit plus** : son ordinateur est en veille. Les messages qui lui sont
+   destinés s'accumulent, puis `sendall()` attend, et tout le salon avec lui. Faites en sorte que les autres continuent
+   de discuter sans retard ; celui qui ne lit pas peut être exclu.
+5. `try-server room 9000` joue tout cela : quarante membres, un qui part sans dire au revoir, un qui cesse de lire.
+
+Une ligne fait moins de 1000 octets.
+""",
+    """
+**Hint 1.** Section @@ref:threads@@: one thread per client, the lock. Section @@ref:slow@@: why `sendall()` waits, and
+three ways not to wait.
+""": """
+**Indice 1.** Section @@ref:threads@@ : un thread par client, le verrou. Section @@ref:slow@@ : pourquoi `sendall()`
+attend, et trois façons de ne pas attendre.
+""",
+    """
+**Hint 2.**
+
+- Nothing but `accept()` and the start of the thread in the main loop: a `recv()` of the name there would let one silent
+  client close the door.
+- `tell()` goes through `members` while other threads change it: take the lock there, and around each change. A
+  `threading.Lock` cannot be taken twice by the same thread: call `tell()` *after* the block that holds it.
+- A client that leaves may give `b""` or a `ConnectionResetError`: both lead to the same end of `member()`. A client
+  that left before it gave its name was never there: say nothing.
+- To see point 4 by hand: `nc localhost 9000`, a name, then Ctrl-Z. `ss -tn` shows its `Recv-Q` and your `Send-Q` grow.
+- `client.send(data, socket.MSG_DONTWAIT)` raises `BlockingIOError` when nothing fits, and may take only a part of the
+  line. In both cases this member is lost: `client.shutdown(socket.SHUT_RDWR)` makes the `recv()` of its own thread
+  return, and this thread does the usual goodbye.
+""": """
+**Indice 2.**
+
+- Rien d'autre que `accept()` et le lancement du thread dans la boucle principale : un `recv()` du nom à cet endroit
+  laisserait un client muet fermer la porte.
+- `tell()` parcourt `members` pendant que d'autres threads le modifient : prenez-y le verrou, et autour de chaque
+  modification. Un `threading.Lock` ne peut pas être pris deux fois par le même thread : appelez `tell()` *après* le bloc
+  qui le tient.
+- Un client qui part peut donner `b""` ou une `ConnectionResetError` : les deux mènent à la même fin de `member()`. Un
+  client parti avant d'avoir donné son nom n'a jamais été là : ne dites rien.
+- Pour voir le point 4 à la main : `nc localhost 9000`, un nom, puis Ctrl-Z. `ss -tn` montre son `Recv-Q` et votre
+  `Send-Q` qui grandissent.
+- `client.send(data, socket.MSG_DONTWAIT)` lève `BlockingIOError` quand rien ne tient, et peut ne prendre qu'une partie
+  de la ligne. Dans les deux cas, ce membre est perdu : `client.shutdown(socket.SHUT_RDWR)` fait revenir le `recv()` de
+  son propre thread, et ce thread fait les adieux habituels.
+""",
+    """
+**Hint 3.** The functions of `room.py`:
+""": """
+**Indice 3.** Les fonctions de `room.py` :
+""",
+    """
+**Solution.** The functions of `room.py`:
+""": """
+**Solution.** Les fonctions de `room.py` :
+""",
+    """
+Other good ways: a queue and a second thread per member, `asyncio` (its writers keep what cannot be sent yet), or a
+time-out for sending only (`SO_SNDTIMEO`), as long as the room is not stopped for more than a second. The member that
+does not read gets some megabytes before `sendall()` waits: a test with a few lines shows nothing.
+""": """
+D'autres bonnes façons : une file et un second thread par membre, `asyncio` (ses objets `writer` gardent ce qui ne peut
+pas encore être envoyé), ou un délai d'attente pour l'envoi seulement (`SO_SNDTIMEO`), tant que le salon n'est pas bloqué
+plus d'une seconde. Le membre qui ne lit pas reçoit quelques mégaoctets avant que `sendall()` attende : un essai avec
+quelques lignes ne montre rien.
+""",
+    "a message goes to all the others, in the right form, and not to its author": "un message va à tous les autres, sous la bonne forme, et pas à son auteur",
+    "a client that says nothing, not even its name, stops nobody": "un client qui ne dit rien, pas même son nom, n'arrête personne",
+    "arrivals and departures are told once, also after a reset, and the room goes on": "les arrivées et les départs sont annoncés une fois, même après une réinitialisation, et le salon continue",
+    "forty members: a message reaches all of them": "quarante membres : un message les atteint tous",
+    "a member that no longer reads does not stop the messages of the others": "un membre qui ne lit plus n'arrête pas les messages des autres",
+    "Part 4 — Binary messages": "Partie 4 — Messages binaires",
+    "digest.py: a header, then a payload": "digest.py : un en-tête, puis une charge utile",
+    """
+Section @@ref:binary@@. A client of `digest.py PORT` sends messages; each one is answered by the {hash} digest of its
+payload. The top of the file describes the header.
+
+1. Write `receive(client, size)`: exactly `size` bytes, or `EOFError`. The rest of the program depends on it.
+2. Write `serve()`: a header, its payload, an answer; then the next message on the same connection. A payload may be
+   empty, and may hold any byte.
+3. Write `main()`: a client that leaves in the middle of a message must not stop the server.
+4. A size above {limit} bytes: the answer is a message of kind `ERROR` with an empty payload, then the server closes the
+   connection **without reading the payload**.
+
+`nc` is of no use here. `try-server digest 9000` sends messages whole, cut in the middle of the header, stuck together,
+empty and large, and prints what comes back in hexadecimal. `printf 'abc' | {hash}sum` gives the digest to compare with.
+""": """
+Section @@ref:binary@@. Un client de `digest.py PORT` envoie des messages ; la réponse à chacun est l'empreinte {hash} de
+sa charge utile. Le haut du fichier décrit l'en-tête.
+
+1. Écrivez `receive(client, size)` : exactement `size` octets, ou `EOFError`. Le reste du programme en dépend.
+2. Écrivez `serve()` : un en-tête, sa charge utile, une réponse ; puis le message suivant sur la même connexion. Une
+   charge utile peut être vide, et peut contenir n'importe quel octet.
+3. Écrivez `main()` : un client qui part au milieu d'un message ne doit pas arrêter le serveur.
+4. Une taille supérieure à {limit} octets : la réponse est un message de type `ERROR` avec une charge utile vide, puis le
+   serveur ferme la connexion **sans lire la charge utile**.
+
+`nc` ne sert à rien ici. `try-server digest 9000` envoie des messages entiers, coupés au milieu de l'en-tête, collés les
+uns aux autres, vides et gros, et affiche en hexadécimal ce qui revient. `printf 'abc' | {hash}sum` donne l'empreinte à
+comparer.
+""",
+    """
+**Hint 1.** Section @@ref:binary@@: `struct`, the letters of each size, and the reason for the `!`. Section
+@@ref:stream@@: read exactly a number of bytes.
+""": """
+**Indice 1.** Section @@ref:binary@@ : `struct`, les lettres de chaque taille, et la raison du `!`. Section
+@@ref:stream@@ : lire exactement un nombre d'octets.
+""",
+    """
+**Hint 2.**
+
+- `struct.Struct(...)` with one letter per field, in the order of the header, after a `!`. Its `.size` is what
+  `receive()` must bring before `unpack()`.
+- `recv(n)` returns *at most* n bytes: ask each time for what is still missing, `size - len(data)`. The header can be
+  cut as well as the payload.
+- Never read more than you need: with exact sizes, the beginning of the next message stays in the kernel until you ask
+  for it.
+- `receive(client, 0)` must return `b""` without calling `recv()`: with a loop `while len(data) < size` it does.
+- The digest is `bytes`, of a fixed size for each algorithm: its length goes into the header of the answer.
+""": """
+**Indice 2.**
+
+- `struct.Struct(...)` avec une lettre par champ, dans l'ordre de l'en-tête, après un `!`. Son `.size` est ce que
+  `receive()` doit rapporter avant `unpack()`.
+- `recv(n)` renvoie *au plus* n octets : demandez à chaque fois ce qui manque encore, `size - len(data)`. L'en-tête peut
+  être coupé aussi bien que la charge utile.
+- Ne lisez jamais plus que nécessaire : avec des tailles exactes, le début du message suivant reste dans le noyau jusqu'à
+  ce que vous le demandiez.
+- `receive(client, 0)` doit renvoyer `b""` sans appeler `recv()` : avec une boucle `while len(data) < size`, c'est le cas.
+- L'empreinte est de type `bytes`, d'une taille fixe pour chaque algorithme : sa longueur va dans l'en-tête de la réponse.
+""",
+    """
+**Hint 3.** The functions of `digest.py`:
+""": """
+**Indice 3.** Les fonctions de `digest.py` :
+""",
+    """
+**Solution.** `HEADER` and the functions of `digest.py`:
+""": """
+**Solution.** `HEADER` et les fonctions de `digest.py` :
+""",
+    "one message, one answer: right header, right digest": "un message, une réponse : bon en-tête, bonne empreinte",
+    "messages cut anywhere, also in the middle of the header": "des messages coupés n'importe où, même au milieu de l'en-tête",
+    "several messages that arrive together all get their answer": "plusieurs messages qui arrivent ensemble reçoivent tous leur réponse",
+    "an empty payload, every byte from 0 to 255, a large payload": "une charge utile vide, tous les octets de 0 à 255, une grosse charge utile",
+    "the server goes on after a client that left in the middle of a message": "le serveur continue après un client parti au milieu d'un message",
+    "a size above the limit: an error message, the connection closed, the next client"
+                                   " served": "une taille au-dessus de la limite : un message d'erreur, la connexion fermée, le client suivant servi",
+    "Part 5 — UDP: what is lost and what comes twice": "Partie 5 — UDP : ce qui se perd et ce qui arrive deux fois",
+    "ask.py: a client that asks again": "ask.py : un client qui redemande",
+    """
+Section @@ref:udp@@. `ask.py HOST PORT ITEM` takes one item from a stock. `hub` has four UDP servers:
+
+| port | behaviour |
+|---|---|
+| {stock} | answers at once |
+| {deaf} | answers the {tries}th request only: the others were "lost" |
+| {mixed} | sends first an answer to another request, then one that comes from another port, then the right one |
+| {mute} | never answers |
+
+1. Write `ask()` with one request and one answer. Try it: `./ask.py hub {stock} {item}`.
+2. No answer after {delay} s: send **the same request** again, from the same socket; {tries} requests in all. After the
+   last one, wait {delay} s again, then give up (`TimeoutError`; `main()` turns it into the status 4).
+3. An answer that is not for this request, or that does not come from this server, is dropped. The program then waits
+   for the rest of the delay, no more and no less.
+
+`tcpdump -n -i any -A udp` in a second terminal shows the datagrams that leave and arrive.
+""": """
+Section @@ref:udp@@. `ask.py HOST PORT ITEM` prend un article dans un stock. `hub` a quatre serveurs UDP :
+
+| port | comportement |
+|---|---|
+| {stock} | répond tout de suite |
+| {deaf} | ne répond qu'à la {tries}e requête : les autres ont été « perdues » |
+| {mixed} | envoie d'abord une réponse à une autre requête, puis une qui vient d'un autre port, puis la bonne |
+| {mute} | ne répond jamais |
+
+1. Écrivez `ask()` avec une requête et une réponse. Essayez-la : `./ask.py hub {stock} {item}`.
+2. Pas de réponse après {delay} s : envoyez de nouveau **la même requête**, depuis la même socket ; {tries} requêtes en
+   tout. Après la dernière, attendez encore {delay} s, puis abandonnez (`TimeoutError` ; `main()` en fait le code 4).
+3. Une réponse qui n'est pas pour cette requête, ou qui ne vient pas de ce serveur, est écartée. Le programme attend
+   alors pendant le reste du délai, ni plus ni moins.
+
+`tcpdump -n -i any -A udp` dans un second terminal montre les datagrammes qui partent et qui arrivent.
+""",
+    """
+**Hint 1.** Section @@ref:udp@@: what `connect()` does for a client, why a request has a number, and the time that is
+left.
+""": """
+**Indice 1.** Section @@ref:udp@@ : ce que `connect()` fait pour un client, pourquoi une requête a un numéro, et le temps
+qui reste.
+""",
+    """
+**Hint 2.**
+
+- Choose the number once, before the loop. A new number for each attempt makes a new request, and the server would take
+  several items.
+- `recv()` raises `TimeoutError` when the time-out of the socket is over. Two loops: the outer one counts the requests,
+  the inner one receives until the delay is over.
+- `time.monotonic() + DELAY`, computed when the request is sent, is the end of the wait. Before each `recv()`, the
+  time-out is what is left until then. With a time-out of {delay} s after each wrong answer, somebody who sends you
+  rubbish makes you wait for ever.
+- With `connect()`, an address where nobody listens gives `ConnectionRefusedError`: it is an `OSError` too, `main()`
+  treats it.
+""": """
+**Indice 2.**
+
+- Choisissez le numéro une seule fois, avant la boucle. Un nouveau numéro à chaque essai fait une nouvelle requête, et le
+  serveur prendrait plusieurs articles.
+- `recv()` lève `TimeoutError` quand le délai d'attente de la socket est écoulé. Deux boucles : celle de l'extérieur
+  compte les requêtes, celle de l'intérieur reçoit jusqu'à la fin du délai.
+- `time.monotonic() + DELAY`, calculé au moment où la requête est envoyée, est la fin de l'attente. Avant chaque
+  `recv()`, le délai d'attente est ce qui reste jusque-là. Avec un délai d'attente de {delay} s après chaque mauvaise
+  réponse, quelqu'un qui vous envoie n'importe quoi vous fait attendre indéfiniment.
+- Avec `connect()`, une adresse où personne n'écoute donne `ConnectionRefusedError` : c'est aussi une `OSError`, `main()`
+  s'en occupe.
+""",
+    """
+**Hint 3.** The function `ask()`:
+""": """
+**Indice 3.** La fonction `ask()` :
+""",
+    """
+**Solution.** The function `ask()`:
+""": """
+**Solution.** La fonction `ask()` :
+""",
+    """
+Without `connect()`, `recvfrom()` gives the sender of each datagram, to compare with the address of the server (the IP
+address, not the name).
+""": """
+Sans `connect()`, `recvfrom()` donne l'émetteur de chaque datagramme, à comparer avec l'adresse du serveur (l'adresse IP,
+pas le nom).
+""",
+    "stock.py: a server that takes once": "stock.py : un serveur qui ne prend qu'une fois",
+    """
+The other side: `stock.py PORT` keeps the stock. `take(item)` is given, and each call takes one item: the text it
+returns is what follows the number in the answer.
+
+1. Write the loop: receive, take, answer. A datagram that is not a request is ignored.
+2. A request that comes a second time was already done; its answer was lost. Send the same answer again and take
+   nothing. Two different clients may well choose the same number.
+
+Try it with your own `ask.py`, with `nc -u localhost 9000`, and with `try-server stock 9000`.
+""": """
+L'autre côté : `stock.py PORT` tient le stock. `take(item)` est donnée, et chaque appel prend un article : le texte
+qu'elle renvoie est ce qui suit le numéro dans la réponse.
+
+1. Écrivez la boucle : recevoir, prendre, répondre. Un datagramme qui n'est pas une requête est ignoré.
+2. Une requête qui arrive une seconde fois a déjà été exécutée ; c'est sa réponse qui s'est perdue. Renvoyez la même
+   réponse et ne prenez rien. Deux clients différents peuvent très bien choisir le même numéro.
+
+Essayez-le avec votre propre `ask.py`, avec `nc -u localhost 9000`, et avec `try-server stock 9000`.
+""",
+    """
+**Hint 1.** Section @@ref:udp@@: the small server, and what a server must remember.
+""": """
+**Indice 1.** Section @@ref:udp@@ : le petit serveur, et ce qu'un serveur doit retenir.
+""",
+    """
+**Hint 2.**
+
+- One socket and one loop are enough for all the clients: `recvfrom()` gives the address to which `sendto()` answers.
+- A dictionary keeps what was answered. Its key must tell two clients apart: the address that `recvfrom()` gives (a
+  pair: host and port), together with the number.
+- `data.decode().split()` gives three words, or something else for a datagram that is not a request.
+""": """
+**Indice 2.**
+
+- Une socket et une boucle suffisent pour tous les clients : `recvfrom()` donne l'adresse à laquelle répond `sendto()`.
+- Un dictionnaire garde ce qui a été répondu. Sa clé doit distinguer deux clients : l'adresse que donne `recvfrom()` (un
+  couple : hôte et port), avec le numéro.
+- `data.decode().split()` donne trois mots, ou autre chose pour un datagramme qui n'est pas une requête.
+""",
+    """
+**Hint 3.** The function `main()`:
+""": """
+**Indice 3.** La fonction `main()` :
+""",
+    """
+**Solution.** The function `main()`:
+""": """
+**Solution.** La fonction `main()` :
+""",
+    """
+A real server would forget the old answers after some minutes; the memory of this one grows for ever.
+""": """
+Un vrai serveur oublierait les anciennes réponses après quelques minutes ; la mémoire de celui-ci grandit sans fin.
+""",
+    "ask.py: one request, the answer printed": "ask.py : une requête, la réponse affichée",
+    "ask.py: the same request again after the delay, until the answer comes": "ask.py : la même requête de nouveau après le délai, jusqu'à ce que la réponse arrive",
+    "ask.py: an answer to another request, or from somebody else, is dropped": "ask.py : une réponse à une autre requête, ou venue de quelqu'un d'autre, est écartée",
+    "ask.py: the right number of requests, then status 4 and nothing printed": "ask.py : le bon nombre de requêtes, puis le code 4 et rien d'affiché",
+    "stock.py: each request takes one item, an unknown item gets its answer": "stock.py : chaque requête prend un article, un article inconnu reçoit sa réponse",
+    "stock.py: a request that comes again gets the same answer and takes nothing": "stock.py : une requête qui revient reçoit la même réponse et ne prend rien",
+    "stock.py: the same number from two clients makes two requests": "stock.py : le même numéro venu de deux clients fait deux requêtes",
+    "Part 6 — From a program to a service": "Partie 6 — D'un programme à un service",
+    "{service}.py becomes a service": "{service}.py devient un service",
+    """
+Section @@ref:service@@. On `prod`, `/opt/{service}/{service}.py PORT` works: it sends a report of {lines} lines to each
+client, one after the other, and a report takes {seconds:.1f} s. Try it in a terminal, with `nc localhost {port}` in
+another one (type a name). It is not fit for service yet.
+
+1. Create the system account `{account}`, then a unit `{service}.service` that runs the program on port **{port}** under
+   this account. The service is active, and starts with the machine.
+2. Whatever ends the program with an error, it comes back by itself.
+3. The line `report sent to ...` must be in the journal **as soon as** the report is sent: `journalctl -u {service} -f`.
+4. Change the program: on **SIGTERM** it finishes the report it is sending, if there is one, then ends with status 0.
+   With nobody there, it ends at once. Try it with `systemctl restart {service}` during a report: the client gets its
+   last line.
+
+`try-server service {port}`, on `prod`, asks for a report from another machine. Leave the program at its place,
+`/opt/{service}/{service}.py`, with the port as its argument: the evaluation runs a copy of it to send it signals. It
+also asks your service for one report: one more line in your journal at each evaluation.
+""": """
+Section @@ref:service@@. Sur `prod`, `/opt/{service}/{service}.py PORT` fonctionne : il envoie un rapport de {lines}
+lignes à chaque client, l'un après l'autre, et un rapport prend {seconds:.1f} s. Essayez-le dans un terminal, avec
+`nc localhost {port}` dans un autre (tapez un nom). Il n'est pas encore prêt à devenir un service.
+
+1. Créez le compte système `{account}`, puis une unité `{service}.service` qui lance le programme sur le port **{port}**
+   sous ce compte. Le service est actif, et démarre avec la machine.
+2. Quelle que soit l'erreur qui arrête le programme, il revient de lui-même.
+3. La ligne `report sent to ...` doit être dans le journal **dès que** le rapport est envoyé :
+   `journalctl -u {service} -f`.
+4. Modifiez le programme : sur **SIGTERM**, il finit le rapport qu'il est en train d'envoyer, s'il y en a un, puis se
+   termine avec le code 0. Sans personne, il se termine tout de suite. Essayez avec `systemctl restart {service}` pendant
+   un rapport : le client reçoit sa dernière ligne.
+
+`try-server service {port}`, sur `prod`, demande un rapport depuis une autre machine. Laissez le programme à sa place,
+`/opt/{service}/{service}.py`, avec le port comme argument : l'évaluation en lance une copie pour lui envoyer des signaux.
+Elle demande aussi un rapport à votre service : une ligne de plus dans votre journal à chaque évaluation.
+""",
+    """
+**Hint 1.** Section @@ref:service@@ has a complete unit, the command that creates an account, the two ways to have the
+lines at once, and what Python does when a signal comes.
+""": """
+**Indice 1.** La section @@ref:service@@ contient une unité complète, la commande qui crée un compte, les deux façons
+d'avoir les lignes tout de suite, et ce que fait Python quand un signal arrive.
+""",
+    """
+**Hint 2.**
+
+- `systemctl status {service}` and `journalctl -u {service}` say why a service does not start. After a change of the
+  unit: `systemctl daemon-reload`, then `systemctl restart {service}`. After a change of the program: `restart` alone.
+- `enabled` and `active` are two things: `enable --now` does both.
+- `Restart=` has the values `on-failure` and `always`, among others.
+- The signal can come at two moments. *During a report*: the function must return normally, so that the report goes on.
+  *While `accept()` waits*: a function that only sets a variable changes nothing, `accept()` goes on waiting. If the
+  function closes the listening socket, the client being served is not touched, and the next `accept()` raises
+  `OSError`: this is the time to return 0.
+- To try without systemd: `python3 {service}.py 9000`, and from another terminal `kill PID`; `echo $?` in the first one.
+""": """
+**Indice 2.**
+
+- `systemctl status {service}` et `journalctl -u {service}` disent pourquoi un service ne démarre pas. Après une
+  modification de l'unité : `systemctl daemon-reload`, puis `systemctl restart {service}`. Après une modification du
+  programme : `restart` seul.
+- `enabled` et `active` sont deux choses : `enable --now` fait les deux.
+- `Restart=` accepte les valeurs `on-failure` et `always`, entre autres.
+- Le signal peut arriver à deux moments. *Pendant un rapport* : la fonction doit se terminer normalement, pour que le
+  rapport continue. *Pendant que `accept()` attend* : une fonction qui ne fait que changer une variable ne change rien,
+  `accept()` se remet à attendre. Si la fonction ferme la socket en écoute, le client en train d'être servi n'est pas
+  touché, et l'`accept()` suivant lève `OSError` : c'est le moment de renvoyer 0.
+- Pour essayer sans systemd : `python3 {service}.py 9000`, et depuis un autre terminal `kill PID` ; `echo $?` dans le
+  premier.
+""",
+    """
+**Hint 3.** The account:
+""": """
+**Indice 3.** Le compte :
+""",
+    """
+The unit `/etc/systemd/system/{service}.service`:
+""": """
+L'unité `/etc/systemd/system/{service}.service` :
+""",
+    """
+In the program, `flush=True` in the `print()` of `report()`, `import signal`, and this `main()`:
+""": """
+Dans le programme, `flush=True` dans le `print()` de `report()`, `import signal`, et ce `main()` :
+""",
+    """
+**Solution.** On `prod`:
+""": """
+**Solution.** Sur `prod` :
+""",
+    """
+`/etc/systemd/system/{service}.service`:
+""": """
+`/etc/systemd/system/{service}.service` :
+""",
+    """
+In `/opt/{service}/{service}.py`: `import signal`; `print("report sent to", address[0], address[1], flush=True)`; and
+""": """
+Dans `/opt/{service}/{service}.py` : `import signal` ; `print("report sent to", address[0], address[1], flush=True)` ; et
+""",
+    """
+Then:
+""": """
+Puis :
+""",
+    """
+`Environment=PYTHONUNBUFFERED=1` in the unit is as good as `flush=True`. Another way to stop: the function sets a
+variable, and the listening socket has a time-out of half a second (the sockets that `accept()` returns do not inherit
+it).
+""": """
+`Environment=PYTHONUNBUFFERED=1` dans l'unité convient aussi bien que `flush=True`. Une autre façon de s'arrêter : la fonction change une
+variable, et la socket en écoute a un délai d'attente d'une demi-seconde (les sockets que renvoie `accept()` n'en héritent
+pas).
+""",
+    "the service is active and enabled, and sends its report on the right port": "le service est actif et activé au démarrage, et envoie son rapport sur le bon port",
+    "it runs under its own account": "il tourne sous son propre compte",
+    "SIGTERM during a report: the report is finished, then status 0": "SIGTERM pendant un rapport : le rapport est terminé, puis code 0",
+    "SIGTERM while nobody is there: status 0, at once": "SIGTERM quand il n'y a personne : code 0, tout de suite",
+    "the line of a report is in the journal as soon as it is sent": "la ligne d'un rapport est dans le journal dès qu'il est envoyé",
+    "the unit starts the program again after a crash": "l'unité relance le programme après un plantage",
+    "Part 7 — Three programs to repair": "Partie 7 — Trois programmes à réparer",
+    "Ticket 1: repair/upload.py": "Ticket 1 : repair/upload.py",
+    """
+Section @@ref:look@@. The three programs of `repair/` were written by somebody who has left. The protocol, at the top of
+each file, is right; the code has **one fault**. Look at the program from outside first, then change as little as you
+can.
+
+`upload.py HOST PORT FILE` sends a file to a server, which says how many bytes it received. `hub` has such a server on
+port **{port}**. The user writes:
+
+""": """
+Section @@ref:look@@. Les trois programmes de `repair/` ont été écrits par quelqu'un qui est parti. Le protocole, en haut
+de chaque fichier, est juste ; le code a **un seul défaut**. Observez d'abord le programme de l'extérieur, puis modifiez
+le moins possible.
+
+`upload.py HOST PORT FILE` envoie un fichier à un serveur, qui dit combien d'octets il a reçus. `hub` a un tel serveur sur
+le port **{port}**. L'utilisateur écrit :
+
+""",
+    """
+
+Try it with `samples/numbers.txt` and `samples/photo.bin`: both must arrive whole, and the program must print the answer
+of the server.
+""": """
+
+Essayez-le avec `samples/numbers.txt` et `samples/photo.bin` : les deux doivent arriver entiers, et le programme doit
+afficher la réponse du serveur.
+""",
+    """
+**Hint 1.** Sections @@ref:client@@ and @@ref:stream@@; section @@ref:look@@ for the tools. `strace` shows what the
+program asks the kernel to do, whatever its code says.
+""": """
+**Indice 1.** Sections @@ref:client@@ et @@ref:stream@@ ; section @@ref:look@@ pour les outils. `strace` montre ce que le
+programme demande au noyau, quoi que dise son code.
+""",
+    """
+**Hint 2.** """: """
+**Indice 2.** """,
+    """
+**Hint 3.** """: """
+**Indice 3.** """,
+    """
+**Solution.** """: """
+**Solution.** """,
+    "Ticket 2: repair/status.py": "Ticket 2 : repair/status.py",
+    """
+`status.py PORT` runs on every machine and tells the monitoring how it is. The user writes:
+
+""": """
+`status.py PORT` tourne sur toutes les machines et dit à la supervision comment elles vont. L'utilisateur écrit :
+
+""",
+    """
+
+Start it on `dev`, then `try-server status 9000` plays the monitoring from `hub`: it connects, sends nothing, and reads
+until the end, twice.
+""": """
+
+Lancez-le sur `dev`, puis `try-server status 9000` joue la supervision depuis `hub` : elle se connecte, n'envoie rien, et
+lit jusqu'à la fin, deux fois.
+""",
+    """
+**Hint 1.** Sections @@ref:server@@ and @@ref:port@@. Compare what you see with `nc` from `dev`, with `try-server`, and
+what the top of the file says of a client.
+""": """
+**Indice 1.** Sections @@ref:server@@ et @@ref:port@@. Comparez ce que vous voyez avec `nc` depuis `dev`, avec
+`try-server`, et ce que le haut du fichier dit d'un client.
+""",
+    "Ticket 3: repair/sensors.py": "Ticket 3 : repair/sensors.py",
+    """
+`sensors.py PORT` receives the measures of sensors over UDP. The user writes:
+
+""": """
+`sensors.py PORT` reçoit les mesures de capteurs en UDP. L'utilisateur écrit :
+
+""",
+    """
+
+Start it on `dev`; `try-server sensors 9000` plays two sensors from `hub`, `roof` and `cellar`. By hand:
+`nc -u localhost 9000`, then `roof 12 15 11`.
+""": """
+
+Lancez-le sur `dev` ; `try-server sensors 9000` joue deux capteurs depuis `hub`, `roof` et `cellar`. À la main :
+`nc -u localhost 9000`, puis `roof 12 15 11`.
+""",
+    """
+**Hint 1.** Section @@ref:udp@@, the three remarks after the small server.
+""": """
+**Indice 1.** Section @@ref:udp@@, les trois remarques après le petit serveur.
+""",
+    "upload.py sends a small and a large file whole, and prints the answer of the server": "upload.py envoie entiers un petit et un gros fichier, et affiche la réponse du serveur",
+    "status.py gives its three lines to clients of another machine, then closes": "status.py donne ses trois lignes aux clients d'une autre machine, puis ferme",
+    "sensors.py answers every sensor, also for a long list of measures": "sensors.py répond à tous les capteurs, même pour une longue liste de mesures",
+    "Bonus — The same over TLS": "Bonus — La même chose avec TLS",
+    "Bonus: tls_server.py and tls_client.py": "Bonus : tls_server.py et tls_client.py",
+    """
+Section @@ref:tls@@. In `tls/`: `authority.pem`, the certificate of an authority; `dev.pem` and `dev.key`, a certificate
+for the name `dev`, signed by this authority, and its private key.
+
+1. `tls_server.py PORT CERTIFICATE KEY`: one line in, one line out, over TLS, for one client after the other. A client
+   that speaks no TLS or refuses the certificate must not stop the server:
+   `./tls_server.py 9000 tls/dev.pem tls/dev.key`, then `try-server tls 9000`.
+2. `tls_client.py HOST PORT AUTHORITY TEXT`: sends a line, prints the answer. It must refuse a server that it cannot
+   trust, and send it nothing.
+
+| command | what must happen |
+|---|---|
+| `./tls_client.py hub {right} tls/authority.pem hello` | the answer |
+| `./tls_client.py hub {name} tls/authority.pem hello` | the certificate is for another name: status 4 |
+| `./tls_client.py hub {stranger} tls/authority.pem hello` | signed by an unknown authority: status 4 |
+""": """
+Section @@ref:tls@@. Dans `tls/` : `authority.pem`, le certificat d'une autorité ; `dev.pem` et `dev.key`, un certificat
+pour le nom `dev`, signé par cette autorité, et sa clé privée.
+
+1. `tls_server.py PORT CERTIFICATE KEY` : une ligne reçue, une ligne envoyée, en TLS, pour un client après l'autre. Un
+   client qui ne parle pas TLS ou qui refuse le certificat ne doit pas arrêter le serveur :
+   `./tls_server.py 9000 tls/dev.pem tls/dev.key`, puis `try-server tls 9000`.
+2. `tls_client.py HOST PORT AUTHORITY TEXT` : envoie une ligne, affiche la réponse. Il doit refuser un serveur auquel il
+   ne peut pas faire confiance, et ne rien lui envoyer.
+
+| commande | ce qui doit se passer |
+|---|---|
+| `./tls_client.py hub {right} tls/authority.pem hello` | la réponse |
+| `./tls_client.py hub {name} tls/authority.pem hello` | le certificat est pour un autre nom : code 4 |
+| `./tls_client.py hub {stranger} tls/authority.pem hello` | signé par une autorité inconnue : code 4 |
+""",
+    """
+**Hint 1.** Section @@ref:tls@@ has both contexts, and says where the handshake happens on each side.
+""": """
+**Indice 1.** La section @@ref:tls@@ contient les deux contextes, et dit où se fait la poignée de main de chaque côté.
+""",
+    """
+**Hint 2.**
+
+- The client: `ssl.create_default_context(cafile=...)` checks everything, as long as you give `server_hostname`.
+- The server: `wrap_socket()` belongs in the `try` that protects the loop, with `accept()` outside of it. `ssl.SSLError`
+  is an `OSError`.
+- `openssl s_client -connect localhost:9000 -CAfile tls/authority.pem` is a client by hand,
+  `openssl x509 -in tls/dev.pem -noout -text` shows a certificate.
+""": """
+**Indice 2.**
+
+- Le client : `ssl.create_default_context(cafile=...)` vérifie tout, pourvu que vous donniez `server_hostname`.
+- Le serveur : `wrap_socket()` va dans le `try` qui protège la boucle, avec `accept()` à l'extérieur. `ssl.SSLError` est
+  une `OSError`.
+- `openssl s_client -connect localhost:9000 -CAfile tls/authority.pem` est un client à la main,
+  `openssl x509 -in tls/dev.pem -noout -text` affiche un certificat.
+""",
+    """
+**Hint 3.** The function `main()` of the server:
+""": """
+**Indice 3.** La fonction `main()` du serveur :
+""",
+    """
+The function `ask()` of the client:
+""": """
+La fonction `ask()` du client :
+""",
+    """
+**Solution.** The function `main()` of the server:
+""": """
+**Solution.** La fonction `main()` du serveur :
+""",
+    """
+A client that connects and says nothing would still stop this server: a time-out on `client` before `wrap_socket()`, or
+a thread per client, is the next step.
+""": """
+Un client qui se connecte et ne dit rien arrêterait encore ce serveur : un délai d'attente sur `client` avant
+`wrap_socket()`, ou un thread par client, est l'étape suivante.
+""",
+    "the server answers over TLS with its certificate": "le serveur répond en TLS avec son certificat",
+    "the server goes on after sessions that fail": "le serveur continue après des sessions qui échouent",
+    "the client accepts the right server only, and sends nothing to the others": "le client n'accepte que le bon serveur, et n'envoie rien aux autres",
+    "Bonus — One thread for two hundred clients": "Bonus — Un seul thread pour deux cents clients",
+    "Bonus: loop.py: one loop": "Bonus : loop.py : une seule boucle",
+    """
+Section @@ref:loop@@. `loop.py PORT` answers lines, for two hundred clients connected at the same time, **without a
+thread or a process for each of them** (up to eight threads are accepted). `answer()` is given.
+
+1. Use `selectors`, or `asyncio`.
+2. A line may come in pieces, with other clients served in between.
+3. A client may ask for an answer of several megabytes and read it much later. The others do not wait, and the answer is
+   whole in the end.
+
+`try-server loop 9000` plays these clients. `ps -o nlwp,rss -C python3` shows the number of threads of your program, and
+its memory.
+""": """
+Section @@ref:loop@@. `loop.py PORT` répond à des lignes, pour deux cents clients connectés en même temps, **sans un thread
+ni un processus pour chacun** (jusqu'à huit threads sont acceptés). `answer()` est donnée.
+
+1. Utilisez `selectors`, ou `asyncio`.
+2. Une ligne peut arriver en morceaux, avec d'autres clients servis entre-temps.
+3. Un client peut demander une réponse de plusieurs mégaoctets et la lire bien plus tard. Les autres n'attendent pas, et
+   la réponse est entière à la fin.
+
+`try-server loop 9000` joue ces clients. `ps -o nlwp,rss -C python3` montre le nombre de threads de votre programme, et sa
+mémoire.
+""",
+    """
+**Hint 1.** Section @@ref:loop@@ has the beginning of the loop with `selectors`, and a small server with `asyncio`.
+""": """
+**Indice 1.** La section @@ref:loop@@ contient le début de la boucle avec `selectors`, et un petit serveur avec `asyncio`.
+""",
+    """
+**Hint 2.**
+
+- With `asyncio`: `await reader.readline()` gives a line, or `b""` at the end; `await writer.drain()` after each
+  `write()`. A client that leaves badly raises `ConnectionError`.
+- With `selectors`: give each client a dictionary with two buffers as `data`. Received: the whole lines are taken out,
+  the rest stays. To send: `send()` returns how much went; keep the rest, and ask for `EVENT_WRITE` only while there is
+  some.
+- `setblocking(False)` on each new socket. `BlockingIOError` means that you read or wrote without being told to.
+""": """
+**Indice 2.**
+
+- Avec `asyncio` : `await reader.readline()` donne une ligne, ou `b""` à la fin ; `await writer.drain()` après chaque
+  `write()`. Un client qui part mal provoque une `ConnectionError`.
+- Avec `selectors` : donnez à chaque client, dans `data`, un dictionnaire avec deux tampons. Reçu : on en sort les lignes
+  entières, le reste y demeure. À envoyer : `send()` renvoie ce qui est parti ; gardez le reste, et ne demandez
+  `EVENT_WRITE` que tant qu'il y en a.
+- `setblocking(False)` sur chaque nouvelle socket. `BlockingIOError` signifie que vous avez lu ou écrit sans y avoir été
+  invité.
+""",
+    """
+**Hint 3.** With `import selectors` at the top of `loop.py`:
+""": """
+**Indice 3.** Avec `import selectors` en haut de `loop.py` :
+""",
+    """
+**Solution.** With `import selectors` at the top of `loop.py`:
+""": """
+**Solution.** Avec `import selectors` en haut de `loop.py` :
+""",
+    """
+`asyncio.start_server()` does the same in fifteen lines.
+""": """
+`asyncio.start_server()` fait la même chose en quinze lignes.
+""",
+    "two hundred clients at the same time, with eight threads at most": "deux cents clients en même temps, avec huit threads au plus",
+    "a line in two pieces, another client served in between": "une ligne en deux morceaux, un autre client servi entre-temps",
+    "a very long answer read late: the others do not wait, the answer is whole": "une très longue réponse lue tard : les autres n'attendent pas, la réponse est entière",
+    "Bonus — A port held by systemd": "Bonus — Un port tenu par systemd",
+    "Bonus: {name}: started by its first client": "Bonus : {name} : lancé par son premier client",
+    """
+Section @@ref:activation@@. On `prod`, `/opt/{name}/{name}.py PORT` sends one line to each client. It is seldom used: it
+must not run until somebody comes.
+
+1. Write `{name}.socket` for the port **{port}**: active, and enabled for the next boot.
+2. Write `{name}.service`, which the socket starts. It is not enabled itself.
+3. Change the program: it takes the socket that systemd gives.
+
+`systemctl list-sockets` shows who holds the port, `try-server activation {port}` on `prod` is the client that wakes the
+program up. To see it again: `systemctl stop {name}.service`.
+""": """
+Section @@ref:activation@@. Sur `prod`, `/opt/{name}/{name}.py PORT` envoie une ligne à chaque client. Il sert rarement :
+il ne doit pas tourner tant que personne ne vient.
+
+1. Écrivez `{name}.socket` pour le port **{port}** : active, et activée pour le prochain démarrage.
+2. Écrivez `{name}.service`, que la socket lance. Lui-même n'est pas activé au démarrage.
+3. Modifiez le programme : il prend la socket que systemd lui donne.
+
+`systemctl list-sockets` montre qui tient le port, `try-server activation {port}` sur `prod` est le client qui réveille le
+programme. Pour le revoir : `systemctl stop {name}.service`.
+""",
+    """
+**Hint 1.** Section @@ref:activation@@ has the `.socket` unit, and the line of Python that takes the inherited socket.
+Section @@ref:service@@ has the form of a `.service` unit.
+""": """
+**Indice 1.** La section @@ref:activation@@ contient l'unité `.socket`, et la ligne de Python qui prend la socket héritée.
+La section @@ref:service@@ donne la forme d'une unité `.service`.
+""",
+    """
+**Hint 2.**
+
+- Two files with the same name, `.socket` and `.service`: this is how systemd knows what to start. `daemon-reload`, then
+  `systemctl enable --now {name}.socket`.
+- `Address already in use` in `journalctl -u {name}`: the program still calls `create_server()`. The socket it gets is
+  bound and listens already: `accept()` is the first call.
+- When the service fails several times in a row, systemd gives up and closes the socket: after your correction,
+  `systemctl reset-failed {name}.service`, then `systemctl restart {name}.socket`.
+""": """
+**Indice 2.**
+
+- Deux fichiers du même nom, `.socket` et `.service` : c'est ainsi que systemd sait quoi lancer. `daemon-reload`, puis
+  `systemctl enable --now {name}.socket`.
+- `Address already in use` dans `journalctl -u {name}` : le programme appelle encore `create_server()`. La socket qu'il
+  reçoit a déjà son port et écoute déjà : `accept()` est le premier appel.
+- Quand le service échoue plusieurs fois de suite, systemd abandonne et ferme la socket : après votre correction,
+  `systemctl reset-failed {name}.service`, puis `systemctl restart {name}.socket`.
+""",
+    """
+**Hint 3.** `/etc/systemd/system/{name}.socket`:
+""": """
+**Indice 3.** `/etc/systemd/system/{name}.socket` :
+""",
+    """
+`/etc/systemd/system/{name}.service`:
+""": """
+`/etc/systemd/system/{name}.service` :
+""",
+    """
+`main()` of the program, with `import os` at the top:
+""": """
+Le `main()` du programme, avec `import os` en haut :
+""",
+    """
+**Solution.** `/etc/systemd/system/{name}.socket`:
+""": """
+**Solution.** `/etc/systemd/system/{name}.socket` :
+""",
+    "systemd holds the port, at the next boot too, and the program is not "
+                                        "started by itself": "systemd tient le port, au prochain démarrage aussi, et le programme n'est pas lancé de lui-même",
+    "a client gets its line": "un client reçoit sa ligne",
+}}
