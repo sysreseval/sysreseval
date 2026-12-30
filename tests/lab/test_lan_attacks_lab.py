@@ -17,10 +17,12 @@ from pathlib import Path
 import pytest
 
 from SRE import params
+from SRE.instructor_text import fragment_spans, hint_levels, keep_fragments, set_instructor_context, strip_instructor
 
 _REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(_REPO / 'lib'))
 
+from arp import arp_filter_accepts_mac, arp_filter_input_drops  # noqa: E402
 from bridging import normalize_mac  # noqa: E402
 
 _LAB_PATH = _REPO / 'lab' / 'sre' / '_DRAFT_misc' / 'lan-attacks.py'
@@ -249,7 +251,7 @@ class TestStates:
         assert all(f"{data.ips.m1.ip}\t\tm1.lab\tm1" in h for h in hosts)
 
     @pytest.mark.parametrize('state, machine, needle', [
-        ('solve_part4', 'm1', 'policy drop'), ('solve_part5', 'm1', 'nud permanent'),
+        ('solve_part4', 'm1', 'nft -f /etc/nftables.conf'), ('solve_part5', 'm1', 'nud permanent'),
         ('solve_part6', 'router', 'arpwatch'), ('solve_part7', 'mx', 'dnsmasq'),
         ('solve_part8', 'm1', 'accept_redirects=0')])
     def test_each_solve_state_configures_its_part_only(self, ns, state, machine, needle):
@@ -263,10 +265,19 @@ class TestStates:
     def test_final_is_every_part(self, ns, data):
         ops = _state_ops(ns, 'final')
         m1 = _cmds(ops, 'm1')
-        assert "nft add table arp filter" in m1 and "nud permanent" in m1 and "accept_redirects=0" in m1
-        assert f"arp saddr ether {normalize_mac(data.macs.router)} accept" in m1
+        assert "nft -f /etc/nftables.conf" in m1 and "nud permanent" in m1 and "accept_redirects=0" in m1
         assert "arpwatch" in _cmds(ops, 'router')
         assert f"--dhcp-option=3,{data.ips.mx.ip}" in _cmds(ops, 'mx')
+
+    @pytest.mark.parametrize('state', ['solve_part4', 'final'])
+    def test_the_filter_is_written_in_the_file_then_loaded(self, ns, data, state):
+        """The file replaces the ruleset (applied twice, no rule is doubled) and holds what the grade reads."""
+        ops = _state_ops(ns, state)['m1']
+        files = [op for op in ops if getattr(op, 'filename', None) == '/etc/nftables.conf']
+        assert len(files) == 1 and ops.index(files[0]) < ops.index("nft -f /etc/nftables.conf")
+        conf = files[0].content.decode()
+        assert conf.startswith("#!/usr/sbin/nft -f\nflush ruleset\n") and "table arp filter {" in conf
+        assert arp_filter_input_drops(conf) and arp_filter_accepts_mac(conf, data.macs.router)
 
 
 # ---------------------------------------------------------------------------
@@ -403,6 +414,34 @@ class TestTexts:
                 for language in ('fr', 'en'):
                     shown = re.sub(r'@@instructor@@.*?@@/instructor@@', '', str(text.resolve(language)), flags=re.S)
                     assert gw_mac not in shown.lower(), q.title
+
+    def test_the_filter_is_a_file_in_every_text(self, lab, data, ns):
+        """The course, question 8 and its last hint show the file of the solution, the MAC left to the student;
+        the solution of question 9 widens the filter in that file."""
+        ns.instructor_texts = True
+        grade = lab.Grade(net_scheme=ns)
+        grade._default_language = lab.default_language
+        try:
+            grade.reset_before_grade()
+            grade.grade()
+        finally:
+            set_instructor_context(False)
+        questions = {q.question_hash: q for q in grade.get_questions_ordered()}
+        question, side_effect = questions["b4d8b546218f7b2f"], questions["cd83503d903f6a9d"]
+        conf = ns.nft_arp_conf()
+        for language, mac in (('fr', 'MAC_DE_LA_PASSERELLE'), ('en', 'GATEWAY_MAC')):
+            text = str(question.description.resolve(language))
+            task = strip_instructor(text)
+            hints = keep_fragments(text, instructor=False, hints=None)[len(task.rstrip()):]
+            solution = ''.join(text[start:end] for start, end in fragment_spans(text)
+                               if not hint_levels(text[start:end]))
+            assert f"```\n{conf}```" in solution and "nft -f /etc/nftables.conf" in solution
+            shown = f"```\n{conf.replace(lab.mac_text(data.macs.router), mac)}```"
+            assert all(shown in part for part in (task, hints, str(ns.informations.resolve(language))))
+            assert "nft -f /etc/nftables.conf" in task and "nft add" not in task
+            assert hints.count("nft -f /etc/nftables.conf") == 2          # levels 2 and 3
+            widened = str(side_effect.description.resolve(language))
+            assert f"`arp saddr ether {lab.mac_text(data.macs.m2)} accept`" in widened and "nft add" not in widened
 
 
 # ---------------------------------------------------------------------------

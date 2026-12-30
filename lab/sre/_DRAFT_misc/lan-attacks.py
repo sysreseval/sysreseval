@@ -64,7 +64,7 @@ tr = make_tr(default_language)
 
 title = tr("Attaques LAN : ARP, homme du milieu, DHCP pirate, redirect ICMP et parades",
            en="LAN attacks: ARP, MITM, rogue DHCP, ICMP redirect and defences")
-lab_version = "1.0"
+lab_version = "1.1"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -85,6 +85,7 @@ DOMAIN = "lab"
 PING = "ping -c 2 -w 3"
 ARP_TABLE = "filter"              # nft table of family arp
 ARP_CHAIN = "input"
+NFT_CONF = "/etc/nftables.conf"      # the file of m1 the filter is written in (never read by the grade)
 
 #: the legit DHCP server (the router) hands out this range, and reserves `pc`'s fixed address
 DHCP_RANGE = (100, 150)
@@ -345,15 +346,30 @@ l'authentifie), et **DNSSEC** signe les réponses DNS. C'est pourquoi on chiffre
 `input` pour les paquets ARP reçus par la machine. On peut y **n'accepter les réponses ARP que
 de la passerelle** et jeter tout le reste — l'équivalent moderne de l'ancien `arptables`.
 
+Le filtre s'écrit dans le fichier `/etc/nftables.conf` :
+
 ```
-nft add table arp filter
-nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'
-nft add rule arp filter input arp saddr ether MAC_DE_LA_PASSERELLE accept
+#!/usr/sbin/nft -f
+flush ruleset
+
+table arp filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        arp saddr ether MAC_DE_LA_PASSERELLE accept
+    }
+}
 ```
 
-La première règle crée la table, la deuxième une chaîne `input` dont la politique par défaut est
-**`drop`**, la troisième accepte l'ARP dont l'adresse MAC émettrice est celle de la passerelle.
-On observe la table avec `nft list table arp filter`.
+La table `arp filter` contient une chaîne `input` dont la politique par défaut est **`drop`** ; la
+règle de cette chaîne accepte l'ARP dont l'adresse MAC émettrice est celle de la passerelle. En tête
+du fichier, `flush ruleset` vide le jeu de règles en place : recharger le fichier remplace le filtre,
+au lieu d'y ajouter ses règles une seconde fois.
+
+```
+nft -c -f /etc/nftables.conf      # vérifie le fichier sans rien changer
+nft -f /etc/nftables.conf         # le charge
+nft list table arp filter         # affiche la table chargée
+```
 
 **Effet de bord à connaître** : avec une politique aussi stricte, `m1` ne traite plus les
 requêtes ARP des *autres* machines du réseau (seule la passerelle est acceptée). `m1` ne répond
@@ -478,7 +494,8 @@ de `cache <redirected>`) ; elle expire au bout de 5 minutes, et `ip route flush 
 | adresses MAC locales | `ip -br link`, `ip link` |
 | capturer l'ARP / le trafic | `tshark -i eth0 -V`, `tcpdump -e -n arp`, `tcpdump -n -i eth0` |
 | attaque (homme du milieu) | `ettercap -T -q -i eth0 -M arp:remote /PASSERELLE// /VICTIME//` |
-| filtrage ARP (nftables) | `nft add table arp filter`, `nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'`, `nft add rule arp filter input arp saddr ether MAC accept`, `nft list table arp filter` |
+| filtrage ARP (nftables) | `nft -c -f /etc/nftables.conf` (vérifier), `nft -f /etc/nftables.conf` (charger), `nft list table arp filter` (afficher) |
+| le même filtre, commande par commande | `nft add table arp filter`, `nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'`, `nft add rule arp filter input arp saddr ether MAC accept` |
 | paramètres ARP (sysctl) | `cat /proc/sys/net/ipv4/conf/eth0/arp_accept`, `sysctl -w net.ipv4.conf.eth0.arp_accept=0` |
 | surveillance | `touch /var/lib/arpwatch/arp.dat`, `arpwatch -d -i eth0` |
 | client DHCP | `dhclient -v eth0`, `cat /var/lib/dhcp/dhclient.leases` |
@@ -491,13 +508,18 @@ de `cache <redirected>`) ; elle expire au bout de 5 minutes, et `ip route flush 
 
     # -- the commands of the reference solution (used by `final` and the instructor texts) ----
 
-    def cmds_nft_arp(self) -> List[str]:
-        """Protection by filtering: accept ARP only from the gateway's MAC, drop the rest."""
-        gw_mac = mac_text(self.data.macs.router)
-        return [f"nft add table arp {ARP_TABLE}",
-                f"nft 'add chain arp {ARP_TABLE} {ARP_CHAIN} "
-                "{ type filter hook input priority 0; policy drop; }'",
-                f"nft add rule arp {ARP_TABLE} {ARP_CHAIN} arp saddr ether {gw_mac} accept"]
+    def nft_arp_conf(self) -> str:
+        """Protection by filtering, the ``/etc/nftables.conf`` of m1: accept ARP only from the
+        gateway's MAC, drop the rest."""
+        return ("#!/usr/sbin/nft -f\n"
+                "flush ruleset\n"
+                "\n"
+                f"table arp {ARP_TABLE} {{\n"
+                f"    chain {ARP_CHAIN} {{\n"
+                "        type filter hook input priority 0; policy drop;\n"
+                f"        arp saddr ether {mac_text(self.data.macs.router)} accept\n"
+                "    }\n"
+                "}\n")
 
     def cmds_static_arp(self) -> List[str]:
         """Protection by a permanent neighbour entry for the gateway."""
@@ -602,9 +624,8 @@ de `cache <redirected>`) ; elle expire au bout de 5 minutes, et `ip route flush 
     # students left is removed first); parts 1 to 3 are answered in their forms only
 
     def _solve_part4(self):
-        self.cmd('m1', f"nft delete table arp {ARP_TABLE} 2>/dev/null; true")
-        for c in self.cmds_nft_arp():
-            self.cmd('m1', c)
+        self.file('m1', NFT_CONF, self.nft_arp_conf())
+        self.cmd('m1', f"nft -f {NFT_CONF}")
 
     def _solve_part5(self):
         for c in self.cmds_static_arp():
@@ -1323,57 +1344,100 @@ DNSSEC rendent l'écoute et l'usurpation inopérantes. Question évaluée par le
             description=tr("""
 Sur `m1`, protégez le cache avec la famille `arp` de `nftables` (section @@ref:protection-filter@@
 des Informations) : une table `arp filter`, une chaîne `input` de politique **`drop`**, et une
-règle qui **accepte** l'ARP venant de la MAC de la passerelle (trouvée en partie 2) :
+règle qui **accepte** l'ARP venant de la MAC de la passerelle (trouvée en partie 2). Écrivez ce filtre
+dans le fichier `/etc/nftables.conf` :
 
 ```
-nft add table arp filter
-nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'
-nft add rule arp filter input arp saddr ether MAC_DE_LA_PASSERELLE accept
+#!/usr/sbin/nft -f
+flush ruleset
+
+table arp filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        arp saddr ether MAC_DE_LA_PASSERELLE accept
+    }
+}
 ```
+
+puis chargez-le avec `nft -f /etc/nftables.conf`.
 """)
             + tr("""
 Relancez l'attaque depuis `mx` : le cache de `m1` ne doit plus basculer, et `m1` doit toujours
 joindre l'extérieur. L'évaluation le vérifie avec sa sonde cachée.
 """)
             + hint(tr("""
-**Indice 1.** Les trois commandes `nft` et leur rôle sont expliqués dans la section
-@@ref:protection-filter@@.
+**Indice 1.** Le rôle de chaque ligne du fichier `/etc/nftables.conf`, et les commandes qui le vérifient,
+le chargent et affichent la table, sont dans la section @@ref:protection-filter@@.
 """))
             + hint(tr("""
 **Indice 2.**
 
-- Lisez l'adresse MAC de la passerelle **avant** de créer la chaîne, et sans attaque en cours : ensuite,
-  `m1` ne peut plus résoudre personne, et pendant une attaque son cache contient l'adresse de `mx`.
-- `m1` ne joint plus la passerelle ? L'adresse MAC de la règle est fausse. Une nouvelle règle s'ajoute
-  aux précédentes : repartez de zéro avec `nft delete table arp filter`.
-- Gardez les apostrophes de la deuxième commande : sans elles, le shell coupe la ligne aux `;` et répond
-  `syntax error near unexpected token`.
+- Lisez l'adresse MAC de la passerelle **avant** de charger le filtre, et sans attaque en cours :
+  ensuite, `m1` ne peut plus résoudre personne, et pendant une attaque son cache contient l'adresse de
+  `mx`.
+- Le fichier `/etc/nftables.conf` existe déjà : le paquet Debian y a mis un squelette. Remplacez tout son
+  contenu, et commencez-le par `flush ruleset` : sans cette ligne, le recharger ajoute ses règles une
+  seconde fois.
+- Après chaque modification du fichier (`nano /etc/nftables.conf`, ou `vim`),
+  `nft -c -f /etc/nftables.conf` le vérifie sans rien changer, puis `nft -f /etc/nftables.conf` le
+  charge : un fichier modifié mais pas rechargé ne filtre rien.
+- `m1` ne joint plus la passerelle ? L'adresse MAC de la règle est fausse : corrigez-la dans le fichier et
+  rechargez-le (`nft flush ruleset` retire le filtre, le temps de relire l'adresse).
+- Vous tapez plutôt les commandes une à une (section @@ref:commands@@) ? Gardez les apostrophes autour de
+  la déclaration de la chaîne : sans elles, le shell coupe la ligne aux `;` et répond
+  `syntax error near unexpected token`. Dans le fichier, il n'en faut pas.
 - Contre `m1` protégée, `ettercap` n'affiche plus que `GROUP 1` : il ne trouve plus sa victime, c'est le
   résultat attendu.
 """), level=2)
             + hint(tr("""
-**Indice 3.** Sur `m1`, sans attaque en cours ; `$MAC` est l'adresse MAC de la passerelle, lue dans le
-cache :
+**Indice 3.** Sur `m1`, sans attaque en cours, lisez l'adresse MAC de la passerelle dans le cache (après
+`lladdr`) :
 
 ```
 ping -c 1 {gw_ip}
-MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
-echo $MAC
-nft add table arp filter
-nft 'add chain arp filter input {{ type filter hook input priority 0; policy drop; }}'
-nft add rule arp filter input arp saddr ether $MAC accept
-nft list table arp filter
+ip neigh show {gw_ip}
 ```
 
-`echo` doit afficher l'adresse que donne `ip -br link show eth0` sur `router`.
+Ce doit être l'adresse que donne `ip -br link show eth0` sur `router`. Mettez-la à la place de
+`MAC_DE_LA_PASSERELLE` dans le fichier `/etc/nftables.conf` :
+
+```
+#!/usr/sbin/nft -f
+flush ruleset
+
+table arp filter {{
+    chain input {{
+        type filter hook input priority 0; policy drop;
+        arp saddr ether MAC_DE_LA_PASSERELLE accept
+    }}
+}}
+```
+
+puis chargez-le et relisez la table :
+
+```
+nft -f /etc/nftables.conf
+nft list table arp filter
+```
 """).format(gw_ip=gw_ip), level=3)
             + instructor(tr("""
-**Solution.**
+**Solution.** Sur `m1`, le fichier `/etc/nftables.conf` :
+
 ```
-{cmds}```
+{conf}```
+
+à charger avec :
+
+```
+nft -f /etc/nftables.conf
+```
+
+Les commandes `nft add …` de la section @@ref:commands@@, tapées une à une, donnent la même table : seul
+compte le filtre chargé, l'évaluation ne lit pas le fichier.
+
 La sonde `spy` envoie une réponse forgée (`{gw_ip}` à `{mac_spy}`) : avec le filtre, `m1` garde
 `{gw_mac}` et continue de joindre la passerelle.
-""").format(cmds=_lines(self.net_scheme.cmds_nft_arp()), gw_ip=gw_ip, mac_spy=spy_mac, gw_mac=gw_mac)),
+""").format(conf=self.net_scheme.nft_arp_conf(), gw_ip=gw_ip, mac_spy=spy_mac, gw_mac=gw_mac)),
         )
         self.add_grade_element(
             title=no_tr("filter_policy_drop"), max_grade=6, grade_part=part4,
@@ -1448,8 +1512,9 @@ la politique de la chaîne ; l'élargissement est la dernière phrase de la sect
 """))
             + instructor(tr("""
 **Solution.** `m2` n'arrive plus à joindre `m1` : la requête ARP de `m2` (MAC émettrice `{mac_m2}`)
-est jetée par la politique `drop`, donc `m1` ne répond pas. On élargit en ajoutant
-`nft add rule arp filter input arp saddr ether {mac_m2} accept`. Question évaluée par le
+est jetée par la politique `drop`, donc `m1` ne répond pas. On élargit en ajoutant la ligne
+`arp saddr ether {mac_m2} accept` à la chaîne `input`, sous la règle de la passerelle, dans le fichier
+`/etc/nftables.conf` de `m1`, rechargé par `nft -f /etc/nftables.conf`. Question évaluée par le
 formulaire (l'état final reste en filtrage « passerelle seulement »).
 """).format(mac_m2=mac_text(d.macs.m2))),
             cheat_answers={"final": q6_answers, "solve_part4": q6_answers},
@@ -2238,15 +2303,30 @@ end.
 `input` pour les paquets ARP reçus par la machine. On peut y **n'accepter les réponses ARP que
 de la passerelle** et jeter tout le reste — l'équivalent moderne de l'ancien `arptables`.
 
+Le filtre s'écrit dans le fichier `/etc/nftables.conf` :
+
 ```
-nft add table arp filter
-nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'
-nft add rule arp filter input arp saddr ether MAC_DE_LA_PASSERELLE accept
+#!/usr/sbin/nft -f
+flush ruleset
+
+table arp filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        arp saddr ether MAC_DE_LA_PASSERELLE accept
+    }
+}
 ```
 
-La première règle crée la table, la deuxième une chaîne `input` dont la politique par défaut est
-**`drop`**, la troisième accepte l'ARP dont l'adresse MAC émettrice est celle de la passerelle.
-On observe la table avec `nft list table arp filter`.
+La table `arp filter` contient une chaîne `input` dont la politique par défaut est **`drop`** ; la
+règle de cette chaîne accepte l'ARP dont l'adresse MAC émettrice est celle de la passerelle. En tête
+du fichier, `flush ruleset` vide le jeu de règles en place : recharger le fichier remplace le filtre,
+au lieu d'y ajouter ses règles une seconde fois.
+
+```
+nft -c -f /etc/nftables.conf      # vérifie le fichier sans rien changer
+nft -f /etc/nftables.conf         # le charge
+nft list table arp filter         # affiche la table chargée
+```
 
 **Effet de bord à connaître** : avec une politique aussi stricte, `m1` ne traite plus les
 requêtes ARP des *autres* machines du réseau (seule la passerelle est acceptée). `m1` ne répond
@@ -2258,15 +2338,30 @@ l'élargit en acceptant explicitement les MAC des machines légitimes.
 packets received by the machine. There one can **accept ARP replies from the gateway only** and
 drop everything else — the modern equivalent of the old `arptables`.
 
+The filter is written in the file `/etc/nftables.conf`:
+
 ```
-nft add table arp filter
-nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'
-nft add rule arp filter input arp saddr ether GATEWAY_MAC accept
+#!/usr/sbin/nft -f
+flush ruleset
+
+table arp filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        arp saddr ether GATEWAY_MAC accept
+    }
+}
 ```
 
-The first rule creates the table, the second an `input` chain whose default policy is
-**`drop`**, the third accepts ARP whose sender MAC address is that of the gateway. The table is
-shown with `nft list table arp filter`.
+The `arp filter` table contains an `input` chain whose default policy is **`drop`**; the rule of this
+chain accepts ARP whose sender MAC address is that of the gateway. At the top of the file,
+`flush ruleset` empties the ruleset in place: reloading the file replaces the filter, instead of adding
+its rules a second time.
+
+```
+nft -c -f /etc/nftables.conf      # checks the file without changing anything
+nft -f /etc/nftables.conf         # loads it
+nft list table arp filter         # displays the loaded table
+```
 
 **A side effect to know about**: with such a strict policy, `m1` no longer processes the ARP
 requests of the *other* machines of the network (only the gateway is accepted). `m1` therefore
@@ -2485,7 +2580,8 @@ An accepted redirect shows in `ip route get DESTINATION` (`via NEW_GATEWAY`, fol
 | adresses MAC locales | `ip -br link`, `ip link` |
 | capturer l'ARP / le trafic | `tshark -i eth0 -V`, `tcpdump -e -n arp`, `tcpdump -n -i eth0` |
 | attaque (homme du milieu) | `ettercap -T -q -i eth0 -M arp:remote /PASSERELLE// /VICTIME//` |
-| filtrage ARP (nftables) | `nft add table arp filter`, `nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'`, `nft add rule arp filter input arp saddr ether MAC accept`, `nft list table arp filter` |
+| filtrage ARP (nftables) | `nft -c -f /etc/nftables.conf` (vérifier), `nft -f /etc/nftables.conf` (charger), `nft list table arp filter` (afficher) |
+| le même filtre, commande par commande | `nft add table arp filter`, `nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'`, `nft add rule arp filter input arp saddr ether MAC accept` |
 | paramètres ARP (sysctl) | `cat /proc/sys/net/ipv4/conf/eth0/arp_accept`, `sysctl -w net.ipv4.conf.eth0.arp_accept=0` |
 | surveillance | `touch /var/lib/arpwatch/arp.dat`, `arpwatch -d -i eth0` |
 | client DHCP | `dhclient -v eth0`, `cat /var/lib/dhcp/dhclient.leases` |
@@ -2503,7 +2599,8 @@ An accepted redirect shows in `ip route get DESTINATION` (`via NEW_GATEWAY`, fol
 | local MAC addresses | `ip -br link`, `ip link` |
 | capture ARP / the traffic | `tshark -i eth0 -V`, `tcpdump -e -n arp`, `tcpdump -n -i eth0` |
 | attack (man in the middle) | `ettercap -T -q -i eth0 -M arp:remote /GATEWAY// /VICTIM//` |
-| ARP filtering (nftables) | `nft add table arp filter`, `nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'`, `nft add rule arp filter input arp saddr ether MAC accept`, `nft list table arp filter` |
+| ARP filtering (nftables) | `nft -c -f /etc/nftables.conf` (check), `nft -f /etc/nftables.conf` (load), `nft list table arp filter` (display) |
+| the same filter, command by command | `nft add table arp filter`, `nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'`, `nft add rule arp filter input arp saddr ether MAC accept` |
 | ARP parameters (sysctl) | `cat /proc/sys/net/ipv4/conf/eth0/arp_accept`, `sysctl -w net.ipv4.conf.eth0.arp_accept=0` |
 | monitoring | `touch /var/lib/arpwatch/arp.dat`, `arpwatch -d -i eth0` |
 | DHCP client | `dhclient -v eth0`, `cat /var/lib/dhcp/dhclient.leases` |
@@ -3302,23 +3399,41 @@ certificate) and DNSSEC make sniffing and spoofing useless. Question graded by t
     """
 Sur `m1`, protégez le cache avec la famille `arp` de `nftables` (section @@ref:protection-filter@@
 des Informations) : une table `arp filter`, une chaîne `input` de politique **`drop`**, et une
-règle qui **accepte** l'ARP venant de la MAC de la passerelle (trouvée en partie 2) :
+règle qui **accepte** l'ARP venant de la MAC de la passerelle (trouvée en partie 2). Écrivez ce filtre
+dans le fichier `/etc/nftables.conf` :
 
 ```
-nft add table arp filter
-nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'
-nft add rule arp filter input arp saddr ether MAC_DE_LA_PASSERELLE accept
+#!/usr/sbin/nft -f
+flush ruleset
+
+table arp filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        arp saddr ether MAC_DE_LA_PASSERELLE accept
+    }
+}
 ```
+
+puis chargez-le avec `nft -f /etc/nftables.conf`.
 """: """
 On `m1`, protect the cache with the `arp` family of `nftables` (section @@ref:protection-filter@@
 of the Informations): an `arp filter` table, an `input` chain with a **`drop`** policy, and a
-rule that **accepts** ARP coming from the MAC of the gateway (found in Part 2):
+rule that **accepts** ARP coming from the MAC of the gateway (found in Part 2). Write this filter in the
+file `/etc/nftables.conf`:
 
 ```
-nft add table arp filter
-nft 'add chain arp filter input { type filter hook input priority 0; policy drop; }'
-nft add rule arp filter input arp saddr ether GATEWAY_MAC accept
+#!/usr/sbin/nft -f
+flush ruleset
+
+table arp filter {
+    chain input {
+        type filter hook input priority 0; policy drop;
+        arp saddr ether GATEWAY_MAC accept
+    }
+}
 ```
+
+then load it with `nft -f /etc/nftables.conf`.
 """,
     """
 Relancez l'attaque depuis `mx` : le cache de `m1` ne doit plus basculer, et `m1` doit toujours
@@ -3328,77 +3443,144 @@ Launch the attack again from `mx`: the cache of `m1` must no longer flip, and `m
 reach the outside. The evaluation checks this with its hidden probe.
 """,
     """
-**Indice 1.** Les trois commandes `nft` et leur rôle sont expliqués dans la section
-@@ref:protection-filter@@.
+**Indice 1.** Le rôle de chaque ligne du fichier `/etc/nftables.conf`, et les commandes qui le vérifient,
+le chargent et affichent la table, sont dans la section @@ref:protection-filter@@.
 """: """
-**Hint 1.** The three `nft` commands and their role are explained in section
-@@ref:protection-filter@@.
+**Hint 1.** The role of each line of the file `/etc/nftables.conf`, and the commands that check it, load it
+and display the table, are in section @@ref:protection-filter@@.
 """,
     """
 **Indice 2.**
 
-- Lisez l'adresse MAC de la passerelle **avant** de créer la chaîne, et sans attaque en cours : ensuite,
-  `m1` ne peut plus résoudre personne, et pendant une attaque son cache contient l'adresse de `mx`.
-- `m1` ne joint plus la passerelle ? L'adresse MAC de la règle est fausse. Une nouvelle règle s'ajoute
-  aux précédentes : repartez de zéro avec `nft delete table arp filter`.
-- Gardez les apostrophes de la deuxième commande : sans elles, le shell coupe la ligne aux `;` et répond
-  `syntax error near unexpected token`.
+- Lisez l'adresse MAC de la passerelle **avant** de charger le filtre, et sans attaque en cours :
+  ensuite, `m1` ne peut plus résoudre personne, et pendant une attaque son cache contient l'adresse de
+  `mx`.
+- Le fichier `/etc/nftables.conf` existe déjà : le paquet Debian y a mis un squelette. Remplacez tout son
+  contenu, et commencez-le par `flush ruleset` : sans cette ligne, le recharger ajoute ses règles une
+  seconde fois.
+- Après chaque modification du fichier (`nano /etc/nftables.conf`, ou `vim`),
+  `nft -c -f /etc/nftables.conf` le vérifie sans rien changer, puis `nft -f /etc/nftables.conf` le
+  charge : un fichier modifié mais pas rechargé ne filtre rien.
+- `m1` ne joint plus la passerelle ? L'adresse MAC de la règle est fausse : corrigez-la dans le fichier et
+  rechargez-le (`nft flush ruleset` retire le filtre, le temps de relire l'adresse).
+- Vous tapez plutôt les commandes une à une (section @@ref:commands@@) ? Gardez les apostrophes autour de
+  la déclaration de la chaîne : sans elles, le shell coupe la ligne aux `;` et répond
+  `syntax error near unexpected token`. Dans le fichier, il n'en faut pas.
 - Contre `m1` protégée, `ettercap` n'affiche plus que `GROUP 1` : il ne trouve plus sa victime, c'est le
   résultat attendu.
 """: """
 **Hint 2.**
 
-- Read the MAC address of the gateway **before** creating the chain, and with no attack running:
+- Read the MAC address of the gateway **before** loading the filter, and with no attack running:
   afterwards `m1` can no longer resolve anyone, and during an attack its cache holds the address of
   `mx`.
-- `m1` no longer reaches the gateway? The MAC address of the rule is wrong. A new rule is added to the
-  previous ones: start again from scratch with `nft delete table arp filter`.
-- Keep the quotes of the second command: without them, the shell cuts the line at the `;` and answers
-  `syntax error near unexpected token`.
+- The file `/etc/nftables.conf` exists already: the Debian package put a skeleton there. Replace its whole
+  content, and start it with `flush ruleset`: without this line, reloading it adds its rules a second
+  time.
+- After each change of the file (`nano /etc/nftables.conf`, or `vim`), `nft -c -f /etc/nftables.conf`
+  checks it without changing anything, then `nft -f /etc/nftables.conf` loads it: a file changed but not
+  reloaded filters nothing.
+- `m1` no longer reaches the gateway? The MAC address of the rule is wrong: correct it in the file and
+  reload it (`nft flush ruleset` removes the filter while you read the address again).
+- Would you rather type the commands one by one (section @@ref:commands@@)? Keep the quotes around the
+  declaration of the chain: without them, the shell cuts the line at the `;` and answers
+  `syntax error near unexpected token`. The file needs none.
 - Against a protected `m1`, `ettercap` only displays `GROUP 1`: it no longer finds its victim, which is
   the expected result.
 """,
     """
-**Indice 3.** Sur `m1`, sans attaque en cours ; `$MAC` est l'adresse MAC de la passerelle, lue dans le
-cache :
+**Indice 3.** Sur `m1`, sans attaque en cours, lisez l'adresse MAC de la passerelle dans le cache (après
+`lladdr`) :
 
 ```
 ping -c 1 {gw_ip}
-MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
-echo $MAC
-nft add table arp filter
-nft 'add chain arp filter input {{ type filter hook input priority 0; policy drop; }}'
-nft add rule arp filter input arp saddr ether $MAC accept
-nft list table arp filter
+ip neigh show {gw_ip}
 ```
 
-`echo` doit afficher l'adresse que donne `ip -br link show eth0` sur `router`.
+Ce doit être l'adresse que donne `ip -br link show eth0` sur `router`. Mettez-la à la place de
+`MAC_DE_LA_PASSERELLE` dans le fichier `/etc/nftables.conf` :
+
+```
+#!/usr/sbin/nft -f
+flush ruleset
+
+table arp filter {{
+    chain input {{
+        type filter hook input priority 0; policy drop;
+        arp saddr ether MAC_DE_LA_PASSERELLE accept
+    }}
+}}
+```
+
+puis chargez-le et relisez la table :
+
+```
+nft -f /etc/nftables.conf
+nft list table arp filter
+```
 """: """
-**Hint 3.** On `m1`, with no attack running; `$MAC` is the MAC address of the gateway, read in the
-cache:
+**Hint 3.** On `m1`, with no attack running, read the MAC address of the gateway in the cache (after
+`lladdr`):
 
 ```
 ping -c 1 {gw_ip}
-MAC=$(ip neigh show {gw_ip} | awk '{{print $5}}')
-echo $MAC
-nft add table arp filter
-nft 'add chain arp filter input {{ type filter hook input priority 0; policy drop; }}'
-nft add rule arp filter input arp saddr ether $MAC accept
-nft list table arp filter
+ip neigh show {gw_ip}
 ```
 
-`echo` must display the address that `ip -br link show eth0` gives on `router`.
+It must be the address that `ip -br link show eth0` gives on `router`. Put it in place of `GATEWAY_MAC`
+in the file `/etc/nftables.conf`:
+
+```
+#!/usr/sbin/nft -f
+flush ruleset
+
+table arp filter {{
+    chain input {{
+        type filter hook input priority 0; policy drop;
+        arp saddr ether GATEWAY_MAC accept
+    }}
+}}
+```
+
+then load it and read the table again:
+
+```
+nft -f /etc/nftables.conf
+nft list table arp filter
+```
 """,
     """
-**Solution.**
+**Solution.** Sur `m1`, le fichier `/etc/nftables.conf` :
+
 ```
-{cmds}```
+{conf}```
+
+à charger avec :
+
+```
+nft -f /etc/nftables.conf
+```
+
+Les commandes `nft add …` de la section @@ref:commands@@, tapées une à une, donnent la même table : seul
+compte le filtre chargé, l'évaluation ne lit pas le fichier.
+
 La sonde `spy` envoie une réponse forgée (`{gw_ip}` à `{mac_spy}`) : avec le filtre, `m1` garde
 `{gw_mac}` et continue de joindre la passerelle.
 """: """
-**Solution.**
+**Solution.** On `m1`, the file `/etc/nftables.conf`:
+
 ```
-{cmds}```
+{conf}```
+
+to be loaded with:
+
+```
+nft -f /etc/nftables.conf
+```
+
+The `nft add …` commands of section @@ref:commands@@, typed one by one, give the same table: only the
+loaded filter counts, the evaluation does not read the file.
+
 The probe `spy` sends a forged reply (`{gw_ip}` at `{mac_spy}`): with the filter, `m1` keeps
 `{gw_mac}` and still reaches the gateway.
 """,
@@ -3492,13 +3674,15 @@ in the policy of the chain; the widening is the last sentence of section @@ref:p
 """,
     """
 **Solution.** `m2` n'arrive plus à joindre `m1` : la requête ARP de `m2` (MAC émettrice `{mac_m2}`)
-est jetée par la politique `drop`, donc `m1` ne répond pas. On élargit en ajoutant
-`nft add rule arp filter input arp saddr ether {mac_m2} accept`. Question évaluée par le
+est jetée par la politique `drop`, donc `m1` ne répond pas. On élargit en ajoutant la ligne
+`arp saddr ether {mac_m2} accept` à la chaîne `input`, sous la règle de la passerelle, dans le fichier
+`/etc/nftables.conf` de `m1`, rechargé par `nft -f /etc/nftables.conf`. Question évaluée par le
 formulaire (l'état final reste en filtrage « passerelle seulement »).
 """: """
 **Solution.** `m2` can no longer reach `m1`: the ARP request of `m2` (sender MAC `{mac_m2}`)
-is dropped by the `drop` policy, so `m1` does not answer. The filter is widened by adding
-`nft add rule arp filter input arp saddr ether {mac_m2} accept`. Question graded by the
+is dropped by the `drop` policy, so `m1` does not answer. The filter is widened by adding the line
+`arp saddr ether {mac_m2} accept` to the `input` chain, below the rule of the gateway, in the file
+`/etc/nftables.conf` of `m1`, reloaded with `nft -f /etc/nftables.conf`. Question graded by the
 form (the final state stays with "gateway only" filtering).
 """,
     "effet de bord : m2 ne joint plus m1 (ARP jeté) ; on l'autorise par une règle": "side effect: m2 no longer reaches m1 (ARP dropped); it is allowed by a rule",
