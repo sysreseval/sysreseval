@@ -9,6 +9,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -25,6 +26,9 @@ from frr import parse_frr_config  # noqa: E402
 BLOCK = ipaddress.IPv4Network('10.77.0.0/16')
 NAMES = ('a1', 'a2', 'a3')
 LINKS = (('a1', 'a2'), ('a1', 'a3'))
+
+# (the container that builds the Debian packages has no git)
+needs_git = pytest.mark.skipif(shutil.which('git') is None, reason="git is needed")
 
 
 def _plan(**changes):
@@ -542,6 +546,7 @@ if git('status', '--porcelain') or ALWAYS: git('commit', '--allow-empty', '-m', 
 sys.exit(silent)
 """
 
+    @needs_git
     @pytest.mark.parametrize('always, verdicts', [(False, (True, True, True)), (True, (True, False, True))])
     def test_the_commits(self, probe, plan, monkeypatch, tmp_path, always, verdicts):
         ghost = next(r['address'] for r in plan['backup']['silent']['routers'] if r['address'].endswith(f'.{netauto.GHOST}'))
