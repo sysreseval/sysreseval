@@ -334,3 +334,17 @@ def test_every_question_keeps_its_hash_whatever_is_drawn(lab, questions):
 def test_the_english_of_part_2_has_its_last_paragraph(questions):
     text = strip_instructor(questions[2].description['en'])
     assert 'Check the syntax (`dhcpd -t`)' in text and '`/var/lib/dhcp/dhcpd.leases`' in text
+
+
+def test_the_table_of_the_networks_is_in_the_language_of_the_reader(questions, data):
+    """The first question (Organisation du TP): the headings translated, the same rows for all."""
+    headings = {'fr': '| réseau | préfixe | machines |', 'en': '| network | prefix | machines |',
+                'de': '| Netz | Präfix | Maschinen |'}
+    rows = {}
+    for lang, heading in headings.items():
+        table = [line for line in questions[0].description[lang].splitlines() if line.startswith('|')]
+        assert table[0] == heading and set(table[1]) == {'|', '-'}, lang
+        rows[lang] = table[2:]
+        assert [row.split('|')[1].strip() for row in rows[lang]] == ['`lan0`', '`lan1`', '`lan2`', '`lan3`']
+        assert '{' not in ''.join(table)
+    assert rows['fr'] == rows['en'] == rows['de']

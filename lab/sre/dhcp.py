@@ -64,7 +64,7 @@ tr = make_tr(default_language)
 title = tr("DHCP (Dynamic Host Configuration Protocol)",
            en="DHCP (Dynamic Host Configuration Protocol)",
            de="DHCP: dynamische Host-Konfiguration")
-lab_version = "1.0"
+lab_version = "1.1"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -1547,9 +1547,9 @@ class Grade(Grade0):
 
         # The texts of a question are not indented: the first one starts at the margin, so an
         # indented one would be drawn as a code block.
-        addressing = no_tr(f"""
+        addressing = tr("""
 | réseau | préfixe | machines |
-|--------|---------|----------|
+""") + no_tr(f"""|--------|---------|----------|
 | `lan0` | `{d.nets.lan0}` | `srv0` (`{d.ips.srv0.ip}`), `r1` eth0 (`{d.ips.r1_lan0.ip}`), `m0` |
 | `lan1` | `{d.nets.lan1}` | `srv1` (`{d.ips.srv1.ip}`), `srv2` (`{d.ips.srv2.ip}`), `r1` eth1 (`{d.ips.r1_lan1.ip}`), `r2` eth0 (`{d.ips.r2_lan1.ip}`), `m1`, `m2` |
 | `lan2` | `{d.nets.lan2}` | `r1` eth2 (`{d.ips.r1_lan2.ip}`), `m3`, `m4` |
@@ -5137,6 +5137,11 @@ then `systemctl restart isc-dhcp-relay` and `ps -C dhcrelay -o pid,args`. On `m3
 - `srv1` already reaches `lan2` through its default route (`r1`): no route to add.
 """,
         """
+| réseau | préfixe | machines |
+""": """
+| network | prefix | machines |
+""",
+        """
 Ce TP met en œuvre **DHCP** (*Dynamic Host Configuration Protocol*,
 [RFC 2131](https://www.rfc-editor.org/rfc/rfc2131), 1997) avec les
 logiciels de l'**ISC** fournis par Debian : le client `dhclient`, le serveur `dhcpd` (paquet
@@ -8031,6 +8036,11 @@ dann `systemctl restart isc-dhcp-relay` und `ps -C dhcrelay -o pid,args`. Auf `m
   `giaddr` = `{giaddr}`.
 - Journal von `srv1`: Eine weitergeleitete Anfrage wird mit `via {giaddr}` statt `via eth0` vermerkt.
 - `srv1` erreicht `lan2` bereits über seine Default-Route (`r1`): Es ist keine Route hinzuzufügen.
+""",
+        """
+| réseau | préfixe | machines |
+""": """
+| Netz | Präfix | Maschinen |
 """,
         """
 Ce TP met en œuvre **DHCP** (*Dynamic Host Configuration Protocol*,
