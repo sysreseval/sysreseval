@@ -87,6 +87,7 @@
     "sed2.py": 3,
     "sed3.py": 3,
     "snmp.py": 84,
+    "sockets.py": 29,
     "sso.py": 307,
     "static_routing2.py": 33,
     "static_routing3.py": 99,
@@ -462,6 +463,9 @@
       "fr",
       "en"
     ],
+    "sockets.py": [
+      "en"
+    ],
     "sso.py": [
       "en",
       "fr"
@@ -536,6 +540,7 @@
     "network-automation.py": true,
     "nfs.py": true,
     "quic.py": true,
+    "sockets.py": true,
     "wifi.py": true
   },
   "@subtitle linux-admin": {
@@ -633,6 +638,9 @@
   "tcp.py": {
     "en": "TCP: connections, windows, Nagle, congestion, MPTCP",
     "fr": "TCP : connexions, fenêtres, Nagle, congestion, MPTCP"
+  },
+  "sockets.py": {
+    "en": "Sockets: clients and servers in Python (TCP, UDP, threads, framing, service)"
   },
   "quic.py": {
     "en": "QUIC and HTTP/3: handshake, encryption, migration, 0-RTT",

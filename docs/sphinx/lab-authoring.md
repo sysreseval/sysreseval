@@ -3048,6 +3048,66 @@ always shows the name of its machine, whatever `hostname` the file holds. Netmik
 type `cisco_ios` and an account whose shell is `vtysh`; a router that does not answer costs it 3 s
 (`NetmikoTimeoutException`). An FRR router with `zebra` and `bgpd` takes about 30 MiB. An evaluation of the lab lasts 45 s.
 
+### Network programming helpers (from `/opt/sre/lib/netprog.py` and `/opt/sre/lib/netprog_probe.py`)
+
+Helpers of the sockets lab (`lab/sre/_DRAFT_misc/sockets.py`): the students write clients and servers in Python. A program
+is graded by **running a copy of it on a hidden machine**, in front of a partner that cuts its messages, stops reading,
+resets the connection or says nothing. What counts is what goes over the network, what the program prints and its exit
+status; how it is written does not matter (threads, `selectors`, `asyncio`, `socketserver`…). `sysreseval/base13` is enough.
+
+```python
+import netprog
+
+plan = netprog.make_plan(judge_address, prod_address)        # in Data.generate(), a field of the Data
+plan["tls"].update(netprog.make_tls())                       # its certificates (three key pairs)
+
+# in grade()
+programs = netprog.programs_archive(self.test("dev", netprog.programs_cmd(), allow_error=True)[0])
+units = self.test("prod", netprog.units_cmd(plan), allow_error=True)[0]
+document = ""
+if programs:                                                 # known from the second pass on
+    self.test("judge", netprog.install_programs_cmd(programs), step=2, allow_error=True)
+    document = self.test("judge", netprog.JUDGE_CMD, step=2, allow_error=True, timeout=100)[0]
+journal = self.test("prod", netprog.journal_cmd(plan), step=3, allow_error=True)[0]
+report = netprog.Report(netprog.parse_judge(document), plan, units, journal)
+report.calc_reset()                                          # one method per thing graded
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `make_plan(address, prod, faults=None)` | everything a project draws, as plain JSON data: the words of the protocols, the layout of the binary header, the limits, the delays, the ports, the faults of the programs to repair |
+| `make_tls()` | two authorities and three server certificates, for the TLS part |
+| `programs_cmd(directory, depth=2)`, `programs_archive(out)`, `install_programs_cmd(archive, sub="")` | the `*.py` files of a machine as a base64 archive (`""` when it cannot be used), and the command that writes them on the hidden machine |
+| `JUDGE_CMD`, `ACCOUNT_CMD`, `parse_judge(out)` | the tool, run once; the account without rights that the programs run under; its JSON document of facts |
+| `START_HUB_CMD`, `try_server_script(plan)` | the given machine: servers for the clients of the students, and the command `try-server KIND PORT` that asks it to play difficult clients against a server under test. The script holds no code of the partner |
+| `units_cmd(plan)`, `journal_cmd(plan)` | the units of the services, the account a service really runs under, its journal |
+| `Report(document, plan, units, journal)` | the verdicts, one method per grade element; a missing fact is `False` |
+
+**Register the commands of the second step only when the archive is there.** A command registered on an earlier pass
+stays registered and runs: with an empty archive, the tool would find no program at all.
+
+The tool plays about forty scenes at the same time, each against a run of its own on a free port, and prints facts, never
+verdicts. A program that answers gets 3 seconds for each answer; after a first silence the rest of the scene is less
+patient. An evaluation lasts 3 to 12 seconds. To add a scene: a function `scene(target, plan)` that returns facts, its
+line in `Judge.checks()`, a method of `Report`; then a wrong program that loses it in `tests/socket_programs.py`.
+
+Facts worth knowing (Python 3.13 on Debian 13, measured):
+
+- `SO_REUSEADDR` frees the port of a server that was stopped only if **the stopped one had set it too**;
+  `socket.create_server()` sets it. A loopback connection takes about 2.7 MB before the sender blocks: measure it
+  (`buffered()`) rather than guess it.
+- A signal handler that returns normally lets `accept()` go on waiting; one that closes the listening socket makes it fail
+  at once with `EBADF`. `close()` in another thread does not wake up a `recv()`, `shutdown()` does.
+- After a reset, the first `recv()` raises `ConnectionResetError`, the next one returns `b""`; a write to a peer that has
+  closed succeeds once, the second one raises `BrokenPipeError`. Accepted sockets do not inherit the time-out of the
+  listening one.
+- What `print()` has not flushed is lost at SIGTERM. A `.socket` unit gives an IPv6 socket that takes IPv4 clients too, and
+  starts the program in about 0.05 s.
+- A child process holds a copy of the sockets of its parent until it runs its program: a tool that looks for a free port
+  and starts programs from several threads needs one lock for both.
+- macOS ignores `MSG_DONTWAIT` when it sends, and has no second loopback address: the tests of the lab leave these two
+  points to Linux.
+
 ### Vagrant helpers (from `/opt/sre/lib/vagrant_helpers.py`)
 
 ```python
