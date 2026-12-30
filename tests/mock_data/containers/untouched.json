@@ -1,0 +1,60 @@
+{
+ "answers": {
+  "auto_eval_count": 0
+ },
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"stranger\": \"barley\", \"stranger_host\": \"valley-26\", \"stranger_note\": \"goblet-thimble-322\", \"stranger_program\": \"postman\", \"stranger_pid\": 30, \"box1\": \"sage\", \"box1_host\": \"estuary-42\", \"box2\": \"daisy\", \"box2_mark\": \"velvet-hammer-373\", \"volume\": \"herbarium\", \"volume_point\": \"shelf\", \"volume_word\": \"oyster-magnet-854\", \"image\": \"zinnia\", \"draft\": \"budget-75.txt\", \"draft_word\": \"lantern-saddle-493\", \"page\": \"open every day\", \"root_a\": \"pearl\", \"root_b\": \"opal\", \"new_page\": \"doors open at noon\", \"commit\": \"willow\", \"commit_word\": \"lantern-jigsaw-275\", \"bridge_name\": \"br93\", \"net_a\": \"laurel\", \"net_b\": \"fern\", \"port\": 8244, \"batch\": \"mailing\", \"jobs\": [37, 1, 4, 29, 37, 4, 3, 4, 39, 20, 3, 3], \"batch_limit\": 10, \"box5\": \"cedar\", \"memory\": 48, \"processes\": 26, \"cpu\": 30, \"service\": \"warden\", \"duties\": [\"kill\", \"net_raw\", \"net_bind_service\", \"sys_boot\"], \"excess\": \"net_admin\", \"user_box\": \"ivory\", \"first_user\": 1000000, \"cap_box\": \"clover\", \"cap_names\": [\"fowner\", \"net_bind_service\", \"net_raw\"], \"crun_box\": \"olive\", \"crun_host\": \"island-93\", \"crun_mark\": \"hammer-velvet-432\", \"crun_memory\": 60, \"refused_call\": \"mkdir\", \"tickets\": [\"proc\", \"gateway\", \"capability\"], \"ticket_boxes\": {\"proc\": \"maple\", \"order\": \"poppy\", \"gateway\": \"basil\", \"memory\": \"coral\", \"capability\": \"hazel\"}, \"ticket_hosts\": {\"proc\": \"harbor-49\", \"order\": \"prairie-59\", \"gateway\": \"tundra-22\", \"memory\": \"canyon-22\", \"capability\": \"lagoon-82\"}, \"old_release\": \"3.3\", \"new_release\": \"3.7\", \"table\": 15, \"ticket_memory\": 24, \"ips\": {\"bridge\": \"192.168.231.182/24\", \"tickets\": \"192.168.231.69/24\", \"client\": \"192.168.231.155/24\", \"probe\": \"192.168.231.27/24\", \"gateway\": \"192.168.97.199/27\", \"box_a\": \"192.168.97.212/27\", \"box_b\": \"192.168.97.222/27\", \"cable_host\": \"172.31.148.122/28\", \"cable_box\": \"172.31.148.116/28\", \"nobody\": \"172.31.148.117/28\"}, \"nets\": {\"lan\": \"192.168.231.0/24\", \"boxes\": \"192.168.97.192/27\", \"cable\": \"172.31.148.112/28\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {}, \"__current_srelab_file\": \"/var/tmp/sre-stage-containers/lab/sre/_DRAFT_misc/containers.py\"}}",
+ "outputs": {
+  "bridge 1": {
+   "/usr/local/sbin/sre-guest run '/usr/local/lib/boxes/box_probe.py '\"'\"'{\"network\":{\"bridge\":\"br93\",\"boxes\":[\"laurel\",\"fern\"],\"pages\":[\"http://192.168.97.212/\",\"http://192.168.97.222/\",\"http://192.168.231.155/\"]}}'\"'\"''": [
+    "{\"network\":{\"bridge\":false,\"ports\":0,\"addresses\":[],\"boxes\":{\"laurel\":{\"addresses\":[],\"pages\":{\"http://192.168.97.212/\":{},\"http://192.168.97.222/\":{},\"http://192.168.231.155/\":{}}},\"fern\":{\"addresses\":[],\"pages\":{\"http://192.168.97.212/\":{},\"http://192.168.97.222/\":{},\"http://192.168.231.155/\":{}}}}}}\n",
+    0
+   ]
+  },
+  "layers 1": {
+   "/usr/local/sbin/sre-guest run '/usr/local/lib/boxes/box_probe.py '\"'\"'{\"layers\":{\"archive\":\"/srv/images/zinnia.tar\",\"directories\":[\"/srv/layers/1\",\"/srv/layers/2\",\"/srv/layers/3\"],\"roots\":[\"/srv/roots/pearl\",\"/srv/roots/opal\"],\"read\":[\"/www/index.html\",\"/www/budget-75.txt\"]},\"archive\":\"/srv/commit/layer.tar\"}'\"'\"''": [
+    "{\"layers\":{\"unpacked\":[{\"there\":false,\"files\":false,\"deleted\":false,\"deletions\":true,\"marks\":0},{\"there\":false,\"files\":false,\"deleted\":false,\"deletions\":true,\"marks\":0},{\"there\":false,\"files\":false,\"deleted\":true,\"deletions\":false,\"marks\":0}],\"roots\":{\"/srv/roots/pearl\":{\"type\":\"\",\"lower\":[\"\"],\"upper\":\"\",\"work\":\"\",\"files\":{\"/www/index.html\":null,\"/www/budget-75.txt\":null},\"fstab\":[]},\"/srv/roots/opal\":{\"type\":\"\",\"lower\":[\"\"],\"upper\":\"\",\"work\":\"\",\"files\":{\"/www/index.html\":null,\"/www/budget-75.txt\":null},\"fstab\":[]}}},\"archive\":{\"error\":\"FileNotFoundError: [Errno 2] No such file or directory: '/srv/commit/layer.tar'\"}}\n",
+    0
+   ]
+  },
+  "limits 1": {
+   "/usr/local/sbin/sre-guest run '/usr/local/lib/boxes/box_probe.py '\"'\"'{\"boxes\":{\"cedar\":{}}}'\"'\"''": [
+    "{\"boxes\":{\"cedar\":null}}\n",
+    0
+   ]
+  },
+  "probe 1": {
+   "curl -s -m 5 http://192.168.231.182:8244/": [
+    "",
+    7
+   ]
+  },
+  "rights 1": {
+   "/usr/local/sbin/sre-guest run '/usr/local/lib/boxes/box_probe.py '\"'\"'{\"boxes\":{\"ivory\":{},\"clover\":{},\"olive\":{\"read\":[\"/etc/box-id\"]}},\"owners\":{\"tree\":\"/srv/boxes/ivory/root\",\"files\":[\"/etc\",\"/home/keeper/notes.txt\"]},\"calls\":{\"name\":\"olive\"}}'\"'\"''": [
+    "{\"boxes\":{\"ivory\":null,\"clover\":null,\"olive\":null},\"owners\":{\"met\":[[0,0],[1000,1000]],\"files\":{\"/etc\":[0,0],\"/home/keeper/notes.txt\":[1000,1000]}},\"calls\":{}}\n",
+    0
+   ]
+  },
+  "rootfs 1": {
+   "/usr/local/sbin/sre-guest run '/usr/local/lib/boxes/box_probe.py '\"'\"'{\"boxes\":{\"daisy\":{\"tree\":\"/srv/boxes/daisy/root\",\"volume\":\"/srv/volumes/herbarium\",\"read\":[\"/etc/box-id\",\"/shelf/entry.txt\"]}},\"jail\":{\"jail\":\"/srv/jail\",\"box\":\"daisy\"}}'\"'\"''": [
+    "{\"boxes\":{\"daisy\":null},\"jail\":{\"out\":false,\"box\":false}}\n",
+    0
+   ]
+  },
+  "spaces 1": {
+   "/usr/local/sbin/sre-guest run '/usr/local/lib/boxes/box_probe.py '\"'\"'{\"boxes\":{\"sage\":{}},\"mini\":{\"program\":\"/usr/local/bin/mini\"}}'\"'\"''": [
+    "{\"boxes\":{\"sage\":null},\"mini\":{}}\n",
+    0
+   ]
+  },
+  "tickets 1": {
+   "/usr/local/sbin/sre-guest run '/usr/local/lib/boxes/box_probe.py '\"'\"'{\"boxes\":{\"maple\":{\"read\":[\"/www/index.html\"],\"owner\":[\"/var/inbox/letter\"],\"size\":\"/dev/shm/table\"},\"basil\":{\"read\":[\"/www/index.html\"],\"owner\":[\"/var/inbox/letter\"],\"size\":\"/dev/shm/table\",\"fetch\":\"http://192.168.231.155/\"},\"hazel\":{\"read\":[\"/www/index.html\"],\"owner\":[\"/var/inbox/letter\"],\"size\":\"/dev/shm/table\"}}}'\"'\"''": [
+    "{\"boxes\":{\"maple\":{\"argv\":[\"sleep\",\"infinity\"],\"numbers\":[\"1760\",\"1\"],\"own\":{\"uts\":true,\"ipc\":true,\"pid\":true,\"mnt\":true,\"net\":false,\"user\":false,\"cgroup\":false},\"hostname\":\"harbor-49\",\"uid\":0,\"root\":\"/\",\"first\":[\"/sbin/init\"],\"proc_of_host\":true,\"uid_map\":[[\"0\",\"0\",\"4294967295\"]],\"gid_map\":[[\"0\",\"0\",\"4294967295\"]],\"capabilities\":{\"CapPrm\":\"00000000000004e1\",\"CapEff\":\"00000000000004e1\",\"CapBnd\":\"00000000000004e1\"},\"no_new_privs\":\"0\",\"seccomp\":\"0\",\"cgroup\":\"/system.slice/system-box.slice/box@maple.service\",\"limits\":{\"memory.max\":\"max\",\"memory.swap.max\":\"max\",\"pids.max\":\"159\",\"cpu.max\":\"\"},\"cgroup_seen\":\"/system.slice/system-box.slice/box@maple.service\",\"files\":{\"/www/index.html\":\"release 3.7\\n\"},\"owners\":{\"/var/inbox/letter\":[0,0]},\"size\":null},\"basil\":{\"argv\":[\"sleep\",\"infinity\"],\"numbers\":[\"1842\",\"1\"],\"own\":{\"uts\":true,\"ipc\":true,\"pid\":true,\"mnt\":true,\"net\":true,\"user\":false,\"cgroup\":false},\"hostname\":\"tundra-22\",\"uid\":0,\"root\":\"/\",\"first\":[\"sleep\",\"infinity\"],\"proc_of_host\":false,\"uid_map\":[[\"0\",\"0\",\"4294967295\"]],\"gid_map\":[[\"0\",\"0\",\"4294967295\"]],\"capabilities\":{\"CapPrm\":\"00000000000004e1\",\"CapEff\":\"00000000000004e1\",\"CapBnd\":\"00000000000004e1\"},\"no_new_privs\":\"0\",\"seccomp\":\"0\",\"cgroup\":\"/system.slice/system-box.slice/box@basil.service\",\"limits\":{\"memory.max\":\"max\",\"memory.swap.max\":\"max\",\"pids.max\":\"159\",\"cpu.max\":\"\"},\"cgroup_seen\":\"/system.slice/system-box.slice/box@basil.service\",\"files\":{\"/www/index.html\":\"release 3.7\\n\"},\"owners\":{\"/var/inbox/letter\":[0,0]},\"size\":null,\"page\":{}},\"hazel\":{\"argv\":[\"sleep\",\"infinity\"],\"numbers\":[\"1848\",\"1\"],\"own\":{\"uts\":true,\"ipc\":true,\"pid\":true,\"mnt\":true,\"net\":false,\"user\":false,\"cgroup\":false},\"hostname\":\"lagoon-82\",\"uid\":0,\"root\":\"/\",\"first\":[\"sleep\",\"infinity\"],\"proc_of_host\":false,\"uid_map\":[[\"0\",\"0\",\"4294967295\"]],\"gid_map\":[[\"0\",\"0\",\"4294967295\"]],\"capabilities\":{\"CapPrm\":\"00000000000004e0\",\"CapEff\":\"00000000000004e0\",\"CapBnd\":\"00000000000004e0\"},\"no_new_privs\":\"0\",\"seccomp\":\"0\",\"cgroup\":\"/system.slice/system-box.slice/box@hazel.service\",\"limits\":{\"memory.max\":\"max\",\"memory.swap.max\":\"max\",\"pids.max\":\"159\",\"cpu.max\":\"\"},\"cgroup_seen\":\"/system.slice/system-box.slice/box@hazel.service\",\"files\":{\"/www/index.html\":\"release 3.7\\n\"},\"owners\":{\"/var/inbox/letter\":[0,0]},\"size\":null}}}\n",
+    0
+   ]
+  }
+ },
+ "total": [
+  0.0,
+  0.0
+ ]
+}

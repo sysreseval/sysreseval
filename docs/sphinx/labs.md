@@ -139,6 +139,7 @@ the status says which directory that is:
 | Ansible | `ansible.py` | Inventory and ad hoc commands, playbooks, a role, templates, Vault, a router configured by Ansible. | Draft |
 | Network automation | `network-automation.py` | Python programs that read FRR routers with Netmiko, write their configurations from an inventory, apply a change and go back when a session is lost, find drift and roll out router by router; Git history, confirmed change and parallel reading as bonuses. | Draft |
 | Vagrant | `vagrant.py` | A first environment, provisioning by files, shell and Ansible, several machines, synced folders, networks. | Draft |
+| A container by hand | `containers.py` | What Docker and Podman do, with the commands of the system: namespaces, `pivot_root`, the layers of an image, a bridge and a published port, control groups, capabilities; an OCI bundle, a seccomp filter and a small engine as bonuses. | Draft |
 | Docker | `docker.py` | Images and containers, a Dockerfile, volumes, networks and what they do in the kernel, a registry, limits and hardening. | Draft |
 | Docker Compose | `docker-compose.py` | Applications of several containers: networks, volumes, configuration and secrets, health checks, replicas. | Draft |
 | Podman 1 | `podman1.py` | Containers without a daemon, registries and short names, skopeo, building and signing images, user namespaces. | Draft |

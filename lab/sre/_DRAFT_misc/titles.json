@@ -10,6 +10,7 @@
     "bgp-scaling.py": 115,
     "bgp-security.py": 116,
     "cicd.py": 236,
+    "containers.py": 296,
     "dns2.py": 137,
     "dns3.py": 91,
     "dns4.py": 113,
@@ -150,6 +151,9 @@
     "cicd.py": [
       "en",
       "fr"
+    ],
+    "containers.py": [
+      "en"
     ],
     "dns2.py": [
       "fr",
@@ -533,6 +537,7 @@
   },
   "@save_restore": {
     "anycast.py": true,
+    "containers.py": true,
     "host-performance.py": true,
     "host-security.py": true,
     "iscsi.py": true,
@@ -973,6 +978,9 @@
   "vagrant.py": {
     "en": "Vagrant: reproducible environments",
     "fr": "Vagrant : environnements reproductibles"
+  },
+  "containers.py": {
+    "en": "A container by hand: namespaces, layers, limits, rights"
   },
   "docker.py": {
     "en": "Docker: containers, images, volumes and networks",

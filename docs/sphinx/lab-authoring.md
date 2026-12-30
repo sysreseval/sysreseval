@@ -3176,6 +3176,35 @@ from utils import random_password, random_sentence
 | `random_password(length)` | Returns a random alphanumeric password of the given length |
 | `random_sentence(length)` | Returns a random sequence of lowercase words, space-separated, approximately `length` characters long |
 
+### Box helpers (from `/opt/sre/lib/boxes.py`)
+
+Helpers of the lab on containers made by hand (`lab/sre/_DRAFT_misc/containers.py`: namespaces, `pivot_root`, the layers of an image, a bridge and a published port, control groups, user namespaces and capabilities, repairs; bonuses an OCI bundle for `crun`, a seccomp filter, a layer, a small engine). A *box* is a container the student makes with the commands of the system: they are in `/srv/boxes/<name>/start`, which the given unit `box@<name>` runs, at boot once it is enabled. The unit kills everything the box has started when it stops, and holds nothing of a solution. The machines are guests of `podman13` ([Podman helpers](#podman-helpers-from-optsrelibpodman_helperspy)):
+
+```python
+import boxes, uml
+
+script = boxes.install_script() + boxes.tree_script("/srv/boxes/demo/root", {"etc/motd": "hello\n"})     # initial: a small tree (BusyBox)
+script += boxes.start_script("demo", "#!/bin/sh\nexec unshare --pid --fork --mount-proc sleep infinity\n")  # a solution: written, enabled
+uml.guest_script(self, "m1", script)
+
+plan = {"boxes": {"demo": {"tree": "/srv/boxes/demo/root", "read": ["/etc/motd"]}}}                      # grade()
+out, _ = self.test("m1", uml.guest_cmd(boxes.probe_cmd(plan)), timeout=uml.TEST_TIMEOUT, allow_error=True)
+box = boxes.Box(boxes.parse_probe(out).get("boxes", {}).get("demo"))
+box.runs() and box.own("pid") and box.is_first and box.own_proc and box.pivoted and not box.of_host
+```
+
+- `given_script(name, settings, hidden=False)`: a container that the lab gives, started by `lib/box_run.py` from its settings (`/srv/boxes/<name>/box.json`, which a student may be asked to repair; with `hidden=True` a compressed file outside `/srv`): `hostname`, `program`, `namespaces`, `layers` (the lowest first; without them, the files of the machine), `mounts`, `files`, `network` (a cable to the machine), `memory`, `capabilities`, `first_pid`;
+- `image_script(archive, tag, layers)`: an image archive as `docker save` writes it, over a layer of BusyBox. A layer is `{path: text}`; `None` deletes the file, by an empty file `.wh.<name>`. `whiteout(path)` gives this name;
+- `network_units_script(names)`: the unit `box-net`, which runs the student's `/srv/boxes/network` after it has removed every named namespace, bridge, veth and nftables rule, and a page on port 80 of each box, `page@<name>`, which prints its name and the address of its client (`parse_page()`);
+- `Box`: what the kernel says of the process of a box, never the text of its `start`: `runs(program)`, `own(namespaces…)`, `hostname`, `is_first` (its program is process 1), `own_proc`, `pivoted` (a `chroot` is not), `mount(point)`, `of_host` (the mounts that still show the host), `devices` and `small_dev()`, `file()` / `owner()` as seen from inside, `limited_to(capabilities)` (all the sets, the bounding one included), `no_new_privs`, `cgroup` / `cgroup_seen`, `limit(file)`, `cpu_percent`, `maps(first)`. All of it is false or empty for a box that does not run;
+- the other keys of a plan: `jail` (the program `/out` of a jail, asked for a file that exists only at that moment), `layers` (directories compared with the layers of an archive, the options of overlay mounts, their lines of `/etc/fstab`), `archive` (what a layer holds), `network` (the pages each namespace can read), `owners` (every pair of owners in a tree), `calls` (which commands a `crun` container is refused), `mini` (a student's engine run on an image of the probe).
+
+**Traps**:
+
+- systemd takes back a controller of the root control group that none of its units asks for, for instance while it starts a unit: `echo +cpu > /sys/fs/cgroup/cgroup.subtree_control` may last only a few milliseconds, and a script that goes on from there fails now and then. A lab with processor limits made by hand gives a weight to a slice (`[Slice]` `CPUWeight=100` in `/etc/systemd/system/system.slice.d/`): systemd then keeps `cpu` in the root;
+- a guest has the name of its machine, but not in `/etc/hostname`: no question on that file;
+- a `masquerade` without a condition also takes the session of a script applied to the guest: the command ends with status 255, the rule is there.
+
 ### Docker helpers (from `/opt/sre/lib/docker_helpers.py` and `/opt/sre/lib/docker_app.py`)
 
 A machine of the image `sysreseval/devops13` is a Docker host of its own (docker-ce 29 with the containerd image
