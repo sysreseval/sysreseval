@@ -17,7 +17,7 @@
 ---
 
 **SysResEval** (*Système Réseaux Évaluation* ou **SRE**) est une suite logicielle open-source pour gérer les séances de TPs et les évaluations 
-dans les cours d'administration réseaux et systèmes.
+dans les [cours d'administration réseaux et systèmes](https://sysreseval.github.io/sysreseval/html/main/labs.html).
 Chaque « lab » ou projet est un petit réseau virtuel de machines Linux : des conteneurs reliés par des réseaux VDE. Trois **moteurs de conteneurs** les font tourner, et un hôte en utilise un ou plusieurs :
 
 - **Kathara** — des conteneurs Docker sur l'hôte, démarrés via le [framework Kathara](https://github.com/KatharaFramework/Kathara) ;

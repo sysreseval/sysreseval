@@ -16,7 +16,7 @@
 
 ---
 
-**SysResEval** (*Système Réseaux Évaluation*, kurz **SRE**) ist eine Open-Source-Softwaresuite für den Unterricht und die Verwaltung von Übungen und Prüfungen in Lehrveranstaltungen zur Netzwerk- und Systemadministration.
+**SysResEval** (*Système Réseaux Évaluation*, kurz **SRE**) ist eine Open-Source-Softwaresuite für den Unterricht und die Verwaltung von Übungen und Prüfungen in [Lehrveranstaltungen zur Netzwerk- und Systemadministration](https://sysreseval.github.io/sysreseval/html/main/labs.html).
 Jedes „Labor“ oder Projekt ist ein kleines virtuelles Netzwerk aus Linux-Maschinen: Container, die durch VDE-Netzwerke verbunden sind. Drei **Container-Engines** betreiben sie, und ein Rechner verwendet eine davon oder mehrere:
 
 - **Kathara** — Docker-Container auf dem Rechner, gestartet über das [Kathara-Framework](https://github.com/KatharaFramework/Kathara);
