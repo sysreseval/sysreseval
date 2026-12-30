@@ -2,7 +2,7 @@
 
 Two options written by hand in that file (``sre make-titles`` keeps them as they are)::
 
-    "@flavors":    {"static_routing.py": {"network_size": "medium"}, "vlan.py": "fixed"},
+    "@flavors":    {"static_routing.py": {"network_size": "medium"}, "vlan.py": "random"},
     "@attributes": {"*": {"no_hints": true}, "static_routing.py": {"no_mark_on_self_grade": false}}
 
 ``"@flavors"`` (``params.titles_flavors_key``) names the flavor a lab starts with: the name of a

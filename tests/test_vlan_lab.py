@@ -39,7 +39,7 @@ def lab():
 
 @pytest.fixture(scope='module')
 def data(lab):
-    d = lab.Data.generate()
+    d = lab.Data.generate(lab.Flavor.random)      # not the addresses every project has: one written in the lab fails
     if d.ttl_m5 == lab.TTL_M5:
         d.ttl_m5 += 1               # never the value of the handout: a lab that uses it in place of the drawn one fails
     d.compute_post_generate()
@@ -345,30 +345,31 @@ def test_data_generation_and_round_trip(lab, data):
 
 
 def test_the_ttl_of_m5_is_drawn(lab, data):
-    """One value per project, away from the default TTL and from every number of the course; 90 with the networks of
-    the handout and in a project started before the value was drawn."""
-    drawn = {lab.Data.generate().ttl_m5 for _ in range(200)}
-    assert len(drawn) > 10 and drawn <= set(lab.TTL_M5_RANGE)
+    """One value per project whatever its networks, away from the default TTL and from every number of the course; 90
+    in a project started before the value was drawn."""
+    for flavor in (None, lab.Flavor.fixed, lab.Flavor.random):
+        drawn = {lab.Data.generate(flavor=flavor).ttl_m5 for _ in range(200)}
+        assert len(drawn) > 10 and drawn <= set(lab.TTL_M5_RANGE), flavor
     course = _text(lab.NetScheme(data=data, running_lab_name=_running_name()).informations)
     numbers = {int(n) for n in re.findall(r'\b\d+\b', course)}
     assert not numbers & {n - k for n in lab.TTL_M5_RANGE for k in (0, 1)}
-    assert lab.Data.generate(flavor=lab.Flavor.fixed).ttl_m5 == 90
     old = data.to_dict()
     del old['ttl_m5']
     assert lab.Data.from_dict(old).ttl_m5 == 90
 
 
-def test_fixed_flavor_uses_the_handout_networks(lab):
-    for flavor in (lab.Flavor(ip_choice='fixed'), lab.Flavor.fixed, lab.Flavor.from_form_dict({'ip_choice': 'fixed'})):
+def test_every_project_has_the_handout_networks(lab):
+    """No form at the start, and the default flavor is the one of the handout; the random one can still be asked."""
+    for flavor in (None, lab.Flavor(), lab.Flavor.fixed, lab.Flavor.from_form_dict({'ip_choice': 'fixed'})):
         d = lab.Data.generate(flavor=flavor)
         assert (str(d.nets.odd), str(d.nets.even), str(d.nets.trunk), str(d.nets.ext)) == (
             '192.168.11.0/24', '192.168.22.0/24', '10.10.10.0/24', '172.17.1.0/24')
         assert str(d.ips.m9) == '192.168.11.9/24' and str(d.ips.m7) == '192.168.11.7/24'
         assert str(d.ips.m8) == '192.168.22.8/24' and str(d.ips.b3_trunk) == '10.10.10.103/24' and str(d.ips.b2_odd) == '192.168.11.102/24'
         assert str(d.ips.router_even) == '192.168.22.254/24' and str(d.ips.ext1) == '172.17.1.51/24'
-    assert lab.Data.generate(flavor=lab.Flavor()).nets.odd != lab.FIXED_NETWORKS['odd'] or True
-    assert lab.flavor_form_at_startup and 'ip_choice' in _text(lab.Flavor.flavor_form)
-    assert lab.Flavor.random.ip_choice == 'random' and lab.Flavor().ip_choice == 'random'
+    assert not lab.flavor_form_at_startup and 'ip_choice' in _text(lab.Flavor.flavor_form)
+    for flavor in (lab.Flavor.random, lab.Flavor.from_form_dict({'ip_choice': 'random'})):
+        assert len({str(lab.Data.generate(flavor=flavor).nets.odd) for _ in range(20)}) > 1
 
 
 def test_topology_and_machines(lab, data):

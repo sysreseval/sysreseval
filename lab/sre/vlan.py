@@ -32,12 +32,12 @@ Every machine runs an HTTP echo server on ports 80 and 8080
 (`lib/server_echo.py`: the page shows the client address the server sees and the TTL of its SYN),
 which the students and the grader use to tell which router a request went through.
 
-The addressing is chosen by a startup form (``Flavor``): random private networks (default) or the
-networks of the handout; the host parts are those of the handout in both cases.  The TTL of question
-11 is drawn with the networks (90 with those of the handout).  The ``final``
-state applies the reference solution.  Every question ends with its solution in an
-instructor-only block.  Texts are French (``tr()``) with their English in ``_TRANSLATIONS``,
-identifiers English.
+Every project starts with the networks of the handout, without a form (``Flavor()``, the preset
+``fixed``); the preset ``random`` draws private networks instead, and the form that offers the choice is
+kept (``flavor_form_at_startup``).  The host parts are those of the handout in both cases, and the TTL of
+question 11 is drawn in both.  The ``final`` state applies the reference solution.  Every question
+ends with its solution in an instructor-only block.  Texts are French (``tr()``) with their English in
+``_TRANSLATIONS``, identifiers English.
 
 The brouter uses nftables: a *bridge* family rule in the prerouting hook rewriting the
 destination MAC to the bridge's own one and the packet type to ``host``, so that the bridge
@@ -72,7 +72,7 @@ tr = make_tr(default_language)
 
 title = tr("VLAN : 802.1Q, routeur « on a stick », ponts et brouter",
            en="VLANs: 802.1Q, router on a stick, bridges and brouter")
-lab_version = "1.0"
+lab_version = "1.1"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -83,15 +83,16 @@ eval_interval_without_exam_mode = 120
 eval_before_exit = True
 record_sessions = False
 
-flavor_form_at_startup = True
+# No form: every project has the networks of the handout (the default Flavor).  True asks the form of Flavor again.
+flavor_form_at_startup = False
 
 VLAN_ODD = 111
 VLAN_EVEN = 222
 HTTP_PORTS = (80, 8080)
 DOMAIN = "lab"
 DEFAULT_TTL = 64
-TTL_M5 = 90          # question 11c: the default TTL set on m5 (the handout; drawn from TTL_M5_RANGE otherwise)
-TTL_M5_RANGE = range(70, 100)    # away from 64 and from the values of the course
+TTL_M5 = 90          # question 11c: the default TTL set on m5, in the data of a project made before it was drawn
+TTL_M5_RANGE = range(70, 100)    # the drawn values: away from 64 and from the values of the course
 ROUTERS_M3 = ['b2', 'router2']   # question 11a: what routes the packets of m3 once b2 is a brouter
 PING_FRAME = 98      # question 2: a frame of `ping` (14 of Ethernet, 20 of IP, 8 of ICMP, 56 of data)
 TAG_SIZE = 4         # the 802.1Q tag
@@ -99,7 +100,7 @@ B3_BRIDGE = "br0"    # questions 8 and 9: the VLAN-aware bridge of b3
 BROUTER_TABLE = "brouter"
 BROUTER_CHAIN = "prerouting"
 
-#: the networks of the handout (flavor "fixed"); the host parts below are used in both flavors
+#: the networks of the handout (flavor "fixed", the default); the host parts below are used in both flavors
 FIXED_NETWORKS = {'odd': IPv4Network("192.168.11.0/24"), 'even': IPv4Network("192.168.22.0/24"),
                   'trunk': IPv4Network("10.10.10.0/24"), 'ext': IPv4Network("172.17.1.0/24")}
 HOST_PARTS = {'m1': 1, 'm2': 2, 'm3': 3, 'm4': 4, 'm5': 5, 'm6': 6, 'm7': 7, 'm8': 8, 'm9': 9,
@@ -134,13 +135,13 @@ _TOPOLOGY = {
 
 
 # ---------------------------------------------------------------------------
-# Flavor: the addressing is chosen when the project starts
+# Flavor: the addressing, the one of the handout unless "random" is asked
 # ---------------------------------------------------------------------------
 
 
 @dataclass(slots=True)
 class Flavor(Flavor0):
-    ip_choice: str = "random"
+    ip_choice: str = "fixed"
 
     form_size = (760, 320)
     flavor_form = (
@@ -179,15 +180,14 @@ class Data(Data0):
     def generate(cls, flavor: Flavor = None):
         if flavor is None:
             flavor = Flavor()
-        data = cls()
-        if getattr(flavor, 'ip_choice', 'random') == "fixed":
+        data = cls(ttl_m5=random.choice(TTL_M5_RANGE))
+        if flavor.ip_choice == "fixed":
             nets = dict(FIXED_NETWORKS)
         else:
             ext, trunk, odd, even = random_ipv4networks(
                 masks=[24, 24, 24, 24], from_private_network=True,
                 exclude=[IPv4Network("172.17.0.0/16"), IPv4Network("10.0.0.0/16")])
             nets = {'odd': odd, 'even': even, 'trunk': trunk, 'ext': ext}
-            data.ttl_m5 = random.choice(TTL_M5_RANGE)
         for name, net in nets.items():
             setattr(data.nets, name, net)
         for machine, net in ADDRESSED:

@@ -4458,7 +4458,7 @@ The same lab file may be offered in several directories of the tree, and an inst
 {
   "@flavors": {
     "static_routing.py": {"network_size": "medium", "self_evaluation": "basic"},
-    "vlan.py": "fixed"
+    "vlan.py": "random"
   },
   "@attributes": {
     "*": {"no_hints": true},
