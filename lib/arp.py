@@ -239,29 +239,61 @@ def arp_filter_input_drops(text: str) -> bool:
 def arp_filter_accepts_mac(text: str, mac) -> bool:
     """True when a rule of the ``input`` chain accepts ARP whose sender hardware address is *mac*.
 
-    Matches ``arp saddr ether <mac> ... accept`` (and the ``ether saddr <mac>`` form), the MAC
-    compared normalised so the student's spelling does not matter."""
+    Matches ``arp saddr ether <mac> ... accept`` (and the ``ether saddr <mac>`` form), where the
+    address is alone, in a set (``{ mac1, mac2 }``) or in a named set of the table (``@allowed``).
+    The MAC is compared normalised, so the student's spelling does not matter; a negated match
+    (``!= <mac>``) names the address without accepting it and does not count."""
+    text = _without_quoted_strings(text)
     chain = _input_chain_body(text)
-    if chain is None:
-        return False
     want = normalize_mac(mac)
-    if not want:
+    if chain is None or not want:
         return False
     for line in chain.splitlines():
-        if 'accept' not in line:
+        if not re.search(r'\baccept\b', line):
             continue
-        for found in re.findall(r'(?:arp\s+saddr\s+ether|ether\s+saddr)\s+([0-9a-fA-F:.-]+)', line):
-            if normalize_mac(found) == want:
+        for value in re.findall(r'(?:arp\s+saddr\s+ether|ether\s+saddr)\s+(\{[^}]*\}|@[\w.-]+|[0-9a-fA-F:.-]+)', line):
+            if value.startswith('@'):
+                value = _named_set_elements(text, value[1:])
+            if want in _macs_of(value):
                 return True
     return False
 
 
+def _without_quoted_strings(text: str) -> str:
+    """*text* with its quoted strings emptied: a comment may hold a brace or the word ``accept``."""
+    return re.sub(r'"[^"\n]*"', '""', text or '')
+
+
+def _macs_of(elements: str) -> set:
+    """The MAC addresses, normalised, of a value or of a comma-separated list of set elements (what
+    follows an address, such as its timeout, is left out)."""
+    words = [element.split() for element in elements.strip().strip('{}').split(',')]
+    return {normalize_mac(element[0]) for element in words if element} - {''}
+
+
+def _named_set_elements(text: str, name: str) -> str:
+    """The elements of the set *name* of the listing, on one line or several (``''``: none)."""
+    body = _block_body(text, r'set\s+' + re.escape(name))
+    return (_block_body(body, r'elements\s*=') or '') if body else ''
+
+
 def _input_chain_body(text: str) -> Optional[str]:
     """The text between the braces of the ``chain input { ... }`` of ``arp filter`` (``None`` absent)."""
-    if not text:
+    return _block_body(_without_quoted_strings(text), r'chain\s+input')
+
+
+def _block_body(text: str, header: str) -> Optional[str]:
+    """What is between the braces after the first *header* (a pattern) of *text*, the blocks inside
+    included: a rule may hold a set.  ``None`` without that block or without its closing brace."""
+    m = re.search(r'(?<![\w.-])' + header + r'\s*\{', text or '')
+    if not m:
         return None
-    m = re.search(r'chain\s+input\s*\{(?P<body>.*?)\}', text, re.DOTALL)
-    return m.group('body') if m else None
+    depth = 1
+    for position in range(m.end(), len(text)):
+        depth += {'{': 1, '}': -1}.get(text[position], 0)
+        if depth == 0:
+            return text[m.end():position]
+    return None
 
 
 def get_nft_json(grade: Grade0, machine: str, step: int = 1) -> Dict[str, Any]:

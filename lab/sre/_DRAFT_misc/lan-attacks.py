@@ -19,10 +19,12 @@ Parts (155 points, no bonus; each part independent):
 2. the ARP protocol (20): the gateway's IP and MAC, the frame, why ARP is insecure (forms);
 3. poisoning and man in the middle (28): ``ettercap``, the forged frames, what the attacker gains
    (forms; the relay is transparent: `ext1` still sees `m1`'s address);
-4. filtering with nftables, family ``arp`` (28): structure of ``table arp filter`` (``policy drop``,
-   accept of the gateway's MAC) and behaviour (the forged reply of `spy` does not poison `m1`, which
-   still reaches the gateway, counted only with the filter there: a permanent entry alone blocks the
-   poisoning too), plus the side effect (form);
+4. filtering with nftables, family ``arp`` (28), written in ``/etc/nftables.conf`` of `m1` (the loaded
+   table alone is read): structure of ``table arp filter`` (``policy drop``, accept of the gateway's
+   MAC, alone or in a set) and behaviour (the forged reply of `spy` does not poison `m1`, which still
+   reaches the gateway, counted only with the filter there: a permanent entry alone blocks the
+   poisoning too), then the side effect: what `m2` sees (form) and `m2` let through the filter (its
+   ping of `m1`);
 5. permanent entry and ARP sysctls (20): ``PERMANENT`` entry of the gateway, forms;
 6. monitoring (18): ``arpwatch`` running on `router` (it needs ``/var/lib/arpwatch/arp.dat``), form;
 7. rogue DHCP (17): a rogue dnsmasq on `mx` seen by `spy`'s DHCP probe, form;
@@ -34,11 +36,15 @@ Parts (155 points, no bonus; each part independent):
 States: ``initial`` (addresses, routes, dnsmasq on `router`, `pc`'s lease, the echo server, the
 probes on `spy`), ``solve_part1`` ... ``solve_part8`` (one part each, with its form answers; parts
 1-3 are forms only) and ``final`` (every part). Grading steps: 1 m1 pings the gateway (clean entry)
-and the filter / arpwatch are read; 2 the clean cache; 3 `spy` forges "gateway at spy's MAC";
-4 the cache and a ping after it; 5 the cache of `m1` flushed; 6 the DHCP probe, the sysctls, the
+and the filter / arpwatch are read; 2 the clean cache, and `m2` pings `m1`; 3 `spy` forges
+"gateway at spy's MAC"; 4 the cache and a ping after it; 5 the cache of `m1` flushed; 6 the DHCP probe, the sysctls, the
 decoy entry; 7 the forged redirect; 8 the route to `ext1`, then the decoy and redirect removed.
 
-Checked live on 2026-12-10 (base13 1.38, kernel 6.12).
+No form at the start: the addresses are random, the last number of `pc`'s included (part 1 asks for
+it), or those of the handout with the preset ``fixed``; the options of the dropdowns are in an order
+drawn per project.
+
+Checked live on 2026-12-30 (base13 1.55, kernel 6.12, Kathara and Podman).
 Helpers: ``lib/arp.py`` (probe commands and parsers), ``lib/dhcp.py`` (DHCP probe),
 ``lib/server_echo_helpers.py`` (the echo server of `ext1`).
 """
@@ -49,7 +55,7 @@ from typing import List
 
 from SRE import params
 from SRE.lib_sre import (Data0, Flavor0, Grade0, NetScheme0, info_subtitle, info_toc, hint, instructor,
-                         make_tr, no_tr, sre_state)
+                         make_tr, no_tr, shuffled_choices, sre_state)
 from ips import random_ipv4networks, random_mac_address
 from net_config import set_ip_forward
 from bridging import normalize_mac, get_sysctl_int
@@ -64,7 +70,7 @@ tr = make_tr(default_language)
 
 title = tr("Attaques LAN : ARP, homme du milieu, DHCP pirate, redirect ICMP et parades",
            en="LAN attacks: ARP, MITM, rogue DHCP, ICMP redirect and defences")
-lab_version = "1.1"
+lab_version = "2.0"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -74,7 +80,8 @@ eval_interval_without_exam_mode = 120
 eval_before_exit = True
 record_sessions = False
 
-flavor_form_at_startup = True
+# No form: every project draws its addresses (the default Flavor).  True asks the form of Flavor again.
+flavor_form_at_startup = False
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -89,7 +96,7 @@ NFT_CONF = "/etc/nftables.conf"      # the file of m1 the filter is written in (
 
 #: the legit DHCP server (the router) hands out this range, and reserves `pc`'s fixed address
 DHCP_RANGE = (100, 150)
-PC_DHCP_PART = 50                 # the address reserved for `pc` (by its fixed MAC)
+PC_DHCP_PART = 50                 # the address reserved for `pc` (by its fixed MAC) in the handout
 #: the rogue DHCP server (mx, the attacker) hands out a competing range announcing itself as gateway
 ROGUE_DHCP_RANGE = (200, 210)
 #: a name the legit DNS (the router) resolves to `ext1`'s web server — the DNS-spoofing target
@@ -100,8 +107,12 @@ REDIRECT_SYSCTLS = ("net.ipv4.conf.all.accept_redirects", "net.ipv4.conf.eth0.ac
 #: machine, outside both DHCP ranges); m1 is given a permanent neighbour entry for it, at the MAC of
 #: `spy`, for the time of the check
 REDIRECT_DECOY_PART = 77
+#: the host parts `pc`'s address is drawn from (flavor "random"): no other machine, outside both DHCP
+#: ranges, not the decoy
+PC_DHCP_PARTS = [part for part in range(20, 100) if part != REDIRECT_DECOY_PART]
 
-#: the networks of the handout (flavor "fixed"); the host parts below are used in both flavors
+#: the networks of the handout (flavor "fixed"); the host parts below are used in both flavors, but
+#: for `pc`, whose address the students look for in part 1: drawn from PC_DHCP_PARTS (flavor "random")
 FIXED_NETWORKS = {'lan': IPv4Network("192.168.1.0/24"), 'ext': IPv4Network("10.10.10.0/24")}
 HOST_PARTS = {'m1': 1, 'm2': 2, 'mx': 3, 'pc': PC_DHCP_PART, 'spy': 9,
               'router': 254, 'router_ext': 254, 'ext1': 1}
@@ -119,7 +130,7 @@ _TOPOLOGY = {
 }
 
 # ---------------------------------------------------------------------------
-# Flavor: the addressing is chosen when the project starts
+# Flavor: the addressing, random unless the preset "fixed" is asked
 # ---------------------------------------------------------------------------
 
 
@@ -136,9 +147,9 @@ class Flavor(Flavor0):
              en="@@{ip_choice:>Random, specific to this instance>>>random|"
                 "Those of the handout: 192.168.1.0/24 (and 10.10.10.0/24 for the outside)>>>fixed}@@\n\n")
         + tr("Les numéros de machine sont les mêmes dans les deux cas (`m1` = `.1`, `mx` = `.3`, "
-             "`router` = `.254`...).\n\n",
+             "`router` = `.254`...), sauf celui de `pc`.\n\n",
              en="The machine numbers are the same in both cases (`m1` = `.1`, `mx` = `.3`, "
-                "`router` = `.254`...).\n\n")
+                "`router` = `.254`...), except that of `pc`.\n\n")
         # the label of the submit button alone in tr(): the translation checks read a `:Label`
         # spec as a text field whose regex must not change
         + no_tr("@@{name::") + tr("Démarrer le projet", en="Start the project") + no_tr("}@@")
@@ -156,27 +167,31 @@ Flavor.fixed = Flavor(ip_choice="fixed")
 
 @dataclass(slots=True)
 class Data(Data0):
+    #: the order of the options of the dropdowns (shuffled_choices(); 0: a project of before, as written)
+    choice_seed: int = 0
+
     @classmethod
     def generate(cls, flavor: Flavor = None):
         if flavor is None:
             flavor = Flavor()
         data = cls()
         if getattr(flavor, 'ip_choice', 'random') == "fixed":
-            nets = dict(FIXED_NETWORKS)
+            nets, parts = dict(FIXED_NETWORKS), HOST_PARTS
         else:
             lan, ext = random_ipv4networks(masks=[24, 24], from_private_network=True,
                                            exclude=[IPv4Network("172.17.0.0/16"), IPv4Network("10.0.0.0/16")])
-            nets = {'lan': lan, 'ext': ext}
+            nets, parts = {'lan': lan, 'ext': ext}, dict(HOST_PARTS, pc=random.choice(PC_DHCP_PARTS))
         for name, net in nets.items():
             setattr(data.nets, name, net)
         for key, net in ADDRESSED.items():
-            setattr(data.ips, key, IPv4Interface(f"{nets[net].network_address + HOST_PARTS[key]}/{nets[net].prefixlen}"))
+            setattr(data.ips, key, IPv4Interface(f"{nets[net].network_address + parts[key]}/{nets[net].prefixlen}"))
         # Fixed MAC addresses of the s1 interfaces: the cache, the forged replies and the answers
         # typed by the students become predictable.
         keys = sorted(set(MAC_KEYS.values()))
         macs = random_mac_address(prefix=MAC_PREFIX, n=len(keys))
         for key, mac in zip(keys, random.sample(macs, len(macs))):
             setattr(data.macs, key, mac)
+        data.choice_seed = random.randint(1, 2**31)
         return data
 
 
@@ -234,7 +249,7 @@ requête ARP pour chaque adresse du préfixe et toute machine présente répond.
 l'option `-sn` (*ping scan* : pas de scan de ports) :
 
 ```
-nmap -sn RÉSEAU/PRÉFIXE          # p.ex. nmap -sn 192.168.1.0/24
+nmap -sn RÉSEAU/PRÉFIXE          # p.ex. nmap -sn 192.0.2.0/24
 ```
 
 Chaque machine vivante est listée avec son adresse IP **et son adresse MAC** (lue dans la réponse
@@ -255,8 +270,9 @@ correspondant à cette adresse IP. C'est le rôle d'**ARP** (*Address Resolution
 - la machine qui possède `X` répond par une **réponse ARP** en **unicast** (directement à `Y`) :
   « `X` est à telle adresse MAC » ;
 - `Y` range alors le couple `(IP, MAC)` dans son **cache ARP** (ou *table de voisinage*,
-  `ip neigh`) pour ne pas refaire la résolution à chaque paquet. Les entrées expirent au bout de
-  quelques dizaines de secondes d'inactivité.
+  `ip neigh`) pour ne pas refaire la résolution à chaque paquet. Au bout de quelques dizaines de
+  secondes, une entrée passe à l'état `STALE` : elle reste dans le cache et sert encore, mais le
+  noyau vérifie l'adresse MAC quand il l'utilise de nouveau.
 
 Pour joindre une machine d'un **autre** réseau, on ne résout pas son adresse : on envoie le
 paquet à la **passerelle** (le `router`), donc on résout l'adresse MAC de la passerelle.
@@ -285,7 +301,7 @@ On lit les trames avec `tshark -i eth0 -V` (option `-V` : détail) ou `tcpdump -
 
 ARP est un protocole **sans état** et **sans authentification** : une machine qui reçoit une
 réponse ARP la **croit sur parole** et met son cache à jour, même si elle n'avait rien demandé
-(*gratuitous ARP*, réponse non sollicitée). Rien ne prouve que l'émetteur possède réellement
+(réponse **non sollicitée**). Rien ne prouve que l'émetteur possède réellement
 l'adresse IP qu'il annonce.
 
 Un attaquant du réseau local peut donc envoyer de fausses réponses associant l'adresse IP d'une
@@ -403,12 +419,20 @@ le comportement d'ARP :
   pourquoi aucun `sysctl` ne remplace à lui seul l'entrée statique ou le filtrage.
 - **`arp_ignore`** / **`arp_announce`** : contrôlent à quelles requêtes la machine répond et quelle
   adresse source elle annonce (utile sur une machine multi-interfaces).
-- **`drop_gratuitous_arp`** (noyaux récents) : ignore les *gratuitous ARP* non sollicités.
+- **`drop_gratuitous_arp`** (noyaux récents) : à 1, ignore les *gratuitous ARP*, c'est-à-dire les
+  trames dont l'adresse IP émettrice est aussi l'adresse IP cible. Une réponse forgée adressée à la
+  victime n'en est pas une : ce réglage ne l'arrête pas.
 
 À retenir : ces réglages **durcissent** la machine mais ne suffisent pas ; la protection sûre d'une
 adresse reste l'entrée **statique** (section @@ref:protection-static@@) ou le **filtrage**
 (section @@ref:protection-filter@@). On lit un paramètre avec
 `cat /proc/sys/net/ipv4/conf/eth0/arp_accept` et on le règle avec `sysctl -w`.
+
+**Et côté commutateur ?** Le filtre et l'entrée statique protègent une seule machine, et se règlent sur
+chacune. Un commutateur administrable peut protéger tout le réseau : avec l'**inspection ARP dynamique**
+(*dynamic ARP inspection*, DAI), il n'accepte sur chaque port que les réponses ARP dont le couple
+`(IP, MAC)` est celui de la machine branchée là, configuré ou appris des échanges DHCP
+(section @@ref:rogue-dhcp@@). C'est le sujet du TP « Attaques et parades sur les switchs ».
 """)
             + info_subtitle(tr("Surveiller et détecter : arpwatch"), tag="monitoring")
             + tr("""
@@ -454,7 +478,7 @@ porte l'adresse du serveur, *server identifier*). C'est ce que fait la sonde cac
 l'évaluation ; à la main, `nmap --script broadcast-dhcp-discover -e eth0` diffuse une requête
 DHCP et liste chaque réponse avec son *Server Identifier* et la passerelle annoncée (*Router*).
 **Parade** côté réseau : le ***DHCP snooping*** du commutateur (il n'accepte les
-réponses DHCP que sur le port du serveur légitime) ; c'est une fonction du matériel, pas de l'hôte.
+réponses DHCP que sur le port du serveur légitime) ; c'est une fonction du commutateur, pas de l'hôte.
 """)
             + info_subtitle(tr("Un autre vecteur : la redirection ICMP"), tag="icmp-redirect")
             + tr("""
@@ -478,7 +502,8 @@ défaut déjà connue) ne joue que si `shared_media` vaut 0 ; or `shared_media` 
 avec les réglages par défaut, Linux accepte une redirection vers n'importe quelle adresse du
 réseau, pourvu qu'il connaisse déjà l'adresse MAC de cette nouvelle passerelle (sinon il la
 résout et ignore le message). On peut aussi jeter ces messages avec `nftables`
-(`icmp type redirect drop` dans une chaîne `input`).
+(`icmp type redirect drop` dans une chaîne `input`). Écrivez alors la règle dans `/etc/nftables.conf` :
+tapée à la main, elle disparaît au prochain chargement de ce fichier, qui commence par `flush ruleset`.
 
 Une redirection acceptée se voit avec `ip route get DESTINATION` (`via NOUVELLE_PASSERELLE`, suivi
 de `cache <redirected>`) ; elle expire au bout de 5 minutes, et `ip route flush cache` l'efface.
@@ -508,16 +533,17 @@ de `cache <redirected>`) ; elle expire au bout de 5 minutes, et `ip route flush 
 
     # -- the commands of the reference solution (used by `final` and the instructor texts) ----
 
-    def nft_arp_conf(self) -> str:
+    def nft_arp_conf(self, with_m2: bool = False) -> str:
         """Protection by filtering, the ``/etc/nftables.conf`` of m1: accept ARP only from the
-        gateway's MAC, drop the rest."""
+        gateway's MAC (question 8), and from m2's *with_m2* (question 9), drop the rest."""
+        accepted = [self.data.macs.router] + ([self.data.macs.m2] if with_m2 else [])
         return ("#!/usr/sbin/nft -f\n"
                 "flush ruleset\n"
                 "\n"
                 f"table arp {ARP_TABLE} {{\n"
                 f"    chain {ARP_CHAIN} {{\n"
                 "        type filter hook input priority 0; policy drop;\n"
-                f"        arp saddr ether {mac_text(self.data.macs.router)} accept\n"
+                + "".join(f"        arp saddr ether {mac_text(mac)} accept\n" for mac in accepted) +
                 "    }\n"
                 "}\n")
 
@@ -624,7 +650,7 @@ de `cache <redirected>`) ; elle expire au bout de 5 minutes, et `ip route flush 
     # students left is removed first); parts 1 to 3 are answered in their forms only
 
     def _solve_part4(self):
-        self.file('m1', NFT_CONF, self.nft_arp_conf())
+        self.file('m1', NFT_CONF, self.nft_arp_conf(with_m2=True))
         self.cmd('m1', f"nft -f {NFT_CONF}")
 
     def _solve_part5(self):
@@ -713,6 +739,13 @@ def _same_ip(answer, expected) -> bool:
     return _norm(answer).split('/')[0] == str(expected)
 
 
+def _tells_a_changed_mac(answer) -> bool:
+    """The title of the arpwatch report on a changed MAC address (the first time, or back and forth),
+    with or without the ``Subject:`` before it and the name of the machine after it."""
+    title = ' '.join(_norm(answer).removeprefix('subject:').split())
+    return title.startswith(("changed ethernet address", "flip flop"))
+
+
 def _lines(commands: List[str]) -> str:
     return "\n".join(commands) + "\n"
 
@@ -748,6 +781,9 @@ class Grade(Grade0):
         arpwatch_running = bool((arpwatch_out or '').strip())
         # step 2: the clean cache (before the forged reply of step 3)
         neigh_clean = get_neigh(self, 'm1', step=2)
+        # ... and m2, which resolves m1 again: does the filter of m1 let its request in?
+        m2_out, _ = self.test('m2', f"ip neigh flush to {d.ips.m1.ip} dev eth0; {PING} {d.ips.m1.ip}", step=2,
+                              allow_error=True)
         # step 3: the hidden sonde sends a forged reply (gateway IP at the sonde's MAC)
         arp_spoof(self, 'spy', iface='eth0', claim_ip=gw_ip, as_mac=spy_mac,
                   target_ip=d.ips.m1.ip, target_mac=mac_text(d.macs.m1), count=4, step=3)
@@ -759,6 +795,7 @@ class Grade(Grade0):
 
         poison_blocked = neigh_lladdr(neigh_after, gw_ip) == gw_mac
         reaches_after = 'bytes from' in (after_out or '')
+        m2_reaches_m1 = 'bytes from' in (m2_out or '')
         filter_drops = arp_filter_input_drops(nft_arp)
         filter_accepts_gw = arp_filter_accepts_mac(nft_arp, gw_mac)
         static_ok = is_permanent(neigh_clean, gw_ip, gw_mac) or is_permanent(neigh_after, gw_ip, gw_mac)
@@ -837,14 +874,15 @@ Règles valables pour tout le TP :
   une adresse inutilisée du réseau, que l'évaluation ajoute un instant au cache de `m1`). Elle
   remet ensuite le cache et les routes de `m1` au propre. Vous pouvez donc voir, pendant une
   évaluation, un bref changement dans le cache de `m1` : c'est normal.
-- toute la configuration de ce TP est volatile (`ip`, `nft`, `sysctl`, démons) : elle ne survit
-  pas au redémarrage d'une machine.
+- la configuration de ce TP est volatile (`ip`, `nft`, `sysctl`, démons) : elle ne survit pas au
+  redémarrage d'une machine. Le fichier `/etc/nftables.conf` de la partie 4 reste sur le disque, mais
+  rien ne le charge au démarrage.
 """).format(web=WEB_NAME)
             + instructor(tr("""
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de
 ce projet. L'état `final` (onglet *Appliquer une configuration*) applique toute la solution, et il
 est ré-applicable : sur `m1`, la table `arp filter` (chaîne `input`, politique `drop`, accept de la
-MAC de la passerelle), l'entrée permanente de la passerelle et `accept_redirects=0` ; sur le
+MAC de la passerelle et de celle de `m2`), écrite dans `/etc/nftables.conf` et chargée par `nft -f`, l'entrée permanente de la passerelle et `accept_redirects=0` ; sur le
 `router`, `arpwatch` ; sur `mx`, un serveur DHCP **pirate** (pour que la partie « DHCP pirate »
 soit détectée). Les états `solve_part1` à `solve_part8` appliquent chacun une seule partie (avec
 les réponses de ses formulaires). Le serveur DHCP+DNS légitime et le serveur web de `ext1` sont
@@ -919,10 +957,10 @@ nmap -sn {net} | grep 'scan report'
 Chaque ligne donne un nom, puis l'adresse entre parenthèses : prenez celle de `pc`. Les autres (`m1`,
 `m2`, `mx` et `router`) sont dans le tableau de la première question.
 """).format(net=d.nets.lan), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - adresse IP du poste `pc` (le client DHCP), relevée dans le balayage : @@{pc_ip:[0-9.]+}@@
 - sur un réseau local, `nmap -sn` repère les machines grâce à : @@{scan_tech:>un balayage ARP (une requête ARP par adresse)>>>arp|un scan de ports TCP>>>ports|une requête DNS>>>dns}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** L'adresse de `pc` se lit dans la sortie de `nmap`. Pour la méthode, lisez la section
 @@ref:recon@@, ou regardez ce que `mx` émet pendant le balayage : `tcpdump -n -i eth0` dans un second
@@ -1005,7 +1043,7 @@ Vérifiable : `ip neigh` sur `m1` montre `{gw_ip} ... lladdr {gw_mac}`.
             description=tr("adresse IP et adresse MAC de la passerelle de m1"),
         )
 
-        q2_answers = {"req_dst": "broadcast", "fills_cache": "reply"}
+        q2_answers = {"req_mac": "ff:ff:ff:ff:ff:ff", "fills_cache": "reply"}
         q2 = self.question_form(
             section=self.section(0),
             title=tr("La trame ARP"),
@@ -1042,10 +1080,10 @@ Dans la capture, prenez la ligne `Request who-has` puis la ligne `Reply` qui la 
 adresses MAC de destination, et cherchez laquelle des deux contient l'adresse MAC que montre ensuite
 `ip neigh`.
 """).format(ping=PING, ext1=d.ips.ext1.ip), level=3)
-            + tr("""
-- une **requête** ARP est envoyée à l'adresse MAC de destination : @@{req_dst:>ff:ff:ff:ff:ff:ff (diffusion)>>>broadcast|celle de la passerelle>>>gateway|00:00:00:00:00:00>>>zero}@@
-- quelle trame alimente le cache ARP de `m1` ? @@{fills_cache:>la réponse ARP (opération 2), reçue en unicast>>>reply|la requête ARP (opération 1)>>>request|aucune, le cache est statique>>>none}@@
-""")
+            + shuffled_choices(tr("""
+- une **requête** ARP est envoyée à l'adresse MAC de destination : @@{req_mac:[0-9a-fA-F:]+}@@
+- après la requête émise par `m1`, quelle trame alimente son cache ARP ? @@{fills_cache:>la réponse ARP (opération 2), reçue en unicast>>>reply|la requête ARP (opération 1)>>>request|aucune, le cache est statique>>>none}@@
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** La destination est après le `>` de la ligne `Request who-has`. Pour la trame qui
 alimente le cache, lisez le « point essentiel » de la section @@ref:arp-frame@@ et le dernier point de
@@ -1060,7 +1098,7 @@ C'est la **réponse** ARP (opération 2), reçue en unicast, qui alimente le cac
         )
         self.add_grade_element(
             title=no_tr("q_frame"), max_grade=4, grade_part=part2, scope=params.EXO_EVAL_SCOPE,
-            grade=2 * int(_norm(q2.get("req_dst")) == "broadcast")
+            grade=2 * int(_same_mac(q2.get("req_mac"), "ff:ff:ff:ff:ff:ff"))
                   + 2 * int(_norm(q2.get("fills_cache")) == "reply"),
             description=tr("requête en diffusion ; la réponse alimente le cache"),
         )
@@ -1079,11 +1117,11 @@ C'est la **réponse** ARP (opération 2), reçue en unicast, qui alimente le cac
             section=self.section(0),
             title=tr("Pourquoi ARP est vulnérable"),
             hash="33d6b996e2c21aff",
-            description=tr("""
+            description=shuffled_choices(tr("""
 D'après la section @@ref:why-insecure@@ des Informations :
 
 - pourquoi une machine peut-elle être trompée par une fausse réponse ARP ? @@{why:>ARP est sans authentification : une réponse (même non sollicitée) est crue sur parole et met le cache à jour>>>no_auth|ARP chiffre mal ses messages>>>crypto|le switch route mal les trames ARP>>>switch|ARP n'existe qu'en IPv6>>>ipv6}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** La réponse est dans le premier paragraphe de la section @@ref:why-insecure@@.
 """))
@@ -1110,7 +1148,7 @@ puis relisez la première phrase de la section @@ref:why-insecure@@.
 """).format(ping=PING, ext1=d.ips.ext1.ip), level=3)
             + instructor(tr("""
 **Solution.** ARP est sans état et sans authentification : rien ne prouve que l'émetteur d'une
-réponse possède l'IP annoncée, et une réponse non sollicitée (*gratuitous ARP*) est acceptée.
+réponse possède l'IP annoncée, et une réponse non sollicitée est acceptée.
 """)),
             cheat_answers={"final": q3_answers, "solve_part2": q3_answers},
         )
@@ -1185,10 +1223,10 @@ ip neigh
 Comparez, avant et pendant, la ligne de `{gw_ip}` ; `ip -br link show eth0` sur chaque machine dit à qui
 appartient la nouvelle adresse MAC.
 """).format(gw_ip=gw_ip, m1=d.ips.m1.ip, ping=PING, ext1=d.ips.ext1.ip), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - après l'attaque, l'adresse IP de la passerelle pointe dans le cache de `m1` vers quelle adresse MAC ? @@{gw_mac_after:[0-9a-fA-F:]+}@@
 - en quoi `mx` s'est-elle transformée ? @@{role:>un homme du milieu (man-in-the-middle) : elle relaie et peut lire le trafic>>>mitm|un serveur DNS>>>dns|un second routeur officiel>>>router|rien, l'attaque a échoué>>>none}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** L'adresse MAC est après `lladdr`, sur la ligne de la passerelle dans `ip neigh` de `m1`,
 `ettercap` en marche. Le nom de la position prise par `mx` est dans la section @@ref:poisoning@@.
@@ -1206,7 +1244,7 @@ paquets ; il met même `ip_forward` à 0 le temps de l'attaque) : c'est un homme
             description=tr("après l'attaque, l'IP de la passerelle pointe vers la MAC de mx ; mx est un homme du milieu"),
         )
 
-        q5_answers = {"op": "reply", "sender_ip": str(gw_ip), "sender_mac": mx_mac}
+        q5_answers = {"opcode": "2", "sender_ip": str(gw_ip), "sender_mac": mx_mac}
         q5 = self.question_form(
             section=self.section(0),
             title=tr("Analyse des trames forgées"),
@@ -1240,11 +1278,11 @@ Le mot qui suit `length 60:` est l'opération ; viennent ensuite l'adresse IP an
 `is-at`, l'adresse MAC annoncée. `tshark -i eth0 -V -f arp` donne les mêmes champs avec leur nom
 (`Opcode`, `Sender IP address`, `Sender MAC address`).
 """), level=3)
-            + tr("""
-- leur opération ARP : @@{op:>réponse (reply, opération 2)>>>reply|requête (request, opération 1)>>>request}@@
+            + shuffled_choices(tr("""
+- le numéro de leur opération ARP (champ `Opcode`) : @@{opcode:[0-9]+}@@
 - l'adresse IP émettrice qu'elles annoncent : @@{sender_ip:[0-9.]+}@@
 - l'adresse MAC émettrice qu'elles annoncent : @@{sender_mac:[0-9a-fA-F:]+}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Les trois valeurs sont dans `tshark -i eth0 -V` sur `m1`, dans une trame émise par
 `mx` : lignes `Opcode`, `Sender IP address` et `Sender MAC address`.
@@ -1258,12 +1296,12 @@ couple (IP émetteur, MAC émetteur) qui empoisonne le cache.
         )
         self.add_grade_element(
             title=no_tr("q_capture"), max_grade=12, grade_part=part3, scope=params.EXO_EVAL_SCOPE,
-            grade=4 * int(_norm(q5.get("op")) == "reply") + 4 * int(_same_ip(q5.get("sender_ip"), gw_ip))
+            grade=4 * int(_norm(q5.get("opcode")) == "2") + 4 * int(_same_ip(q5.get("sender_ip"), gw_ip))
                   + 4 * int(_same_mac(q5.get("sender_mac"), mx_mac)),
             description=tr("trames forgées : réponse ARP, IP émettrice = passerelle, MAC émettrice = mx"),
         )
 
-        q_payoff_answers = {"client_seen": "m1", "payoff": "sniff_dns", "defence": "encryption"}
+        q_payoff_answers = {"client_ip": str(d.ips.m1.ip), "payoff": "sniff_dns", "defence": "encryption"}
         qp = self.question_form(
             section=self.section(0),
             title=tr("Ce que rapporte l'attaque"),
@@ -1303,11 +1341,11 @@ curl -s http://{web}/ | grep CLIENT_IP
 Cherchez l'adresse affichée dans le tableau de la première question. Sur `mx`, repérez la question DNS
 pour `{web}` et la ligne `GET /`.
 """).format(ext1=d.ips.ext1.ip, web=WEB_NAME), level=3)
-            + tr("""
-- pendant l'attaque, l'adresse du client (`CLIENT_IP`) dans l'écho de `ext1` est : @@{client_seen:>celle de mx (c'est mx qui relaie)>>>mx|celle de m1>>>m1|celle de la passerelle>>>gw}@@
+            + shuffled_choices(tr("""
+- pendant l'attaque, l'adresse du client (`CLIENT_IP`) dans l'écho de `ext1` est : @@{client_ip:[0-9.]+}@@
 - que permet la position d'homme du milieu ? @@{payoff:>lire le trafic en clair et forger de fausses réponses DNS>>>sniff_dns|accélérer le réseau>>>speed|rien d'utile>>>nothing}@@
 - qu'est-ce qui met l'échange hors de portée de l'attaquant ? @@{defence:>le chiffrement de bout en bout (HTTPS, SSH) et DNSSEC>>>encryption|un câble plus court>>>cable|vider le cache ARP>>>flush}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.**
 
@@ -1317,19 +1355,19 @@ pour `{web}` et la ligne `GET /`.
   son dernier paragraphe.
 """))
             + instructor(tr("""
-**Solution.** Sous MITM, l'écho de `ext1` montre toujours l'adresse de `m1` : le relais est
+**Solution.** Sous MITM, l'écho de `ext1` montre toujours l'adresse de `m1` (`{m1}`) : le relais est
 transparent, aucune adresse IP n'est modifiée. C'est sur `mx` que `tcpdump` montre la requête HTTP
 en clair (chaque paquet deux fois : reçu de `m1`, puis réexpédié). L'homme du milieu lit le trafic en clair (HTTP, DNS) et peut forger des réponses DNS
 (`ettercap -P dns_spoof`). HTTPS/SSH (de bout en bout, serveur authentifié par certificat) et
 DNSSEC rendent l'écoute et l'usurpation inopérantes. Question évaluée par le formulaire.
-""")),
+""").format(m1=d.ips.m1.ip)),
             cheat_answers={"final": q_payoff_answers, "solve_part3": q_payoff_answers},
         )
         self.add_grade_element(
             title=no_tr("q_payoff"), max_grade=8, grade_part=part3, scope=params.EXO_EVAL_SCOPE,
-            grade=3 * int(_norm(qp.get("client_seen")) == "m1") + 3 * int(_norm(qp.get("payoff")) == "sniff_dns")
+            grade=3 * int(_same_ip(qp.get("client_ip"), d.ips.m1.ip)) + 3 * int(_norm(qp.get("payoff")) == "sniff_dns")
                   + 2 * int(_norm(qp.get("defence")) == "encryption"),
-            description=tr("payoff du MITM : ext1 voit toujours m1 comme client (relais transparent) ; écoute/DNS spoofing ; parade = chiffrement"),
+            description=tr("position d'homme du milieu : ext1 voit toujours m1 comme client (relais transparent) ; écoute/DNS spoofing ; parade = chiffrement"),
         )
 
         # =====================================================================
@@ -1345,21 +1383,7 @@ DNSSEC rendent l'écoute et l'usurpation inopérantes. Question évaluée par le
 Sur `m1`, protégez le cache avec la famille `arp` de `nftables` (section @@ref:protection-filter@@
 des Informations) : une table `arp filter`, une chaîne `input` de politique **`drop`**, et une
 règle qui **accepte** l'ARP venant de la MAC de la passerelle (trouvée en partie 2). Écrivez ce filtre
-dans le fichier `/etc/nftables.conf` :
-
-```
-#!/usr/sbin/nft -f
-flush ruleset
-
-table arp filter {
-    chain input {
-        type filter hook input priority 0; policy drop;
-        arp saddr ether MAC_DE_LA_PASSERELLE accept
-    }
-}
-```
-
-puis chargez-le avec `nft -f /etc/nftables.conf`.
+dans le fichier `/etc/nftables.conf`, puis chargez-le.
 """)
             + tr("""
 Relancez l'attaque depuis `mx` : le cache de `m1` ne doit plus basculer, et `m1` doit toujours
@@ -1433,7 +1457,8 @@ nft -f /etc/nftables.conf
 ```
 
 Les commandes `nft add …` de la section @@ref:commands@@, tapées une à une, donnent la même table : seul
-compte le filtre chargé, l'évaluation ne lit pas le fichier.
+compte le filtre chargé, l'évaluation ne lit pas le fichier. L'adresse de la passerelle peut être seule
+dans la règle, dans un ensemble (`{{ …, … }}`) ou dans un ensemble nommé.
 
 La sonde `spy` envoie une réponse forgée (`{gw_ip}` à `{mac_spy}`) : avec le filtre, `m1` garde
 `{gw_mac}` et continue de joindre la passerelle.
@@ -1460,13 +1485,17 @@ La sonde `spy` envoie une réponse forgée (`{gw_ip}` à `{mac_spy}`) : avec le 
             description=tr("avec le filtre en place, m1 joint toujours la passerelle malgré l'attaque"),
         )
 
-        q6_answers = {"why_m2": "dropped", "widen": "accept_m2"}
+        q6_answers = {"m2_state": "FAILED", "why_m2": "dropped"}
         q6 = self.question_form(
             section=self.section(0),
             title=tr("L'effet de bord du filtrage"),
             hash="cd83503d903f6a9d",
             description=tr("""
-Depuis `m2`, lancez un `{ping} {m1}`. Observez (section @@ref:protection-filter@@).
+Le filtre de la question précédente a un effet de bord (section @@ref:protection-filter@@). Avant de le
+modifier, videz le cache de `m2`, lancez-y un `{ping} {m1}` et observez.
+
+Élargissez ensuite le filtre de `m1` pour que `m2` joigne de nouveau `m1`, tout en continuant à jeter l'ARP
+des autres machines. L'évaluation le vérifie par un `ping` de `m2` vers `m1`.
 """).format(ping=PING, m1=d.ips.m1.ip)
             + hint(tr("""
 **Indice 1.** L'effet du filtre sur les autres machines, et la façon de l'élargir, sont au dernier
@@ -1498,13 +1527,19 @@ puis sur `m2` :
 ip neigh flush all; {ping} {m1}; ip neigh
 ```
 
-Comparez l'adresse MAC source des requêtes `who-has` reçues par `m1` avec celle de la règle `accept` :
-c'est la condition qu'une nouvelle règle devrait remplir.
+Pour élargir le filtre, lisez l'adresse MAC de `m2` (`ip -br link show eth0` sur `m2`), puis ajoutez cette
+ligne sous celle de la passerelle, dans le fichier `/etc/nftables.conf` de `m1` :
+
+```
+arp saddr ether MAC_DE_M2 accept
+```
+
+et rechargez-le (`nft -f /etc/nftables.conf`). Le `ping` de `m2` doit de nouveau répondre.
 """).format(ping=PING, m1=d.ips.m1.ip), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
+- avec le filtre « passerelle seulement », l'état de l'entrée de `m1` dans `ip neigh` sur `m2`, après le `ping` : @@{m2_state:[A-Za-z]+}@@
 - que se passe-t-il et pourquoi ? @@{why_m2:>m2 ne joint plus m1 : sa requête ARP est jetée (politique drop), m1 ne répond pas>>>dropped|m2 joint m1 normalement>>>ok|m1 plante>>>crash}@@
-- comment autoriser à nouveau `m2` ? @@{widen:>ajouter une règle qui accepte l'ARP de la MAC de m2>>>accept_m2|désactiver ip_forward>>>forward|vider le cache de m2>>>flush}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Le résultat se lit dans le `ping` de `m2`, la cause dans `tcpdump -e -n arp` sur `m1` et
 la politique de la chaîne ; l'élargissement est la dernière phrase de la section
@@ -1512,17 +1547,28 @@ la politique de la chaîne ; l'élargissement est la dernière phrase de la sect
 """))
             + instructor(tr("""
 **Solution.** `m2` n'arrive plus à joindre `m1` : la requête ARP de `m2` (MAC émettrice `{mac_m2}`)
-est jetée par la politique `drop`, donc `m1` ne répond pas. On élargit en ajoutant la ligne
-`arp saddr ether {mac_m2} accept` à la chaîne `input`, sous la règle de la passerelle, dans le fichier
-`/etc/nftables.conf` de `m1`, rechargé par `nft -f /etc/nftables.conf`. Question évaluée par le
-formulaire (l'état final reste en filtrage « passerelle seulement »).
-""").format(mac_m2=mac_text(d.macs.m2))),
+est jetée par la politique `drop`, donc `m1` ne répond pas. Sur `m2`, l'entrée de `m1` est `INCOMPLETE`
+pendant la résolution, puis `FAILED` ; les deux réponses sont acceptées. On élargit le filtre en acceptant
+aussi l'adresse MAC de `m2`, dans le fichier `/etc/nftables.conf` de `m1` :
+
+```
+{conf}```
+
+rechargé par `nft -f /etc/nftables.conf`. Le `ping` de l'évaluation ne compte que si la politique est
+toujours `drop` et la passerelle toujours acceptée.
+""").format(mac_m2=mac_text(d.macs.m2), conf=self.net_scheme.nft_arp_conf(with_m2=True))),
             cheat_answers={"final": q6_answers, "solve_part4": q6_answers},
         )
         self.add_grade_element(
-            title=no_tr("q_tradeoff"), max_grade=4, grade_part=part4, scope=params.EXO_EVAL_SCOPE,
-            grade=2 * int(_norm(q6.get("why_m2")) == "dropped") + 2 * int(_norm(q6.get("widen")) == "accept_m2"),
-            description=tr("effet de bord : m2 ne joint plus m1 (ARP jeté) ; on l'autorise par une règle"),
+            title=no_tr("q_tradeoff"), max_grade=2, grade_part=part4, scope=params.EXO_EVAL_SCOPE,
+            grade=(int(_norm(q6.get("m2_state")) in ("incomplete", "failed"))
+                   + int(_norm(q6.get("why_m2")) == "dropped")),
+            description=tr("effet de bord du filtre « passerelle seulement » : m2 ne joint plus m1 (ARP jeté)"),
+        )
+        self.add_grade_element(
+            title=no_tr("m2_allowed"), max_grade=2, grade_part=part4,
+            grade=2 * int(m2_reaches_m1 and filter_in_place),
+            description=tr("le filtre toujours en place, m2 joint de nouveau m1"),
         )
 
         # =====================================================================
@@ -1535,12 +1581,8 @@ formulaire (l'état final reste en filtrage « passerelle seulement »).
             title=tr("Figer la passerelle"),
             hash="1040e0176e9be2ec",
             description=tr("""
-Sur `m1`, ajoutez une entrée **permanente** pour la passerelle, vers sa MAC trouvée en partie 2
-(section @@ref:protection-static@@) :
-
-```
-ip neigh replace {gw_ip} lladdr MAC_DE_LA_PASSERELLE nud permanent dev eth0
-```
+Sur `m1`, ajoutez au cache ARP une entrée **permanente** pour la passerelle (`{gw_ip}`), vers sa MAC
+trouvée en partie 2 (section @@ref:protection-static@@).
 
 Vérifiez avec `ip neigh` que l'entrée est `PERMANENT`. Une telle entrée n'est jamais modifiée par
 une réponse ARP, même acceptée par le filtre.
@@ -1590,9 +1632,9 @@ L'évaluation lit `ip -j neigh` sur `m1` : l'entrée `{gw_ip}` doit être `PERMA
             section=self.section(0),
             title=tr("Statique contre filtrage"),
             hash="fb46a5ee3df23bd5",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - en quoi une entrée `PERMANENT` protège-t-elle, même par rapport au filtrage ? @@{why_static:>elle n'est jamais remplacée par une réponse ARP, forgée ou non>>>immutable|elle chiffre le cache>>>crypto|elle bloque ip_forward>>>forward|elle n'apporte rien de plus>>>nothing}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** La réponse est dans le paragraphe qui suit la commande de la section
 @@ref:protection-static@@.
@@ -1669,10 +1711,10 @@ grep . arp_accept arp_ignore arp_announce drop_gratuitous_arp
 Ce sont les valeurs qu'avait `m1` quand l'attaque de la partie 3 a réussi. Lisez ensuite la description
 d'`arp_accept` jusqu'au bout, puis le paragraphe « À retenir » de la section @@ref:arp-sysctls@@.
 """), level=3)
-            + tr("""
+            + shuffled_choices(tr("""
 - avec `arp_accept=0` (la valeur par défaut), une réponse ARP non sollicitée : @@{arp_accept:>ne crée pas d'entrée nouvelle mais met à jour une entrée déjà présente>>>existing|est toujours ignorée>>>never|crée toujours une entrée>>>always}@@
 - les sysctl ARP suffisent-ils à eux seuls à empêcher l'empoisonnement de la passerelle ? @@{enough:>non : il faut l'entrée statique ou le filtrage>>>no|oui, arp_accept=0 suffit>>>yes}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Le premier point de la section @@ref:arp-sysctls@@ répond à la première question, son
 dernier paragraphe à la seconde.
@@ -1778,15 +1820,15 @@ signale rien.
             description=tr("arpwatch tourne sur `router`"),
         )
 
-        q8_answers = {"alert": "changed", "spot": "two_macs"}
+        q8_answers = {"alert_title": "changed ethernet address", "spot": "two_macs"}
         q8 = self.question_form(
             section=self.section(0),
             title=tr("Reconnaître l'attaque"),
             hash="9dae5349145aa869",
-            description=tr("""
-- quelle alerte `arpwatch` signale une MAC changée pour une IP connue ? @@{alert:>changed ethernet address / flip flop>>>changed|new station>>>new|bogon>>>bogon}@@
+            description=shuffled_choices(tr("""
+- le titre (en anglais, sans le nom de la machine) du rapport par lequel `arpwatch` signale une MAC changée pour une IP connue : @@{alert_title:[A-Za-z0-9 ().:-]+}@@
 - à l'œil, dans le cache (`ip neigh`), comment repère-t-on l'empoisonnement ? @@{spot:>l'IP de la passerelle pointe vers une MAC inhabituelle (celle de l'attaquant)>>>two_macs|le cache est vide>>>empty|les entrées deviennent PERMANENT toutes seules>>>permanent}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Les alertes d'`arpwatch`, et ce que l'attaque change dans un cache, sont dans la section
 @@ref:monitoring@@.
@@ -1823,7 +1865,7 @@ pointe soudain vers la MAC de l'attaquant au lieu de la vraie.
         )
         self.add_grade_element(
             title=no_tr("q_detect"), max_grade=10, grade_part=part6, scope=params.EXO_EVAL_SCOPE,
-            grade=6 * int(_norm(q8.get("alert")) == "changed") + 4 * int(_norm(q8.get("spot")) == "two_macs"),
+            grade=6 * int(_tells_a_changed_mac(q8.get("alert_title"))) + 4 * int(_norm(q8.get("spot")) == "two_macs"),
             description=tr("alerte 'changed ethernet address' ; l'IP de la passerelle pointe vers une MAC inhabituelle"),
         )
 
@@ -1899,11 +1941,11 @@ liste les deux réponses (*Server Identifier* `{gw_ip}` et `{mx}`).
             section=self.section(0),
             title=tr("DHCP pirate : comprendre et parer"),
             hash="01bbe204254874fd",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - comment un serveur DHCP pirate place-t-il l'attaquant en homme du milieu ? @@{why_mitm:>il annonce l'attaquant comme passerelle (et DNS) de la victime>>>gateway|il chiffre le trafic>>>crypto|il éteint le vrai routeur>>>kill}@@
 - une entrée ARP statique sur `m1` protège-t-elle contre ce vecteur ? @@{arp_helps:>non, c'est un autre vecteur (défense en profondeur)>>>no|oui, elle bloque tout>>>yes}@@
 - quelle parade, côté réseau, contre un DHCP pirate ? @@{parade:>le DHCP snooping du commutateur (réponses DHCP admises sur le seul port du serveur)>>>snooping|augmenter le bail>>>lease|désactiver ARP>>>noarp}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Les trois réponses sont dans la section @@ref:rogue-dhcp@@ : ce que le pirate annonce,
 ce que valent les parades des parties 4 et 5 contre lui, et la parade côté réseau.
@@ -1953,9 +1995,8 @@ formulaire.
             hash="c0228947624b0d0e",
             description=tr("""
 Dernier vecteur : la **redirection ICMP** (section @@ref:icmp-redirect@@). Durcissez `m1` pour
-qu'elle ignore les redirections :
+qu'elle ignore les redirections qu'elle reçoit sur `eth0`.
 """)
-            + no_tr(_code_block(self.net_scheme.cmds_harden_redirect()))
             + tr("""
 L'évaluation lit `accept_redirects` sur `m1` (il doit valoir `0` sur `all` et sur `eth0`), puis sa
 sonde cachée envoie à `m1` une redirection forgée : `m1` doit l'ignorer (`ip route get` montre
@@ -1968,7 +2009,7 @@ toujours la passerelle `router`).
             + hint(tr("""
 **Indice 2.**
 
-- La commande n'affiche rien (`>/dev/null`) : relisez les deux valeurs avec `sysctl`, sans `-w`.
+- Après le réglage, relisez les deux valeurs avec `sysctl`, sans `-w`.
 - Un seul des deux réglages ne protège pas : `m1` accepte la redirection dès que `all` **ou** `eth0`
   vaut 1.
 - Le réglage se fait sur `m1`, la victime, pas sur `router`.
@@ -2012,10 +2053,10 @@ effet (l'élément `redirect_ignored` la compte, `redirect_hardened` ne lit que 
             section=self.section(0),
             title=tr("Redirection ICMP : comprendre et parer"),
             hash="9e1d15b7d422f982",
-            description=tr("""
+            description=shuffled_choices(tr("""
 - que permet une redirection ICMP forgée ? @@{attack:>détourner une route de la victime vers l'attaquant>>>reroute|chiffrer le trafic>>>crypto|scanner les ports>>>scan}@@
 - quel paramètre durcit la victime ? @@{parade:>net.ipv4.conf.*.accept_redirects=0>>>accept_redirects|ip_forward=1>>>forward|arp_accept=1>>>arp}@@
-""")
+"""), d.choice_seed)
             + hint(tr("""
 **Indice 1.** Le début de la section @@ref:icmp-redirect@@ dit à quoi sert une redirection et ce qu'en
 fait un attaquant ; son paragraphe « Parade » nomme le paramètre.
@@ -2072,9 +2113,9 @@ _TRANSLATIONS = {'en': {
 """: """@@{ip_choice:>Random, specific to this instance>>>random|Those of the handout: 192.168.1.0/24 (and 10.10.10.0/24 for the outside)>>>fixed}@@
 
 """,
-    """Les numéros de machine sont les mêmes dans les deux cas (`m1` = `.1`, `mx` = `.3`, `router` = `.254`...).
+    """Les numéros de machine sont les mêmes dans les deux cas (`m1` = `.1`, `mx` = `.3`, `router` = `.254`...), sauf celui de `pc`.
 
-""": """The machine numbers are the same in both cases (`m1` = `.1`, `mx` = `.3`, `router` = `.254`...).
+""": """The machine numbers are the same in both cases (`m1` = `.1`, `mx` = `.3`, `router` = `.254`...), except that of `pc`.
 
 """,
     "Démarrer le projet": "Start the project",
@@ -2090,7 +2131,7 @@ requête ARP pour chaque adresse du préfixe et toute machine présente répond.
 l'option `-sn` (*ping scan* : pas de scan de ports) :
 
 ```
-nmap -sn RÉSEAU/PRÉFIXE          # p.ex. nmap -sn 192.168.1.0/24
+nmap -sn RÉSEAU/PRÉFIXE          # p.ex. nmap -sn 192.0.2.0/24
 ```
 
 Chaque machine vivante est listée avec son adresse IP **et son adresse MAC** (lue dans la réponse
@@ -2104,7 +2145,7 @@ sent for every address of the prefix and every machine present answers. `nmap` d
 the `-sn` option (*ping scan*: no port scan):
 
 ```
-nmap -sn NETWORK/PREFIX          # e.g. nmap -sn 192.168.1.0/24
+nmap -sn NETWORK/PREFIX          # e.g. nmap -sn 192.0.2.0/24
 ```
 
 Every live machine is listed with its IP address **and its MAC address** (read from the ARP
@@ -2125,8 +2166,9 @@ correspondant à cette adresse IP. C'est le rôle d'**ARP** (*Address Resolution
 - la machine qui possède `X` répond par une **réponse ARP** en **unicast** (directement à `Y`) :
   « `X` est à telle adresse MAC » ;
 - `Y` range alors le couple `(IP, MAC)` dans son **cache ARP** (ou *table de voisinage*,
-  `ip neigh`) pour ne pas refaire la résolution à chaque paquet. Les entrées expirent au bout de
-  quelques dizaines de secondes d'inactivité.
+  `ip neigh`) pour ne pas refaire la résolution à chaque paquet. Au bout de quelques dizaines de
+  secondes, une entrée passe à l'état `STALE` : elle reste dans le cache et sert encore, mais le
+  noyau vérifie l'adresse MAC quand il l'utilise de nouveau.
 
 Pour joindre une machine d'un **autre** réseau, on ne résout pas son adresse : on envoie le
 paquet à la **passerelle** (le `router`), donc on résout l'adresse MAC de la passerelle.
@@ -2146,8 +2188,9 @@ matching that IP address. This is the job of **ARP** (*Address Resolution Protoc
 - the machine that owns `X` answers with an **ARP reply** in **unicast** (directly to `Y`):
   "`X` is at such and such MAC address";
 - `Y` then stores the pair `(IP, MAC)` in its **ARP cache** (or *neighbour table*,
-  `ip neigh`) so as not to resolve the address again for every packet. The entries expire after
-  a few tens of seconds of inactivity.
+  `ip neigh`) so as not to resolve the address again for every packet. After a few tens of seconds
+  an entry goes to the `STALE` state: it stays in the cache and is still used, but the kernel
+  checks the MAC address when it uses it again.
 
 To reach a machine of **another** network, its address is not resolved: the packet is sent to
 the **gateway** (the `router`), so it is the MAC address of the gateway that is resolved.
@@ -2190,7 +2233,7 @@ Frames are read with `tshark -i eth0 -V` (option `-V`: details) or `tcpdump -e -
 
 ARP est un protocole **sans état** et **sans authentification** : une machine qui reçoit une
 réponse ARP la **croit sur parole** et met son cache à jour, même si elle n'avait rien demandé
-(*gratuitous ARP*, réponse non sollicitée). Rien ne prouve que l'émetteur possède réellement
+(réponse **non sollicitée**). Rien ne prouve que l'émetteur possède réellement
 l'adresse IP qu'il annonce.
 
 Un attaquant du réseau local peut donc envoyer de fausses réponses associant l'adresse IP d'une
@@ -2200,7 +2243,7 @@ est alors « empoisonné » : voir la section @@ref:poisoning@@.
 
 ARP is a **stateless** protocol **without authentication**: a machine that receives an ARP
 reply **takes it at its word** and updates its cache, even if it had asked for nothing
-(*gratuitous ARP*, unsolicited reply). Nothing proves that the sender really owns the IP
+(an **unsolicited** reply). Nothing proves that the sender really owns the IP
 address it announces.
 
 An attacker on the local network can therefore send false replies associating the IP address of
@@ -2408,12 +2451,20 @@ le comportement d'ARP :
   pourquoi aucun `sysctl` ne remplace à lui seul l'entrée statique ou le filtrage.
 - **`arp_ignore`** / **`arp_announce`** : contrôlent à quelles requêtes la machine répond et quelle
   adresse source elle annonce (utile sur une machine multi-interfaces).
-- **`drop_gratuitous_arp`** (noyaux récents) : ignore les *gratuitous ARP* non sollicités.
+- **`drop_gratuitous_arp`** (noyaux récents) : à 1, ignore les *gratuitous ARP*, c'est-à-dire les
+  trames dont l'adresse IP émettrice est aussi l'adresse IP cible. Une réponse forgée adressée à la
+  victime n'en est pas une : ce réglage ne l'arrête pas.
 
 À retenir : ces réglages **durcissent** la machine mais ne suffisent pas ; la protection sûre d'une
 adresse reste l'entrée **statique** (section @@ref:protection-static@@) ou le **filtrage**
 (section @@ref:protection-filter@@). On lit un paramètre avec
 `cat /proc/sys/net/ipv4/conf/eth0/arp_accept` et on le règle avec `sysctl -w`.
+
+**Et côté commutateur ?** Le filtre et l'entrée statique protègent une seule machine, et se règlent sur
+chacune. Un commutateur administrable peut protéger tout le réseau : avec l'**inspection ARP dynamique**
+(*dynamic ARP inspection*, DAI), il n'accepte sur chaque port que les réponses ARP dont le couple
+`(IP, MAC)` est celui de la machine branchée là, configuré ou appris des échanges DHCP
+(section @@ref:rogue-dhcp@@). C'est le sujet du TP « Attaques et parades sur les switchs ».
 """: """
 
 The Linux kernel exposes parameters (`sysctl`, under `/proc/sys/net/ipv4/conf/`) that affect the
@@ -2425,12 +2476,20 @@ behaviour of ARP:
   `sysctl` alone replaces the static entry or the filtering.
 - **`arp_ignore`** / **`arp_announce`**: control which requests the machine answers and which
   source address it announces (useful on a machine with several interfaces).
-- **`drop_gratuitous_arp`** (recent kernels): ignores unsolicited *gratuitous ARP*.
+- **`drop_gratuitous_arp`** (recent kernels): at 1, ignores *gratuitous ARP*, that is the frames whose
+  sender IP address is also the target IP address. A forged reply addressed to the victim is not one:
+  this setting does not stop it.
 
 To remember: these settings **harden** the machine but are not enough; the safe protection of an
 address remains the **static** entry (section @@ref:protection-static@@) or **filtering**
 (section @@ref:protection-filter@@). A parameter is read with
 `cat /proc/sys/net/ipv4/conf/eth0/arp_accept` and set with `sysctl -w`.
+
+**And on the switch side?** The filter and the static entry protect a single machine, and are set on
+each one. A managed switch can protect the whole network: with **dynamic ARP inspection** (DAI), it
+accepts on each port only the ARP replies whose `(IP, MAC)` pair is that of the machine plugged in
+there, configured or learned from the DHCP exchanges (section @@ref:rogue-dhcp@@). This is the subject
+of the lab "Switch attacks and defences".
 """,
     "Surveiller et détecter : arpwatch": "Monitoring and detecting: arpwatch",
     """
@@ -2493,7 +2552,7 @@ porte l'adresse du serveur, *server identifier*). C'est ce que fait la sonde cac
 l'évaluation ; à la main, `nmap --script broadcast-dhcp-discover -e eth0` diffuse une requête
 DHCP et liste chaque réponse avec son *Server Identifier* et la passerelle annoncée (*Router*).
 **Parade** côté réseau : le ***DHCP snooping*** du commutateur (il n'accepte les
-réponses DHCP que sur le port du serveur légitime) ; c'est une fonction du matériel, pas de l'hôte.
+réponses DHCP que sur le port du serveur légitime) ; c'est une fonction du commutateur, pas de l'hôte.
 """: """
 
 ARP poisoning is not the only way to become a man in the middle. A host that gets its
@@ -2516,8 +2575,8 @@ address of its server, the *server identifier*). This is what the hidden probe o
 does; by hand, `nmap --script broadcast-dhcp-discover -e eth0` broadcasts a DHCP request and
 lists each reply with its *Server Identifier* and the gateway it announces (*Router*).
 **Defence** on the network side: the ***DHCP snooping*** of the switch (it accepts DHCP
-replies only on the port of the legitimate server); this is a function of the hardware, not of
-the host.
+replies only on the port of the legitimate server); this is a function of the switch, not of the
+host.
 """,
     "Un autre vecteur : la redirection ICMP": "Another vector: the ICMP redirect",
     """
@@ -2541,7 +2600,8 @@ défaut déjà connue) ne joue que si `shared_media` vaut 0 ; or `shared_media` 
 avec les réglages par défaut, Linux accepte une redirection vers n'importe quelle adresse du
 réseau, pourvu qu'il connaisse déjà l'adresse MAC de cette nouvelle passerelle (sinon il la
 résout et ignore le message). On peut aussi jeter ces messages avec `nftables`
-(`icmp type redirect drop` dans une chaîne `input`).
+(`icmp type redirect drop` dans une chaîne `input`). Écrivez alors la règle dans `/etc/nftables.conf` :
+tapée à la main, elle disparaît au prochain chargement de ce fichier, qui commence par `flush ruleset`.
 
 Une redirection acceptée se voit avec `ip route get DESTINATION` (`via NOUVELLE_PASSERELLE`, suivi
 de `cache <redirected>`) ; elle expire au bout de 5 minutes, et `ip route flush cache` l'efface.
@@ -2564,7 +2624,9 @@ as one of the two is 1. `secure_redirects` (accept only redirects to a default g
 known) applies only when `shared_media` is 0; but `shared_media` is 1 by default: with the default
 settings, Linux accepts a redirect to any address of the network, provided it already knows the
 MAC address of that new gateway (otherwise it resolves it and ignores the message). These
-messages can also be dropped with `nftables` (`icmp type redirect drop` in an `input` chain).
+messages can also be dropped with `nftables` (`icmp type redirect drop` in an `input` chain). Then write
+the rule in `/etc/nftables.conf`: typed by hand, it disappears the next time that file is loaded, since
+it starts with `flush ruleset`.
 
 An accepted redirect shows in `ip route get DESTINATION` (`via NEW_GATEWAY`, followed by
 `cache <redirected>`); it expires after 5 minutes, and `ip route flush cache` removes it.
@@ -2661,8 +2723,9 @@ Règles valables pour tout le TP :
   une adresse inutilisée du réseau, que l'évaluation ajoute un instant au cache de `m1`). Elle
   remet ensuite le cache et les routes de `m1` au propre. Vous pouvez donc voir, pendant une
   évaluation, un bref changement dans le cache de `m1` : c'est normal.
-- toute la configuration de ce TP est volatile (`ip`, `nft`, `sysctl`, démons) : elle ne survit
-  pas au redémarrage d'une machine.
+- la configuration de ce TP est volatile (`ip`, `nft`, `sysctl`, démons) : elle ne survit pas au
+  redémarrage d'une machine. Le fichier `/etc/nftables.conf` de la partie 4 reste sur le disque, mais
+  rien ne le charge au démarrage.
 """: """
 Already in place (do not modify): the addresses above, the default routes to the
 `router`, routing on the `router`, the names in `/etc/hosts`, the **DHCP + DNS server** on
@@ -2685,14 +2748,15 @@ Rules for the whole lab:
   network, which the evaluation adds to the cache of `m1` for a moment). It then cleans up the
   cache and the routes of `m1`. So during an evaluation you may see a brief change in the cache of
   `m1`: this is normal.
-- all the configuration of this lab is volatile (`ip`, `nft`, `sysctl`, daemons): it does not
-  survive the restart of a machine.
+- the configuration of this lab is volatile (`ip`, `nft`, `sysctl`, daemons): it does not survive the
+  restart of a machine. The file `/etc/nftables.conf` of part 4 stays on the disk, but nothing loads it
+  at start-up.
 """,
     """
 **Pour l'enseignant.** Chaque question se termine par sa solution, calculée pour les adresses de
 ce projet. L'état `final` (onglet *Appliquer une configuration*) applique toute la solution, et il
 est ré-applicable : sur `m1`, la table `arp filter` (chaîne `input`, politique `drop`, accept de la
-MAC de la passerelle), l'entrée permanente de la passerelle et `accept_redirects=0` ; sur le
+MAC de la passerelle et de celle de `m2`), écrite dans `/etc/nftables.conf` et chargée par `nft -f`, l'entrée permanente de la passerelle et `accept_redirects=0` ; sur le
 `router`, `arpwatch` ; sur `mx`, un serveur DHCP **pirate** (pour que la partie « DHCP pirate »
 soit détectée). Les états `solve_part1` à `solve_part8` appliquent chacun une seule partie (avec
 les réponses de ses formulaires). Le serveur DHCP+DNS légitime et le serveur web de `ext1` sont
@@ -2724,7 +2788,7 @@ et la redirection ICMP : acceptée avec les réglages par défaut (et avec `acce
 **For the instructor.** Every question ends with its solution, computed for the addresses of
 this project. The `final` state (*Apply Configuration* tab) applies the whole solution, and it
 can be applied again: on `m1`, the `arp filter` table (`input` chain, `drop` policy, accept of
-the gateway's MAC), the permanent entry of the gateway and `accept_redirects=0`; on the
+the MACs of the gateway and of `m2`), written in `/etc/nftables.conf` and loaded by `nft -f`, the permanent entry of the gateway and `accept_redirects=0`; on the
 `router`, `arpwatch`; on `mx`, a **rogue** DHCP server (so that the "rogue DHCP" part is
 detected). The states `solve_part1` to `solve_part8` each apply one part only (with the answers of
 its forms). The legitimate DHCP+DNS server and the web server of `ext1` are set up from `initial`.
@@ -2987,11 +3051,11 @@ destination MAC addresses, and look for which of the two contains the MAC addres
 afterwards.
 """,
     """
-- une **requête** ARP est envoyée à l'adresse MAC de destination : @@{req_dst:>ff:ff:ff:ff:ff:ff (diffusion)>>>broadcast|celle de la passerelle>>>gateway|00:00:00:00:00:00>>>zero}@@
-- quelle trame alimente le cache ARP de `m1` ? @@{fills_cache:>la réponse ARP (opération 2), reçue en unicast>>>reply|la requête ARP (opération 1)>>>request|aucune, le cache est statique>>>none}@@
+- une **requête** ARP est envoyée à l'adresse MAC de destination : @@{req_mac:[0-9a-fA-F:]+}@@
+- après la requête émise par `m1`, quelle trame alimente son cache ARP ? @@{fills_cache:>la réponse ARP (opération 2), reçue en unicast>>>reply|la requête ARP (opération 1)>>>request|aucune, le cache est statique>>>none}@@
 """: """
-- an ARP **request** is sent to the destination MAC address: @@{req_dst:>ff:ff:ff:ff:ff:ff (broadcast)>>>broadcast|that of the gateway>>>gateway|00:00:00:00:00:00>>>zero}@@
-- which frame feeds the ARP cache of `m1`? @@{fills_cache:>the ARP reply (operation 2), received in unicast>>>reply|the ARP request (operation 1)>>>request|none, the cache is static>>>none}@@
+- an ARP **request** is sent to the destination MAC address: @@{req_mac:[0-9a-fA-F:]+}@@
+- after the request sent by `m1`, which frame feeds its ARP cache? @@{fills_cache:>the ARP reply (operation 2), received in unicast>>>reply|the ARP request (operation 1)>>>request|none, the cache is static>>>none}@@
 """,
     """
 **Indice 1.** La destination est après le `>` de la ligne `Request who-has`. Pour la trame qui
@@ -3069,10 +3133,10 @@ again the first sentence of section @@ref:why-insecure@@.
 """,
     """
 **Solution.** ARP est sans état et sans authentification : rien ne prouve que l'émetteur d'une
-réponse possède l'IP annoncée, et une réponse non sollicitée (*gratuitous ARP*) est acceptée.
+réponse possède l'IP annoncée, et une réponse non sollicitée est acceptée.
 """: """
 **Solution.** ARP is stateless and has no authentication: nothing proves that the sender of a
-reply owns the IP it announces, and an unsolicited reply (*gratuitous ARP*) is accepted.
+reply owns the IP it announces, and an unsolicited reply is accepted.
 """,
     "ARP n'authentifie pas : la réponse est crue sur parole": "ARP does not authenticate: the reply is taken at its word",
     "Partie 3 — Empoisonnement du cache et homme du milieu": "Part 3 — Cache poisoning and man in the middle",
@@ -3264,11 +3328,11 @@ The word that follows `length 60:` is the operation; then come the announced IP 
 (`Opcode`, `Sender IP address`, `Sender MAC address`).
 """,
     """
-- leur opération ARP : @@{op:>réponse (reply, opération 2)>>>reply|requête (request, opération 1)>>>request}@@
+- le numéro de leur opération ARP (champ `Opcode`) : @@{opcode:[0-9]+}@@
 - l'adresse IP émettrice qu'elles annoncent : @@{sender_ip:[0-9.]+}@@
 - l'adresse MAC émettrice qu'elles annoncent : @@{sender_mac:[0-9a-fA-F:]+}@@
 """: """
-- their ARP operation: @@{op:>reply (operation 2)>>>reply|request (operation 1)>>>request}@@
+- the number of their ARP operation (field `Opcode`): @@{opcode:[0-9]+}@@
 - the sender IP address they announce: @@{sender_ip:[0-9.]+}@@
 - the sender MAC address they announce: @@{sender_mac:[0-9a-fA-F:]+}@@
 """,
@@ -3357,11 +3421,11 @@ Look for the address displayed in the table of the first question. On `mx`, find
 `{web}` and the line `GET /`.
 """,
     """
-- pendant l'attaque, l'adresse du client (`CLIENT_IP`) dans l'écho de `ext1` est : @@{client_seen:>celle de mx (c'est mx qui relaie)>>>mx|celle de m1>>>m1|celle de la passerelle>>>gw}@@
+- pendant l'attaque, l'adresse du client (`CLIENT_IP`) dans l'écho de `ext1` est : @@{client_ip:[0-9.]+}@@
 - que permet la position d'homme du milieu ? @@{payoff:>lire le trafic en clair et forger de fausses réponses DNS>>>sniff_dns|accélérer le réseau>>>speed|rien d'utile>>>nothing}@@
 - qu'est-ce qui met l'échange hors de portée de l'attaquant ? @@{defence:>le chiffrement de bout en bout (HTTPS, SSH) et DNSSEC>>>encryption|un câble plus court>>>cable|vider le cache ARP>>>flush}@@
 """: """
-- during the attack, the address of the client (`CLIENT_IP`) in the echo of `ext1` is: @@{client_seen:>that of mx (it is mx that relays)>>>mx|that of m1>>>m1|that of the gateway>>>gw}@@
+- during the attack, the address of the client (`CLIENT_IP`) in the echo of `ext1` is: @@{client_ip:[0-9.]+}@@
 - what does the man-in-the-middle position allow? @@{payoff:>reading the cleartext traffic and forging false DNS replies>>>sniff_dns|speeding up the network>>>speed|nothing useful>>>nothing}@@
 - what puts the exchange out of the attacker's reach? @@{defence:>end-to-end encryption (HTTPS, SSH) and DNSSEC>>>encryption|a shorter cable>>>cable|emptying the ARP cache>>>flush}@@
 """,
@@ -3381,59 +3445,31 @@ Look for the address displayed in the table of the first question. On `mx`, find
   paragraph.
 """,
     """
-**Solution.** Sous MITM, l'écho de `ext1` montre toujours l'adresse de `m1` : le relais est
+**Solution.** Sous MITM, l'écho de `ext1` montre toujours l'adresse de `m1` (`{m1}`) : le relais est
 transparent, aucune adresse IP n'est modifiée. C'est sur `mx` que `tcpdump` montre la requête HTTP
 en clair (chaque paquet deux fois : reçu de `m1`, puis réexpédié). L'homme du milieu lit le trafic en clair (HTTP, DNS) et peut forger des réponses DNS
 (`ettercap -P dns_spoof`). HTTPS/SSH (de bout en bout, serveur authentifié par certificat) et
 DNSSEC rendent l'écoute et l'usurpation inopérantes. Question évaluée par le formulaire.
 """: """
-**Solution.** Under MITM, the echo of `ext1` still shows the address of `m1`: the relay is
+**Solution.** Under MITM, the echo of `ext1` still shows the address of `m1` (`{m1}`): the relay is
 transparent, no IP address is changed. It is on `mx` that `tcpdump` shows the HTTP request in
 clear (each packet twice: received from `m1`, then sent on). The man in the middle reads the cleartext traffic (HTTP, DNS) and can forge
 DNS replies (`ettercap -P dns_spoof`). HTTPS/SSH (end to end, server authenticated by its
 certificate) and DNSSEC make sniffing and spoofing useless. Question graded by the form.
 """,
-    "payoff du MITM : ext1 voit toujours m1 comme client (relais transparent) ; écoute/DNS spoofing ; parade = chiffrement": "MITM payoff: ext1 still sees m1 as the client (transparent relay); sniffing/DNS spoofing; defence = encryption",
+    "position d'homme du milieu : ext1 voit toujours m1 comme client (relais transparent) ; écoute/DNS spoofing ; parade = chiffrement": "man-in-the-middle position: ext1 still sees m1 as the client (transparent relay); sniffing/DNS spoofing; defence = encryption",
     "Partie 4 — Protection par filtrage (nftables)": "Part 4 — Protection by filtering (nftables)",
     "Filtrer les réponses ARP": "Filtering the ARP replies",
     """
 Sur `m1`, protégez le cache avec la famille `arp` de `nftables` (section @@ref:protection-filter@@
 des Informations) : une table `arp filter`, une chaîne `input` de politique **`drop`**, et une
 règle qui **accepte** l'ARP venant de la MAC de la passerelle (trouvée en partie 2). Écrivez ce filtre
-dans le fichier `/etc/nftables.conf` :
-
-```
-#!/usr/sbin/nft -f
-flush ruleset
-
-table arp filter {
-    chain input {
-        type filter hook input priority 0; policy drop;
-        arp saddr ether MAC_DE_LA_PASSERELLE accept
-    }
-}
-```
-
-puis chargez-le avec `nft -f /etc/nftables.conf`.
+dans le fichier `/etc/nftables.conf`, puis chargez-le.
 """: """
 On `m1`, protect the cache with the `arp` family of `nftables` (section @@ref:protection-filter@@
 of the Informations): an `arp filter` table, an `input` chain with a **`drop`** policy, and a
 rule that **accepts** ARP coming from the MAC of the gateway (found in Part 2). Write this filter in the
-file `/etc/nftables.conf`:
-
-```
-#!/usr/sbin/nft -f
-flush ruleset
-
-table arp filter {
-    chain input {
-        type filter hook input priority 0; policy drop;
-        arp saddr ether GATEWAY_MAC accept
-    }
-}
-```
-
-then load it with `nft -f /etc/nftables.conf`.
+file `/etc/nftables.conf`, then load it.
 """,
     """
 Relancez l'attaque depuis `mx` : le cache de `m1` ne doit plus basculer, et `m1` doit toujours
@@ -3562,7 +3598,8 @@ nft -f /etc/nftables.conf
 ```
 
 Les commandes `nft add …` de la section @@ref:commands@@, tapées une à une, donnent la même table : seul
-compte le filtre chargé, l'évaluation ne lit pas le fichier.
+compte le filtre chargé, l'évaluation ne lit pas le fichier. L'adresse de la passerelle peut être seule
+dans la règle, dans un ensemble (`{{ …, … }}`) ou dans un ensemble nommé.
 
 La sonde `spy` envoie une réponse forgée (`{gw_ip}` à `{mac_spy}`) : avec le filtre, `m1` garde
 `{gw_mac}` et continue de joindre la passerelle.
@@ -3579,7 +3616,8 @@ nft -f /etc/nftables.conf
 ```
 
 The `nft add …` commands of section @@ref:commands@@, typed one by one, give the same table: only the
-loaded filter counts, the evaluation does not read the file.
+loaded filter counts, the evaluation does not read the file. The address of the gateway may be alone in
+the rule, in a set (`{{ …, … }}`) or in a named set.
 
 The probe `spy` sends a forged reply (`{gw_ip}` at `{mac_spy}`): with the filter, `m1` keeps
 `{gw_mac}` and still reaches the gateway.
@@ -3590,9 +3628,17 @@ The probe `spy` sends a forged reply (`{gw_ip}` at `{mac_spy}`): with the filter
     "avec le filtre en place, m1 joint toujours la passerelle malgré l'attaque": "with the filter in place, m1 still reaches the gateway despite the attack",
     "L'effet de bord du filtrage": "The side effect of filtering",
     """
-Depuis `m2`, lancez un `{ping} {m1}`. Observez (section @@ref:protection-filter@@).
+Le filtre de la question précédente a un effet de bord (section @@ref:protection-filter@@). Avant de le
+modifier, videz le cache de `m2`, lancez-y un `{ping} {m1}` et observez.
+
+Élargissez ensuite le filtre de `m1` pour que `m2` joigne de nouveau `m1`, tout en continuant à jeter l'ARP
+des autres machines. L'évaluation le vérifie par un `ping` de `m2` vers `m1`.
 """: """
-From `m2`, run a `{ping} {m1}`. Observe (section @@ref:protection-filter@@).
+The filter of the previous question has a side effect (section @@ref:protection-filter@@). Before you
+change it, empty the cache of `m2`, run a `{ping} {m1}` there and observe.
+
+Then widen the filter of `m1` so that `m2` reaches `m1` again, while the ARP of the other machines is still
+dropped. The evaluation checks it with a `ping` from `m2` to `m1`.
 """,
     """
 **Indice 1.** L'effet du filtre sur les autres machines, et la façon de l'élargir, sont au dernier
@@ -3635,8 +3681,14 @@ puis sur `m2` :
 ip neigh flush all; {ping} {m1}; ip neigh
 ```
 
-Comparez l'adresse MAC source des requêtes `who-has` reçues par `m1` avec celle de la règle `accept` :
-c'est la condition qu'une nouvelle règle devrait remplir.
+Pour élargir le filtre, lisez l'adresse MAC de `m2` (`ip -br link show eth0` sur `m2`), puis ajoutez cette
+ligne sous celle de la passerelle, dans le fichier `/etc/nftables.conf` de `m1` :
+
+```
+arp saddr ether MAC_DE_M2 accept
+```
+
+et rechargez-le (`nft -f /etc/nftables.conf`). Le `ping` de `m2` doit de nouveau répondre.
 """: """
 **Hint 3.** On `m1`, in two terminals:
 
@@ -3654,15 +3706,21 @@ then on `m2`:
 ip neigh flush all; {ping} {m1}; ip neigh
 ```
 
-Compare the source MAC address of the `who-has` requests received by `m1` with the one of the `accept`
-rule: this is the condition that a new rule would have to meet.
+To widen the filter, read the MAC address of `m2` (`ip -br link show eth0` on `m2`), then add this line
+below the one of the gateway, in the file `/etc/nftables.conf` of `m1`:
+
+```
+arp saddr ether M2_MAC accept
+```
+
+and load it again (`nft -f /etc/nftables.conf`). The `ping` of `m2` must answer again.
 """,
     """
+- avec le filtre « passerelle seulement », l'état de l'entrée de `m1` dans `ip neigh` sur `m2`, après le `ping` : @@{m2_state:[A-Za-z]+}@@
 - que se passe-t-il et pourquoi ? @@{why_m2:>m2 ne joint plus m1 : sa requête ARP est jetée (politique drop), m1 ne répond pas>>>dropped|m2 joint m1 normalement>>>ok|m1 plante>>>crash}@@
-- comment autoriser à nouveau `m2` ? @@{widen:>ajouter une règle qui accepte l'ARP de la MAC de m2>>>accept_m2|désactiver ip_forward>>>forward|vider le cache de m2>>>flush}@@
 """: """
+- with the "gateway only" filter, the state of the entry of `m1` in `ip neigh` on `m2`, after the `ping`: @@{m2_state:[A-Za-z]+}@@
 - what happens, and why? @@{why_m2:>m2 no longer reaches m1: its ARP request is dropped (drop policy), m1 does not answer>>>dropped|m2 reaches m1 normally>>>ok|m1 crashes>>>crash}@@
-- how can `m2` be allowed again? @@{widen:>add a rule accepting ARP from the MAC of m2>>>accept_m2|turn off ip_forward>>>forward|empty the cache of m2>>>flush}@@
 """,
     """
 **Indice 1.** Le résultat se lit dans le `ping` de `m2`, la cause dans `tcpdump -e -n arp` sur `m1` et
@@ -3674,37 +3732,40 @@ in the policy of the chain; the widening is the last sentence of section @@ref:p
 """,
     """
 **Solution.** `m2` n'arrive plus à joindre `m1` : la requête ARP de `m2` (MAC émettrice `{mac_m2}`)
-est jetée par la politique `drop`, donc `m1` ne répond pas. On élargit en ajoutant la ligne
-`arp saddr ether {mac_m2} accept` à la chaîne `input`, sous la règle de la passerelle, dans le fichier
-`/etc/nftables.conf` de `m1`, rechargé par `nft -f /etc/nftables.conf`. Question évaluée par le
-formulaire (l'état final reste en filtrage « passerelle seulement »).
+est jetée par la politique `drop`, donc `m1` ne répond pas. Sur `m2`, l'entrée de `m1` est `INCOMPLETE`
+pendant la résolution, puis `FAILED` ; les deux réponses sont acceptées. On élargit le filtre en acceptant
+aussi l'adresse MAC de `m2`, dans le fichier `/etc/nftables.conf` de `m1` :
+
+```
+{conf}```
+
+rechargé par `nft -f /etc/nftables.conf`. Le `ping` de l'évaluation ne compte que si la politique est
+toujours `drop` et la passerelle toujours acceptée.
 """: """
 **Solution.** `m2` can no longer reach `m1`: the ARP request of `m2` (sender MAC `{mac_m2}`)
-is dropped by the `drop` policy, so `m1` does not answer. The filter is widened by adding the line
-`arp saddr ether {mac_m2} accept` to the `input` chain, below the rule of the gateway, in the file
-`/etc/nftables.conf` of `m1`, reloaded with `nft -f /etc/nftables.conf`. Question graded by the
-form (the final state stays with "gateway only" filtering).
+is dropped by the `drop` policy, so `m1` does not answer. On `m2`, the entry of `m1` is `INCOMPLETE`
+during the resolution, then `FAILED`; both answers are accepted. The filter is widened by also accepting
+the MAC address of `m2`, in the file `/etc/nftables.conf` of `m1`:
+
+```
+{conf}```
+
+reloaded with `nft -f /etc/nftables.conf`. The `ping` of the evaluation counts only if the policy is still
+`drop` and the gateway still accepted.
 """,
-    "effet de bord : m2 ne joint plus m1 (ARP jeté) ; on l'autorise par une règle": "side effect: m2 no longer reaches m1 (ARP dropped); it is allowed by a rule",
+    "effet de bord du filtre « passerelle seulement » : m2 ne joint plus m1 (ARP jeté)": "side effect of the \"gateway only\" filter: m2 no longer reaches m1 (ARP dropped)",
+    "le filtre toujours en place, m2 joint de nouveau m1": "with the filter still in place, m2 reaches m1 again",
     "Partie 5 — Entrée statique et durcissement": "Part 5 — Static entry and hardening",
     "Figer la passerelle": "Pinning the gateway",
     """
-Sur `m1`, ajoutez une entrée **permanente** pour la passerelle, vers sa MAC trouvée en partie 2
-(section @@ref:protection-static@@) :
-
-```
-ip neigh replace {gw_ip} lladdr MAC_DE_LA_PASSERELLE nud permanent dev eth0
-```
+Sur `m1`, ajoutez au cache ARP une entrée **permanente** pour la passerelle (`{gw_ip}`), vers sa MAC
+trouvée en partie 2 (section @@ref:protection-static@@).
 
 Vérifiez avec `ip neigh` que l'entrée est `PERMANENT`. Une telle entrée n'est jamais modifiée par
 une réponse ARP, même acceptée par le filtre.
 """: """
-On `m1`, add a **permanent** entry for the gateway, to its MAC found in Part 2
-(section @@ref:protection-static@@):
-
-```
-ip neigh replace {gw_ip} lladdr GATEWAY_MAC nud permanent dev eth0
-```
+On `m1`, add to the ARP cache a **permanent** entry for the gateway (`{gw_ip}`), to its MAC found in
+Part 2 (section @@ref:protection-static@@).
 
 Check with `ip neigh` that the entry is `PERMANENT`. Such an entry is never modified by an ARP
 reply, even one accepted by the filter.
@@ -4092,10 +4153,10 @@ by the form.
     "Durcir m1 contre les redirections ICMP": "Hardening m1 against ICMP redirects",
     """
 Dernier vecteur : la **redirection ICMP** (section @@ref:icmp-redirect@@). Durcissez `m1` pour
-qu'elle ignore les redirections :
+qu'elle ignore les redirections qu'elle reçoit sur `eth0`.
 """: """
 Last vector: the **ICMP redirect** (section @@ref:icmp-redirect@@). Harden `m1` so that it
-ignores redirects:
+ignores the redirects it receives on `eth0`.
 """,
     """
 L'évaluation lit `accept_redirects` sur `m1` (il doit valoir `0` sur `all` et sur `eth0`), puis sa
@@ -4116,14 +4177,14 @@ gateway `router`).
     """
 **Indice 2.**
 
-- La commande n'affiche rien (`>/dev/null`) : relisez les deux valeurs avec `sysctl`, sans `-w`.
+- Après le réglage, relisez les deux valeurs avec `sysctl`, sans `-w`.
 - Un seul des deux réglages ne protège pas : `m1` accepte la redirection dès que `all` **ou** `eth0`
   vaut 1.
 - Le réglage se fait sur `m1`, la victime, pas sur `router`.
 """: """
 **Hint 2.**
 
-- The command displays nothing (`>/dev/null`): read the two values again with `sysctl`, without `-w`.
+- After the setting, read the two values again with `sysctl`, without `-w`.
 - Only one of the two settings does not protect: `m1` accepts the redirect as soon as `all` **or**
   `eth0` is 1.
 - The setting is made on `m1`, the victim, not on `router`.
@@ -4366,10 +4427,10 @@ the resolution (`m1` does not answer the ARP requests of `mx`) and `arpwatch` re
     "arpwatch tourne sur `router`": "arpwatch runs on `router`",
     "Reconnaître l'attaque": "Recognising the attack",
     """
-- quelle alerte `arpwatch` signale une MAC changée pour une IP connue ? @@{alert:>changed ethernet address / flip flop>>>changed|new station>>>new|bogon>>>bogon}@@
+- le titre (en anglais, sans le nom de la machine) du rapport par lequel `arpwatch` signale une MAC changée pour une IP connue : @@{alert_title:[A-Za-z0-9 ().:-]+}@@
 - à l'œil, dans le cache (`ip neigh`), comment repère-t-on l'empoisonnement ? @@{spot:>l'IP de la passerelle pointe vers une MAC inhabituelle (celle de l'attaquant)>>>two_macs|le cache est vide>>>empty|les entrées deviennent PERMANENT toutes seules>>>permanent}@@
 """: """
-- which `arpwatch` alert reports a changed MAC for a known IP? @@{alert:>changed ethernet address / flip flop>>>changed|new station>>>new|bogon>>>bogon}@@
+- the title (without the name of the machine) of the report with which `arpwatch` tells a changed MAC for a known IP: @@{alert_title:[A-Za-z0-9 ().:-]+}@@
 - by eye, in the cache (`ip neigh`), how is the poisoning spotted? @@{spot:>the IP of the gateway points to an unusual MAC (the attacker's)>>>two_macs|the cache is empty>>>empty|the entries become PERMANENT by themselves>>>permanent}@@
 """,
     """

@@ -4,45 +4,45 @@
   "cc865903eb0b031d": "{\"arp_accept\": \"existing\", \"enough\": \"no\"}",
   "fb46a5ee3df23bd5": "{\"why_static\": \"immutable\"}"
  },
- "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"ips\": {\"m1\": \"10.137.152.1/24\", \"m2\": \"10.137.152.2/24\", \"mx\": \"10.137.152.3/24\", \"pc\": \"10.137.152.50/24\", \"spy\": \"10.137.152.9/24\", \"router\": \"10.137.152.254/24\", \"router_ext\": \"10.27.104.254/24\", \"ext1\": \"10.27.104.1/24\"}, \"nets\": {\"lan\": \"10.137.152.0/24\", \"ext\": \"10.27.104.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {\"m1\": \"02-53-52-83-77-5D\", \"m2\": \"02-53-52-D2-23-2B\", \"mx\": \"02-53-52-97-A3-83\", \"pc\": \"02-53-52-61-42-B1\", \"router\": \"02-53-52-DE-DC-D2\", \"spy\": \"02-53-52-3E-61-49\"}, \"flavor\": {\"__flavor_type__\": \"srelab.Flavor\", \"data\": {\"ip_choice\": \"random\"}}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review-lan-attacks/lab/sre/_DRAFT_misc/lan-attacks.py\"}}",
+ "data": "{\"__type__\": \"srelab.Data\", \"data\": {\"choice_seed\": 1076935498, \"ips\": {\"m1\": \"10.75.13.1/24\", \"m2\": \"10.75.13.2/24\", \"mx\": \"10.75.13.3/24\", \"pc\": \"10.75.13.76/24\", \"spy\": \"10.75.13.9/24\", \"router\": \"10.75.13.254/24\", \"router_ext\": \"10.5.84.254/24\", \"ext1\": \"10.5.84.1/24\"}, \"nets\": {\"lan\": \"10.75.13.0/24\", \"ext\": \"10.5.84.0/24\"}, \"ips6\": {}, \"nets6\": {}, \"macs\": {\"m1\": \"02-53-52-C7-F0-A1\", \"m2\": \"02-53-52-D5-B6-93\", \"mx\": \"02-53-52-8D-A8-70\", \"pc\": \"02-53-52-29-5C-1D\", \"router\": \"02-53-52-A6-D4-49\", \"spy\": \"02-53-52-E9-5C-DF\"}, \"flavor\": {\"__flavor_type__\": \"srelab.Flavor\", \"data\": {\"ip_choice\": \"random\"}}, \"__current_srelab_file\": \"/var/tmp/sre-stage-review/lab/sre/_DRAFT_misc/lan-attacks.py\"}}",
  "outputs": {
   "m1 1": {
    "ip neigh": [
-    "10.137.152.254 dev eth0 lladdr 02:53:52:de:dc:d2 PERMANENT \n",
+    "10.75.13.254 dev eth0 lladdr 02:53:52:a6:d4:49 PERMANENT \n",
     0
    ],
    "nft list ruleset": [
-    "table ip nat {\n\tchain DOCKER_OUTPUT {\n\t\tip daddr 127.0.0.11 tcp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:39825\n\t\tip daddr 127.0.0.11 udp dport 53 counter packets 0 bytes 0 dnat to 127.0.0.11:57474\n\t}\n\n\tchain OUTPUT {\n\t\ttype nat hook output priority dstnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_OUTPUT\n\t}\n\n\tchain DOCKER_POSTROUTING {\n\t\tip saddr 127.0.0.11 tcp sport 39825 counter packets 0 bytes 0 snat to :53\n\t\tip saddr 127.0.0.11 udp sport 57474 counter packets 0 bytes 0 snat to :53\n\t}\n\n\tchain POSTROUTING {\n\t\ttype nat hook postrouting priority srcnat; policy accept;\n\t\tip daddr 127.0.0.11 counter packets 0 bytes 0 jump DOCKER_POSTROUTING\n\t}\n}\n",
+    "",
     0
    ],
    "nft list table arp filter 2>/dev/null": [
     "",
     1
    ],
-   "ping -c 2 -w 3 10.137.152.254": [
-    "PING 10.137.152.254 (10.137.152.254) 56(84) bytes of data.\n64 bytes from 10.137.152.254: icmp_seq=1 ttl=64 time=0.324 ms\n64 bytes from 10.137.152.254: icmp_seq=2 ttl=64 time=0.583 ms\n\n--- 10.137.152.254 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1018ms\nrtt min/avg/max/mdev = 0.324/0.453/0.583/0.129 ms\n",
+   "ping -c 2 -w 3 10.75.13.254": [
+    "PING 10.75.13.254 (10.75.13.254) 56(84) bytes of data.\n64 bytes from 10.75.13.254: icmp_seq=1 ttl=64 time=0.238 ms\n64 bytes from 10.75.13.254: icmp_seq=2 ttl=64 time=0.703 ms\n\n--- 10.75.13.254 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1012ms\nrtt min/avg/max/mdev = 0.238/0.470/0.703/0.232 ms\n",
     0
    ]
   },
   "m1 2": {
    "ip -j neigh show": [
-    "[{\"dst\":\"10.137.152.254\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:de:dc:d2\",\"state\":[\"PERMANENT\"]}]\n",
+    "[{\"dst\":\"10.75.13.254\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:a6:d4:49\",\"state\":[\"PERMANENT\"]},{\"dst\":\"10.75.13.2\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:d5:b6:93\",\"state\":[\"DELAY\"]}]\n",
     0
    ]
   },
   "m1 4": {
    "ip -j neigh show": [
-    "[{\"dst\":\"10.137.152.254\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:de:dc:d2\",\"state\":[\"PERMANENT\"]}]\n",
+    "[{\"dst\":\"10.75.13.254\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:a6:d4:49\",\"state\":[\"PERMANENT\"]},{\"dst\":\"10.75.13.2\",\"dev\":\"eth0\",\"lladdr\":\"02:53:52:d5:b6:93\",\"state\":[\"DELAY\"]}]\n",
     0
    ],
-   "ping -c 2 -w 3 10.137.152.254": [
-    "PING 10.137.152.254 (10.137.152.254) 56(84) bytes of data.\n64 bytes from 10.137.152.254: icmp_seq=1 ttl=64 time=0.540 ms\n64 bytes from 10.137.152.254: icmp_seq=2 ttl=64 time=0.218 ms\n\n--- 10.137.152.254 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1027ms\nrtt min/avg/max/mdev = 0.218/0.379/0.540/0.161 ms\n",
+   "ping -c 2 -w 3 10.75.13.254": [
+    "PING 10.75.13.254 (10.75.13.254) 56(84) bytes of data.\n64 bytes from 10.75.13.254: icmp_seq=1 ttl=64 time=0.200 ms\n64 bytes from 10.75.13.254: icmp_seq=2 ttl=64 time=0.707 ms\n\n--- 10.75.13.254 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1022ms\nrtt min/avg/max/mdev = 0.200/0.453/0.707/0.253 ms\n",
     0
    ]
   },
   "m1 5": {
-   "ip neigh flush all; ping -c 2 -w 3 10.137.152.254": [
-    "PING 10.137.152.254 (10.137.152.254) 56(84) bytes of data.\n64 bytes from 10.137.152.254: icmp_seq=1 ttl=64 time=0.231 ms\n64 bytes from 10.137.152.254: icmp_seq=2 ttl=64 time=0.490 ms\n\n--- 10.137.152.254 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1021ms\nrtt min/avg/max/mdev = 0.231/0.360/0.490/0.129 ms\n",
+   "ip neigh flush all; ping -c 2 -w 3 10.75.13.254": [
+    "PING 10.75.13.254 (10.75.13.254) 56(84) bytes of data.\n64 bytes from 10.75.13.254: icmp_seq=1 ttl=64 time=0.115 ms\n64 bytes from 10.75.13.254: icmp_seq=2 ttl=64 time=0.595 ms\n\n--- 10.75.13.254 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1015ms\nrtt min/avg/max/mdev = 0.115/0.355/0.595/0.240 ms\n",
     0
    ]
   },
@@ -55,14 +55,20 @@
     "1\n",
     0
    ],
-   "ip route flush cache; ip neigh replace 10.137.152.77 lladdr 02:53:52:3e:61:49 nud permanent dev eth0": [
+   "ip route flush cache; ip neigh replace 10.75.13.77 lladdr 02:53:52:e9:5c:df nud permanent dev eth0": [
     "",
     0
    ]
   },
   "m1 8": {
-   "ip route get 10.27.104.1; ip route flush cache; ip neigh del 10.137.152.77 dev eth0 2>/dev/null; true": [
-    "10.27.104.1 via 10.137.152.77 dev eth0 src 10.137.152.1 uid 0 \n    cache <redirected> expires 299sec \n",
+   "ip route get 10.5.84.1; ip route flush cache; ip neigh del 10.75.13.77 dev eth0 2>/dev/null; true": [
+    "10.5.84.1 via 10.75.13.77 dev eth0 src 10.75.13.1 uid 0 \n    cache <redirected> expires 299sec \n",
+    0
+   ]
+  },
+  "m2 2": {
+   "ip neigh flush to 10.75.13.1 dev eth0; ping -c 2 -w 3 10.75.13.1": [
+    "PING 10.75.13.1 (10.75.13.1) 56(84) bytes of data.\n64 bytes from 10.75.13.1: icmp_seq=1 ttl=64 time=0.208 ms\n64 bytes from 10.75.13.1: icmp_seq=2 ttl=64 time=0.669 ms\n\n--- 10.75.13.1 ping statistics ---\n2 packets transmitted, 2 received, 0% packet loss, time 1025ms\nrtt min/avg/max/mdev = 0.208/0.438/0.669/0.230 ms\n",
     0
    ]
   },
@@ -77,20 +83,20 @@
    ]
   },
   "spy 3": {
-   "python3 /usr/local/sbin/arp_probe.py eyJhc19tYWMiOiIwMjo1Mzo1MjozZTo2MTo0OSIsImNsYWltX2lwIjoiMTAuMTM3LjE1Mi4yNTQiLCJjb3VudCI6NCwiaWZhY2UiOiJldGgwIiwibW9kZSI6InNwb29mIiwib3AiOiJyZXBseSIsInRhcmdldF9pcCI6IjEwLjEzNy4xNTIuMSIsInRhcmdldF9tYWMiOiIwMjo1Mzo1Mjo4Mzo3Nzo1ZCJ9": [
-    "{\"errors\": [], \"result\": {\"as_mac\": \"02:53:52:3e:61:49\", \"claim_ip\": \"10.137.152.254\", \"op\": \"reply\", \"sent\": 4, \"target_ip\": \"10.137.152.1\", \"target_mac\": \"02:53:52:83:77:5d\"}}\n",
+   "python3 /usr/local/sbin/arp_probe.py eyJhc19tYWMiOiIwMjo1Mzo1MjplOTo1YzpkZiIsImNsYWltX2lwIjoiMTAuNzUuMTMuMjU0IiwiY291bnQiOjQsImlmYWNlIjoiZXRoMCIsIm1vZGUiOiJzcG9vZiIsIm9wIjoicmVwbHkiLCJ0YXJnZXRfaXAiOiIxMC43NS4xMy4xIiwidGFyZ2V0X21hYyI6IjAyOjUzOjUyOmM3OmYwOmExIn0=": [
+    "{\"errors\": [], \"result\": {\"as_mac\": \"02:53:52:e9:5c:df\", \"claim_ip\": \"10.75.13.254\", \"op\": \"reply\", \"sent\": 4, \"target_ip\": \"10.75.13.1\", \"target_mac\": \"02:53:52:c7:f0:a1\"}}\n",
     0
    ]
   },
   "spy 6": {
    "python3 /usr/local/sbin/dhcp_probe.py eyJpbnRlcmZhY2VzIjp7ImV0aDAiOlt7ImNoYWRkciI6IjAyOjUzOjUyOjAwOjAwOmZlIiwiaWQiOiJkIiwidHlwZSI6ImRpc2NvdmVyIn1dfSwid2FpdCI6Nn0=": [
-    "{\"errors\": [], \"replies\": {\"eth0\": {\"d\": [{\"broadcast\": \"10.137.152.255\", \"chaddr\": \"02:53:52:00:00:fe\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 0.001, \"dns_servers\": [\"10.137.152.254\"], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 120, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 58, 59, 1, 28, 6, 3], \"rebinding_time\": 105, \"renewal_time\": 60, \"routers\": [\"10.137.152.254\"], \"server_id\": \"10.137.152.254\", \"siaddr\": \"10.137.152.254\", \"src_ip\": \"10.137.152.254\", \"src_mac\": \"02:53:52:de:dc:d2\", \"subnet_mask\": \"255.255.255.0\", \"yiaddr\": \"10.137.152.121\"}]}}}\n",
+    "{\"errors\": [], \"replies\": {\"eth0\": {\"d\": [{\"bootfile_name\": null, \"broadcast\": \"10.75.13.255\", \"chaddr\": \"02:53:52:00:00:fe\", \"ciaddr\": \"0.0.0.0\", \"classless_routes\": [], \"delay\": 0.0, \"dns_servers\": [\"10.75.13.254\"], \"domain_name\": null, \"dst_ip\": \"255.255.255.255\", \"dst_mac\": \"ff:ff:ff:ff:ff:ff\", \"file\": null, \"flags\": 32768, \"giaddr\": \"0.0.0.0\", \"hops\": 0, \"lease_time\": 120, \"message\": null, \"msg_type\": \"OFFER\", \"options\": [53, 54, 51, 58, 59, 1, 28, 6, 3], \"rebinding_time\": 105, \"renewal_time\": 60, \"routers\": [\"10.75.13.254\"], \"server_id\": \"10.75.13.254\", \"siaddr\": \"10.75.13.254\", \"sname\": null, \"src_ip\": \"10.75.13.254\", \"src_mac\": \"02:53:52:a6:d4:49\", \"subnet_mask\": \"255.255.255.0\", \"tftp_server_name\": null, \"yiaddr\": \"10.75.13.121\"}]}}}\n",
     0
    ]
   },
   "spy 7": {
-   "python3 /usr/local/sbin/arp_probe.py eyJjb3VudCI6MiwiZGVzdGluYXRpb24iOiIxMC4yNy4xMDQuMSIsImdhdGV3YXlfaXAiOiIxMC4xMzcuMTUyLjI1NCIsImlmYWNlIjoiZXRoMCIsIm1vZGUiOiJyZWRpcmVjdCIsIm5ld19nYXRld2F5IjoiMTAuMTM3LjE1Mi43NyIsInRhcmdldF9pcCI6IjEwLjEzNy4xNTIuMSIsInRhcmdldF9tYWMiOiIwMjo1Mzo1Mjo4Mzo3Nzo1ZCJ9": [
-    "{\"errors\": [], \"result\": {\"destination\": \"10.27.104.1\", \"gateway_ip\": \"10.137.152.254\", \"new_gateway\": \"10.137.152.77\", \"sent\": 2, \"target_ip\": \"10.137.152.1\"}}\n",
+   "python3 /usr/local/sbin/arp_probe.py eyJjb3VudCI6MiwiZGVzdGluYXRpb24iOiIxMC41Ljg0LjEiLCJnYXRld2F5X2lwIjoiMTAuNzUuMTMuMjU0IiwiaWZhY2UiOiJldGgwIiwibW9kZSI6InJlZGlyZWN0IiwibmV3X2dhdGV3YXkiOiIxMC43NS4xMy43NyIsInRhcmdldF9pcCI6IjEwLjc1LjEzLjEiLCJ0YXJnZXRfbWFjIjoiMDI6NTM6NTI6Yzc6ZjA6YTEifQ==": [
+    "{\"errors\": [], \"result\": {\"destination\": \"10.5.84.1\", \"gateway_ip\": \"10.75.13.254\", \"new_gateway\": \"10.75.13.77\", \"sent\": 2, \"target_ip\": \"10.75.13.1\"}}\n",
     0
    ]
   }

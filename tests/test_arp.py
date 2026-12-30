@@ -258,3 +258,57 @@ def test_arp_filter_accepts_mac():
     # a drop rule that merely names the MAC must not count as an accept
     dropline = _NFT_ARP.replace(f"arp saddr ether {GW_MAC} accept", f"arp saddr ether {GW_MAC} drop")
     assert not arp_filter_accepts_mac(dropline, GW_MAC)
+
+
+def _nft_arp(rule, before=""):
+    """The listing of an ``arp filter`` table whose input chain holds *rule*, *before* above the chain."""
+    return ("table arp filter {\n" + before + "\tchain input {\n"
+            "\t\ttype filter hook input priority filter; policy drop;\n\t\t" + rule + "\n\t}\n}\n")
+
+
+#: a named set as nftables 1.1.3 lists it: the elements go over several lines
+_NFT_SET = ("\tset allowed {\n\t\ttype ether_addr\n"
+            f"\t\telements = {{ {M1_MAC},\n\t\t\t     {GW_MAC} }}\n\t}}\n\n")
+
+
+@pytest.mark.parametrize('listing', [
+    _nft_arp(f"arp saddr ether {{ {M1_MAC}, {GW_MAC} }} accept"),
+    _nft_arp(f"arp operation request arp saddr ether {{ {GW_MAC} }} counter packets 3 bytes 84 accept"),
+    _nft_arp("arp saddr ether @allowed accept", _NFT_SET),
+    _nft_arp(f"arp saddr ether {{ {SPY_MAC} }} drop\n\t\tarp saddr ether {GW_MAC} accept"),
+])
+def test_arp_filter_accepts_mac_in_a_set(listing):
+    assert arp_filter_input_drops(listing)
+    assert arp_filter_accepts_mac(listing, GW_MAC)
+    assert not arp_filter_accepts_mac(listing, SPY_MAC)                    # in no accepted set
+
+
+@pytest.mark.parametrize('listing', [
+    _nft_arp(f"arp saddr ether {{ {M1_MAC}, {GW_MAC} }} drop"),
+    _nft_arp(f"arp saddr ether != {{ {M1_MAC}, {GW_MAC} }} accept"),
+    _nft_arp(f"arp saddr ether != {GW_MAC} accept"),
+    _nft_arp("arp saddr ether @allowed drop", _NFT_SET),
+    _nft_arp("arp saddr ether != @allowed accept", _NFT_SET),
+    _nft_arp("arp saddr ether @other accept", _NFT_SET),                   # not the set of the rule
+    _nft_arp("arp saddr ether @allowed accept", _NFT_SET.replace("set allowed", "set not-allowed")),
+    _nft_arp("arp saddr ether @allowed accept", "\tset allowed {\n\t\ttype ether_addr\n\t}\n\n"),   # empty
+    _nft_arp(f'arp saddr ether {GW_MAC} drop comment "accept"'),
+    _nft_arp("arp saddr ether @accepted drop", _NFT_SET.replace("allowed", "accepted")),   # only its name
+    _nft_arp("", _NFT_SET),                                                # a set that no rule uses
+    _nft_arp(f"arp saddr ether {{ {GW_MAC} }} accept").replace("chain input", "chain output"),
+    _nft_arp(f"arp saddr ether {{ {GW_MAC} }} accept").rstrip("\n}\t"),    # a listing cut short
+])
+def test_arp_filter_that_does_not_accept_the_mac(listing):
+    assert not arp_filter_accepts_mac(listing, GW_MAC)
+
+
+def test_arp_filter_reads_the_whole_chain():
+    """The first closing brace is that of a set or of a comment, not the end of the chain."""
+    rules = f'arp saddr ether {{ {M1_MAC} }} accept comment "a }} brace"\n\t\tarp saddr ether {GW_MAC} accept'
+    assert arp_filter_accepts_mac(_nft_arp(rules), GW_MAC)
+    drops_later = _nft_arp(rules).replace("policy drop", "policy accept") + "table arp other {\n\tpolicy drop\n}\n"
+    assert not arp_filter_input_drops(drops_later)                         # what follows the chain is not read
+    commented_set = _NFT_SET.replace("type ether_addr", 'type ether_addr\n\t\tcomment "}"')
+    assert arp_filter_accepts_mac(_nft_arp("arp saddr ether @allowed accept", commented_set), GW_MAC)
+    said = _nft_arp(f'arp saddr ether {GW_MAC} accept comment "policy drop"')
+    assert not arp_filter_input_drops(said.replace("policy drop;", "policy accept;"))

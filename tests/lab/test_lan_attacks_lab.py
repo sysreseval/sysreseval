@@ -3,8 +3,9 @@ states, and the multi-pass grade() fed with outputs in the format of the real to
 list table arp filter, ping, the DHCP and ARP probes, the accept_redirects sysctls, ip route get),
 rendered for the configuration of each part: an untouched project gives 0, `final` every point, each
 part alone exactly its points, and the regressions of the review of 2026-12-10 (the filter part never
-scores on the permanent entry, the gateway's MAC of part 2 never depends on parts 4 / 5, the payoff of
-the MITM is `m1`, the ICMP redirect check).  The lib helpers: tests/test_arp.py.
+scores on the permanent entry, the gateway's MAC of part 2 never depends on parts 4 / 5, the ICMP redirect
+check) and of 2026-12-30 (a filter with a set, m2 let through, the values typed, the drawn order).  The lib
+helpers: tests/test_arp.py.
 """
 import base64
 import datetime
@@ -17,6 +18,7 @@ from pathlib import Path
 import pytest
 
 from SRE import params
+from SRE.form_spec import form_fields
 from SRE.instructor_text import fragment_spans, hint_levels, keep_fragments, set_instructor_context, strip_instructor
 
 _REPO = Path(__file__).resolve().parents[2]
@@ -96,15 +98,19 @@ def machines(data, config):
     """outputs(machine, command, step) of a project where *config* is done: 'filter' (part 4), 'static'
     (part 5), 'arpwatch' (part 6), 'rogue' (part 7), 'redirect' (part 8: accept_redirects=0 on all and
     eth0), and the variants 'filter_wrong_mac' (part 4 written with mx's MAC: m1 resolves nothing),
+    'filter_gateway_only' (question 8 done, not question 9: m2 stays outside), 'filter_set' (both
+    addresses in one set),
     'nft_redirect' (ICMP redirects dropped by nftables, the sysctls left), 'probe_failed' (spy's
     redirect probe printed nothing)."""
     gw_ip, gw_mac = str(data.ips.router.ip), normalize_mac(data.macs.router)
     spy_mac, mx_mac, mx_ip = normalize_mac(data.macs.spy), normalize_mac(data.macs.mx), str(data.ips.mx.ip)
     ext1, m1 = str(data.ips.ext1.ip), str(data.ips.m1.ip)
     decoy = str(data.nets.lan.network_address + 77)
-    filtered = 'filter' in config or 'filter_wrong_mac' in config
+    good_filters = {'filter', 'filter_gateway_only', 'filter_set'} & set(config)
+    filtered = bool(good_filters) or 'filter_wrong_mac' in config
     resolves = 'filter_wrong_mac' not in config
-    protected = 'static' in config or 'filter' in config
+    protected = 'static' in config or bool(good_filters)
+    m2_mac = normalize_mac(data.macs.m2)
 
     def neigh(step):
         if not resolves and 'static' not in config:
@@ -116,15 +122,24 @@ def machines(data, config):
     def outputs(machine, command, step):
         if command == "ip -j neigh show":
             return neigh(step), 0
+        if machine == 'm2':
+            assert command == f"ip neigh flush to {m1} dev eth0; ping -c 2 -w 3 {m1}"
+            ok = not filtered or 'filter' in config or 'filter_set' in config
+            return (f"64 bytes from {m1}: icmp_seq=1 ttl=64" if ok else "100% packet loss"), (0 if ok else 1)
         if command.startswith("ping") or "; ping" in command:
             ok = (resolves or 'static' in config) and (step != 4 or protected)
             return (f"64 bytes from {gw_ip}: icmp_seq=1 ttl=64" if ok else "100% packet loss"), (0 if ok else 1)
         if command == "nft list table arp filter 2>/dev/null":
             if not filtered:
                 return "", 1
-            mac = gw_mac if 'filter' in config else mx_mac
+            if 'filter_set' in config:
+                rules = [f"{{ {m2_mac}, {gw_mac} }}"]
+            elif 'filter' in config:
+                rules = [gw_mac, m2_mac]
+            else:
+                rules = [gw_mac if good_filters else mx_mac]
             return ("table arp filter {\n\tchain input {\n\t\ttype filter hook input priority filter; policy drop;\n"
-                    f"\t\tarp saddr ether {mac} accept\n\t}}\n}}\n"), 0
+                    + "".join(f"\t\tarp saddr ether {rule} accept\n" for rule in rules) + "\t}\n}\n"), 0
         if command == "pgrep -x arpwatch":
             return ("123\n", 0) if 'arpwatch' in config else ("", 1)
         if 'dhcp_probe.py' in command:
@@ -212,8 +227,26 @@ class TestData:
         assert int(d.ips.m1.ip) - int(d.nets.lan.network_address) == 1        # same host numbers
         assert int(d.ips.router.ip) - int(d.nets.lan.network_address) == 254
 
+    def test_no_form_and_random_addresses_by_default(self, lab):
+        assert lab.flavor_form_at_startup is False
+        assert lab.Flavor() == lab.Flavor.random and lab.Flavor.fixed.ip_choice == "fixed"
+        assert len({str(_data(lab).nets.lan) for _ in range(5)}) > 1
+
+    def test_the_address_of_pc_is_drawn(self, lab):
+        """Part 1 asks for it: another one per project, never the one of another machine, of a DHCP range or
+        of the decoy of the redirect check."""
+        parts = set()
+        for _ in range(60):
+            d = _data(lab)
+            parts.add(int(d.ips.pc.ip) - int(d.nets.lan.network_address))
+        assert len(parts) > 10 and parts <= set(lab.PC_DHCP_PARTS)
+        taken = {part for name, part in lab.HOST_PARTS.items() if name != 'pc'} | {lab.REDIRECT_DECOY_PART}
+        for first, last in (lab.DHCP_RANGE, lab.ROGUE_DHCP_RANGE):
+            taken |= set(range(first, last + 1))
+        assert not taken & set(lab.PC_DHCP_PARTS)
+
     def test_the_decoy_is_no_machine_and_outside_the_dhcp_ranges(self, lab):
-        used = set(lab.HOST_PARTS.values())
+        used = set(lab.HOST_PARTS.values()) | set(lab.PC_DHCP_PARTS)
         ranges = set(range(lab.DHCP_RANGE[0], lab.DHCP_RANGE[1] + 1)) | set(
             range(lab.ROGUE_DHCP_RANGE[0], lab.ROGUE_DHCP_RANGE[1] + 1))
         assert lab.REDIRECT_DECOY_PART not in used | ranges
@@ -277,7 +310,8 @@ class TestStates:
         assert len(files) == 1 and ops.index(files[0]) < ops.index("nft -f /etc/nftables.conf")
         conf = files[0].content.decode()
         assert conf.startswith("#!/usr/sbin/nft -f\nflush ruleset\n") and "table arp filter {" in conf
-        assert arp_filter_input_drops(conf) and arp_filter_accepts_mac(conf, data.macs.router)
+        assert arp_filter_input_drops(conf)
+        assert arp_filter_accepts_mac(conf, data.macs.router) and arp_filter_accepts_mac(conf, data.macs.m2)
 
 
 # ---------------------------------------------------------------------------
@@ -326,17 +360,41 @@ class TestGrade:
         grade = _simulate(lab, data, machines(data, {'filter_wrong_mac'}), answers='solve_part2')
         assert _parts(grade)['part2'] == POINTS['part2'] and _parts(grade)['part4'] == 6   # policy drop only
 
-    def test_the_payoff_is_m1(self, lab, data, tmp_pub_dir):
+    def test_the_filter_with_a_set_gets_every_point(self, lab, data, tmp_pub_dir):
+        grade = _simulate(lab, data, machines(data, {'filter_set'}), answers='solve_part4')
+        assert _parts(grade)['part4'] == POINTS['part4'] == _total(grade)
+
+    def test_a_filter_for_the_gateway_only_leaves_m2_outside(self, lab, data, tmp_pub_dir):
+        grades = _grades(_simulate(lab, data, machines(data, {'filter_gateway_only'}), answers='solve_part4'))
+        assert grades['m2_allowed'] == (0, 2) and grades['q_tradeoff'] == (2, 2)
+        assert grades['filter_accepts_gateway'] == (8, 8) and grades['poison_blocked'] == (6, 6)
+
+    def test_m2_counts_only_with_the_filter(self, lab, data, tmp_pub_dir):
+        """Without a filter m2 reaches m1 too: that gives nothing, nor does the work of part 5."""
+        for config in (set(), {'static'}, {'filter_wrong_mac'}):
+            assert _grades(_simulate(lab, data, machines(data, config)))['m2_allowed'] == (0, 2)
+
+    @pytest.mark.parametrize('field, element, best, answers', [
+        ('req_mac', 'q_frame', 4, {'ff:ff:ff:ff:ff:ff': 2, 'FF-FF-FF-FF-FF-FF': 2, '00:00:00:00:00:00': 0, '': 0}),
+        ('opcode', 'q_capture', 12, {'2': 4, ' 2 ': 4, '1': 0, '': 0}),
+        ('client_ip', 'q_payoff', 8, {'M1': 3, 'MX': 0, '': 0}),
+        ('m2_state', 'q_tradeoff', 2, {'FAILED': 1, 'incomplete': 1, 'REACHABLE': 0, 'STALE': 0, '': 0}),
+        ('alert_title', 'q_detect', 10, {
+            'changed ethernet address': 6, 'Changed  Ethernet address (m2.lab) eth0': 6, 'flip flop': 6,
+            'Subject: changed ethernet address (m2.lab) eth0': 6, 'new station': 0, 'ethernet mismatch': 0, '': 0})])
+    def test_the_values_read_on_the_machines(self, lab, data, field, element, best, answers, tmp_pub_dir):
+        """What the student types, the other fields of the form being right."""
         grade = _simulate(lab, data, machines(data, set()))
         hashes = [q.question_hash for q in grade.get_questions_ordered()
-                  if 'client_seen' in str(getattr(q, 'fields', ''))]
+                  if field in [f['name'] for f in getattr(q, 'fields', None) or []]]
         assert len(hashes) == 1
         cheat = json.loads(grade.get_cheat_answers('final')[hashes[0]])
-        assert cheat['client_seen'] == 'm1'
-        for seen, points in (('m1', 8), ('mx', 5)):
-            answers = {hashes[0]: json.dumps(dict(cheat, client_seen=seen))}
-            g = _simulate_with_answers(lab, data, answers)
-            assert _grades(g)['q_payoff'] == (points, 8)
+        addresses = {'M1': str(data.ips.m1.ip), 'MX': str(data.ips.mx.ip)}
+        points = max(answers.values())
+        for typed, expected in answers.items():
+            given = {hashes[0]: json.dumps(dict(cheat, **{field: addresses.get(typed, typed)}))}
+            grades = _grades(_simulate_with_answers(lab, data, given))
+            assert grades[element] == (best - points + expected, best), typed
 
     def test_the_redirect_dropped_by_nftables_counts_for_the_behaviour_only(self, lab, data, tmp_pub_dir):
         grades = _grades(_simulate(lab, data, machines(data, {'nft_redirect'})))
@@ -370,6 +428,41 @@ class TestGrade:
         calls = re.findall(r'self\.question_(?:form|dummy|text)\(', text)
         hashes = re.findall(r'hash="([0-9a-f]{16})"', text)
         assert len(calls) == len(hashes) == len(set(hashes)) == 19
+
+
+def _with_seed(lab, data, seed):
+    """The same project with another drawn order of the options (None: a data.json of before the field)."""
+    stored = json.loads(data.to_json())
+    del stored['data']['choice_seed']
+    if seed is not None:
+        stored['data']['choice_seed'] = seed
+    return lab.Data.from_json(json.dumps(stored))
+
+
+class TestOrderOfTheChoices:
+    @staticmethod
+    def _choices(lab, data):
+        """{question hash + field: values in the order shown}, the same in both languages."""
+        grade = _simulate(lab, data, machines(data, set()))
+        shown = {}
+        for language in ('fr', 'en'):
+            shown[language] = {(q.question_hash, f['name']): f['choices'] for q in grade.get_questions_ordered()
+                               for f in form_fields(str(q.description.resolve(language))) if 'choices' in f}
+        assert shown['fr'] == shown['en'] and shown['fr']
+        return shown['fr']
+
+    def test_drawn_per_project_and_kept(self, lab, data, tmp_pub_dir):
+        assert 1 <= data.choice_seed <= 2**31 and len({_data(lab).choice_seed for _ in range(5)}) == 5
+        assert self._choices(lab, data) == self._choices(lab, lab.Data.from_json(data.to_json()))
+        orders = [self._choices(lab, _with_seed(lab, data, seed)) for seed in range(1, 41)]
+        for field, written in self._choices(lab, _with_seed(lab, data, None)).items():
+            assert all(sorted(order[field]) == sorted(written) for order in orders)
+            assert {order[field].index(written[0]) for order in orders} == set(range(len(written))), field
+
+    def test_the_grade_does_not_see_the_order(self, lab, data, tmp_pub_dir):
+        for seed in (None, 3, 4):
+            project = _with_seed(lab, data, seed)
+            assert _total(_simulate(lab, project, machines(project, EVERYTHING), answers='final')) == TOTAL
 
 
 def _simulate_with_answers(lab, data, answers):
@@ -416,8 +509,8 @@ class TestTexts:
                     assert gw_mac not in shown.lower(), q.title
 
     def test_the_filter_is_a_file_in_every_text(self, lab, data, ns):
-        """The course, question 8 and its last hint show the file of the solution, the MAC left to the student;
-        the solution of question 9 widens the filter in that file."""
+        """The course and the last hint of question 8 show the file of the solution, the MAC left to the student;
+        the statement names the file only, and the solution of question 9 widens the filter in that file."""
         ns.instructor_texts = True
         grade = lab.Grade(net_scheme=ns)
         grade._default_language = lab.default_language
@@ -428,7 +521,8 @@ class TestTexts:
             set_instructor_context(False)
         questions = {q.question_hash: q for q in grade.get_questions_ordered()}
         question, side_effect = questions["b4d8b546218f7b2f"], questions["cd83503d903f6a9d"]
-        conf = ns.nft_arp_conf()
+        conf, wide = ns.nft_arp_conf(), ns.nft_arp_conf(with_m2=True)
+        assert lab.mac_text(data.macs.m2) not in conf
         for language, mac in (('fr', 'MAC_DE_LA_PASSERELLE'), ('en', 'GATEWAY_MAC')):
             text = str(question.description.resolve(language))
             task = strip_instructor(text)
@@ -437,11 +531,34 @@ class TestTexts:
                                if not hint_levels(text[start:end]))
             assert f"```\n{conf}```" in solution and "nft -f /etc/nftables.conf" in solution
             shown = f"```\n{conf.replace(lab.mac_text(data.macs.router), mac)}```"
-            assert all(shown in part for part in (task, hints, str(ns.informations.resolve(language))))
-            assert "nft -f /etc/nftables.conf" in task and "nft add" not in task
+            assert all(shown in part for part in (hints, str(ns.informations.resolve(language))))
+            assert "`/etc/nftables.conf`" in task and "```" not in task and "nft add" not in task
             assert hints.count("nft -f /etc/nftables.conf") == 2          # levels 2 and 3
             widened = str(side_effect.description.resolve(language))
-            assert f"`arp saddr ether {lab.mac_text(data.macs.m2)} accept`" in widened and "nft add" not in widened
+            assert f"```\n{wide}```" in widened and "nft add" not in widened
+
+
+    def test_the_statements_of_the_defences_leave_the_commands_to_the_hints(self, lab, data, tmp_pub_dir):
+        """Questions 8, 10 and 17 say what to obtain and where the course treats it; their last hint gives the
+        lines."""
+        grade = _simulate(lab, data, machines(data, set()))
+        questions = {q.question_hash: q for q in grade.get_questions_ordered()}
+        for question_hash, line, tag in (("b4d8b546218f7b2f", "arp saddr ether", "protection-filter"),
+                                         ("1040e0176e9be2ec", "ip neigh replace", "protection-static"),
+                                         ("c0228947624b0d0e", "sysctl -w net.ipv4.conf.all", "icmp-redirect")):
+            for language in ('fr', 'en'):
+                text = str(questions[question_hash].description.resolve(language))
+                task = strip_instructor(text)
+                assert line not in task and f"@@ref:{tag}@@" in task
+                assert line in keep_fragments(text, instructor=False, hints=None)
+
+    def test_the_course_on_the_arp_sysctls(self, ns):
+        """drop_gratuitous_arp does not stop a forged reply addressed to the victim (measured live), and the
+        course points to the defence of the switch."""
+        for language, words in (('fr', ("ne l'arrête pas", "inspection ARP dynamique", "`STALE`")),
+                                ('en', ("does not stop it", "dynamic ARP inspection", "`STALE`"))):
+            course = str(ns.informations.resolve(language))
+            assert all(word in course for word in words) and "192.168." not in course
 
 
 # ---------------------------------------------------------------------------
@@ -481,7 +598,7 @@ def _replay_grade(lab, captured, answers):
 
 
 class TestReplay:
-    """The outputs the grader read on x01 (2026-12-10, Kathara/Docker, base13 1.38, kernel 6.12): one fresh
+    """The outputs the grader read on a real host (2026-12-30, Podman, base13 1.55, kernel 6.12): one fresh
     project per run of live_review.py (untouched, `final`, each solve state), extracted from the evaluation
     archives into tests/mock_data/lan-attacks/<run>.json ({"data", "outputs": {"<machine> <step>":
     {"<command>": [stdout, exit code]}}, "answers" by question hash, "total"})."""
@@ -501,6 +618,12 @@ class TestReplay:
         route = [out for cmd, (out, _) in captured['outputs']['m1 8'].items() if cmd.startswith("ip route get")]
         assert len(route) == 1 and "cache <redirected>" in route[0]
 
+    def test_m2_before_and_after_the_filter(self, lab, tmp_pub_dir):
+        """m2's ping of m1, on the machines: an untouched m1 answers, and so does m1 with the filter of `final`."""
+        for run in ('untouched', 'final'):
+            pings = [out for cmd, (out, _) in self._captured(run)['outputs']['m2 2'].items() if 'ping' in cmd]
+            assert len(pings) == 1 and "bytes from" in pings[0]
+
     def test_final(self, lab, tmp_pub_dir):
         captured = self._captured('final')
         grade = _replay_grade(lab, captured, captured['answers'])
@@ -511,7 +634,7 @@ class TestReplay:
         grade = _replay_grade(lab, self._captured('final'), {})
         lost = {title for title, (got, best) in _grades(grade).items() if got != best}
         assert lost == FORM_ELEMENTS
-        assert _total(grade) == TOTAL - 93
+        assert _total(grade) == TOTAL - 91
 
     @pytest.mark.parametrize('part', sorted(POINTS))
     def test_each_solve_state(self, lab, part, tmp_pub_dir):
