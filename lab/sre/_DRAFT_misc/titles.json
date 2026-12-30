@@ -153,7 +153,8 @@
       "fr"
     ],
     "containers.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "dns2.py": [
       "fr",
@@ -980,7 +981,8 @@
     "fr": "Vagrant : environnements reproductibles"
   },
   "containers.py": {
-    "en": "A container by hand: namespaces, layers, limits, rights"
+    "en": "A container by hand: namespaces, layers, limits, rights",
+    "fr": "Un conteneur à la main : espaces de noms, couches, limites, droits"
   },
   "docker.py": {
     "en": "Docker: containers, images, volumes and networks",
