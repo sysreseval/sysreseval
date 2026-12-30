@@ -1,3 +1,45 @@
+sysreseval (0.29.1-1) unstable; urgency=medium
+
+  * 1. Old lab images can be removed: sre preload-images --prune does it after
+    the downloads, --prune-only does nothing else, and adding -n only lists
+    them. An image goes when no lab file names it and no container was made from
+    it. On the web site, use the Prune old images button of the Pool page or
+    sre-web-tool prune-images, or set [preload] prune = true in agent.toml to do
+    it after each preload. Off by default; images_kept_by_prune in params.py
+    names the images to keep.
+  * 2. Hints: where hints are free, a new project no longer shows the hints the
+    student took in another project of the same lab. Where they cost points they
+    still follow the student, but on the web site the delay (4 hours by default)
+    now runs from the student's last action in the project, not from its close.
+  * 3. Re-grading: the captures of the TCP lab are now saved in its archives, so
+    sre re-eval and sre check-eval keep their points (archives already written
+    cannot be repaired). Any lab can do the same with save_in_archive(). The
+    files saved in one archive are limited to 48 MiB.
+  * 4. 10 new draft labs in English and French: host-performance, host-security,
+    iscsi, isp-access-uml, lan-attacks2, lan-attacks3, lvm, mongodb,
+    network-automation and wifi.
+  * 5. More labs run with Podman: nfs and quic (both written again),
+    file-services, podman1-3 and samba-ad; isp-access-uml is the version of
+    isp-access for Podman. The machines that need a kernel of their own now run
+    a small Debian under User Mode Linux, without any privilege.
+  * 6. In the 13 Linux system administration labs, students now log in as admin
+    (password admin) and use sudo when root is needed.
+  * 7. Nine drafts reviewed: dns2-4, ipv6, static_routing2-3, tc, tcp and tls.
+    Some right answers were refused and some wrong work got points. The maximum
+    of tcp is now 99. Every lab now has a version number (lab_version), recorded
+    in its archives.
+  * 8. When updating: run sre preload-images before a class, for the new images
+    ad13 1.67, mongo13 1.56, netdev13 1.66, podman13 1.63, security13 1.66,
+    storage13 1.65 and wifi13 1.64 (ad13, mongo13, podman13, storage13 and
+    wifi13 are for amd64 only). Update the portal and all the agents together.
+    Projects and archives of the earlier nfs, quic, file-services, podman1-3 and
+    samba-ad do not work with the new labs, and running projects of the Linux
+    system administration labs should be restarted. Re-grade older archives of
+    tcp, tc, dns2 and dns3 with the lab files of 0.28.1: the new ones can take
+    points off right answers.
+
+ -- emotchane <emmanuel.motchane@gmail.com>  Wed, 30 Dec 2026 12:08:22 +0100
+
 sysreseval (0.29.0-1) unstable; urgency=medium
 
   * 1. Old lab images can be removed: sre preload-images --prune does it after
