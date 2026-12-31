@@ -207,7 +207,8 @@
       "fr"
     ],
     "http.py": [
-      "en"
+      "en",
+      "fr"
     ],
     "icmp-tunnel.py": [
       "en",
@@ -645,7 +646,8 @@
     "fr": "Sockets : clients et serveurs en Python (TCP, UDP, threads, délimitation des messages, service)"
   },
   "http.py": {
-    "en": "HTTP by hand (requests, APIs, sessions, caches, CORS, clients that cope)"
+    "en": "HTTP by hand (requests, APIs, sessions, caches, CORS, clients that cope)",
+    "fr": "HTTP à la main (requêtes, API, sessions, caches, CORS, clients robustes)"
   },
   "quic.py": {
     "en": "QUIC and HTTP/3: handshake, encryption, migration, 0-RTT",

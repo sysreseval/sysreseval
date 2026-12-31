@@ -203,12 +203,21 @@ def _questions(lab, data, instructor=False):
     return _simulate(lab, data, _nothing).get_questions_ordered()
 
 
+LANGS = ('en', 'fr')
+HINT = {'en': 'Hint', 'fr': 'Indice'}
+
+
 def _text(value, lang='en'):
     return value.resolve(lang) if hasattr(value, 'resolve') else str(value)
 
 
-def _texts(lab, data, **kwargs):
-    return {q.question_hash: _text(q.description) for q in _questions(lab, data, **kwargs)}
+def _texts(lab, data, lang='en', **kwargs):
+    return {q.question_hash: _text(q.description, lang) for q in _questions(lab, data, **kwargs)}
+
+
+def _blocks(text):
+    """The blocks of code of a text, without the comments of its examples."""
+    return [re.sub(r'(?m)\s*#.*$', '', block) for block in re.findall(r'(?ms)^```\w*\n(.*?)^```', text)]
 
 
 def _holds_address(text, address):
@@ -216,9 +225,9 @@ def _holds_address(text, address):
     return re.search(rf'(?<![0-9.]){re.escape(address)}(?![0-9])', text) is not None
 
 
-def _last_hint_and_solution(text):
+def _last_hint_and_solution(text, lang='en'):
     solution = text.index('**Solution.**')
-    return text[text.index('**Hint 3.**'):solution], text[solution:]
+    return text[text.index(f'**{HINT[lang]} 3.**'):solution], text[solution:]
 
 
 # ---------------------------------------------------------------------------
@@ -364,16 +373,18 @@ class TestCourse:
         a, b = (lab.NetScheme(data=lab.Data.generate(), running_lab_name=_running_name()) for _ in range(2))
         assert _text(a.informations) == _text(b.informations)
 
-    def test_every_reference_has_its_section(self, lab, data, ns):
-        course = _text(ns.informations)
-        texts = [course, *_texts(lab, data, instructor=True).values()]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_every_reference_has_its_section(self, lab, data, ns, lang):
+        course = _text(ns.informations, lang)
+        texts = [course, *_texts(lab, data, lang, instructor=True).values()]
         tags = {t for text in texts for t in re.findall(r'@@ref:([a-z]+)@@', text)}
         sections = re.findall(r'@@sec[^@]*:([a-z]+)@@', course)
         assert tags <= set(sections) and len(sections) == len(set(sections)) == 17
 
-    def test_the_course_does_not_hold_a_solution(self, lab, data, ns):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_course_does_not_hold_a_solution(self, lab, data, ns, lang):
         """No function of a solution in the course: the parts stay to be written."""
-        course = _text(ns.informations)
+        course = _text(ns.informations, lang)
         for name, text in lab.SOLUTIONS.items():
             if name.endswith('.py'):
                 solution = lab.fill(data.plan, text)
@@ -381,20 +392,22 @@ class TestCourse:
                     if isinstance(node, ast.FunctionDef):
                         assert ast.get_source_segment(solution, node) not in course, (name, node.name)
 
-    def test_the_examples_are_those_of_nobody(self, lab, ns):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_examples_are_those_of_nobody(self, lab, ns, lang):
         """An example copied as it is never meets a site or a name of the project."""
-        course = _text(ns.informations)
+        course = _text(ns.informations, lang)
         hosts = {h for h in re.findall(r'https?://([a-z0-9.-]+)', course)}
         assert hosts and all(h == 'localhost' or h.endswith(('example.org', '.test')) for h in hosts), hosts
         for _ in range(60):
             assert lab.Data.generate().domain not in course
 
-    def test_the_numbers_of_the_course(self, ns):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_numbers_of_the_course(self, ns, lang):
         """What can be computed again: the size of the first answer, the encodings, the key of the WebSocket."""
         import base64
         import hashlib
         from urllib.parse import quote_plus
-        course = _text(ns.informations)
+        course = _text(ns.informations, lang)
         assert f"Content-Length: {len('<!doctype html><title>Books</title>')}\n" in course
         assert quote_plus('déjà vu & co') in course
         assert f"Basic {base64.b64encode(b'anna:open:sesame').decode()}" in course
@@ -412,8 +425,9 @@ class TestQuestions:
         for q, title, number in zip(questions, HASHES, NUMBERS, strict=True):
             assert _text(q.title).endswith(title) and _text(q.title).startswith(number), _text(q.title)
 
-    def test_the_session_sheet(self, lab, data):
-        text = _texts(lab, data)[SESSION]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_session_sheet(self, lab, data, lang):
+        text = _texts(lab, data, lang)[SESSION]
         for machine in lab.VISIBLE:
             assert f'| `{machine}` | {data.addresses[machine]} |' in text
         for name in lab.SITES:
@@ -424,36 +438,41 @@ class TestQuestions:
         for kind in webprog.SCENES:
             assert f'`{kind}`' in text, kind            # the kinds of try-server
 
-    def test_no_text_of_a_student_tells_the_hidden_side(self, lab, data):
-        for text in _texts(lab, data).values():
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_no_text_of_a_student_tells_the_hidden_side(self, lab, data, lang):
+        for text in _texts(lab, data, lang).values():
             shown = keep_fragments(text, instructor=False, hints=3)
             assert 'judge' not in shown and not _holds_address(shown, data.addresses['judge'])
 
-    def test_the_faults_are_named_to_the_instructor_only(self, lab, data):
-        text = _texts(lab, data, instructor=True)[SESSION]
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_faults_are_named_to_the_instructor_only(self, lab, data, lang):
+        text = _texts(lab, data, lang, instructor=True)[SESSION]
         faults = f"`guestbook.py` *{data.plan['repair']['guestbook']}*"
         assert faults in text and faults not in keep_fragments(text, instructor=False, hints=3)
 
-    def test_the_words_of_the_trail_are_for_the_instructor(self, lab, data):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_words_of_the_trail_are_for_the_instructor(self, lab, data, lang):
         """Nothing a student may read holds the answers of the form, whatever the hints taken."""
-        texts, words = _texts(lab, data, instructor=True), data.plan['trail']['words']
+        texts, words = _texts(lab, data, lang, instructor=True), data.plan['trail']['words']
         shown = ''.join(keep_fragments(text, instructor=False, hints=3) for text in texts.values())
         assert not [word for word in words if word in shown] and all(word in texts[TRAIL] for word in words)
 
-    def test_nothing_is_left_to_fill(self, lab, data, ns):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_nothing_is_left_to_fill(self, lab, data, ns, lang):
         """No {name} of a text that was not formatted, no doubled brace, outside the code."""
-        for text in (_text(ns.informations), *_texts(lab, data, instructor=True).values()):
+        for text in (_text(ns.informations, lang), *_texts(lab, data, lang, instructor=True).values()):
             prose = re.sub(r'(?ms)^```.*?^```|`[^`]*`|@@\{.*?\}@@', '', text)
             assert not re.findall(r'\{[a-z_]*\}|\{\{|\}\}', prose)
 
-    def test_each_fault_has_its_own_ticket(self, lab):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_each_fault_has_its_own_ticket(self, lab, lang):
         d = lab.Data.generate()
         for name, faults in webprog.FAULTS.items():
             said = []
             for fault in faults:
                 d.plan['repair'][name] = fault
-                says, look, cause = (_text(text) for text in lab.ticket(d, name))
-                question = keep_fragments(_texts(lab, d)[TICKETS[name]], instructor=False, hints=0)
+                says, look, cause = (_text(text, lang) for text in lab.ticket(d, name))
+                question = keep_fragments(_texts(lab, d, lang)[TICKETS[name]], instructor=False, hints=0)
                 assert says.strip() in question and cause.strip() not in question and look.strip() not in question
                 said.append(says)
             assert len(set(said)) == len(faults)
@@ -462,32 +481,36 @@ class TestQuestions:
 class TestHints:
     """Three free levels on every question of a part or of a bonus, none on the session sheet."""
 
-    def test_three_levels(self, lab, data):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_three_levels(self, lab, data, lang):
         questions = _questions(lab, data)
-        assert hint_levels(_text(questions[0].description)) == []
+        assert hint_levels(_text(questions[0].description, lang)) == []
         for q in questions[1:]:
-            text = _text(q.description)
+            text = _text(q.description, lang)
             assert hint_levels(text) == list(LEVELS), _text(q.title)
             first = 2 if q.question_hash == TRAIL else 1        # the form says where its two values are read
-            assert [text.count(f"**Hint {n}.**") for n in LEVELS] == [first, 1, 1], _text(q.title)
+            assert [text.count(f"**{HINT[lang]} {n}.**") for n in LEVELS] == [first, 1, 1], _text(q.title)
 
-    def test_a_student_is_shown_the_levels_taken_and_no_solution(self, lab, data):
-        for question_hash, text in list(_texts(lab, data, instructor=True).items())[1:]:
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_a_student_is_shown_the_levels_taken_and_no_solution(self, lab, data, lang):
+        for question_hash, text in list(_texts(lab, data, lang, instructor=True).items())[1:]:
             assert '**Solution.**' in text
             for taken in (0, *LEVELS):
                 shown = keep_fragments(text, instructor=False, hints=taken)
-                assert [f"**Hint {n}.**" in shown for n in LEVELS] == [n <= taken for n in LEVELS], question_hash
+                labels = [f"**{HINT[lang]} {n}.**" in shown for n in LEVELS]
+                assert labels == [n <= taken for n in LEVELS], question_hash
                 assert '**Solution.**' not in shown
 
+    @pytest.mark.parametrize('lang', LANGS)
     @pytest.mark.parametrize('name', sorted(PROGRAMS))
-    def test_the_last_hint_and_the_solution_hold_what_the_state_installs(self, lab, data, name):
+    def test_the_last_hint_and_the_solution_hold_what_the_state_installs(self, lab, data, name, lang):
         """What the state installs is the skeleton with the functions, or the lines, of the text."""
-        parts = _last_hint_and_solution(_texts(lab, data, instructor=True)[PROGRAMS[name]])
+        parts = _last_hint_and_solution(_texts(lab, data, lang, instructor=True)[PROGRAMS[name]], lang)
         right, given = (lab.fill(data.plan, some[name]) for some in (lab.SOLUTIONS, lab.SKELETONS))
         if name.endswith('.sh'):
             for part in parts:
                 [code] = re.findall(r'(?ms)^```bash\n(.*?)^```', part)
-                after = re.search(r'What comes after `([^`]+)`', part)[1] + '\n'
+                after = re.search(r'(?:What comes after|Ce qui vient après) `([^`]+)`', part)[1] + '\n'
                 assert given.count(after) == 1 and right == given[:given.index(after) + len(after)] + '\n' + code
             return
         known = {node.name: ast.unparse(node) for node in ast.parse(given).body if isinstance(node, ast.FunctionDef)}
@@ -497,12 +520,13 @@ class TestHints:
         for node in changed:
             assert all(ast.get_source_segment(right, node) in part for part in parts), node.name
 
+    @pytest.mark.parametrize('lang', LANGS)
     @pytest.mark.parametrize('name, fault', [(n, f) for n, faults in webprog.FAULTS.items() for f in faults])
-    def test_the_lines_of_a_ticket_applied_as_written_repair_the_program(self, lab, name, fault):
+    def test_the_lines_of_a_ticket_applied_as_written_repair_the_program(self, lab, name, fault, lang):
         """Out with the lines marked -, in with those marked +: nothing wrong may stay beside them."""
         d = lab.Data.generate()
         d.plan['repair'][name] = fault
-        for part in _last_hint_and_solution(_texts(lab, d, instructor=True)[TICKETS[name]]):
+        for part in _last_hint_and_solution(_texts(lab, d, lang, instructor=True)[TICKETS[name]], lang):
             [lines] = re.findall(r'(?ms)^```diff\n(.*?)\n```', part)
             program = lab.broken(name, fault)
             for piece in lines.split('\n...\n'):
@@ -512,9 +536,10 @@ class TestHints:
                 program = program.replace(now, right)
             assert program == lab.REPAIRED[name]
 
-    def test_the_lines_of_the_three_requests(self, lab, data):
+    @pytest.mark.parametrize('lang', LANGS)
+    def test_the_lines_of_the_three_requests(self, lab, data, lang):
         """The last hint and the shell commands of the solution give the bytes that the state writes."""
-        hint, solution = _last_hint_and_solution(_texts(lab, data, instructor=True)[REQUESTS])
+        hint, solution = _last_hint_and_solution(_texts(lab, data, lang, instructor=True)[REQUESTS], lang)
         wanted = lab.requests(data.plan)
         [lines] = re.findall(r'(?ms)^```\n(.*?)\n```', hint)
         shown = dict(re.findall(r'(?ms)^--- (\S+)\n(.*?)(?=\n--- |\Z)', lines))
@@ -534,14 +559,28 @@ class TestHints:
 
 class TestTitles:
     def test_english_first(self, lab):
-        assert lab.default_language == 'en' and lab._TRANSLATIONS == {}
-        assert _text(lab.title).startswith("HTTP by hand") and lab.lab_version == '1.0'
+        assert lab.default_language == 'en' and set(lab._TRANSLATIONS) == {'fr'}
+        assert _text(lab.title).startswith("HTTP by hand") and lab.lab_version == '1.1'
+        assert _text(lab.title, 'fr').startswith("HTTP à la main")
+
+    def test_the_french_shows_the_same_code(self, lab, data, ns):
+        """Requests, commands, programs and outputs are the same in both languages, but for the comments and the notes
+        beside the examples of the course."""
+        english, french = (_blocks(_text(ns.informations, lang)) for lang in LANGS)
+        other = [n for n, pair in enumerate(zip(english, french, strict=True)) if pair[0] != pair[1]]
+        assert len(other) == 8
+        for n in other:             # a note comes after a gap; the parts of a frame are named in each language
+            shown = [[line.split('   ')[0] for line in blocks[n].split('\n')] for blocks in (english, french)]
+            assert shown[0] == shown[1] or 'byte 1' in english[n], n
+        questions = (_texts(lab, data, lang, instructor=True).values() for lang in LANGS)
+        for text, translated in zip(*questions, strict=True):
+            assert _blocks(text) == _blocks(translated)
 
     def test_the_entry_of_the_directory(self, lab, ns):
         titles = json.loads((_LAB_PATH.parent / 'titles.json').read_text(encoding='utf-8'))
-        assert titles[_LAB_PATH.name]['en'] == _text(lab.title)
+        assert titles[_LAB_PATH.name] == {lang: _text(lab.title, lang) for lang in LANGS}
         assert titles['@weights'][_LAB_PATH.name] == ns.get_weight()
-        assert titles['@languages'][_LAB_PATH.name] == ['en']
+        assert titles['@languages'][_LAB_PATH.name] == list(LANGS)
         assert titles['@save_restore'][_LAB_PATH.name] is True
 
 
