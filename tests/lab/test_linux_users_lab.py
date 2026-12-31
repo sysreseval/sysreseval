@@ -80,18 +80,20 @@ def data(lab):
 
 class TestData:
     def test_many_draws(self, lab):
-        for _ in range(50):
-            d = lab.Data.generate()
+        drawn = [lab.Data.generate() for _ in range(50)]
+        for d in drawn:
             people = d.p1_users + [d.pw_user] + d.webops_members + [d.owner, d.member, d.outsider]
             assert len(set(people)) == len(people) == 8
             fixed = {lab.NEWHIRE, lab.CONTRACTOR, lab.LEAVER, lab.OLDUSER, lab.OPSLEAD, lab.ARCHIVER,
                      lab.DOCWRITER, lab.AUDITOR, 'student', 'etudiant', 'admin'}
             assert not fixed & set(people)
             assert all(2000 < u < 3000 for u in d.p1_uids) and all(3000 < g < 4000 for g in d.p1_gids)
-            assert d.p1_groups[0] != d.p1_groups[1] and d.pw_password != d.leaver_password
+            assert d.p1_groups[0] != d.p1_groups[1]
             assert d.expire_date > lab.date.today().isoformat()
             assert d.webops_service in lab.WEBOPS_SERVICES and d.archiver_program in lab.ARCHIVER_PROGRAMS
             assert d.umask in lab.UMASKS
+        # the passwords of two accounts are two draws, which give the same text in one project in 360 000
+        assert sum(d.pw_password != d.leaver_password for d in drawn) >= 49
 
     def test_the_draws(self, lab, tmp_pub_dir):
         seen = {'service': set(), 'program': set(), 'umask': set()}
