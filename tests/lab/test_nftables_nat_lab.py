@@ -810,9 +810,19 @@ def test_course_sections(lab, data, tmp_pub_dir):
     assert not re.search('[─-╿←-⇿■-◿]', info)
     assert '203.0.113.1' in info and '198.51.100.7' in info
     assert '_h' not in info                           # the hidden mirror stays hidden
-    # the course says nothing of this session: no address of the instance, no question number
-    for value in (data.nets.wan, data.nets.lan1, data.ips.ext1.ip, data.ips.r2_public.ip):
-        assert str(value) not in info
+    # the course says nothing of this session: no address of the instance, no question number.  Its examples have
+    # addresses of their own (192.168.1.0/24), which a project may draw: the check is made on a project that drew none
+    # of what this text holds, so that a value found in its course comes from the project
+    def values(d):
+        return [str(value) for value in (d.nets.wan, d.nets.lan1, d.ips.ext1.ip, d.ips.r2_public.ip)]
+
+    other = data
+    while any(value in info for value in values(other)):
+        other = lab.Data.generate()
+        other.compute_post_generate()
+    info_of_other = _text(_net_scheme(lab, other).informations)
+    for value in values(other):
+        assert value not in info_of_other
     assert not re.search(r'\(question \d', info) and 'Dans ce TP' not in info
 
 
