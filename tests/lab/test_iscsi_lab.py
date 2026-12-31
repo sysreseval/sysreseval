@@ -311,7 +311,8 @@ class TestStates:
 
     def test_a_fault_is_there_only_when_it_is_drawn(self, lab, data):
         marks = {lab.RENAMED: lambda d, depot, spare: d.spare_old_name in depot,
-                 lab.MOVED: lambda d, depot, spare: str(d.ips.former.ip) in spare,
+                 # the whole address: 10.0.0.1 is also the beginning of 10.0.0.17, an address the project may have
+                 lab.MOVED: lambda d, depot, spare: re.search(rf'\b{re.escape(str(d.ips.former.ip))}\b', spare),
                  lab.SECRET: lambda d, depot, spare: d.spare_wrong_secret in spare,
                  lab.MANUAL: lambda d, depot, spare: "'node.startup' -v 'manual'" in spare,
                  lab.DEVICE: lambda d, depot, spare: re.search(r'/dev/sd[a-z] ', spare) is not None,
