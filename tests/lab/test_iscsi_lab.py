@@ -7,6 +7,7 @@ import importlib.util
 import ipaddress
 import json
 import os
+import random
 import re
 import subprocess
 import sys
@@ -171,8 +172,33 @@ class TestData:
         for d in drawn:
             assert len({d.mail_user, d.shelf_user, d.spare_user}) == 3
             found = [d.mail_secret, d.shelf_secret, d.spare_secret, d.spare_wrong_secret]
-            assert len(set(found)) == 4 and all(re.fullmatch(r'[a-z]+-[a-z]+-\d{3}', secret) for secret in found)
+            assert len({*found, d.code_word}) == 5 and all(re.fullmatch(r'[a-z]+-[a-z]+-\d{3}', secret) for secret in found)
             assert lab.WRONG not in found and sorted(d.spare_secret) == sorted(d.spare_wrong_secret)
+
+    def test_a_secret_drawn_twice_is_drawn_again(self, lab, monkeypatch):
+        """The secrets were drawn one by one, and one project in 68 000 had the same twice: the one a client proves
+        itself with and the one its target answers with, which must be different (part 3).  Here the generator gives
+        the same words and the same number three times, then twice the same words the other way round."""
+        class Stuck(random.Random):
+            words = [('amber', 'basalt')] * 3 + [('basalt', 'amber')] * 2
+            numbers = [555] * 5
+
+            def sample(self, population, k):
+                if population is lab.CODE_WORDS and k == 2 and self.words:
+                    return list(self.words.pop(0))
+                return super().sample(population, k)
+
+            def randrange(self, start, stop=None, step=1):
+                if (start, stop) == (100, 999) and self.numbers:
+                    return self.numbers.pop(0)
+                return super().randrange(start, stop, step)
+
+        monkeypatch.setattr(lab.random, 'SystemRandom', Stuck)
+        d = lab.Data.generate()
+        assert not Stuck.words and not Stuck.numbers                     # the five draws were made
+        assert (d.spare_secret, d.spare_wrong_secret) == ('amber-basalt-555', 'basalt-amber-555')
+        others = [d.code_word, d.mail_secret, d.shelf_secret]
+        assert len(set(others)) == 3 and not {'amber-basalt-555', 'basalt-amber-555'} & set(others)
 
     def test_numbers(self, lab, drawn):
         for d in drawn:

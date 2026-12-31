@@ -55,7 +55,7 @@ tr = make_tr(default_language)
 
 title = tr("iSCSI: disks over the network, CHAP, multipath, growth and repairs",
            fr="iSCSI : disques par le réseau, CHAP, multipath, agrandissement et réparations")
-lab_version = "1.0"
+lab_version = "1.1"
 allow_self_grade = True
 no_mark_on_self_grade = True
 delay_between_self_grade = 30
@@ -154,8 +154,17 @@ class Data(Data0):
                      parted=320, shared=32, copy=32, thin=100, **{fault: rnd.randrange(32, 81, 8) for fault in TICKETS})
         accounts = iter(rnd.sample(CODE_WORDS, 3))
 
+        given = set()
+
         def password() -> str:
-            return f"{'-'.join(rnd.sample(CODE_WORDS, 2))}-{rnd.randrange(100, 999)}"
+            """Never twice the same in a project, in either order of its words (the wrong secret of a ticket is the
+            right one with its words exchanged): the two secrets of part 3 must be different, as the course says."""
+            while True:
+                one, two = rnd.sample(CODE_WORDS, 2)
+                number = rnd.randrange(100, 999)
+                if not given & {f"{one}-{two}-{number}", f"{two}-{one}-{number}"}:
+                    given.add(f"{one}-{two}-{number}")
+                    return f"{one}-{two}-{number}"
 
         def debian_name() -> str:
             return f"iqn.1993-08.org.debian:01:{secrets.token_hex(6)}"
