@@ -1197,7 +1197,12 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   administration token, and its line of the connection log holds numbers, no login nor lab.
   A pool host is believed about its own projects: a host that lied would give hints, and what
   they cost, to the projects its students run on other hosts; it would learn nothing from
-  them, and it can already do as it likes with the projects it runs. The page of a student is
+  them, and it can already do as it likes with the projects it runs. What it tells does not
+fill the portal: a report is read within a number of levels, what is remembered of one host is
+bounded in levels and in students (`[hints] max_levels_per_host`, `max_students_per_host`),
+what that host told long ago leaving first, never what another host told, and the file of a
+student is never written larger than it is read back
+([The hints of the other projects of a lab](web-configuration.md)). The page of a student is
   told how many of the levels of a question came from another project, nothing more; the name
   of the project a hint was taken in (a running lab name of the same student) is sent with
   the hints of an evaluation, which the instructors alone read.

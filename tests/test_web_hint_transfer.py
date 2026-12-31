@@ -4,6 +4,8 @@ lab file, with the time each was first seen and the time its project was last se
 with somebody using it: a project its host tells idle is not seen again),
 the rounds that ask the hosts and give each project what the others hold
 (``sreweb/portal/hinttransfer.py``), ``[hints]`` of web.toml, and ``sre-web-tool forget-hints``.
+And the bounds of what one host tells: what is read of a report, what is remembered of a host,
+the file of a student that is always read back, the files written beside the loop.
 
 Three layers: the store alone; the rounds on scripted hosts (``FakeHost``) with the clocks of
 the test; the real portal in front of two real agents on the fake sre of tests/mock_sre.py
@@ -17,7 +19,9 @@ import json
 import os
 import stat
 import subprocess
+import random
 import sys
+import threading
 import time
 import tomllib
 from pathlib import Path
@@ -35,7 +39,9 @@ import mock_sre                                                     # noqa: E402
 import test_web_portal as P                                         # noqa: E402  (the harness of the portal)
 from SRE import hints as hints_log, params                          # noqa: E402
 from sreweb import identity as ident                                # noqa: E402
-from sreweb.config import ConfigError, web_config_from_dict         # noqa: E402
+from sreweb.config import (ConfigError, web_config_from_dict,       # noqa: E402
+                           HINTS_HOST_LEVELS_DEFAULT, HINTS_HOST_LEVELS_MIN, HINTS_HOST_STUDENTS_DEFAULT,
+                           HINTS_HOST_STUDENTS_MIN)
 from sreweb.portal import hintstore as HS, hinttransfer as HT       # noqa: E402
 from sreweb.portal import pool as PL, poolctl                       # noqa: E402
 from sreweb.portal.accesslog import parse_line                      # noqa: E402
@@ -72,13 +78,69 @@ def hint(question, level, taken, seen, origin=A) -> dict:
             ident.HINT_FROM: origin}
 
 
+CAROL = '20260102100700@@@sre@dhcp.py@@@carol'
+
+
+def a_project(number, login='alice', lab=LAB) -> str:
+    """The running lab name of a project of *login* on *lab*: another one for each *number*."""
+    return f'2026010310{number:04d}@@@{lab}@@@{login}'
+
+
+def sightings(store, login='alice', lab=LAB) -> list:
+    """What *store* remembers for a student and a lab: ``(question, level, host, project)``, sorted."""
+    return sorted((question, level, host, rln)
+                  for question, levels in store._logins.get(login, {}).get(lab, {}).items()
+                  for level, origins in levels.items() for host, rln in origins)
+
+
+def told_by(store) -> dict:
+    """``{host: {login: levels}}`` of what *store* remembers, counted anew."""
+    found = {}
+    for login, labs in store._logins.items():
+        for questions in labs.values():
+            for levels in questions.values():
+                for origins in levels.values():
+                    for host, _ in origins:
+                        students = found.setdefault(host, {})
+                        students[login] = students.get(login, 0) + 1
+    return found
+
+
+def counts_are_right(store):
+    """What *store* counts of each host is what it remembers of it, and it keeps a revision
+    for nobody it remembers nothing of."""
+    found = told_by(store)
+    assert store._held == found
+    assert store._totals == {host: sum(students.values()) for host, students in found.items()}
+    assert all(store.held(host) == (sum(students.values()), len(students)) for host, students in found.items())
+    assert set(store._revisions) <= {(login, lab) for login, labs in store._logins.items() for lab in labs}
+
+
+def hold_the_first_write(store) -> tuple:
+    """The next write of the files of *store* waits in its thread until ``release`` is set (the
+    following ones do not wait): ``(started, release, threads)``, *started* set once it waits,
+    *threads* the threads the writes ran in."""
+    started, release, threads, write_files = threading.Event(), threading.Event(), [], store.write_files
+
+    def held(states):
+        threads.append(threading.get_ident())
+        if len(threads) == 1:
+            started.set()
+            assert release.wait(30)
+        return write_files(states)
+    store.write_files = held
+    return started, release, threads
+
+
 # -- what the hosts tell ---------------------------------------------------------------------------
 
 class TestTheReportOfAHost:
     def test_the_projects_of_a_report(self):
-        serial, rows = HS.report_rows('h1', {ident.HINTS_SERIAL: 'abc123',
+        report = HS.report_rows('h1', {ident.HINTS_SERIAL: 'abc123',
                                        ident.HINTS_PROJECTS: [reported(A, {'q': 2, 'r': 0}), reported(BOB, {'q': 1})]})
-        assert serial == 'abc123'
+        serial, rows, cut = report
+        assert serial == 'abc123' and cut is False
+        assert (report.serial, report.rows, report.cut) == (serial, rows, cut)
         assert rows == [row(A, {'q': 2, 'r': 0}), row(BOB, {'q': 1})]
         assert (rows[0].login, rows[1].login) == ('alice', 'bob')
 
@@ -104,42 +166,108 @@ class TestTheReportOfAHost:
          ident.HINTS_LEVELS: {'q': 1}},                                                 # that cannot be printed
     ])
     def test_what_is_no_project_with_hints_is_left_out(self, entry):
-        assert HS.report_rows('h1', {ident.HINTS_PROJECTS: [entry, reported(B, {'q': 1})]}) == ('', [row(B, {'q': 1})])
+        assert HS.report_rows('h1', {ident.HINTS_PROJECTS: [entry, reported(B, {'q': 1})]}) == ('', [row(B, {'q': 1})], False)
 
     @pytest.mark.parametrize('levels', [
         {'bad': True}, {'bad': -1}, {'bad': ident.HINT_MAX_LEVEL + 1}, {'bad': '1'}, {'bad': 1.0}, {'bad': None},
         {'': 1}, {'x' * (ident.HINT_MAX_QUESTION + 1): 1}, {'two\nlines': 1},
     ])
     def test_what_is_no_count_of_levels_is_left_out(self, levels):
-        _, rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {**levels, 'q': ident.HINT_MAX_LEVEL})]})
+        rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {**levels, 'q': ident.HINT_MAX_LEVEL})]}).rows
         assert rows == [row(A, {'q': ident.HINT_MAX_LEVEL})]
 
     def test_a_project_is_kept_once(self):
-        _, rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {'q': 1}), reported(A, {'q': 9})]})
+        rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {'q': 1}), reported(A, {'q': 9})]}).rows
         assert rows == [row(A, {'q': 1})]
 
     def test_a_project_its_host_tells_idle(self):
-        _, rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {'q': 1}, idle=True),
-                                                         reported(B, {'q': 1})]})
+        rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {'q': 1}, idle=True),
+                                                      reported(B, {'q': 1})]}).rows
         assert [(project.rln, project.idle) for project in rows] == [(A, True), (B, False)]
         assert rows == [row(A, {'q': 1}, idle=True), row(B, {'q': 1})] and rows[0] != row(A, {'q': 1})
         assert row(A, {'q': 1}).idle is False               # what an older agent tells: no key
 
     @pytest.mark.parametrize('value', [False, None, 1, 0, 'true', 'yes', [True], {'idle': True}])
     def test_only_true_is_idle(self, value):
-        _, rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [{**reported(A, {'q': 1}), ident.HINTS_IDLE: value}]})
+        rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [{**reported(A, {'q': 1}), ident.HINTS_IDLE: value}]}).rows
         assert rows == [row(A, {'q': 1})] and rows[0].idle is False
 
     def test_no_more_projects_nor_questions_than_the_bounds(self, monkeypatch):
         monkeypatch.setattr(HS, 'MAX_PROJECTS', 2)
         monkeypatch.setattr(HS, 'MAX_QUESTIONS', 3)
-        _, rows = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {str(i): 1 for i in range(9)}),
-                                                         reported(B, {'q': 1}), reported(C, {'q': 1})]})
+        _, rows, cut = HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {str(i): 1 for i in range(9)}),
+                                                              reported(B, {'q': 1}), reported(C, {'q': 1})]})
         assert rows == [row(A, {'0': 1, '1': 1, '2': 1}), row(B, {'q': 1})]
+        assert cut is True                                  # a project was left out
+        assert HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(A, {'q': 1}), reported(B, {'q': 1})]}).cut is False
+
+    def test_no_more_levels_than_a_report_may_hold(self, monkeypatch):
+        """A level of a question taken in a project is one: a host sends a number a question,
+        and the portal keeps a record a level."""
+        monkeypatch.setattr(HS, 'MAX_REPORT_LEVELS', 10)
+        projects = [reported(A, {'a': 4, 'none': 0}), reported(BOB, {'b': 3, 'c': 5, 'none': 0, 'd': 2}),
+                    reported(CAROL, {'e': 1})]
+        _, rows, cut = HS.report_rows('h1', {ident.HINTS_PROJECTS: projects})
+        # in the order of the report: the question that does not fit is told with the levels that do (fewer
+        # is still true), what follows is left out; a question without a level costs nothing
+        assert rows == [row(A, {'a': 4, 'none': 0}), row(BOB, {'b': 3, 'c': 3, 'none': 0})] and cut is True
+        assert sum(sum(project.levels.values()) for project in rows) == 10
+        # a report that holds exactly as much is whole ...
+        monkeypatch.setattr(HS, 'MAX_REPORT_LEVELS', 15)
+        _, rows, cut = HS.report_rows('h1', {ident.HINTS_PROJECTS: projects})
+        assert [sum(project.levels.values()) for project in rows] == [4, 10, 1] and cut is False
+        # ... and what comes after it is not read
+        _, rows, cut = HS.report_rows('h1', {ident.HINTS_PROJECTS: projects + [reported(B, {'q': 0})]})
+        assert len(rows) == 3 and cut is True
+
+    def test_no_more_levels_of_one_student_than_the_bound(self, monkeypatch):
+        monkeypatch.setattr(HS, 'MAX_STUDENT_LEVELS', 5)
+        _, rows, cut = HS.report_rows('h1', {ident.HINTS_PROJECTS: [
+            reported(A, {'q': 3}), reported(BOB, {'q': 4}), reported(B, {'q': 4, 'r': 1}),
+            reported(C, {'q': 1, 'none': 0}), reported(ELSE, {'q': 1}, OTHER_LAB), reported(CAROL, {'q': 5})]})
+        # the projects of alice together, whatever their lab; those of the others whole
+        assert rows == [row(A, {'q': 3}), row(BOB, {'q': 4}), row(B, {'q': 2}), row(C, {'none': 0}),
+                        row(CAROL, {'q': 5})]
+        assert cut is True
+
+    def test_the_largest_report_a_host_may_send(self):
+        """512 projects of 256 questions with 99 levels each, in some megabytes: 13 million
+        records if each level were kept."""
+        levels = {f'{j:064x}': ident.HINT_MAX_LEVEL for j in range(HS.MAX_QUESTIONS)}
+        projects = [reported(a_project(i, f'user{i // 2}'), levels) for i in range(HS.MAX_PROJECTS)]
+        report = HS.report_rows('h1', {ident.HINTS_PROJECTS: projects})
+        told = {}
+        for project in report.rows:
+            told[project.login] = told.get(project.login, 0) + sum(project.levels.values())
+        assert report.cut is True
+        assert sum(told.values()) == HS.MAX_REPORT_LEVELS and set(told.values()) == {HS.MAX_STUDENT_LEVELS}
+        store = HS.HintStore()
+        for project in report.rows:
+            store.record(project, 100)
+        assert store.held('h1') == (HS.MAX_REPORT_LEVELS, HS.MAX_REPORT_LEVELS // HS.MAX_STUDENT_LEVELS)
+        assert store.trim() == {}                           # a report alone passes no bound of a host
+        counts_are_right(store)
+
+    def test_a_name_is_counted_in_the_bytes_a_file_holds_it_in(self):
+        """Not in characters: what a host may make of the file of a student is known in bytes."""
+        def kept(rln=A, lab=LAB, question='q') -> bool:
+            return HS.report_rows('h1', {ident.HINTS_PROJECTS: [reported(rln, {question: 1}, lab)]}).rows != []
+        assert kept()
+        for wide, size in (('\u00e9', 2), ('\u20ac', 3), ('\U0001f600', 4), ('"', 2), ('\\', 2)):
+            fill = HS.MAX_LAB // size
+            lab, longer = wide * fill, wide * fill + 'x' * (HS.MAX_LAB - fill * size + 1)
+            assert len(json.dumps(lab, ensure_ascii=False).encode()) - 2 == fill * size <= HS.MAX_LAB
+            assert kept(lab=lab) and not kept(lab=longer), wide
+            assert len(longer) < HS.MAX_LAB                 # ... which has fewer characters than a name may
+        for wide in ('\u00e9', '"'):
+            fill = (HS.MAX_RLN - len(A) + len(LAB)) // 2
+            assert kept(rln=A.replace(LAB, wide * fill)) and not kept(rln=A.replace(LAB, wide * (fill + 1))), wide
+        assert kept(question='\u20ac' * 42 + 'qq') and not kept(question='\u20ac' * 43)
+        assert ident.HINT_MAX_QUESTION == 128
 
     @pytest.mark.parametrize('serial', [None, 7, '', 'x' * (HS.MAX_SERIAL + 1), 'two\nlines', ['a']])
     def test_a_serial_that_is_none(self, serial):
-        assert HS.report_rows('h1', {ident.HINTS_SERIAL: serial, ident.HINTS_PROJECTS: []}) == ('', [])
+        assert HS.report_rows('h1', {ident.HINTS_SERIAL: serial, ident.HINTS_PROJECTS: []}) == ('', [], False)
 
     @pytest.mark.parametrize('value', [None, [], 'x', 7, {}, {ident.HINTS_PROJECTS: {}}, {ident.HINTS_PROJECTS: 'x'},
                                        {ident.HINTS_SERIAL: 'abc'}])
@@ -383,6 +511,275 @@ class TestForgetting:
         assert store.prune(10 ** 12) == 0 and store.counts() == (1, 1)
 
 
+class TestWhatOneHostMayFill:
+    """What one host told is counted, and what is remembered of it is bounded whatever it
+    tells: a pool host is a machine students work on."""
+
+    def test_what_a_host_told_is_counted(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(HS, 'MAX_ORIGINS', 2)
+        store = HS.HintStore(str(tmp_path / 'hints'))
+        assert store.held('h1') == (0, 0)
+        store.record(row(A, {'q': 2, 'r': 1}), 100)
+        store.record(row(BOB, {'q': 1}), 100)
+        store.record(row(B, {'q': 1}, host='h2'), 200)
+        assert (store.held('h1'), store.held('h2')) == ((4, 2), (1, 1))
+        counts_are_right(store)
+        store.record(row(A, {'q': 2, 'r': 1}), 300)         # seen again: nothing more
+        assert store.held('h1') == (4, 2)
+        # a level remembered in as many projects as may be: the one seen longest ago leaves, whatever its host
+        store.record(row(C, {'q': 1}), 400)
+        assert (store.held('h1'), store.held('h2')) == ((5, 2), (0, 0))
+        counts_are_right(store)
+        store.write()
+        again = HS.HintStore(str(tmp_path / 'hints'))       # read back by the next portal
+        assert again.held('h1') == (5, 2)
+        counts_are_right(again)
+        assert store.forget(logins=['bob']) == 1 and store.held('h1') == (4, 1)
+        store.keep = 1000
+        assert store.prune(1350) == 2 and store.held('h1') == (1, 1)        # what was seen at 300 leaves
+        counts_are_right(store)
+        assert store.forget() == 1 and store.held('h1') == (0, 0) and store._held == {} == store._totals
+
+    def test_too_many_levels_of_one_student(self, monkeypatch):
+        monkeypatch.setattr(HS, 'MAX_STUDENT_LEVELS', 4)
+        store = HS.HintStore()
+        first, second, third = a_project(1), a_project(2), a_project(3)
+        store.record(row(first, {'q': 2}), 100)
+        store.record(row(second, {'q': 2}), 200)
+        store.record(row(first, {'q': 2}, host='h2'), 50)   # another host told the same, earlier
+        store.record(row(BOB, {'q': 1}), 10)                # and h1 something older of somebody else
+        assert store.trim() == {}                           # at the bound, not over it
+        store.dirty.clear()
+        before = store.revision('alice', LAB), store.revision('bob', LAB)
+        store.record(row(third, {'q': 2}), 300)
+        assert store.held('h1') == (7, 2)
+        # of what h1 told of alice, what was seen longest ago; nothing of h2, nothing of bob
+        assert store.trim() == {'h1': 2}
+        assert sightings(store) == [('q', 1, 'h1', second), ('q', 1, 'h1', third), ('q', 1, 'h2', first),
+                                    ('q', 2, 'h1', second), ('q', 2, 'h1', third), ('q', 2, 'h2', first)]
+        assert sightings(store, 'bob') == [('q', 1, 'h1', BOB)]
+        assert store.held('h1') == (5, 2) and store.held('h2') == (2, 1)
+        assert store.dirty == {'alice'}
+        assert store.revision('alice', LAB) != before[0] and store.revision('bob', LAB) == before[1]
+        counts_are_right(store)
+        assert store.trim() == {}
+
+    def test_of_what_was_seen_at_the_same_time_the_lower_levels_leave_first(self, monkeypatch):
+        """A level says the ones below it (``sre`` takes them with it): the highest stays the last."""
+        monkeypatch.setattr(HS, 'MAX_STUDENT_LEVELS', 4)
+        store = HS.HintStore()
+        store.record(row(A, {'q': 3, 'r': 3}), 100)
+        assert store.trim() == {'h1': 2}
+        assert sightings(store) == [('q', 2, 'h1', A), ('q', 3, 'h1', A), ('r', 2, 'h1', A), ('r', 3, 'h1', A)]
+        assert [(h[ident.HINT_QUESTION], h[ident.HINT_LEVEL]) for h in store.given_to(row(B, {}))] == [
+            ('q', 2), ('q', 3), ('r', 2), ('r', 3)]
+
+    def test_what_a_running_project_holds_is_never_forgotten(self, monkeypatch):
+        """Forgotten, it would be learnt anew at the next round, as taken then."""
+        monkeypatch.setattr(HS, 'MAX_STUDENT_LEVELS', 4)
+        store = HS.HintStore()
+        store.record(row(A, {'q': 2}), 100)
+        store.record(row(B, {'q': 2}), 200)
+        store.record(row(C, {'q': 2}), 300)
+        # a project is a host and a name: B on another host is another project
+        assert store.trim([row(A, {'q': 2}), row(B, {'q': 2}, host='h2')]) == {'h1': 2}
+        assert sightings(store) == [('q', 1, 'h1', A), ('q', 1, 'h1', C), ('q', 2, 'h1', A), ('q', 2, 'h1', C)]
+        # every project of the host runs, and tells all of it: nothing may leave
+        store.record(row(B, {'q': 2}), 400)
+        assert store.trim([row(A, {'q': 2}), row(B, {'q': 2}), row(C, {'q': 2})]) == {}
+        assert store.held('h1') == (6, 1)
+        # ... until the next level it tells
+        store.record(row(a_project(4), {'q': 1}), 500)
+        assert store.trim([row(B, {'q': 2}), row(a_project(4), {'q': 1})]) == {'h1': 3}
+        assert sightings(store) == [('q', 1, 'h1', B), ('q', 1, 'h1', a_project(4)), ('q', 2, 'h1', B),
+                                    ('q', 2, 'h1', C)]
+        counts_are_right(store)
+
+    def test_a_running_project_holds_what_it_tells_now_and_nothing_else(self, monkeypatch):
+        """A host shelters nothing under the names of its running projects: what it told of one
+        and no longer tells (other questions, another lab, more levels) leaves like the rest."""
+        monkeypatch.setattr(HS, 'MAX_STUDENT_LEVELS', 6)
+        store = HS.HintStore()
+        for report in range(60):
+            rows = [row(A, {f'q{report}': 3}), row(B, {'q': 3}, f'lab{report}@x.py')]
+            for project in rows:
+                store.record(project, 100 + report)
+            store.trim(rows)
+            assert store.held('h1') == (6, 1), report
+            assert len(store._logins['alice']) == 2 and len(store._revisions) == 2, report
+        counts_are_right(store)
+        # fewer levels than it told before: those above are no longer its own
+        store = HS.HintStore()
+        store.record(row(A, {'q': 6}), 100)
+        store.record(row(B, {'q': 2}), 200)
+        assert store.trim([row(A, {'q': 4}), row(B, {'q': 2})]) == {'h1': 2}
+        assert sightings(store) == sorted([('q', level, 'h1', A) for level in (1, 2, 3, 4)]
+                                          + [('q', 1, 'h1', B), ('q', 2, 'h1', B)])
+        # the same question in another lab is another question
+        store = HS.HintStore()
+        store.record(row(A, {'q': 4}), 100)
+        store.record(row(B, {'q': 4}), 200)
+        assert store.trim([row(A, {'q': 4}, OTHER_LAB), row(B, {'q': 4})]) == {'h1': 2}
+        assert sightings(store) == [('q', 1, 'h1', B), ('q', 2, 'h1', B), ('q', 3, 'h1', A), ('q', 3, 'h1', B),
+                                    ('q', 4, 'h1', A), ('q', 4, 'h1', B)]
+
+    def test_too_many_students_of_one_host(self, monkeypatch):
+        monkeypatch.setattr(HS, 'TRIM_SLACK', 4)
+        store = HS.HintStore(max_students=4)
+        for i, login in enumerate(('u1', 'u2', 'u3', 'u4')):
+            store.record(row(a_project(i, login), {'q': 2}), 100 + i)
+        store.record(row(a_project(7, 'u1', OTHER_LAB), {'q': 1}, OTHER_LAB), 500)      # u1 was seen again since
+        store.record(row(a_project(8, 'u2'), {'q': 1}, host='h2'), 50)      # what another host told of u2
+        assert store.held('h1') == (9, 4) and store.trim() == {}
+        store.record(row(a_project(4, 'u5'), {'q': 1}), 600)
+        # one student too many: the one seen longest ago leaves whole, and one more (a part in four), so
+        # that the next student does not have the host looked through again
+        assert store.trim() == {'h1': 4}
+        assert sorted(store._held['h1']) == ['u1', 'u4', 'u5'] and store.held('h1') == (6, 3)
+        assert sightings(store, 'u2') == [('q', 1, 'h2', a_project(8, 'u2'))]      # what h2 told stays
+        assert 'u3' not in store._logins and store.dirty >= {'u2', 'u3'}
+        counts_are_right(store)
+        # a student who has a project running on the host does not leave
+        store.record(row(a_project(5, 'u6'), {'q': 1}), 700)
+        store.record(row(a_project(6, 'u7'), {'q': 1}), 800)
+        assert store.trim([row(a_project(3, 'u4'), {'q': 2})]) == {'h1': 4}
+        assert sorted(store._held['h1']) == ['u4', 'u6', 'u7']
+        counts_are_right(store)
+
+    def test_too_many_levels_of_one_host(self, monkeypatch):
+        monkeypatch.setattr(HS, 'TRIM_SLACK', 4)
+        store = HS.HintStore(max_levels=8)
+        store.record(row(a_project(1, 'u1'), {'q': 3}), 100)
+        store.record(row(a_project(2, 'u2'), {'q': 3}), 200)
+        store.record(row(a_project(3, 'u3'), {'q': 2}), 300)
+        store.record(row(a_project(1, 'u1'), {'q': 3}, host='h2'), 10)      # older, and of another host
+        assert store.held('h1') == (8, 3) and store.trim() == {}            # at the bound, not over it
+        store.record(row(a_project(4, 'u4'), {'q': 1}), 400)
+        assert store.trim() == {'h1': 3}                    # one too many, and a part in four of the bound
+        assert sightings(store, 'u1') == [('q', level, 'h2', a_project(1, 'u1')) for level in (1, 2, 3)]
+        assert store.held('h1') == (6, 3) and store.held('h2') == (3, 1)
+        # what runs stays, whatever its age
+        store.record(row(a_project(5, 'u5'), {'q': 3}), 500)
+        assert store.trim([row(a_project(2, 'u2'), {'q': 3})]) == {'h1': 3}
+        assert sorted(store._held['h1']) == ['u2', 'u5'] and store.held('h1') == (6, 2)
+        counts_are_right(store)
+
+    def test_a_host_within_its_bounds_is_not_looked_through(self, monkeypatch):
+        store = HS.HintStore(max_levels=8, max_students=4)
+        for i in range(4):
+            store.record(row(a_project(i, f'u{i}'), {'q': 2}), 100 + i)
+        told_by = store._told_by
+        monkeypatch.setattr(store, '_told_by', lambda host, login: pytest.fail('looked through'))
+        assert store.trim() == {} and store.held('h1') == (8, 4)
+        store.record(row(a_project(0, 'u0'), {'q': 2}), 200)        # seen again: no level more
+        assert store.trim() == {}
+        # ... nor one that was brought back within them, until it passes one again
+        monkeypatch.setattr(store, '_told_by', told_by)
+        store.record(row(a_project(4, 'u4'), {'q': 1}), 300)
+        assert store.trim() == {'h1': 2} and store.held('h1') == (7, 4)     # a student too many: u1 leaves
+        monkeypatch.setattr(store, '_told_by', lambda host, login: pytest.fail('looked through again'))
+        assert store.trim() == {}
+        store.record(row(a_project(5, 'u2'), {'q': 1}), 400)        # a level more, within the bounds
+        assert store.trim() == {} and store.held('h1') == (8, 4)
+
+    def test_a_host_whose_running_projects_are_not_known_waits(self, monkeypatch):
+        monkeypatch.setattr(HS, 'MAX_STUDENT_LEVELS', 2)
+        store = HS.HintStore()
+        store.record(row(A, {'q': 3}), 100)
+        store.record(row(B, {'q': 3}, host='h2'), 100)
+        assert store.trim(hosts=()) == {}
+        assert store.trim(hosts={'h2', 'h3'}) == {'h2': 1} and store.held('h1') == (3, 1)
+        assert store.trim(hosts={'h1'}) == {'h1': 1} and store.trim() == {}
+
+    def test_a_store_read_over_the_bounds_of_today(self, tmp_path):
+        store = HS.HintStore(str(tmp_path / 'hints'))
+        for i in range(6):
+            store.record(row(a_project(i, f'u{i}'), {'q': 2}), 100 + i)
+        store.write()
+        again = HS.HintStore(str(tmp_path / 'hints'), max_levels=8, max_students=4)
+        assert again.held('h1') == (12, 6)
+        assert again.trim([row(a_project(0, 'u0'), {'q': 2})]) == {'h1': 4}
+        assert again.held('h1') == (8, 4) and again.write() is True
+        assert sorted(os.listdir(tmp_path / 'hints')) == ['u0.json', 'u3.json', 'u4.json', 'u5.json']
+
+    def test_a_revision_is_never_given_twice_and_leaves_with_what_is_remembered(self):
+        store = HS.HintStore()
+        store.record(row(A, {'q': 1}), 100)
+        first = store.revision('alice', LAB)
+        assert store.forget() == 1 and store.revision('alice', LAB) == 0 and store._revisions == {}
+        store.record(row(A, {'q': 1}), 200)                 # the same level, learnt again
+        second = store.revision('alice', LAB)
+        assert second not in (0, first)                     # what a project was given before says nothing of it
+        store.record(row(BOB, {'q': 1}), 200)
+        assert store.revision('bob', LAB) not in (0, first, second)
+        store.renew('carol', LAB)                           # nothing remembered for them: nothing kept
+        store.renew('alice', OTHER_LAB)
+        assert set(store._revisions) == {('alice', LAB), ('bob', LAB)}
+        store.keep = 10
+        assert store.prune(1000) == 2 and store._revisions == {}
+
+    def test_a_host_that_names_other_students_at_each_report_leaves_nothing_behind(self, monkeypatch):
+        monkeypatch.setattr(HS, 'TRIM_SLACK', 4)
+        store = HS.HintStore(max_levels=64, max_students=16)
+        store.record(row(A, {'q': 2}, host='good'), 50)     # older than everything the other host tells
+        forgotten = 0
+        for report in range(200):
+            rows = [row(a_project(i, f'u{report}x{i}', f'lab{report}@{i}.py'), {'q': 2, 'r': 1}, f'lab{report}@{i}.py')
+                    for i in range(8)]
+            for project in rows:
+                store.record(project, 100 + report)
+            forgotten += store.trim(rows).get('h1', 0)
+            levels, students = store.held('h1')
+            assert levels <= 64 and students <= 16
+            assert len(store._logins) <= 17 and len(store._revisions) <= 17 and len(store.dirty) <= 200 * 8 + 1
+        assert forgotten == 200 * 24 - store.held('h1')[0]
+        assert sightings(store) == [('q', 1, 'good', A), ('q', 2, 'good', A)]
+        counts_are_right(store)
+
+    def test_whatever_happens_the_counts_are_right_and_the_bounds_hold(self, monkeypatch, tmp_path):
+        """Reports within what a report may hold, forgettings, writes and readings in any order."""
+        for name, value in (('MAX_REPORT_LEVELS', 40), ('MAX_STUDENT_LEVELS', 12), ('MAX_PROJECTS', 5),
+                            ('MAX_ORIGINS', 3), ('MAX_LABS', 2), ('MAX_QUESTIONS', 3), ('TRIM_SLACK', 4)):
+            monkeypatch.setattr(HS, name, value)
+        bounds = {'max_levels': 40, 'max_students': 5}
+        store = HS.HintStore(str(tmp_path / 'hints'), keep=30, **bounds)
+        hosts, logins, labs = ('h1', 'h2', 'h3'), [f'u{i}' for i in range(9)], (LAB, OTHER_LAB, 'sre@third.py')
+        reports, now, trimmed = {host: [] for host in hosts}, 1000.0, 0
+        for step in range(600):
+            now += random.choice((0, 1, 7))
+            draw = random.random()
+            if draw < 0.65:
+                host = random.choice(hosts)
+                told = []
+                for _ in range(random.randrange(8)):
+                    lab = random.choice(labs)
+                    told.append(reported(a_project(random.randrange(40), random.choice(logins), lab),
+                                         {question: random.randrange(7) for question in random.sample('abcde', 3)},
+                                         lab, random.random() < 0.2))
+                reports[host] = HS.report_rows(host, {ident.HINTS_PROJECTS: told}).rows
+                for project in reports[host]:
+                    store.record(project, now)
+            elif draw < 0.75:
+                store.forget(logins=[random.choice(logins)])
+            elif draw < 0.8:
+                store.forget(labs=[random.choice(labs)])
+            elif draw < 0.9:
+                assert store.write(times=random.random() < 0.5) is True
+            else:
+                assert store.write(times=True) is True and store.unsaved == {}
+                store, before = HS.HintStore(str(tmp_path / 'hints'), keep=30, **bounds), told_by(store)
+                assert told_by(store) == before                 # the next portal reads the same
+            running = [project for rows in reports.values() for project in rows]
+            store.prune(now, running={project.origin for project in running})
+            trimmed += sum(store.trim(running).values())
+            counts_are_right(store)
+            for host in hosts:
+                levels, students = store.held(host)
+                assert levels <= 40 and students <= 5, (step, host)
+                assert max(store._held.get(host, {'': 0}).values()) <= 12, (step, host)
+        assert trimmed > 0                                      # ... and the bounds were met
+
+
 class TestTheFiles:
     def filled(self, directory, **more):
         store = HS.HintStore(str(directory), **more)
@@ -482,7 +879,7 @@ class TestTheFiles:
         def too_deep(text):
             raise RecursionError
         assert HS.HintStore(str(directory)).counts() == (1, 1)
-        monkeypatch.setattr(HS, 'json', SimpleNamespace(loads=too_deep, dump=json.dump))
+        monkeypatch.setattr(HS, 'json', SimpleNamespace(loads=too_deep, dumps=json.dumps))
         assert HS.HintStore(str(directory)).counts() == (0, 0)
         assert sorted(os.listdir(directory)) == ['alice.json.unreadable', 'bob.json.unreadable']
 
@@ -542,15 +939,18 @@ class TestTheFiles:
         before = (directory / 'alice.json').read_bytes()
         store.record(row(A, {'q': 3}), 950)
 
-        def cut(state, f, **kwargs):
-            f.write('{"version"')
-            f.flush()
+        fdopen = os.fdopen
+
+        def cut(fd, *args, **kwargs):
+            with fdopen(fd, *args, **kwargs) as f:
+                f.write(b'{"version"')
             raise OSError('no room left')
-        monkeypatch.setattr(HS, 'json', SimpleNamespace(loads=json.loads, dump=cut))
+        monkeypatch.setattr(HS.os, 'fdopen', cut)
         assert store.write() is False and store.dirty == {'alice'}
         assert (directory / 'alice.json').read_bytes() == before
+        assert (directory / 'alice.json.tmp').read_bytes() == b'{"version"'
         assert HS.HintStore(str(directory)).counts() == (2, 3)          # what a portal started now reads
-        monkeypatch.setattr(HS, 'json', json)
+        monkeypatch.setattr(HS.os, 'fdopen', fdopen)
         assert store.write() is True
         assert '3' in json.loads((directory / 'alice.json').read_text())['labs'][LAB]['q']
         assert sorted(os.listdir(directory)) == ['alice.json', 'bob.json']      # and no half file is left
@@ -582,6 +982,102 @@ class TestTheFiles:
         assert store.write() is True
         assert store.state_error == '' and store.dirty == set()
         assert sorted(os.listdir(blocker / 'hints')) == ['alice.json', 'bob.json']
+
+    def test_a_file_that_would_not_be_read_back_is_not_written(self, tmp_path, monkeypatch, caplog):
+        """The next portal would set it aside, and remember nothing of its student."""
+        directory = tmp_path / 'hints'
+        store = self.filled(directory)
+        store.write()
+        before = (directory / 'alice.json').read_bytes()
+        monkeypatch.setattr(HS, 'STATE_FILE_LIMIT', len(before))            # as large as a file may be
+        os.unlink(directory / 'alice.json')
+        store.dirty.add('alice')
+        assert store.write() is True and store.unsaved == {}                # ... and such a file is written,
+        assert (directory / 'alice.json').read_bytes() == before
+        assert HS.HintStore(str(directory)).counts() == store.counts()      # and read back
+        store.record(row(B, {'q': 1}), 300)                                 # a level more for alice
+        store.record(row(BOB, {'q': 2}), 300)                               # ... and one for bob
+        with caplog.at_level('INFO', logger='sreweb.portal.hints'):
+            assert store.write() is True                                    # the directory did not fail
+            assert (directory / 'alice.json').read_bytes() == before        # the file of before
+            assert '2' in json.loads((directory / 'bob.json').read_text())['labs'][LAB]['q']    # the others are written
+            assert list(store.unsaved) == ['alice'] and store.unsaved['alice'] > len(before)
+            assert 'too large' in store.state_error and store.dirty == set()
+            assert sorted(os.listdir(directory)) == ['alice.json', 'bob.json']
+            # what the next portal reads: all that was saved, nothing set aside
+            assert HS.HintStore(str(directory)).counts() == (2, 4)
+            assert sorted(os.listdir(directory)) == ['alice.json', 'bob.json']
+            # not tried again for nothing, tried again at the next change, told once
+            assert store.write() is True and store.write(times=True) is True
+            store.record(row(C, {'q': 1}), 400)
+            assert store.write() is True and (directory / 'alice.json').read_bytes() == before
+            assert len([r for r in caplog.records if 'are not saved' in r.getMessage()]) == 1
+            assert store.counts() == (2, 4) and len(store.given_to(row(ELSE, {}, LAB))) == 4    # all is still remembered
+            # once it fits, it is saved again
+            monkeypatch.setattr(HS, 'STATE_FILE_LIMIT', 4 << 20)
+            assert store.forget(logins=['alice'], labs=['none@lab.py']) == 0 and store.write() is True
+            assert (directory / 'alice.json').read_bytes() == before        # nothing changed: nothing written
+            store.record(row(C, {'q': 2}), 500)
+            assert store.write() is True and store.unsaved == {} and store.state_error == ''
+            assert len([r for r in caplog.records if 'are saved again' in r.getMessage()]) == 1
+        levels = json.loads((directory / 'alice.json').read_text())['labs'][LAB]['q']
+        assert sorted(sighting['from'] for sighting in levels['1']) == [A, B, C]
+
+    def test_the_names_of_a_file_are_kept_once(self, tmp_path):
+        """A name is written with each level of a project: read back, what a host told takes
+        the memory it took when it was told."""
+        directory = tmp_path / 'hints'
+        store = HS.HintStore(str(directory))
+        store.record(row(A, {'q': 3, 'r': 2}), 100)
+        store.record(row(B, {'q': 1}, host='h2'), 200)
+        store.write()
+        again = HS.HintStore(str(directory))
+        origins = [origin for questions in again._logins['alice'].values() for levels in questions.values()
+                   for found in levels.values() for origin in found]
+        assert sorted(origins) == [('h1', A)] * 5 + [('h2', B)]
+        assert len({id(host) for host, _ in origins}) == 2 and len({id(rln) for _, rln in origins}) == 2
+
+    def test_a_directory_that_fails_is_told_before_a_file_too_large(self, tmp_path, monkeypatch):
+        directory = tmp_path / 'hints'
+        store = self.filled(directory)
+        store.write()
+        monkeypatch.setattr(HS, 'STATE_FILE_LIMIT', (directory / 'alice.json').stat().st_size)
+        store.record(row(B, {'q': 1}), 300)
+        store.record(row(BOB, {'q': 2}), 300)
+        replace = os.replace
+
+        def refused(tmp, path):
+            raise OSError('no room left')
+        monkeypatch.setattr(HS.os, 'replace', refused)
+        assert store.write() is False and store.state_error == 'no room left'
+        assert store.dirty == {'bob'} and list(store.unsaved) == ['alice']
+        monkeypatch.setattr(HS.os, 'replace', replace)
+        assert store.write() is True and 'too large' in store.state_error and store.dirty == set()
+
+    def test_one_host_cannot_make_the_file_of_a_student_too_large(self, tmp_path):
+        """The levels one host may tell of one student, with the longest names a report may hold
+        and what takes the most bytes a level (a question a level, as many labs as a student may
+        have): the file is written, and read back."""
+        host, login, wide = 'h' * HS.MAX_HOST, 'a' * ident.MAX_LOGIN_LENGTH, '\u00e9'
+        projects = []
+        for i in range(HS.MAX_LABS):
+            stamp = f'{i:014d}'
+            rln = f"{stamp}@@@{wide * ((HS.MAX_RLN - len(stamp) - 6 - len(login)) // 2)}@@@{login}"
+            questions = {'\u20ac' * ((ident.HINT_MAX_QUESTION - 5) // 3) + f'{j:05d}': 1
+                         for j in range(HS.MAX_STUDENT_LEVELS // HS.MAX_LABS)}
+            projects.append(reported(rln, questions, wide * ((HS.MAX_LAB - 6) // 2) + f'{i:06d}'))
+        report = HS.report_rows(host, {ident.HINTS_PROJECTS: projects})
+        assert report.cut is False and len(report.rows) == HS.MAX_LABS
+        directory = tmp_path / 'hints'
+        store = HS.HintStore(str(directory))
+        for project in report.rows:
+            store.record(project, 1767225600.1234567)
+        assert store.held(host) == (HS.MAX_STUDENT_LEVELS, 1)
+        assert store.write() is True and store.unsaved == {}
+        size = (directory / f'{login}.json').stat().st_size
+        assert HS.STATE_FILE_LIMIT // 2 < size < HS.STATE_FILE_LIMIT * 3 // 5       # room is left for the other hosts
+        again = HS.HintStore(str(directory))
+        assert again.held(host) == (HS.MAX_STUDENT_LEVELS, 1) and os.listdir(directory) == [f'{login}.json']
 
 
 class TestForgetRequest:
@@ -710,8 +1206,9 @@ class Rig:
     """Scripted hosts behind a ``HintTransfer`` whose clocks are the test's: ``now`` dates what
     is remembered, ``mono`` the retries and the writes."""
 
-    def __init__(self, *names, directory='', keep=0.0, enabled=True):
+    def __init__(self, *names, directory='', keep=0.0, enabled=True, **bounds):
         self.names, self.directory, self.keep, self.enabled = names, directory, keep, enabled
+        self.bounds = bounds        # max_levels, max_students: what is remembered of one host
         self.hosts = {name: FakeHost() for name in names}
         self.older = set()          # the hosts whose agent tells no serial
         self.now, self.mono = 1000.0, 0.0
@@ -723,7 +1220,7 @@ class Rig:
             self.pool.hosts[name] = SimpleNamespace(name=name, url=await host.start(), token=TOKEN)
             self.pool.status[name] = SimpleNamespace(reachable=True, hints_serial=None)
         self.transfer = HT.HintTransfer(self.pool, HS.HintStore(str(self.directory) if self.directory else '',
-                                                                keep=self.keep),
+                                                                keep=self.keep, **self.bounds),
                                         enabled=self.enabled, clock=lambda: self.now, monotonic=lambda: self.mono)
         return self
 
@@ -1392,7 +1889,7 @@ class TestTheRounds:
                 del h1.projects[BOB]                # bob's project is closed, alice's still runs
                 await rig.round()
                 assert rig.transfer.store.counts() == (2, 2)
-                assert rig.transfer.forget() == 2
+                assert await rig.transfer.forget() == 2
                 assert rig.transfer.store.counts() == (0, 0)
                 rig.now = 4000.0
                 await rig.round()
@@ -1408,7 +1905,7 @@ class TestTheRounds:
                 rig.hosts['h1'].projects.update({A: {'q': 1}, BOB: {'q': 1}})
                 await rig.round()
                 assert sorted(os.listdir(tmp_path / 'hints')) == ['alice.json', 'bob.json']
-                assert rig.transfer.forget(logins=['alice']) == 1
+                assert await rig.transfer.forget(logins=['alice']) == 1
                 assert os.listdir(tmp_path / 'hints') == ['bob.json']           # before any round
         run(go())
 
@@ -1537,6 +2034,275 @@ class TestTheRounds:
         run(go())
 
 
+class TestAHostThatTellsTooMuch:
+    """A pool host is a machine students work on: what its agent tells may be anything, and it
+    fills neither the memory nor the directory of the portal, nor does it cost the other
+    students what they took."""
+
+    def test_the_largest_report_beside_the_other_hosts(self, caplog):
+        async def go():
+            async with Rig('bad', 'h1', 'h2') as rig:
+                bad, h1, h2 = (rig.hosts[name] for name in ('bad', 'h1', 'h2'))
+                levels = {f'{j:064x}': ident.HINT_MAX_LEVEL for j in range(64)}
+                bad.projects = {a_project(i, 'alice' if i < 2 else f'user{i}'): dict(levels)
+                                for i in range(HS.MAX_PROJECTS)}
+                h1.projects[A] = {'q': 2}
+                h2.projects[B] = {'q': 0}
+                with caplog.at_level('WARNING', logger='sreweb.portal.hints'):
+                    await rig.rounds(3)
+                    store = rig.transfer.store
+                    assert store.held('bad') == (HS.MAX_REPORT_LEVELS, HS.MAX_REPORT_LEVELS // HS.MAX_STUDENT_LEVELS)
+                    assert h2.projects[B] == {'q': 2}               # what alice took still follows her
+                    assert rig.transfer.cut == {'bad'} and rig.transfer.trimmed == {}
+                    status = rig.transfer.status()
+                    assert status[HS.STATUS_CUT] == ['bad'] and status[HS.STATUS_TRIMMED] == {}
+                    assert poolctl.hints_line(status).endswith(
+                        "; reports read in part (more than one report may hold): bad")
+                    assert len([r for r in caplog.records if 'more than is read of one' in r.getMessage()]) == 1
+                    # read again, the same: told once
+                    reports = bad.reports
+                    rig.transfer.poke('bad')
+                    await rig.round()
+                    assert bad.reports == reports + 1 and rig.transfer.cut == {'bad'}
+                    assert len([r for r in caplog.records if 'more than is read of one' in r.getMessage()]) == 1
+                    # a report that is whole again: the host is no longer named, and told again the next time
+                    kept, bad.projects = bad.projects, {a_project(1, 'user1'): {'q': 1}}
+                    await rig.round()
+                    assert rig.transfer.cut == set() and rig.transfer.status()[HS.STATUS_CUT] == []
+                    bad.projects = kept
+                    await rig.round()
+                    assert len([r for r in caplog.records if 'more than is read of one' in r.getMessage()]) == 2
+                counts_are_right(store)
+        run(go())
+
+    def test_a_host_that_names_other_students_at_each_report(self, tmp_path, monkeypatch, caplog):
+        monkeypatch.setattr(HS, 'TRIM_SLACK', 4)
+
+        async def go():
+            directory = tmp_path / 'hints'
+            async with Rig('bad', 'h1', 'h2', directory=directory, max_levels=64, max_students=16) as rig:
+                bad, h1, h2 = (rig.hosts[name] for name in ('bad', 'h1', 'h2'))
+                store = rig.transfer.store
+                h1.projects[A] = {'q': 2}
+                await rig.round()
+                del h1.projects[A]                          # alice closed her project: nothing of hers runs
+                with caplog.at_level('WARNING', logger='sreweb.portal.hints'):
+                    for n in range(30):
+                        rig.now += 10.0
+                        bad.projects = {a_project(i, f'u{n}x{i}'): {'q': 2, 'r': 1} for i in range(8)}
+                        await rig.round()
+                        levels, students = store.held('bad')
+                        assert levels <= 64 and students <= 16, n
+                        assert len(os.listdir(directory)) <= 17 and len(store._revisions) <= 17, n
+                        assert len(rig.transfer._delivered) <= 8, n
+                assert rig.transfer.trimmed == {'bad': 30 * 24 - store.held('bad')[0]}
+                status = rig.transfer.status()
+                assert status[HS.STATUS_TRIMMED] == rig.transfer.trimmed and status[HS.STATUS_CUT] == []
+                assert f"their oldest levels forgotten: bad ({rig.transfer.trimmed['bad']})" in poolctl.hints_line(status)
+                assert len([r for r in caplog.records if 'told more than is remembered' in r.getMessage()]) == 1
+                counts_are_right(store)
+                # what another host told of alice, long before all of it, is there: her copy is given it
+                h2.projects[B] = {'q': 0}
+                await rig.rounds()
+                assert h2.projects[B] == {'q': 2}
+            # ... and the next portal reads it
+            again = HS.HintStore(str(directory), max_levels=64, max_students=16)
+            assert sightings(again) == [('q', 1, 'h1', A), ('q', 1, 'h2', B), ('q', 2, 'h1', A), ('q', 2, 'h2', B)]
+            assert again.held('bad') == store.held('bad') and len(os.listdir(directory)) <= 17
+        run(go())
+
+    def test_a_host_cannot_have_the_file_of_a_student_set_aside(self, tmp_path):
+        """Two forged projects of a student with every level of every question: their file would
+        pass the size a portal reads, and the next portal would remember nothing of them."""
+        async def go():
+            directory = tmp_path / 'hints'
+            async with Rig('bad', 'h1', directory=directory) as rig:
+                rig.hosts['h1'].projects[A] = {'q': 2}
+                levels = {f'{j:064x}': ident.HINT_MAX_LEVEL for j in range(HS.MAX_QUESTIONS)}
+                rig.hosts['bad'].projects = {a_project(1): dict(levels), a_project(2): dict(levels)}
+                await rig.rounds(2)
+                store = rig.transfer.store
+                assert store.held('bad') == (HS.MAX_STUDENT_LEVELS, 1)
+                assert store.unsaved == {} and rig.transfer.status()[HS.STATUS_ERROR] == ''
+                assert (directory / 'alice.json').stat().st_size < HS.STATE_FILE_LIMIT
+            again = HS.HintStore(str(directory))
+            assert os.listdir(directory) == ['alice.json']                  # nothing set aside
+            assert [found for found in sightings(again) if found[2] == 'h1'] == [('q', 1, 'h1', A), ('q', 2, 'h1', A)]
+        run(go())
+
+    def test_a_host_over_a_bound_when_the_portal_starts_waits_for_its_report(self, tmp_path, monkeypatch):
+        """What its running projects hold must be known first: forgotten, it would be learnt
+        anew, as taken at that moment."""
+        directory = tmp_path / 'hints'
+        before = HS.HintStore(str(directory))
+        before.record(row(A, {'q': 3}), 100)                # the oldest, and it still runs
+        before.record(row(B, {'q': 3}), 200)
+        before.write()
+        monkeypatch.setattr(HS, 'MAX_STUDENT_LEVELS', 4)    # the bound of today
+
+        async def go():
+            async with Rig('h1', directory=directory) as rig:
+                store = rig.transfer.store
+                rig.hosts['h1'].projects[A] = {'q': 3}
+                rig.hosts['h1'].idle.add(A)                 # nobody uses it: it is not seen again, and stays the oldest
+                await rig.transfer.tick()                   # its agent has not told its hints yet
+                assert store.held('h1') == (6, 1) and rig.transfer.trimmed == {}
+                await rig.round()
+                assert store.held('h1') == (4, 1) and rig.transfer.trimmed == {'h1': 2}
+                assert sightings(store) == [('q', 1, 'h1', A), ('q', 2, 'h1', A), ('q', 3, 'h1', A), ('q', 3, 'h1', B)]
+                assert [h[ident.HINT_TAKEN] for h in store.given_to(row(C, {}))] == [100, 100, 100, 200]
+        run(go())
+
+    def test_what_is_learnt_again_after_it_was_forgotten_is_given_again(self):
+        """What a project was given before says nothing of what is remembered since."""
+        async def go():
+            async with Rig('h1', 'h2') as rig:
+                h1, h2 = rig.hosts['h1'], rig.hosts['h2']
+                h1.projects[A] = {'q': 1}
+                h2.projects[B] = {'q': 0}
+                h2.since = 5000.0                           # too old for the lab of B: its sre takes nothing
+                await rig.rounds()
+                assert h2.projects[B] == {'q': 0} and len(h2.given) == 1
+                assert await rig.transfer.forget() == 1
+                rig.now = 6000.0
+                await rig.rounds()
+                assert h2.projects[B] == {'q': 1}           # taken anew at 6000: it counts now
+        run(go())
+
+    def test_a_host_that_left_the_pool_is_no_longer_named(self, monkeypatch):
+        monkeypatch.setattr(HS, 'MAX_STUDENT_LEVELS', 2)
+
+        async def go():
+            async with Rig('bad', 'h1') as rig:
+                rig.hosts['bad'].projects = {a_project(1): {'q': 3}}
+                await rig.round()
+                rig.hosts['bad'].projects = {a_project(2): {'q': 3}}
+                await rig.round()
+                assert rig.transfer.trimmed == {'bad': 2} and rig.transfer.cut == {'bad'}
+                del rig.pool.hosts['bad'], rig.pool.status['bad']
+                await rig.round()
+                assert rig.transfer.trimmed == {} and rig.transfer.cut == set()
+        run(go())
+
+
+class TestTheFilesAreWrittenBesideTheLoop:
+    """In a thread, one write at a time: the loop of the portal does not wait for the disk."""
+
+    def test_a_round_does_not_hold_the_loop_while_its_files_are_written(self, tmp_path):
+        async def go():
+            directory = tmp_path / 'hints'
+            async with Rig('h1', directory=directory) as rig:
+                store = rig.transfer.store
+                started, release, threads = hold_the_first_write(store)
+                rig.hosts['h1'].projects[A] = {'q': 1}
+                rig.told()
+                going = asyncio.ensure_future(rig.transfer.tick())
+                try:
+                    assert await asyncio.to_thread(started.wait, 30)
+                    # the write waits in its thread and the loop goes on: it answers, it learns a level more
+                    assert not going.done() and not (directory / 'alice.json').exists()
+                    assert rig.transfer.status()[HS.STATUS_LEVELS] == 1 and store.dirty == set()
+                    store.record(row(A, {'q': 2}), 1001.0)
+                finally:
+                    release.set()
+                await going
+                assert threads[0] != threading.get_ident()
+                # what the write had taken; the level of meanwhile is still to write
+                assert list(json.loads((directory / 'alice.json').read_text())['labs'][LAB]['q']) == ['1']
+                assert store.dirty == {'alice'}
+                await rig.round()
+                assert list(json.loads((directory / 'alice.json').read_text())['labs'][LAB]['q']) == ['1', '2']
+        run(go())
+
+    def test_what_is_forgotten_while_a_write_goes_on_is_not_written_back(self, tmp_path):
+        async def go():
+            directory = tmp_path / 'hints'
+            async with Rig('h1', directory=directory) as rig:
+                rig.hosts['h1'].projects.update({A: {'q': 1}, BOB: {'q': 1}})
+                await rig.round()
+                started, release, threads = hold_the_first_write(rig.transfer.store)
+                rig.hosts['h1'].projects[A]['q'] = 2
+                rig.told()
+                going = asyncio.ensure_future(rig.transfer.tick())
+                try:
+                    assert await asyncio.to_thread(started.wait, 30)       # the file of alice is being written
+                    forgetting = asyncio.ensure_future(rig.transfer.forget(logins=['alice']))
+                    await asyncio.sleep(0.1)
+                    assert not forgetting.done() and len(threads) == 1      # one write at a time
+                finally:
+                    release.set()
+                assert await forgetting == 2
+                await going
+                assert os.listdir(directory) == ['bob.json'] and len(threads) == 2
+        run(go())
+
+    def test_a_write_goes_to_its_end_when_its_round_is_cancelled(self, tmp_path):
+        """No other write starts while its thread still runs, and what it wrote is noted."""
+        async def go():
+            directory = tmp_path / 'hints'
+            async with Rig('h1', directory=directory) as rig:
+                store = rig.transfer.store
+                started, release, threads = hold_the_first_write(store)
+                rig.hosts['h1'].projects.update({A: {'q': 1}, BOB: {'q': 1}})
+                rig.told()
+                going = asyncio.ensure_future(rig.transfer.tick())
+                try:
+                    assert await asyncio.to_thread(started.wait, 30)
+                    going.cancel()
+                    with pytest.raises(asyncio.CancelledError):
+                        await going
+                    forgetting = asyncio.ensure_future(rig.transfer.forget(logins=['alice']))
+                    await asyncio.sleep(0.1)
+                    assert not forgetting.done() and len(threads) == 1
+                finally:
+                    release.set()
+                assert await forgetting == 1
+                assert os.listdir(directory) == ['bob.json'] and store.dirty == set() and store.state_error == ''
+        run(go())
+
+    def test_a_portal_that_stops_lets_the_write_going_on_end(self, tmp_path):
+        async def go():
+            directory = tmp_path / 'hints'
+            async with Rig('h1', directory=directory) as rig:
+                started, release, threads = hold_the_first_write(rig.transfer.store)
+                rig.hosts['h1'].projects[A] = {'q': 1}
+                rig.told()
+                rig.transfer.start_loop()
+                rig.transfer.poke('h1')
+                try:
+                    assert await asyncio.to_thread(started.wait, 30)
+                    stopping = asyncio.ensure_future(rig.transfer.stop_loop())
+                    await asyncio.sleep(0.1)
+                    assert not stopping.done() and not (directory / 'alice.json').exists()
+                finally:
+                    release.set()
+                await stopping
+                assert rig.transfer.store.dirty == set()
+                assert list(json.loads((directory / 'alice.json').read_text())['labs'][LAB]['q']) == ['1']
+        run(go())
+
+    def test_a_write_that_fails_in_a_way_nobody_expected_is_tried_again(self, tmp_path, caplog):
+        async def go():
+            directory = tmp_path / 'hints'
+            async with Rig('h1', directory=directory) as rig:
+                store = rig.transfer.store
+                write_files = store.write_files
+
+                def broken(states):
+                    raise RuntimeError('no such thing')
+                store.write_files = broken
+                rig.hosts['h1'].projects[A] = {'q': 1}
+                with caplog.at_level('ERROR', logger='sreweb.portal.hints'):
+                    await rig.rounds(2)
+                assert store.dirty == {'alice'} and store.state_error == 'RuntimeError: no such thing'
+                assert rig.transfer.status()[HS.STATUS_ERROR] == store.state_error
+                assert len([r for r in caplog.records if 'cannot be saved' in r.getMessage()]) == 1
+                store.write_files = write_files
+                await rig.round()
+                assert store.dirty == set() and store.state_error == '' and os.listdir(directory) == ['alice.json']
+        run(go())
+
+
 # -- the status of a host --------------------------------------------------------------------------
 
 class TestTheSerialOfAStatus:
@@ -1578,6 +2344,9 @@ class TestTheSerialOfAStatus:
         section = tomllib.loads(text)['hints']
         assert section == {'transfer': True}
         assert '# keep = "0"' in text
+        # the bounds of one host, as they are by default
+        assert f'# max_levels_per_host = {HS.MAX_HOST_LEVELS}\n' in text
+        assert f'# max_students_per_host = {HS.MAX_HOST_STUDENTS}\n' in text
 
 
 # -- [hints] of web.toml ---------------------------------------------------------------------------
@@ -1603,6 +2372,29 @@ class TestConfiguration:
         with pytest.raises(ConfigError) as e:
             web_config_from_dict({**self.BASE, 'hints': section})
         assert word in str(e.value)
+
+    def test_the_bounds_of_one_host(self):
+        hints = web_config_from_dict(dict(self.BASE)).hints
+        assert (hints.max_levels_per_host, hints.max_students_per_host) == (HS.MAX_HOST_LEVELS, HS.MAX_HOST_STUDENTS)
+        assert (HINTS_HOST_LEVELS_DEFAULT, HINTS_HOST_STUDENTS_DEFAULT) == (HS.MAX_HOST_LEVELS, HS.MAX_HOST_STUDENTS)
+        # the least they may be is what the portal reads of one report: the projects of a host always fit
+        assert (HINTS_HOST_LEVELS_MIN, HINTS_HOST_STUDENTS_MIN) == (HS.MAX_REPORT_LEVELS, HS.MAX_PROJECTS)
+        assert HS.MAX_STUDENT_LEVELS <= HS.MAX_REPORT_LEVELS <= HS.MAX_HOST_LEVELS
+        assert HS.MAX_PROJECTS <= HS.MAX_HOST_STUDENTS
+        hints = web_config_from_dict({**self.BASE, 'hints': {'max_levels_per_host': HS.MAX_REPORT_LEVELS,
+                                                             'max_students_per_host': 100000}}).hints
+        assert (hints.max_levels_per_host, hints.max_students_per_host) == (HS.MAX_REPORT_LEVELS, 100000)
+        assert web_config_from_dict({**self.BASE, 'hints': {'max_students_per_host': HS.MAX_PROJECTS}}
+                                    ).hints.max_students_per_host == HS.MAX_PROJECTS
+
+    @pytest.mark.parametrize('name, least', [('max_levels_per_host', HS.MAX_REPORT_LEVELS),
+                                             ('max_students_per_host', HS.MAX_PROJECTS)])
+    @pytest.mark.parametrize('value', ['least - 1', 0, -1, True, 1e6, '100000', None, [100000]])
+    def test_a_bound_that_is_refused(self, name, least, value):
+        with pytest.raises(ConfigError) as e:
+            web_config_from_dict({**self.BASE, 'hints': {name: least - 1 if value == 'least - 1' else value}})
+        assert str(e.value).endswith(f"hints.{name} must be an integer, {least} or more (what one report of a host "
+                                     f"may hold)")
 
 
 # -- the real portal in front of real agents -------------------------------------------------------
@@ -2027,6 +2819,55 @@ class TestThroughThePortal:
         run(go())
 
 
+    def test_a_host_that_tells_too_much_beside_the_others(self, tmp_path):
+        """The real portal and its real reader of what a host answers."""
+        async def go():
+            async with harness(tmp_path) as h:
+                first = await start(h, ALICE)
+                await take(h, first, ALICE)
+
+                async def remembered():
+                    return h.portal.hints.store.counts() == (1, 1)
+                await until(remembered)
+                # the agent of a02 now tells whatever beside its projects: 512 projects with every level of 64
+                # questions, two of them alice's
+                levels = {f'{j:064x}': ident.HINT_MAX_LEVEL for j in range(64)}
+                forged = [reported(a_project(i, 'alice' if i < 2 else f'user{i}'), levels)
+                          for i in range(HS.MAX_PROJECTS)]
+                real = h.second_agent._hints_report
+                h.second_agent._hints_report = lambda: real() + forged
+
+                async def cut():
+                    return 'a02' in h.portal.hints.cut
+                await until(cut)
+                store = h.portal.hints.store
+                assert store.held('a02')[0] <= HS.MAX_REPORT_LEVELS
+                assert store.held('a02')[1] <= HS.MAX_REPORT_LEVELS // HS.MAX_STUDENT_LEVELS
+                resp = await h.client.get('/api/pool/status', headers={'Authorization': f'Bearer {ADMIN}'})
+                status = (await resp.json())[HS.STATUS_KEY]
+                assert status[HS.STATUS_CUT] == ['a02'] and status[HS.STATUS_TRIMMED] == {}
+                assert status[HS.STATUS_ERROR] == ''
+                # what alice took still follows her
+                second = await start(h, ALICE)
+                await has(h, second, ALICE, 1)
+                return first
+        first = run(go())
+        again = HS.HintStore(str(tmp_path / 'hints'))           # the next portal: nothing was set aside
+        assert all(name.endswith('.json') for name in os.listdir(tmp_path / 'hints'))
+        assert (TEXT_HASH, 1, first[0], first[1]) in sightings(again)
+
+    def test_the_bounds_of_a_site(self, tmp_path):
+        async def go():
+            web = {'hints': {'max_levels_per_host': 40000, 'max_students_per_host': 600}}
+            async with harness(tmp_path, second=False, web=web) as h:
+                store = h.portal.hints.store
+                assert (store.max_levels, store.max_students) == (40000, 600)
+            async with harness(tmp_path / 'other', second=False) as h:
+                store = h.portal.hints.store
+                assert (store.max_levels, store.max_students) == (HS.MAX_HOST_LEVELS, HS.MAX_HOST_STUDENTS)
+        (tmp_path / 'other').mkdir()
+        run(go())
+
 class TestCopiesWhoseHintsAreFree:
     """A project takes the hints of the other copies only where a hint costs points: the portal
     gives it the list all the same, and the ``sre`` of its host keeps none."""
@@ -2203,7 +3044,8 @@ class TestForgetHints:
                 status = (await resp.json())[HS.STATUS_KEY]
                 assert status == {HS.STATUS_TRANSFER: True, HS.STATUS_STUDENTS: 1, HS.STATUS_LEVELS: 1,
                                   HS.STATUS_GIVEN: 1, HS.STATUS_DIRECTORY: str(tmp_path / 'hints'),
-                                  HS.STATUS_KEEP: 30 * 86400.0, HS.STATUS_ERROR: '', HS.STATUS_SILENT: []}
+                                  HS.STATUS_KEEP: 30 * 86400.0, HS.STATUS_ERROR: '', HS.STATUS_SILENT: [],
+                                  HS.STATUS_TRIMMED: {}, HS.STATUS_CUT: []}
                 assert 'alice' not in json.dumps(status) and TEXT_HASH not in json.dumps(status)
                 assert (await h.client.get('/api/pool/status', headers={**ALICE, **P.CSRF})).status == 403
         run(go())
@@ -2267,6 +3109,24 @@ class TestForgetHints:
          "hints: 2 level(s) taken by 1 student(s) remembered for 30d00h00, NOT SAVED in /var/lib/sre-web/hints: "
          "Read-only file system; 0 given to other projects since the portal started; agents that do not tell "
          "their hints: a02, a05"),
+        # a host that tells more than is kept of one: a bound to raise, or a host to look at
+        ({HS.STATUS_TRANSFER: True, HS.STATUS_STUDENTS: 9, HS.STATUS_LEVELS: 40, HS.STATUS_GIVEN: 3,
+          HS.STATUS_DIRECTORY: '/var/lib/sre-web/hints', HS.STATUS_KEEP: 0, HS.STATUS_ERROR: '', HS.STATUS_SILENT: [],
+          HS.STATUS_TRIMMED: {'a05': 1200, 'a02': 3}, HS.STATUS_CUT: ['a05']},
+         "hints: 40 level(s) taken by 9 student(s) remembered for ever, kept in /var/lib/sre-web/hints; 3 given to "
+         "other projects since the portal started; over the bounds of one host ([hints] max_levels_per_host, "
+         "max_students_per_host), their oldest levels forgotten: a02 (3), a05 (1200); reports read in part (more "
+         "than one report may hold): a05"),
+        ({HS.STATUS_TRANSFER: True, HS.STATUS_STUDENTS: 0, HS.STATUS_LEVELS: 0, HS.STATUS_GIVEN: 0,
+          HS.STATUS_DIRECTORY: '', HS.STATUS_KEEP: 0, HS.STATUS_ERROR: '', HS.STATUS_SILENT: [],
+          HS.STATUS_TRIMMED: {}, HS.STATUS_CUT: []},
+         "hints: 0 level(s) taken by 0 student(s) remembered for ever, not kept across a restart (no state file); "
+         "0 given to other projects since the portal started"),
+        ({HS.STATUS_TRANSFER: True, HS.STATUS_STUDENTS: 0, HS.STATUS_LEVELS: 0, HS.STATUS_GIVEN: 0,
+          HS.STATUS_DIRECTORY: '', HS.STATUS_KEEP: 0, HS.STATUS_ERROR: '', HS.STATUS_SILENT: [],
+          HS.STATUS_TRIMMED: 'a05', HS.STATUS_CUT: 'a05'},                 # what is no answer of a portal
+         "hints: 0 level(s) taken by 0 student(s) remembered for ever, not kept across a restart (no state file); "
+         "0 given to other projects since the portal started"),
     ])
     def test_the_line_of_the_status(self, hints, line):
         assert poolctl.hints_line(hints) == line

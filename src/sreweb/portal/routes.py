@@ -1068,7 +1068,7 @@ class Routes:
             logins, labs = HS.parse_forget(body)
         except ValueError as e:
             return json_error(400, str(e))
-        forgotten = self.hints.forget(logins=logins, labs=labs)
+        forgotten = await self.hints.forget(logins=logins, labs=labs)
         logged = request.get(ACCESS_KEY)
         if logged is not None:
             logged.update(action='forget_hints', count=forgotten, logins=len(logins), labs=len(labs))

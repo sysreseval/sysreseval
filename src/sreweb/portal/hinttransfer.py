@@ -33,6 +33,12 @@ What is remembered outlives the projects (a copy started after the first one was
 given its hints): ``[hints] keep`` says for how long, ``sre-web-tool forget-hints`` forgets by
 hand.
 
+**What a host tells is bounded**, whatever it tells (``hintstore.py``): a report is read up to
+a number of levels, and of what one host told the portal remembers so many levels and students
+(``[hints] max_levels_per_host``, ``max_students_per_host``), the ones seen longest ago being
+forgotten past them.  The status names a host whose report was cut or whose levels were
+forgotten so.  The files are written in a thread, one write at a time.
+
 The times are those of the portal: a level is taken when the portal first sees it (at once for
 a hint taken on a page, which pokes this module; at the next status of its host for one taken in
 the Qt GUI).  A level the portal learns anew (after a restart without state file, after a
@@ -92,6 +98,10 @@ class HintTransfer:
         self._retry_at: dict = {}               # (host, rln) -> not before (monotonic)
         self._in_flight: dict = {}              # (host, rln) -> the task that gives
         self._warned: dict = {}                 # a host, or (host, rln) -> the last warning about it
+        self.trimmed: dict = {}                 # host -> the levels it told forgotten to keep it within its bounds
+        self.cut: set = set()                   # the hosts whose last report held more than is read of one
+        self._saving = asyncio.Lock()           # one write of the files at a time
+        self._saves: set = set()                # the writes that are not over
         self._poked: set = set()
         self._wake = asyncio.Event()
         self._gate = asyncio.Semaphore(GIVE_AT_ONCE)
@@ -106,11 +116,12 @@ class HintTransfer:
         self._poked.add(host)
         self._wake.set()
 
-    def forget(self, *, logins=(), labs=()) -> int:
-        """``sre-web-tool forget-hints``: how many levels are forgotten.  What a project that
-        still runs holds is learnt again at the next round, as taken then."""
+    async def forget(self, *, logins=(), labs=()) -> int:
+        """``sre-web-tool forget-hints``: how many levels are forgotten, once they are out of
+        the files.  What a project that still runs holds is learnt again at the next round, as
+        taken then."""
         forgotten = self.store.forget(logins=logins, labs=labs)
-        self.store.write()
+        await self._save()
         self._wake.set()
         return forgotten
 
@@ -121,7 +132,33 @@ class HintTransfer:
                 HS.STATUS_GIVEN: self.given, HS.STATUS_DIRECTORY: self.store.directory, HS.STATUS_KEEP: self.store.keep,
                 HS.STATUS_ERROR: self.store.state_error,
                 HS.STATUS_SILENT: sorted(name for name, status in self.pool.status.items()
-                                         if status.reachable and status.hints_serial is None)}
+                                         if status.reachable and status.hints_serial is None),
+                HS.STATUS_TRIMMED: dict(sorted(self.trimmed.items())), HS.STATUS_CUT: sorted(self.cut)}
+
+    # -- the files --------------------------------------------------------------------------------------
+
+    async def _save(self, *, times: bool = False) -> bool:
+        """Write the files of the store without holding the loop (``HintStore.write``, its
+        second step in a thread); false when a file could not be written.  One write at a time:
+        a second one waits, then writes what changed meanwhile.  The write is a task of its
+        own, which goes to its end when who waits for it is cancelled (a round, when the portal
+        stops): no other write starts while its thread still runs, and what it could not write
+        is always noted."""
+        task = asyncio.ensure_future(self._write(times))
+        self._saves.add(task)
+        task.add_done_callback(self._saves.discard)
+        return await asyncio.shield(task)
+
+    async def _write(self, times: bool) -> bool:
+        async with self._saving:
+            states = self.store.pending(times=times)
+            if not states:
+                return True
+            try:
+                result = await asyncio.to_thread(self.store.write_files, states)
+            except Exception as e:                      # (write_files tells an OSError itself)
+                result = set(), {}, f"{type(e).__name__}: {e}"
+            return self.store.written(states, result)
 
     # -- a round ----------------------------------------------------------------------------------------
 
@@ -154,6 +191,13 @@ class HintTransfer:
         for _, row in rows:
             self.store.record(row, now)
         self.store.prune(now, running={row.origin for _, row in rows})
+        for name, levels in self.store.trim([row for _, row in rows],
+                                            hosts={name for name in able if name in self._reports}).items():
+            if name not in self.trimmed:
+                log.warning("hints: %s told more than is remembered of one host (%d levels, %d students, %d levels "
+                            "of one student): of what it told, the levels seen longest ago are forgotten",
+                            name, self.store.max_levels, self.store.max_students, HS.MAX_STUDENT_LEVELS)
+            self.trimmed[name] = self.trimmed.get(name, 0) + levels
         running = {(name, row.rln) for name, report in self._reports.items() for row in report}
         for known in (self._delivered, self._retry_at, self._warned):
             for key in [key for key in known if isinstance(key, tuple) and key not in running]:
@@ -161,12 +205,13 @@ class HintTransfer:
         for name, row in rows:
             self._plan(name, row)
         times = self.monotonic() - self._saved_at >= SAVE_INTERVAL
-        if self.store.write(times=times) and times:
+        if await self._save(times=times) and times:
             self._saved_at = self.monotonic()
 
     def _forget_host(self, name: str):
-        for known in (self._reports, self._report_serial, self._asked_status, self._warned):
+        for known in (self._reports, self._report_serial, self._asked_status, self._warned, self.trimmed):
             known.pop(name, None)
+        self.cut.discard(name)
 
     async def _ask(self, name: str):
         """Read the report of *name*; on any failure the one of before is kept, and the host is
@@ -186,8 +231,13 @@ class HintTransfer:
         if found is None:
             return self._warn(name, "GET /v1/hints: not a report")
         self._warned.pop(name, None)
+        if found.cut and name not in self.cut:
+            log.warning("hints: %s: its report holds more than is read of one (%d projects, %d levels of hints, %d "
+                        "of one student): the rest is left out", name, HS.MAX_PROJECTS, HS.MAX_REPORT_LEVELS,
+                        HS.MAX_STUDENT_LEVELS)
+        (self.cut.add if found.cut else self.cut.discard)(name)
         idle = {row.rln for row in self._reports.get(name, ()) if row.idle}
-        self._report_serial[name], self._reports[name] = found
+        self._report_serial[name], self._reports[name] = found.serial, found.rows
         self._asked_status[name] = status
         for row in self._reports[name]:
             if row.rln in idle and not row.idle:
@@ -288,7 +338,8 @@ class HintTransfer:
 
     async def stop_loop(self):
         """The loop and the calls in flight are stopped (a project that was not given its hints
-        is given them by the next portal), the times written."""
+        is given them by the next portal), the times written: after a write that was going on,
+        which is not stopped half way."""
         tasks = [task for task in (self._task, *self._in_flight.values()) if task is not None]
         self._task = None
         for task in tasks:
@@ -298,4 +349,4 @@ class HintTransfer:
                 await task
         self._in_flight.clear()
         if self.enabled:
-            self.store.write(times=True)
+            await self._save(times=True)

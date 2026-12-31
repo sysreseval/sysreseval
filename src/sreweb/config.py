@@ -696,6 +696,15 @@ def _check_sharing(cfg: SharingConfig, path: str):
         raise ConfigError(f"{where}max_participants must be an integer, 1 or more")
 
 
+#: ``[hints] max_levels_per_host`` and ``max_students_per_host``: their defaults, and the least
+#: they may be, which is what the portal reads of one report of a host (the bounds of
+#: ``sreweb/portal/hintstore.py``, which imports nothing from here: a test keeps them equal).
+HINTS_HOST_LEVELS_DEFAULT = 262144
+HINTS_HOST_LEVELS_MIN = 32768
+HINTS_HOST_STUDENTS_DEFAULT = 8192
+HINTS_HOST_STUDENTS_MIN = 512
+
+
 @dataclass
 class HintsConfig:
     """``[hints]``: the hints a student took in a project, passed on to their other projects of
@@ -704,14 +713,26 @@ class HintsConfig:
     how long what a student took is remembered after the project it was taken in was last seen
     running and in use (never forgotten while that project runs); 0 = for ever, which a lab
     whose ``hint_transfer_period`` is ``"infinity"`` needs
-    (how long a hint counts for another project is the lab's matter: ``sre`` applies it)."""
+    (how long a hint counts for another project is the lab's matter: ``sre`` applies it).
+    ``max_levels_per_host``, ``max_students_per_host``: the most the portal remembers of what
+    **one host** told, in levels of hints (a level of a question taken in a project is one) and
+    in students; past one of them, of what that host told, what was seen longest ago is
+    forgotten, never what a project that runs holds.  A pool host is a machine students work
+    on: what it tells must not fill the portal."""
     transfer: bool = True
     keep: float = 0.0                   # seconds; 0 = for ever
+    max_levels_per_host: int = HINTS_HOST_LEVELS_DEFAULT
+    max_students_per_host: int = HINTS_HOST_STUDENTS_DEFAULT
 
 
 def _check_hints(cfg: HintsConfig, path: str):
     if not isinstance(cfg.transfer, bool):
         raise ConfigError(f"{path}: hints.transfer must be true or false")
+    for name, least in (('max_levels_per_host', HINTS_HOST_LEVELS_MIN), ('max_students_per_host', HINTS_HOST_STUDENTS_MIN)):
+        value = getattr(cfg, name)
+        if isinstance(value, bool) or not isinstance(value, int) or value < least:
+            raise ConfigError(f"{path}: hints.{name} must be an integer, {least} or more (what one report of a "
+                              f"host may hold)")
 
 
 @dataclass

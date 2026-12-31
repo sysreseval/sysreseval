@@ -440,9 +440,19 @@ allowed = "no-by-default"
 # that long is forgotten ("0": never, so that a lab that says "infinity" means it); a cron line
 # may forget by hand: sre-web-tool forget-hints --all (or --user LOGIN, --lab sre/dhcp.py).
 # The pool hosts need an agent and an sre that know it; the others are left alone.
+# What one host tells is bounded, whatever it tells (a pool host is a machine students work on):
+# the portal reads at most 32768 levels of hints of one report (a level of a question taken in a
+# project is one), 2048 of them for one student, and of what one host told it remembers at most
+# max_levels_per_host levels (32768 or more) and max_students_per_host students (512 or more).
+# Past one of them, of what that host told, what was seen longest ago is forgotten first, never
+# what a project that runs holds nor what another host told; `sre-web-tool status` then names
+# the host.  To raise on a site where most students work on one large host, for years, with
+# keep = "0"; 262144 levels take about 100 MiB of the memory of the portal.
 [hints]
 transfer = true
 # keep = "0"
+# max_levels_per_host = 262144
+# max_students_per_host = 8192
 
 [limits]
 eval_interval = 10        # seconds between two self-evaluations of one user

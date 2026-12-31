@@ -379,6 +379,13 @@ def hints_line(hints) -> str:
     keep = hints.get(HS.STATUS_KEEP) or 0
     silent = hints.get(HS.STATUS_SILENT) or []
     older = f"; agents that do not tell their hints: {', '.join(map(str, silent))}" if silent else ''
+    # a host that tells more than the portal keeps of one: a bound to raise, or a host to look at
+    trimmed, cut = hints.get(HS.STATUS_TRIMMED), hints.get(HS.STATUS_CUT)
+    if isinstance(trimmed, dict) and trimmed:
+        older += ("; over the bounds of one host ([hints] max_levels_per_host, max_students_per_host), their oldest "
+                  f"levels forgotten: {', '.join(f'{name} ({count})' for name, count in sorted(trimmed.items()))}")
+    if isinstance(cut, list) and cut:
+        older += f"; reports read in part (more than one report may hold): {', '.join(map(str, cut))}"
     return (f"hints: {hints.get(HS.STATUS_LEVELS, 0)} level(s) taken by {hints.get(HS.STATUS_STUDENTS, 0)} student(s) "
             f"remembered {'for ' + duration_text(keep) if keep else 'for ever'}, {where}; "
             f"{hints.get(HS.STATUS_GIVEN, 0)} given to other projects since the portal started{older}")

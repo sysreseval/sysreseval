@@ -178,7 +178,9 @@ class Portal:
         # the hints a student took in a project, passed on to their other projects of the same
         # lab: what the hosts tell, remembered in a directory beside the state file of the pool
         self.hints = HintTransfer(self.pool, HintStore(hints_dir_beside(self.cfg.admin.state_file)
-                                                       if self.cfg.hints.transfer else '', keep=self.cfg.hints.keep),
+                                                       if self.cfg.hints.transfer else '', keep=self.cfg.hints.keep,
+                                                       max_levels=self.cfg.hints.max_levels_per_host,
+                                                       max_students=self.cfg.hints.max_students_per_host),
                                   enabled=self.cfg.hints.transfer)
         if self.cfg.hints.transfer and not self.hints.store.directory:
             log.info("hints taken in another project: not remembered across a restart ([admin] state_file is not set)")
