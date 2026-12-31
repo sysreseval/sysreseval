@@ -84,6 +84,11 @@ read:
   read only on the machines shows only as a look: read the grading), on a hint that costs twice, and on
   `hint_penalties` that no element takes. Does each element of a costly question name it (`sre check`: *the hints
   of N question(s) are free while others cost*)? Is the list as long as the levels of the question?
+- A lab that wrote the sentence shown beside the button (`hint_messages`, `hint_messages=` on a question): does
+  each message name the cost with a placeholder (`{penalty}`, `{cost}`), never with a number typed by hand? Read
+  the lines `beside the hint button of …` of `sre check` (what a student reads before each level, the
+  placeholders filled) and its notes: a `{penalty}` that no single number tells, a name between braces that is
+  no placeholder, messages of the lab while no hint costs anything.
 - The same levels in every language, the labels translated (`**Indice N.**` / `**Hint N.**` / `**Hinweis N.**`)?
 - After the task, before the `instructor()` solution, side by side with it, never nested (pitfalls: *hint()*)?
 

@@ -5316,7 +5316,7 @@ class TestHintPenalties:
         from SRE import evaluation_table as E, hint_penalties
         translation = gettext.translation('sreweb', localedir=str(ROOT / 'locale'), languages=[lang])
         columns = ('Hints', 'Final grade', 'self Hints', 'self Final', 'exo Hints', 'exo Final')
-        assert set(columns) <= set(E.TEXTS) and len(hint_penalties.TEXTS) == 10
+        assert set(columns) <= set(E.TEXTS) and len(hint_penalties.TEXTS) == 11
         for text in (*columns, *hint_penalties.TEXTS):
             assert translation.gettext(text) != text, text
 

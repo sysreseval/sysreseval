@@ -680,92 +680,97 @@
         <translation>Écrivez votre réponse ici…</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="199"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="200"/>
         <source>Penalty with this hint: {cost}</source>
         <translation>Pénalité avec cet indice : {cost}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="200"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="201"/>
         <source>Penalty with this hint: {cost} (now: {now})</source>
         <translation>Pénalité avec cet indice : {cost} (actuellement : {now})</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="201"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="202"/>
         <source>Penalty of the hints taken: {now}</source>
         <translation>Pénalité des indices pris : {now}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="202"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="203"/>
         <source>-{value}% of the points of this question</source>
         <translation>-{value}&#xa0;% des points de cette question</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="203"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="204"/>
         <source>-{value} on the grade of this question</source>
         <translation>-{value} sur la note de cette question</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="205"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="206"/>
         <source>-{value} on each of the {count} graded elements of this question</source>
         <translation>-{value} sur chacun des {count} éléments notés de cette question</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="206"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="207"/>
         <source>-{value}% (graded elements: {count})</source>
         <translation>-{value}&#xa0;% (éléments notés : {count})</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="207"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="208"/>
         <source>-{value} (graded elements: {count})</source>
         <translation>-{value} (éléments notés : {count})</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="208"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="209"/>
         <source>nothing</source>
         <translation>rien</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="210"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="211"/>
         <source>{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor</source>
         <translation>{self_cost} en auto-évaluation, {exo_cost} lors d&apos;une évaluation par l&apos;enseignant</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="237"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="212"/>
+        <source>{value}%</source>
+        <translation>{value}&#xa0;%</translation>
+    </message>
+    <message>
+        <location filename="../src/sysreseval/view/questions_view.py" line="240"/>
         <source>All hints shown</source>
         <translation>Tous les indices sont affichés</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="239"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="242"/>
         <source>Show hint {level} of {total}</source>
         <translation>Afficher l&apos;indice {level} sur {total}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="254"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="257"/>
         <source>Hint</source>
         <translation>Indice</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="255"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="258"/>
         <source>Show hint {level} of {total}?</source>
         <translation>Afficher l&apos;indice {level} sur {total} ?</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="261"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="264"/>
         <source>Show the hint</source>
         <translation>Afficher l&apos;indice</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="262"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="265"/>
         <source>Cancel</source>
         <translation>Annuler</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="345"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="348"/>
         <source>The hint could not be shown: {error}</source>
         <translation>L&apos;indice n&apos;a pas pu être affiché : {error}</translation>
     </message>
     <message>
-        <location filename="../src/sysreseval/view/questions_view.py" line="492"/>
+        <location filename="../src/sysreseval/view/questions_view.py" line="495"/>
         <source>Untitled</source>
         <translation>Sans titre</translation>
     </message>

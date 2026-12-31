@@ -8,7 +8,7 @@ from typing import List
 import msgpack
 from enum import Enum
 
-from . import access, params
+from . import access, hint_messages, params
 from .exam_self_evals import allowed_number
 from .instructor_text import strip_instructor, unwrap_instructor
 
@@ -144,15 +144,21 @@ class Question:
         # what each level of its hints costs on the grade elements (hint_penalties.costs());
         # None: they are free.  No field either: in info.json only for a question whose hints cost
         self.hint_costs = None
+        # the messages the lab wrote for the text beside the button of its hints, one entry per
+        # level (hint_messages.of_question()); None: the sentences of sre.  No field either: in
+        # info.json only for a question that has one
+        self.hint_messages = None
 
     def _set_hints(self, values: dict):
         """Take the hint counts of a question read back from ``info.json`` (*values*: what its
-        constructor was given beyond its fields), and the costs of its hints."""
+        constructor was given beyond its fields), the costs of its hints and the messages of
+        the lab about them."""
         self.hints = _count(values.get(params.info_hints_keyword))
         self.hints_used = _count(values.get(params.info_hints_used_keyword))
         self.hints_transferred = min(_count(values.get(params.info_hints_transferred_keyword)), self.hints_used)
         costs = values.get(params.info_hint_costs_keyword)
         self.hint_costs = costs if isinstance(costs, dict) and costs else None
+        self.hint_messages = hint_messages.stored(values.get(params.info_hint_messages_keyword))
 
     def _set_hashes(self, parts, question_hash, default_language):
         """Set ``question_hash`` and ``legacy_hash`` of a question identified by the texts
@@ -528,9 +534,10 @@ class InfoLab:
         has hints: per question that has some, how many levels it has and how many were taken
         (``params.info_hints_keyword`` / ``info_hints_used_keyword``), how many of those were
         taken in another project of the lab (``params.info_hints_transferred_keyword``, when
-        there is one) and, when its hints have a cost, what each level costs
-        (``params.info_hint_costs_keyword``), and the text of the lab
-        (``params.info_hints_text_keyword``) when it gives one."""
+        there is one), when its hints have a cost, what each level costs
+        (``params.info_hint_costs_keyword``) and, when the lab wrote the text shown beside the
+        button itself, its messages (``params.info_hint_messages_keyword``); and the text of the
+        lab (``params.info_hints_text_keyword``) when it gives one."""
         d = asdict(self)
         if d[params.info_hints_text_keyword] is None:
             del d[params.info_hints_text_keyword]
@@ -542,6 +549,8 @@ class InfoLab:
                     item[params.info_hints_transferred_keyword] = question.hints_transferred
                 if getattr(question, 'hint_costs', None):
                     item[params.info_hint_costs_keyword] = question.hint_costs
+                if getattr(question, 'hint_messages', None):
+                    item[params.info_hint_messages_keyword] = question.hint_messages
         return d
 
     def to_json(self) -> str:

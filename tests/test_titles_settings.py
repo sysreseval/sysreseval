@@ -43,15 +43,19 @@ class TestNames:
 
     def test_the_module_imports_params_and_the_grammar_of_the_hint_penalties(self):
         """It is read by every command before the lab code: nothing of the rest of ``SRE`` but
-        the module that reads the penalties of the hints, which imports ``params`` alone, and
-        the one that reads a period, which imports nothing of ``SRE``."""
-        tree = ast.parse(Path(titles_settings.__file__).read_text(encoding='utf-8'))
-        ours = [node for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.level]
-        assert [(node.module, [alias.name for alias in node.names]) for node in ours] == [
-            (None, ['hint_penalties', 'params', 'periods'])]
-        grammar = ast.parse((Path(titles_settings.__file__).parent / 'hint_penalties.py').read_text(encoding='utf-8'))
-        ours = [node for node in ast.walk(grammar) if isinstance(node, ast.ImportFrom) and node.level]
-        assert [(node.module, [alias.name for alias in node.names]) for node in ours] == [(None, ['params'])]
+        the module that reads the penalties of the hints, which imports ``params`` alone, the one
+        that reads the messages of the hints, which imports that one and the module of the
+        fragments (``params`` alone too), and the one that reads a period, which imports
+        nothing of ``SRE``."""
+        def ours(name):
+            tree = ast.parse((Path(titles_settings.__file__).parent / name).read_text(encoding='utf-8'))
+            return [(node.module, [alias.name for alias in node.names])
+                    for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.level]
+        assert ours('titles_settings.py') == [(None, ['hint_messages', 'hint_penalties', 'params', 'periods'])]
+        assert ours('hint_penalties.py') == [(None, ['params'])]
+        assert ours('hint_messages.py') == [(None, ['hint_penalties', 'params']),
+                                            ('instructor_text', ['has_instructor', 'strip_instructor'])]
+        assert ours('instructor_text.py') == [(None, ['params'])]
         periods = ast.parse((Path(titles_settings.__file__).parent / 'periods.py').read_text(encoding='utf-8'))
         assert [node for node in ast.walk(periods) if isinstance(node, ast.ImportFrom)] == []
         assert sorted(alias.name for node in ast.walk(periods) if isinstance(node, ast.Import)
@@ -71,17 +75,20 @@ class TestNames:
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_strings} == {'archive_dirs'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_hint_penalties} == {
             'hint_penalties'}
+        assert {name for name, kind in kinds.items() if kind == params.titles_attribute_hint_messages} == {
+            'hint_messages'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_period} == {
             'hint_transfer_period'}
         assert {name for name, kind in kinds.items() if kind == params.titles_attribute_script} == {
             'adjust_parameters'}
-        assert len(kinds) == 23
+        assert len(kinds) == 24
 
     def test_the_names_of_the_attributes_that_have_a_constant(self):
         for name in (params.no_hints_attribute, params.show_link_states_attribute,
                      params.disable_local_run_attribute, params.max_self_grades_in_exam_attribute,
                      params.hint_penalties_attribute, params.hint_penalties_by_order_attribute,
-                     params.max_hint_level_attribute, params.adjust_parameters_attribute):
+                     params.max_hint_level_attribute, params.adjust_parameters_attribute,
+                     params.hint_messages_attribute):
             assert name in params.titles_attribute_kinds
 
     @pytest.mark.parametrize('name', ['allow_save_restore', 'shared_path', 'record_sessions', 'title',
@@ -133,9 +140,14 @@ GOOD = [
     ('max_hint_level', 0), ('max_hint_level', 2),
     ('adjust_parameters', ''), ('adjust_parameters', 'adjust.py'), ('adjust_parameters', '../tools/by group.py'),
     ('adjust_parameters', '/opt/sre/lab/tools/a.py'),
+    ('hint_messages', "This hint costs {penalty}."), ('hint_messages', ""), ('hint_messages', []),
+    ('hint_messages', ["First: {penalty}.", {"en": "Then {penalty}.", "fr": "Puis {penalty}."}, ""]),
+    ('hint_messages', {"en": "This hint costs {penalty}.", "fr": "Cet indice coûte {penalty}."}),
 ]
 
 A_PERIOD = 'a number of seconds, "90s", "30m", "4h", "2d" or "infinity" is expected'
+SOME_MESSAGES = ('a text, or a list of texts (one per level of hints), is expected, a text being a string or a '
+                 'table {language: string}')
 NO_SCRIPT = 'the path of a Python script, or "" for none, is expected'
 NO_SCRIPT_NAME = 'the path of a Python script (a name ending with .py), or "" for none, is expected'
 
@@ -181,6 +193,17 @@ BAD = [
     ('adjust_parameters', ' a.py', NO_SCRIPT_NAME),
     ('adjust_parameters', 'a.py ', NO_SCRIPT_NAME),
     ('adjust_parameters', 'a\0.py', NO_SCRIPT_NAME),
+    ('hint_messages', None, f"None: {SOME_MESSAGES}"),
+    ('hint_messages', 3, f"3: {SOME_MESSAGES}"),
+    ('hint_messages', True, f"True: {SOME_MESSAGES}"),
+    ('hint_messages', ["a", 3], f"3: {SOME_MESSAGES}"),
+    ('hint_messages', [["a"]], f"['a']: {SOME_MESSAGES}"),
+    ('hint_messages', {"en": 3}, "3: the text of a message is a string"),
+    ('hint_messages', {"english": "a"}, '\'english\': the key of a text is its language ("en", "fr")'),
+    ('hint_messages', {"self": "a", "exo": "b"}, '\'self\': a message is written once for every evaluation (the '
+                                                 'scopes "self" and "exo" are those of the penalties)'),
+    ('hint_messages', "x" * 401, f"a message of 401 characters ({'x' * 40!r}...): 400 at most"),
+    ('hint_messages', ["a"] * 100, "a list of 100 messages: a question has at most 99 levels of hints"),
 ]
 
 

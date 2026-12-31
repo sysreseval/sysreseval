@@ -279,7 +279,10 @@ never by a command run as the student; the owner, instructor or not, follows the
   hints](lab-authoring.md#the-cost-of-the-hints--hint_penalties)), the cost is written beside the button
   before each level, in the language of the page: *Penalty with this hint: -20% of the points of
   this question*, then the cost of the next level with what the hints taken cost now, then
-  *Penalty of the hints taken: …*; the question a lab asks before a hint shows it too. The table
+  *Penalty of the hints taken: …*; the question a lab asks before a hint shows it too. A lab may
+  have written this sentence itself ([The words beside the hint button](lab-authoring.md#the-words-beside-the-hint-button--hint_messages)):
+  its message for the next level is then shown there instead, as plain text; the browser is sent
+  the finished sentence, never the messages of the lab. The table
   of the Evaluation tab then has two more columns after *Grade*: **Hints** (`-20%` or `-0.5`,
   what the hints of the element remove) and **Final grade** (the grade less that penalty), also
   in the subtotals and the total, the mark being written in the *Final grade* column. The

@@ -15,11 +15,14 @@ A question that has hints tells how many (``hints``) and how many were taken (``
 and how many of those were taken in another project of the lab of the student
 (``hints_transferred``, when there is one: ``sre transfer-hints``);
 ``hints_text_html`` is what the lab says of its hints, ``''`` when it says nothing.  A question
-whose hints cost points (``hint_costs`` in info.json, ``SRE.hint_penalties``) also has
-``hint_cost``: the text shown beside its button, what the next level costs and what those taken
-cost, in the language of the user; no such key for a question whose hints are free.
+also has ``hint_cost`` when there is a text to show beside its button, in the language of the
+user: the message the lab wrote for the next level (``hint_messages`` in info.json,
+``SRE.hint_messages``), its placeholders filled, else, where its hints cost points
+(``hint_costs`` in info.json, ``SRE.hint_penalties``), what that level costs and what those
+taken cost.  No such key for a question with nothing to tell (free hints and no message); the
+costs and the messages themselves are not given.
 """
-from SRE import common, hint_penalties, hints as hints_log, params
+from SRE import common, hint_messages, hints as hints_log, params
 from SRE.form_spec import parse_form_description, placeholder_label, chunks_to_json
 from SRE.instructor_text import markdown_to_html
 from SRE.schema_graph import render_schema_svg, render_schema_pdf, parse_order
@@ -116,7 +119,7 @@ def sanitise(info: dict, identity: Identity, *, exam_mode: bool = False, display
             transferred = hints_log.transferred_of(q)
             if transferred:
                 entry[params.info_hints_transferred_keyword] = transferred
-            cost = hint_penalties.cost_text(q.get(params.info_hint_costs_keyword), levels, taken, translate)
+            cost = hint_messages.text(q, levels, taken, text, translate)
             if cost:
                 entry['hint_cost'] = cost
         if entry['question_type'] == common.QuestionType.FORM.value:

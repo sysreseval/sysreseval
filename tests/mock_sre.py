@@ -138,6 +138,13 @@ Environment variables (all optional but the first):
                       info.json then tells the costs of each question (`hint_costs`), the
                       elements of `eval` and of its archive carry their `hint_penalty`, and the
                       totals and marks of each scope count it
+  MOCK_HINT_MESSAGES  set (with MOCK_HINTS): the stub lab wrote the text shown beside the button
+                      of its hints, as a lab that sets `hint_messages` (SRE/hint_messages.py):
+                      HINT_MESSAGES for the lab (one text for the first level, one for the
+                      levels after it) and HINT_MESSAGE_OF_FORM for its form question.
+                      info.json then tells the messages of each question (`hint_messages`):
+                      those of the lab only where a level costs (MOCK_HINT_PENALTIES), the one
+                      of the form whatever its hint costs
   MOCK_HINT_TRANSFER_PERIOD  the `hint_transfer_period` of the stub lab ("30m", "infinity", 0...;
                       the default of the parameters without it): what `transfer-hints <project>`
                       (privileged only; the hints on stdin, `transfer()` of
@@ -200,7 +207,8 @@ if __name__ == '__main__':
 import msgpack  # noqa: E402
 import zstandard as zstd  # noqa: E402
 
-from SRE import access, adjust_parameters, archive_summary, hint_penalties, link_states, params, periods  # noqa: E402
+from SRE import (access, adjust_parameters, archive_summary, hint_messages, hint_penalties,  # noqa: E402
+                 link_states, params, periods)
 from SRE import hints as hints_log  # noqa: E402
 from SRE.answers import load_answers  # noqa: E402
 from SRE.origin import project_origin, write_origin  # noqa: E402
@@ -250,6 +258,7 @@ ENV_SAVE_BREAK = 'MOCK_SAVE_BREAK'  # set: a save fails half-way through its str
 ENV_HINTS = 'MOCK_HINTS'            # set: the stub lab has hints
 ENV_HINTS_TEXT = 'MOCK_HINTS_TEXT'  # set: and says what they cost
 ENV_HINT_PENALTIES = 'MOCK_HINT_PENALTIES'  # set: and its hints cost points
+ENV_HINT_MESSAGES = 'MOCK_HINT_MESSAGES'    # set: and the lab wrote the text shown beside their button
 ENV_HINT_TRANSFER_PERIOD = 'MOCK_HINT_TRANSFER_PERIOD'  # the hint_transfer_period of the stub lab
 ENV_ADJUSTED_PARAMETERS = 'MOCK_ADJUSTED_PARAMETERS'  # set: a script adjusts the parameters of each project
 ENV_REPORT_MANIFEST = 'MOCK_REPORT_MANIFEST'  # what the manifest of the reports tells in place of the truth
@@ -294,6 +303,17 @@ HINT_PENALTIES = {'self': ["10%", "20%"], 'exo': ["20%", "50%"]}
 HINT_PENALTY_OF_FORM = [0.5]
 ELEMENT_OF_TEXT = "Default route of m1"
 ELEMENT_OF_FORM = "Address of m2"
+# the text the stub lab wrote for the button of its hints (MOCK_HINT_MESSAGES): the attribute
+# `hint_messages` of the lab (the hints of the text question cost another percentage in a
+# self-evaluation than in the instructor's: no single number, so the words of the cost), and the
+# message the form question gives itself (points: one number)
+HINT_MESSAGES = [
+    {'en': "Before you take this hint: {cost}.", 'fr': "Avant de prendre cet indice : {cost}."},
+    {'en': "Hint {level} of {levels}: {cost}. Until now: {now}.",
+     'fr': "Indice {level} sur {levels} : {cost}. Jusqu'ici : {now}."},
+]
+HINT_MESSAGE_OF_FORM = {'en': "Penalty of this hint, in points: {penalty}.",
+                        'fr': "Pénalité de cet indice, en points : {penalty}."}
 CHEAT_FORM_ANSWER = {"ip": "10.0.0.1", "ok": True}
 FLAVOR_FILE_NAME = 'flavor.json'   # .private/flavor.json: the --flavor-json value of the start
 #: the Data of a project of the stub lab (.private/data.json, the envelope and the markers of
@@ -411,14 +431,35 @@ def stub_hint_costs() -> dict:
     return costs
 
 
-def questions_with_hints(taken: list, *, every_level: bool, penalties: bool = False) -> list:
+def stub_hint_messages(costs: dict) -> dict:
+    """``{question hash: its hint_messages}`` of the stub lab that wrote the text of its hint
+    button, as ``Grade0`` chooses them for ``info.json`` from the *costs* of its questions
+    (``stub_hint_costs()``, or nothing for hints that are free): the form question has its own
+    message, the text question those of the lab."""
+    text, form = stub_questions(hints=True)
+    of_lab = hint_messages.parse(HINT_MESSAGES, DEFAULT_LANGUAGE)
+    own = {form.question_hash: hint_messages.parse(HINT_MESSAGE_OF_FORM, DEFAULT_LANGUAGE)}
+    found = {}
+    for question in (text, form):
+        levels = max(hint_levels(question.description), default=0)
+        messages = hint_messages.of_question(own.get(question.question_hash), of_lab,
+                                             costs.get(question.question_hash), levels)
+        if messages is not None:
+            found[question.question_hash] = messages
+    return found
+
+
+def questions_with_hints(taken: list, *, every_level: bool, penalties: bool = False,
+                         messages: bool = False) -> list:
     """The questions of the stub lab with hints, as ``Grade0.save_lab_info()`` writes them for
     a project whose log of hints holds the entries *taken*: the number of levels of each and of
     those taken, and in its description the levels taken and no other (*every_level*: all of
     them, what a debug or instructor-mode project keeps).  *penalties*: the hints cost points,
-    and each question tells what (``hint_costs``)."""
+    and each question tells what (``hint_costs``); *messages*: the lab wrote the text shown
+    beside the button of its hints (``hint_messages``)."""
     questions = stub_questions(hints=True)
     costs = stub_hint_costs() if penalties else {}
+    written = stub_hint_messages(costs) if messages else {}
     transferred = hints_log.transferred_levels(taken)
     for q in questions:
         q.hints = max(hint_levels(q.description), default=0)
@@ -426,6 +467,7 @@ def questions_with_hints(taken: list, *, every_level: bool, penalties: bool = Fa
         # the levels that came from another project of the lab (`transfer-hints`)
         q.hints_transferred = min(transferred.get(q.question_hash, 0), q.hints_used)
         q.hint_costs = costs.get(q.question_hash)
+        q.hint_messages = written.get(q.question_hash)
         if not every_level:
             q.description = keep_fragments(q.description, instructor=False, hints=q.hints_used)
     return questions
@@ -458,14 +500,15 @@ def stub_machines(include_hidden: bool, x11_host: bool = False) -> list:
 def stub_info(running_lab_name: str, title, *, debug_project: bool, instructor_mode: bool,
               x11_host: bool = False, eval_interval: int = 0, allow_save_restore: bool = True,
               max_self_grades_in_exam: int = 0, hints: bool = False, hints_text: bool = False,
-              hints_taken=(), hints_cost: bool = False) -> InfoLab:
+              hints_taken=(), hints_cost: bool = False, hints_messages: bool = False) -> InfoLab:
     """The ``info.json`` of a project of the stub lab, as ``Grade0.save_lab_info()`` would write
     it: the hidden machine and every state only in a debug project; an ``instructor()`` fragment
     (the solution) at the top of the informations of an instructor-mode or debug project, as a
     real lab keeps it there (stripped everywhere else).  *hints*: the lab has hints, of which
     the entries *hints_taken* were taken (the log of the project); *hints_text*: and it says
     what they cost; *hints_cost*: and they cost points (the ``hint_costs`` of the
-    questions)."""
+    questions); *hints_messages*: and the lab wrote the text shown beside their button (the
+    ``hint_messages`` of the questions)."""
     taken = list(hints_taken)
     set_instructor_context(debug_project or instructor_mode)
     try:
@@ -486,7 +529,7 @@ def stub_info(running_lab_name: str, title, *, debug_project: bool, instructor_m
         allow_self_grade=True,
         machines=stub_machines(include_hidden=debug_project, x11_host=x11_host),
         questions=(questions_with_hints(taken, every_level=debug_project or instructor_mode,
-                                        penalties=hints_cost) if hints
+                                        penalties=hints_cost, messages=hints_messages) if hints
                    else stub_questions()),
         hints_text=stub_hints_text(taken) if hints and hints_text else None,
         delay_between_self_grade=5,
@@ -802,7 +845,7 @@ class Mock:
                          allow_save_restore=not self.env.get(ENV_NO_SAVE_RESTORE),
                          max_self_grades_in_exam=int(self.env.get(ENV_MAX_SELF_GRADES_IN_EXAM) or 0),
                          hints=self.has_hints(), hints_text=bool(self.env.get(ENV_HINTS_TEXT)),
-                         hints_cost=self.hints_cost_points())
+                         hints_cost=self.hints_cost_points(), hints_messages=self.hints_have_messages())
         # as the real CLI: info.json tells the engine of a debug project only
         info.container_engine = (engine or '') if debug_project else ''
         Path(params.info_filename(running_lab_name)).write_text(info.to_json())
@@ -816,6 +859,9 @@ class Mock:
 
     def hints_cost_points(self) -> bool:
         return self.has_hints() and bool(self.env.get(ENV_HINT_PENALTIES))
+
+    def hints_have_messages(self) -> bool:
+        return self.has_hints() and bool(self.env.get(ENV_HINT_MESSAGES))
 
     def hints_taken(self, running_lab_name: str) -> list:
         return hints_log.read_log(params.hints_log_filename(running_lab_name))
@@ -835,7 +881,7 @@ class Mock:
         every_level = bool(info.get('debug_project') or info.get('instructor_mode'))
         fresh = stub_info(running_lab_name, '', debug_project=every_level, instructor_mode=False, hints=True,
                           hints_text=bool(self.env.get(ENV_HINTS_TEXT)), hints_taken=taken,
-                          hints_cost=self.hints_cost_points()).to_dict()
+                          hints_cost=self.hints_cost_points(), hints_messages=self.hints_have_messages()).to_dict()
         info['questions'] = fresh['questions']
         if params.info_hints_text_keyword in fresh:
             info[params.info_hints_text_keyword] = fresh[params.info_hints_text_keyword]

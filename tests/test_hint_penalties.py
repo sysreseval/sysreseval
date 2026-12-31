@@ -422,7 +422,8 @@ class TestCostText:
         for costs, levels in ((SAME, 2), (GATEWAY, 3), (one, 1), (three, 1), (mixed, 1)):
             for taken in range(levels + 1):
                 hp.cost_text(costs, levels, taken, record)
-        assert asked == set(hp.TEXTS) and len(hp.TEXTS) == len(set(hp.TEXTS)) == 10
+        # (the last text is the amount alone, for a message a lab wrote: tests/test_hint_messages.py)
+        assert asked == set(hp.TEXTS) - {"{value}%"} and len(hp.TEXTS) == len(set(hp.TEXTS)) == 11
 
     def test_the_translation_is_what_is_shown(self):
         french = {"Penalty with this hint: {cost} (now: {now})": "Pénalité avec cet indice : {cost} (actuelle : {now})",

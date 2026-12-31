@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QTextBrowser, QStackedWidget, QHBoxLayout, QLabel, QMessageBox, QPushButton,
 )
 
-from SRE import hint_penalties, hints as hints_log, params, theme_colors
+from SRE import hint_messages, hints as hints_log, params, theme_colors
 from SRE.answers import (
     answers_lock, file_signature, load_answers, merge_cheat, read_exam_json, save_answers,
     session_identity, with_metadata,
@@ -193,8 +193,9 @@ class QuestionsView(QWidget):
         return self._questions[row] if 0 <= row < len(self._questions) else None
 
     def _cost_translator(self):
-        """A ``translate`` callable for ``SRE.hint_penalties.cost_text``: the catalog of the GUI
-        through literals kept here, which pyside6-lupdate reads with this view as their context."""
+        """A ``translate`` callable for the texts of ``SRE.hint_penalties`` (its ``TEXTS``): the
+        catalog of the GUI through literals kept here, which pyside6-lupdate reads with this
+        view as their context."""
         texts = {
             "Penalty with this hint: {cost}": self.tr("Penalty with this hint: {cost}"),
             "Penalty with this hint: {cost} (now: {now})": self.tr("Penalty with this hint: {cost} (now: {now})"),
@@ -208,17 +209,19 @@ class QuestionsView(QWidget):
             "nothing": self.tr("nothing"),
             "{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor":
                 self.tr("{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor"),
+            "{value}%": self.tr("{value}%"),
         }
         return lambda text: texts.get(text, text)
 
     def _hint_cost_text(self, q: dict | None) -> str:
-        """What the next hint of the question *q* costs, and what those taken cost; empty when
-        its hints cost nothing (``info.json`` tells the costs of a question)."""
+        """What the next hint of the question *q* costs, and what those taken cost: the message
+        the lab wrote for that level, in the language of the reader, else the sentence written
+        from the costs (``info.json`` tells both for a question); empty when there is nothing to
+        tell."""
         if q is None:
             return ""
         levels, taken = self._hints_of(q)
-        return hint_penalties.cost_text(q.get(params.info_hint_costs_keyword), levels, taken,
-                                        self._cost_translator())
+        return hint_messages.text(q, levels, taken, self._resolve, self._cost_translator())
 
     def _sync_hint_bar(self):
         """Show the button of the question displayed, hide it for a question without hints."""

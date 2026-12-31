@@ -805,6 +805,148 @@ class TestTheCost:
         assert cost(view) == f"Penalty with this hint: {percent(20, 35)} (now: {percent(10, 20)})"
 
 
+# -- the words a lab wrote for the cost of its hints -----------------------------------------------
+
+SAME = {'self': [[['percent', 20, 1]], [['percent', 40, 1]], [['percent', 60, 1]]],
+        'exo': [[['percent', 20, 1]], [['percent', 40, 1]], [['percent', 60, 1]]]}
+FIRST_MESSAGE = {'en': "Using this hint costs {penalty} of the points of this question.",
+                 'fr': "Cet indice coûte {penalty} des points de cette question."}
+NEXT_MESSAGE = {'en': "This hint brings your penalty from {penalty_now} to {penalty} (hint {level} of {levels}).",
+                'fr': "Cet indice porte votre pénalité de {penalty_now} à {penalty} (indice {level} sur {levels})."}
+FORM_MESSAGE = {'en': "This question counts more: {penalty} point here ({cost})."}
+
+
+def worded(listed, gateway=(FIRST_MESSAGE, NEXT_MESSAGE, NEXT_MESSAGE), form=(FORM_MESSAGE,), reading=None) -> list:
+    """The same questions, of a lab that wrote the text shown beside the button of its hints."""
+    for q, messages in zip((listed[0], listed[1], listed[3]), (gateway, form, reading)):
+        if messages is not None:
+            q['hint_messages'] = list(messages)
+    return listed
+
+
+def worded_view(row=0, **taken):
+    return view_on(worded(costing(questions(**taken), gateway=SAME)), row=row)
+
+
+class TestTheMessageOfTheLab:
+    def test_before_each_level(self):
+        assert cost(worded_view()) == "Using this hint costs 20% of the points of this question."
+        assert cost(worded_view(gateway=1)) == "This hint brings your penalty from 20% to 40% (hint 2 of 3)."
+        assert cost(worded_view(gateway=2)) == "This hint brings your penalty from 40% to 60% (hint 3 of 3)."
+
+    def test_once_every_level_is_taken_the_sentence_of_before(self):
+        view = worded_view(gateway=3)
+        assert cost(view) == "Penalty of the hints taken: -60% of the points of this question"
+        assert button(view) == 'All hints shown'
+
+    def test_the_message_of_a_question(self):
+        assert cost(worded_view(row=1)) == (
+            "This question counts more: 1 point here (-1 on the grade of this question).")
+        assert cost(worded_view(row=1, form=1)) == "Penalty of the hints taken: -1 on the grade of this question"
+
+    def test_a_level_without_message_reads_the_sentence_of_before(self):
+        listed = worded(costing(questions(), gateway=SAME), gateway=(None, NEXT_MESSAGE, None))
+        assert cost(view_on(listed)) == "Penalty with this hint: -20% of the points of this question"
+        listed = worded(costing(questions(gateway=1), gateway=SAME), gateway=(None, NEXT_MESSAGE, None))
+        assert cost(view_on(listed)) == "This hint brings your penalty from 20% to 40% (hint 2 of 3)."
+
+    def test_a_message_for_hints_that_are_free(self):
+        view = view_on(worded(questions(), gateway=None, form=None, reading=({'en': "This hint is free."},)), row=3)
+        assert cost(view) == "This hint is free." and button(view) == 'Show hint 1 of 1'
+        view.list_widget.setCurrentRow(0)                   # free and no message: nothing, as before
+        assert cost(view) is None
+
+    def test_the_question_displayed(self):
+        view = worded_view(gateway=1)
+        assert cost(view).startswith("This hint brings your penalty")
+        view.list_widget.setCurrentRow(1)
+        assert cost(view).startswith("This question counts more")
+        view.list_widget.setCurrentRow(2)                   # no hint
+        assert cost(view) is None and button(view) is None
+        view.list_widget.setCurrentRow(0)
+        assert cost(view).startswith("This hint brings your penalty")
+
+    def test_a_new_info_json(self):
+        view = worded_view()
+        view.update_data(worded(costing(questions(gateway=1), gateway=SAME)))
+        assert cost(view) == "This hint brings your penalty from 20% to 40% (hint 2 of 3)."
+        view.update_data(costing(questions(gateway=1), gateway=SAME))      # the lab removed its messages
+        assert cost(view) == ("Penalty with this hint: -40% of the points of this question "
+                              "(now: -20% of the points of this question)")
+
+    @pytest.mark.parametrize('messages', ['x', 3, {}, [], [3], ['text'], [{'en': 3}], [{3: 'a'}], [{}],
+                                          [{'en': 'x' * 401}]])
+    def test_messages_that_cannot_be_read(self, messages):
+        listed = costing(questions(), gateway=SAME)
+        listed[0]['hint_messages'] = messages
+        assert cost(view_on(listed)) == "Penalty with this hint: -20% of the points of this question"
+
+    def test_it_is_plain_text(self):
+        """A message is shown as it is written: no markup of the lab is drawn."""
+        listed = worded(costing(questions(), gateway=SAME), gateway=({'en': "<b>{penalty}</b> & <a href='x'>more</a>"},))
+        view = view_on(listed)
+        assert cost(view) == "<b>20%</b> & <a href='x'>more</a>"
+        assert view.hint_cost.textFormat() == Qt.TextFormat.PlainText
+        view.set_hints_text(COST)
+        assert "<p>&lt;b&gt;20%&lt;/b&gt; &amp; &lt;a href=&#x27;x&#x27;&gt;more&lt;/a&gt;</p>" in (
+            view._hint_confirmation(1, 3).informativeText())
+
+    def test_in_the_language_of_the_reader(self, translated):
+        translated('fr')
+        view = worded_view(gateway=1)
+        view.set_language_priority(['fr', 'en'])
+        assert cost(view) == "Cet indice porte votre pénalité de 20\u00a0% à 40\u00a0% (indice 2 sur 3)."
+        # a message the lab wrote in English alone: its words, the amounts as the interface writes them
+        view.list_widget.setCurrentRow(1)
+        assert cost(view) == "This question counts more: 1 point here (-1 sur la note de cette question)."
+        translated('de')
+        view = worded_view()
+        view.set_language_priority(['de', 'en'])
+        assert cost(view) == "Using this hint costs 20\u00a0% of the points of this question."
+
+    def test_the_language_changed_while_it_is_shown(self, translated):
+        view = worded_view()
+        assert cost(view) == "Using this hint costs 20% of the points of this question."
+        translated('fr')
+        view.set_language_priority(['fr', 'en'])
+        assert cost(view) == "Cet indice coûte 20\u00a0% des points de cette question."
+
+    def test_a_message_alone_asks_no_question(self, wrapper, monkeypatch):
+        view = worded_view()
+        monkeypatch.setattr(view, '_confirm_hint', lambda *a: pytest.fail('asked'))
+        view.hint_button.click()
+        started(view, wrapper)
+        wrapper.release()
+        ended(view)
+
+    def test_the_question_of_a_lab_that_says_something_tells_the_message(self):
+        view = worded_view(gateway=1)
+        view.set_hints_text(COST)
+        said = view._hint_confirmation(2, 3).informativeText()
+        assert "<p>This hint brings your penalty from 20% to 40% (hint 2 of 3).</p>" in said
+        assert said.index('Each hint costs') < said.index('This hint brings') and 'Penalty with' not in said
+
+    def test_the_message_follows_the_hint_taken(self, wrapper, taken):
+        view = worded_view()
+        seen = taken(view, then=worded(costing(questions(gateway=1), gateway=SAME)))
+        view.hint_button.click()
+        started(view, wrapper)
+        assert cost(view) == "Using this hint costs 20% of the points of this question."
+        wrapper.release()
+        ended(view)
+        assert seen == [True]
+        assert cost(view) == "This hint brings your penalty from 20% to 40% (hint 2 of 3)."
+
+    def test_on_one_line_beside_the_button(self):
+        view = worded_view(gateway=1)
+        view.resize(900, 600)
+        view.show()
+        _app.processEvents()
+        assert view.hint_cost.isVisible()
+        assert view.hint_button.geometry().right() < view.hint_cost.geometry().left()
+        assert view.hint_cost.height() <= 2 * view.hint_button.height()
+
+
 # -- the Evaluation tab ----------------------------------------------------------------------------
 
 def hints_of(view) -> str | None:

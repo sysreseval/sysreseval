@@ -14,7 +14,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 from .params import SRE
-from . import access, adjust_parameters, archive_pack, hint_penalties, params, periods, source_ids, titles_settings
+from . import access, adjust_parameters, archive_pack, hint_messages, hint_penalties, params, periods, source_ids, \
+    titles_settings
 from .origin import project_origin, started_for_an_exam
 from .instructor_text import set_instructor_context
 from .common import TranslatedText, project_accessible
@@ -133,6 +134,25 @@ def lab_hint_penalties(module_rvlab):
     return penalties, None
 
 
+def lab_hint_messages(module_rvlab):
+    """The messages the lab wrote for the text shown beside the button of its hints
+    (``hint_messages``), as ``hint_messages.parse()`` gives them, and what is wrong with the
+    attribute: ``(messages, fault)``.  No messages (``None``) for a lab that sets none, that
+    ignores its hints, whose messages are all empty, or whose attribute cannot be read (*fault*
+    then says why: ``sre check`` fails on it, and a command that grades tells it; the sentences
+    of ``sre`` are shown)."""
+    value = getattr(module_rvlab, params.hint_messages_attribute, None)
+    if value is None:
+        return None, None
+    try:
+        messages = hint_messages.parse(value, getattr(module_rvlab, 'default_language', 'en'))
+    except hint_messages.MessageError as e:
+        return None, f"{params.hint_messages_attribute} of the lab: {e}"
+    if hints_ignored(module_rvlab) or hint_messages.is_empty(messages):
+        return None, None
+    return messages, None
+
+
 def lab_max_hint_level(module_rvlab):
     """The highest level of the hints of a question that the lab offers and counts
     (``max_hint_level``): ``(level, fault)``, the level being ``None`` for a lab that sets no
@@ -174,8 +194,9 @@ def set_hint_settings(grade, module_rvlab) -> None:
     """Give the grading object *grade* what the lab says of its hints, before its ``grade()``
     runs: whether it ignores them (``no_hints``), what they cost (``hint_penalties``) and whether
     a grade element takes the questions registered just before it
-    (``hint_penalties_by_order``), and the highest level it offers (``max_hint_level``).  Every
-    command that grades calls it."""
+    (``hint_penalties_by_order``), the highest level it offers (``max_hint_level``), and the
+    messages it wrote for the text beside their button (``hint_messages``).  Every command that
+    grades calls it."""
     grade._no_hints = hints_ignored(module_rvlab)
     grade._max_hint_level, fault = lab_max_hint_level(module_rvlab)
     if fault is not None:
@@ -184,6 +205,9 @@ def set_hint_settings(grade, module_rvlab) -> None:
     if fault is not None:
         log_error(f"{fault}; the hints are counted as free")
     grade._hint_penalties_by_order = bool(getattr(module_rvlab, params.hint_penalties_by_order_attribute, False))
+    grade._hint_messages, fault = lab_hint_messages(module_rvlab)
+    if fault is not None:
+        log_error(f"{fault}; the usual text is shown beside the button of the hints")
 
 
 def max_self_grades_in_exam(module_rvlab) -> int:

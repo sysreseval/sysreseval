@@ -4004,6 +4004,10 @@ msgstr "nichts"
 msgid "{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor"
 msgstr "{self_cost} bei einer Selbstbewertung, {exo_cost} bei einer Bewertung durch die Lehrkraft"
 
+# The amount of a penalty alone, in a message a lab wrote for the text beside the button of the hints
+msgid "{value}%"
+msgstr "{value} %"
+
 # What an evaluation would have given without any hint (Watch and Archives pages, lab summary)
 msgid "Grade without hints"
 msgstr "Punkte ohne Hinweise"

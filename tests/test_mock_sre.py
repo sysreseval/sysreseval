@@ -1970,6 +1970,117 @@ class TestHintPenalties:
 
 
 # ---------------------------------------------------------------------------------------------
+# a lab that wrote the text shown beside the button of its hints (MOCK_HINT_MESSAGES)
+# ---------------------------------------------------------------------------------------------
+
+WORDED = {**COSTLY, 'MOCK_HINT_MESSAGES': '1'}
+FREE_AND_WORDED = {**HINTS, 'MOCK_HINT_MESSAGES': '1'}
+
+
+def messages_of(pub, project) -> dict:
+    return {q['question_hash']: q.get(params.info_hint_messages_keyword) for q in info_of(pub, project)['questions']}
+
+
+class TestHintMessages:
+    """The stub lab that wrote its messages: the key of a real lab that sets `hint_messages`
+    (the fake chooses them with the real `SRE.hint_messages`)."""
+
+    def test_the_messages_of_each_question_in_info_json(self, pub):
+        import mock_sre
+        project = start_project(pub, FIRST_LAB, extra_env=WORDED)
+        first, then = mock_sre.HINT_MESSAGES
+        expected = {TEXT_QUESTION: [first, then], FORM_QUESTION: [mock_sre.HINT_MESSAGE_OF_FORM]}
+        assert messages_of(pub, project) == expected
+        # still there once a hint is taken (info.json is written again)
+        assert hint(pub, project, TEXT_QUESTION, 1, env=WORDED).returncode == 0
+        assert messages_of(pub, project) == expected
+
+    def test_hints_that_are_free(self, pub):
+        """The messages of the lab are for the levels that cost; the one of a question is its own."""
+        import mock_sre
+        project = start_project(pub, FIRST_LAB, extra_env=FREE_AND_WORDED)
+        assert messages_of(pub, project) == {TEXT_QUESTION: None, FORM_QUESTION: [mock_sre.HINT_MESSAGE_OF_FORM]}
+        assert all(params.info_hint_costs_keyword not in q for q in info_of(pub, project)['questions'])
+
+    @pytest.mark.parametrize('env', [None, HINTS, COSTLY, {'MOCK_HINT_MESSAGES': '1'},
+                                     {'MOCK_HINT_PENALTIES': '1', 'MOCK_HINT_MESSAGES': '1'}])
+    def test_nothing_without_both_variables(self, pub, env):
+        project = start_project(pub, FIRST_LAB, extra_env=env)
+        info_file = project_dir(pub, project) / params.info_json_name
+        assert params.info_hint_messages_keyword not in info_file.read_text()
+
+    def test_what_a_student_reads(self, pub):
+        from SRE import hint_messages
+        from SRE.common import TranslatedText
+        project = start_project(pub, FIRST_LAB, extra_env=WORDED)
+
+        def read(question_hash, language='en'):
+            q = next(q for q in info_of(pub, project)['questions'] if q['question_hash'] == question_hash)
+            return hint_messages.text(q, q['hints'], q['hints_used'],
+                                      lambda message: TranslatedText(message).resolve_priority([language]),
+                                      lambda fixed: fixed)
+        assert read(TEXT_QUESTION) == (
+            "Before you take this hint: -10% of the points of this question in a self-evaluation, "
+            "-20% of the points of this question in an evaluation by the instructor.")
+        assert read(FORM_QUESTION) == "Penalty of this hint, in points: 0.5."
+        assert read(FORM_QUESTION, 'fr') == "Pénalité de cet indice, en points : 0.5."
+        assert hint(pub, project, TEXT_QUESTION, 1, env=WORDED).returncode == 0
+        assert read(TEXT_QUESTION) == (
+            "Hint 2 of 2: -20% of the points of this question in a self-evaluation, -50% of the points of this "
+            "question in an evaluation by the instructor. Until now: -10% of the points of this question in a "
+            "self-evaluation, -20% of the points of this question in an evaluation by the instructor.")
+
+    def test_the_messages_are_those_of_a_real_lab(self, pub):
+        """The questions of the stub lab with its rules and its messages, registered by the real
+        ``Grade0``: what it would write in info.json is what the fake wrote."""
+        from types import SimpleNamespace
+        import mock_sre
+        from SRE import utils
+        from SRE.instructor_text import hint as hint_text
+        from SRE.lib_sre import Grade0
+
+        class Lab(Grade0):
+            def grade(self):
+                super().grade()
+                self.question_text(title="Gateway of m1", hash=TEXT_QUESTION,
+                                   description="Which?" + hint_text(" a") + hint_text(" b", 2))
+                self.add_grade_element(title=mock_sre.ELEMENT_OF_TEXT, max_grade=2, grade=2, hints=TEXT_QUESTION)
+                self.question_text(title="Addressing plan", hash=FORM_QUESTION, description="Where?" + hint_text(" c"),
+                                   hint_messages=mock_sre.HINT_MESSAGE_OF_FORM)
+                self.add_grade_element(title=mock_sre.ELEMENT_OF_FORM, max_grade=3, grade=1.5, hints=FORM_QUESTION,
+                                       hint_penalties=mock_sre.HINT_PENALTY_OF_FORM)
+
+        def real(penalties):
+            grade = Lab(net_scheme=SimpleNamespace(running_lab_name='x', instructor_texts=False))
+            module = SimpleNamespace(no_hints=False, hint_penalties_by_order=False,
+                                     hint_messages=mock_sre.HINT_MESSAGES)
+            if penalties:
+                module.hint_penalties = mock_sre.HINT_PENALTIES
+            utils.set_hint_settings(grade, module)
+            grade.reset_before_grade()
+            grade.grade()
+            costs = grade._hint_costs()
+            return {q.question_hash: grade._hint_messages_for(q, costs.get(q.question_hash))
+                    for q in grade.get_questions_ordered()}
+        assert real(True) == messages_of(pub, start_project(pub, FIRST_LAB, extra_env=WORDED))
+        assert real(False) == messages_of(pub, start_project(pub, 's4/tp_ssh', extra_env=FREE_AND_WORDED))
+
+    def test_the_evaluation_is_the_one_of_the_lab_without_messages(self, pub):
+        worded, plain = (start_project(pub, lab, extra_env=env)
+                         for lab, env in ((FIRST_LAB, WORDED), ('s4/tp_ssh', COSTLY)))
+        results = []
+        for project, env in ((worded, WORDED), (plain, COSTLY)):
+            assert hint(pub, project, TEXT_QUESTION, 1, env=env).returncode == 0
+            results.append(evaluation(pub, project, '--auto-eval', env=env))
+        assert results[0]['grades'] == results[1]['grades'] and results[0]['mark'] == results[1]['mark']
+        archives = [read_archive(str(archive)) for archive in (pub / 'archives').iterdir()]
+        assert len(archives) == 2 and sorted(archives[0]) == sorted(archives[1])
+        for raw in archives:
+            assert params.info_hint_messages_keyword not in repr(raw['grade_list']) + repr(raw.get('hints'))
+            assert 'Before you take this hint' not in repr(raw)
+
+
+# ---------------------------------------------------------------------------------------------
 # a script that adjusts the parameters of each project (MOCK_ADJUSTED_PARAMETERS)
 # ---------------------------------------------------------------------------------------------
 

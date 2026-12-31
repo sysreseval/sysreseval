@@ -1346,7 +1346,7 @@ at the top level of the lab file: an element written without `hints=` then takes
 - A bonus element may have a penalty like any other. An element of one scope only (`scope=`) has the penalty of that scope.
 - Amounts are counted to the hundredth of a point.
 
-**What the student reads.** Beside the button of the hints, before each level: *Penalty with this hint: -20% of the points of this question*, then *Penalty with this hint: -35% of the points of this question (now: -20% of the points of this question)*, then *Penalty of the hints taken: …*. When the two kinds of evaluation cost differently both are told (*… in a self-evaluation, … in an evaluation by the instructor*). A cost in points reads *-0.5 on the grade of this question*, or *-0.5 on each of the 3 graded elements of this question*. A cost alone asks no confirmation: the student is asked first only when the lab also gives a text with `set_hints_text()`, and that question then shows the cost too.
+**What the student reads.** Beside the button of the hints, before each level: *Penalty with this hint: -20% of the points of this question*, then *Penalty with this hint: -35% of the points of this question (now: -20% of the points of this question)*, then *Penalty of the hints taken: …*. When the two kinds of evaluation cost differently both are told (*… in a self-evaluation, … in an evaluation by the instructor*). A cost in points reads *-0.5 on the grade of this question*, or *-0.5 on each of the 3 graded elements of this question*. A cost alone asks no confirmation: the student is asked first only when the lab also gives a text with `set_hints_text()`, and that question then shows the cost too. A lab may write this sentence itself, per level, for the whole lab or for one question: [The words beside the hint button](#the-words-beside-the-hint-button--hint_messages), after this section.
 
 **The Evaluation tab and the reports.** For a lab that has such penalties, the evaluation table has two more columns after the grade: **Hints**, the penalty of the element (`-20%` or `-0.5`; empty while no hint of its questions is taken), and **Final grade**, the grade less the penalty. The subtotals and the total show the sum of the grades, the points removed and the sum of the final grades; the mark, which counts the final grades, is written in that column.
 
@@ -1365,6 +1365,87 @@ A self-evaluation shown in letters (`no_mark_on_self_grade = True`) has no numbe
 `sre check` lists, for each question, what each level costs and on how many elements; it fails on penalties that cannot be read (in the attribute or in `add_grade_element()`) and on a `hints=` that names no question or a question without hints, and notes penalties shorter than the levels of a question, questions whose hints stay free while others cost, and an element that gives no points. Outside `sre check`, a `hint_penalties` attribute that cannot be read is told in the errors of the evaluation and the hints are counted as free; a faulty `hint_penalties=` or `hints=` argument raises (`ValueError`, `TypeError`).
 
 A re-evaluation (`sre re-eval`, `sre check-eval`) computes the penalties with the lab as it is now and the hints the archive lists; `sre check-eval` reports a penalty that changed (`'gateway': hint penalty 0.4 → 0.7`).
+
+### The words beside the hint button — `hint_messages`
+
+The sentence beside the button of the hints is written by `sre` from the cost the lab declares ([The cost of the hints](#the-cost-of-the-hints--hint_penalties), *What the student reads*). A lab may write it itself: a message **per level**, for the whole lab, and other messages for **one question**. The cost stays declared once, in `hint_penalties`; a message names it with a placeholder, which `sre` fills.
+
+```python
+hint_penalties = ["20%", "40%", "60%"]
+hint_messages = [                                   # at the top level of the lab file
+    tr("Using this hint costs {penalty} of the points of this question."),
+    tr("This hint brings your penalty from {penalty_now} to {penalty} (hint {level} of {levels})."),
+]
+
+class Grade(Grade0):
+    def grade(self):
+        super().grade()
+        ...
+        self.question_text(title=tr("Gateway"), hash="gateway", description=...)        # three levels of hints
+        self.add_grade_element('gateway', max_grade=4, grade=..., hints="gateway")
+        # a question whose hints cost more, with its own message
+        self.question_text(title=tr("Mask"), hash="mask", description=...,              # two levels
+                           hint_messages=tr("This question counts more: {penalty} point here."))
+        self.add_grade_element('mask', max_grade=4, grade=..., hints="mask", hint_penalties=[1, 2])
+```
+
+On the first question a student reads *Using this hint costs 20% of the points of this question.*, then, once the first level is taken, *This hint brings your penalty from 20% to 40% (hint 2 of 3).*, then *… from 40% to 60% (hint 3 of 3).* On the second: *This question counts more: 1 point here.*, then *… 2 point here.*
+
+**The messages.**
+
+- `hint_messages` is a text, or a list with **one text per level**. A text alone holds for every level. In a list, a level beyond its end takes the last text, and an empty text (`""`) means *the sentence of `sre` at that level*.
+- A text is a string, read as written in the default language of the lab, or a `tr(...)` text.
+- `hint_messages=` on `question_text()`, `question_form()` and `question_dummy()` gives one question its own messages, written the same way, **in place of** those of the lab. `None`, the default: the messages of the lab. `[]` or `""`: no message for this question, the sentences of `sre`.
+- A message is **plain text** on one line: no Markdown and no HTML (what is written is shown as it is), line breaks and repeated spaces folded into one space, 400 characters at most. A `hint()` or `instructor()` text put in a message is taken out of it: a message is read by every student, before the level is taken.
+
+**The placeholders**, filled when the message is shown, for the level the button takes:
+
+| Placeholder | Filled with | Examples |
+|---|---|---|
+| `{penalty}` | the whole penalty once this level is taken, as an amount alone | `40%`, `0.5` |
+| `{penalty_now}` | the penalty of the levels already taken, as an amount alone | `20%`; `0%` or `0` while none is taken |
+| `{cost}` | the same as `{penalty}`, in the words `sre` writes | *-40% of the points of this question*; *-0.5 on each of the 3 graded elements of this question* |
+| `{now}` | the same as `{penalty_now}`, in those words | *-20% of the points of this question*; *nothing* while none is taken |
+| `{level}` | the level the button takes | `2` |
+| `{levels}` | the number of levels of hints of the question | `3` |
+
+- The amounts are those of `hint_penalties` (or of the `hint_penalties=` of the grade element), so **a message never repeats a number**: when the cost changes, in the lab file, in a `titles.json` or by a script, the message follows.
+- The fixed words (`{cost}`, `{now}`) are in the language of the reader, and so is the amount: `20 %` with its no-break space in French and in German.
+- `{penalty}` and `{penalty_now}` are an amount alone **when one number tells the penalty**: a percentage that is the same in a self-evaluation and in the other evaluations and on every grade element concerned (they need not be the same elements in both: one that the instructor's evaluation alone grades changes nothing), or points on one grade element. Otherwise (other values under `"self"` and `"exo"`, grade elements that lose differently, points on several elements, hints that are free) they are written as `{cost}` and `{now}` are. `sre check` names the questions where this happens: write `{cost}` there, or give the question its own message.
+- A name between braces that is none of these is shown as written (`{points}` stays `{points}`), and `sre check` notes it. There is no escape: `{{penalty}}` shows `{20%}`.
+
+**Which sentence a student reads** before level *N* of a question:
+
+1. the message of **the question** for that level, whatever its hints cost; also for hints that are free (*This hint is free.*);
+2. else the message of **the lab** for that level, when that level costs something on this question, in a self-evaluation or in the other evaluations. The messages of the lab are not shown on a question whose hints are free;
+3. else the sentence of `sre`: *Penalty with this hint: …*, and nothing for a level that is free.
+
+Once every level of a question is taken, the student reads the sentence of `sre` (*Penalty of the hints taken: …*). In the list of a question an empty text is rule 3 for that level, not the message of the lab. A message asks no confirmation by itself; the question a lab with `set_hints_text()` asks before a hint shows the same sentence as the bar.
+
+**A lab without `hint_messages` is as before**: the sentences of `sre` beside its buttons, the same `info.json`, the same lines of `sre check`. Messages change what is read beside the button and nothing else: not the grades, nor the archives, nor any report.
+
+**With the other settings.** `no_hints = True` turns the messages off with the hints, and `max_hint_level` caps the levels a message is shown for (`{levels}` is the number of levels offered). `hint_messages` may also be given to the labs of a directory by its `titles.json` and to one project by an [`adjust_parameters` script](#parameters-adjusted-at-the-start-of-a-project-adjust_parameters), for example beside the `hint_penalties` that make the hints of a lab cost there; in a `titles.json` a text is a string or a table of languages:
+
+```json
+"@attributes": {
+    "dhcp.py": {
+        "hint_penalties": ["20%", "40%"],
+        "hint_penalties_by_order": true,
+        "hint_messages": [{"en": "This hint costs {penalty}.", "fr": "Cet indice coûte {penalty}."},
+                          {"en": "From {penalty_now} to {penalty}.", "fr": "De {penalty_now} à {penalty}."}]
+    }
+}
+```
+
+`sre check` prints, for each question, the sentence a student reads before each level, in the default language of the lab and with the placeholders filled (the questions that read the same are on one line):
+
+```
+         beside the hint button of 'Gateway': before level 1: 'Using this hint costs 20% of the points of this question.'; before level 2: 'This hint brings your penalty from 20% to 40% (hint 2 of 3).'; before level 3: …
+         beside the hint button of 'Mask': before level 1: 'This question counts more: 1 point here.'; before level 2: …
+  ok  hint messages: the lab wrote the text shown beside the button of the hints (2 wording(s))
+```
+
+It fails on a `hint_messages` attribute that cannot be read, and notes messages of the lab in a lab none of whose hints costs anything (none is shown), more messages than levels, a name between braces that is no placeholder, a `{penalty}` or `{penalty_now}` that no single number tells, a `hint()` or `instructor()` text in a message, messages on a question without hints, and messages in a lab that says `no_hints = True`. Outside `sre check`, a `hint_messages` attribute that cannot be read is told on the error output of the commands an instructor runs, and the sentences of `sre` are shown; a faulty `hint_messages=` argument raises (`ValueError`).
 
 ### Cheat answers
 
@@ -1423,9 +1504,9 @@ Override `mark_exo_eval()` (and/or `mark_self_eval()`) on the `Grade` subclass w
 | `self.test(machine, command, step=1, timeout=20, allow_error=False, default_value='', default_code=0)` | Register a command in a container; returns `(stdout, exit_code)` (placeholder on first pass, real result on subsequent passes). |
 | `self.test_host(command, step=1, timeout=20, allow_error=False, default_value='', default_code=0)` | Same as `self.test` but the command runs on the host. Refused if `params.execute_commands_on_host is False`. |
 | `self.test_switch(network, command, step=1, default_value='', default_code=0, allow_error=False)` | Same as `self.test` for one command of the management console of the managed switch `network` (`vlan/print`, `port/print @pc1`: `@machine` is the port number of the machine). The exit code is `0`, the error number given by the switch or `-2`. The result is archived with the tests of the machines, under the name of the network. See [Switches and VLANs](#switches-and-vlans). |
-| `self.question_text(title, section='', description='', hash=None, order=None, default_answer='', cheat_answers=None)` | Register a free-text question; returns the student's answer (or `default_answer`). See [Questions](#questions). |
-| `self.question_form(title, section='', description='', hash=None, order=None, cheat_answers=None)` | Register a form question: one input per `@@{field:spec}@@` marker of the description — single-line text with a regex, multi-line text, dropdown, checkbox, a field named `name~N` being drawn on the row of its label; the grammar is in [Questions](#questions). Returns the student's answers as `{field: value}`, `{}` before the first answer. |
-| `self.question_dummy(title, section='', description='', hash=None, order=None)` | Display-only block (no input shown to the student). See [Questions](#questions). |
+| `self.question_text(title, section='', description='', hash=None, order=None, default_answer='', cheat_answers=None, hint_messages=None)` | Register a free-text question; returns the student's answer (or `default_answer`). See [Questions](#questions). `hint_messages`, also on the two methods below: the text shown beside the button of the hints of this question, in place of the one of the lab ([The words beside the hint button](#the-words-beside-the-hint-button--hint_messages)). |
+| `self.question_form(title, section='', description='', hash=None, order=None, cheat_answers=None, hint_messages=None)` | Register a form question: one input per `@@{field:spec}@@` marker of the description — single-line text with a regex, multi-line text, dropdown, checkbox, a field named `name~N` being drawn on the row of its label; the grammar is in [Questions](#questions). Returns the student's answers as `{field: value}`, `{}` before the first answer. |
+| `self.question_dummy(title, section='', description='', hash=None, order=None, hint_messages=None)` | Display-only block (no input shown to the student). See [Questions](#questions). |
 | `self.hints_used(hash=None)`, `self.hints`, `self.last_question_hash`, `self.set_hints_text(text)` | The hints the student took (`hint()` texts in the descriptions of the questions) and the text of the lab about them; none in a lab that says `no_hints = True`. See [Hints](#hints--hint). |
 | `self.add_grade_part(title, description='')` | Register a named group of grade elements and return the resulting `GradePart`. Pass it to `add_grade_element(..., grade_part=...)` to associate elements with this group; parts render in registration order with a subtotal row per part in the GUI Evaluations view and in `sre outline` PDFs. |
 | `self.add_grade_element(title, max_grade, description='', grade=0, scope=params.BOTH_EVAL_SCOPE, grade_part=None, bonus=False, hints=None, hint_penalties=None)` | Add a graded rubric item. `hints` names the questions whose hints cost points on the element and `hint_penalties` gives it penalties of its own: see [The cost of the hints](#the-cost-of-the-hints--hint_penalties). `scope` is a bitmask: `SELF_EVAL_SCOPE` (1) restricts the element to student self-eval, `EXO_EVAL_SCOPE` (2) restricts it to instructor/auto eval / `sre outline` / `sre sheet`, `BOTH_EVAL_SCOPE` (3, default) shows it everywhere. `grade_part` is a `GradePart` returned by `add_grade_part()`. `bonus=True` makes a bonus element: its grade counts, its `max_grade` is shown (with "Bonus") but not counted, and the mark is capped at the maximum (see [Bonus elements](#bonus-elements)). |
@@ -4333,6 +4414,7 @@ Some of them may be overwritten for the labs of one directory of the lab tree, w
 | `max_hint_level` | `int` | none (every level) | The highest level of the [hints](#hints--hint) the lab offers (*Offering the first levels only*): the button, `sre hint`, `self.hints_used()`, the cost of the hints and the archives stop there; `0`: no level. An instructor still reads every level. `sre check` refuses a value that is not a whole number, 0 or more |
 | `hint_penalties` | `list` or `dict` | none | What the [hints](#hints--hint) of the lab cost: one value per level, the whole penalty once that level is taken, as percentages of the grade obtained (`["20%", "35%", "50%"]`) or as points (`[0.5, 1]`); `{"self": [...], "exo": [...]}` for other values in a self-evaluation and in the other evaluations. It applies to the grade elements that name a question (`add_grade_element(..., hints=)`). See [The cost of the hints](#the-cost-of-the-hints--hint_penalties). `sre check` refuses a value that cannot be read |
 | `hint_penalties_by_order` | `bool` | `False` | If `True`, a grade element written without `hints=` takes the questions registered since the grade element before it. `sre check` refuses a value that is not a `bool` |
+| `hint_messages` | a text, or a `list` of texts | none (the sentence of `sre`) | The text shown beside the button of the hints, in place of the sentence `sre` writes from the cost: one text for every level or one per level, with the placeholders `{penalty}`, `{penalty_now}`, `{cost}`, `{now}`, `{level}`, `{levels}`. Shown before the levels that cost something; a question may have its own (`question_text(..., hint_messages=)`). See [The words beside the hint button](#the-words-beside-the-hint-button--hint_messages). `sre check` refuses a value that cannot be read |
 | `hint_transfer_period` | `int`, `float` or `str` | none (`"4h"`, `params.default_hint_transfer_period`) | How far back a project of the lab takes the [hints its student took in another project of the same lab](#hints--hint) (*The hints of the other projects of the lab*), counted from its own start: a number of seconds, `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` (whenever), `0` (none). Only a project in which a hint costs points takes any: where the hints are free it takes none, whatever the period. The period runs from the last time the student used the project the hint is in (a project of the web site) or from its close (a project of the Qt GUI). `sre check` refuses a value that is no period |
 | `hide_potential_penalty_grades_in_self_grade` | `bool` | `False` | During a student-triggered evaluation, drop grade-list entries whose `grade` and `max_grade` are both `0` (i.e. penalty rubrics that have not yet fired). Has no effect on instructor-triggered evals |
 
@@ -4701,6 +4783,7 @@ So the lab of an exam listed without a preset starts with the flavor of its entr
 | a number above 0 | `maximum_mark` |
 | a list of non-empty strings | `archive_dirs` (the list replaces the one of the lab file) |
 | the penalties of the hints: a list, or a table of lists | `hint_penalties`, written as in a lab file: `["20%", "35%"]`, `[0.5, 1]`, `{"self": ["10%"], "exo": [1, 2]}`; `[]` makes the hints of a lab free again. With `hint_penalties_by_order` a directory can give a cost to the hints of a lab whose file declares none |
+| the messages of the hints: a text, or a list of texts, a text being a string or a table `{language: string}` | `hint_messages`, the text shown beside the button of the hints ([The words beside the hint button](#the-words-beside-the-hint-button--hint_messages)): `"This hint costs {penalty}."`, `[{"en": "…", "fr": "…"}, "…"]`; `""` gives back the sentence of `sre` to a lab whose file has messages |
 | a period: a number of seconds, 0 or more, or `"90s"`, `"30m"`, `"4h"`, `"2d"`, `"infinity"` | `hint_transfer_period`: `"infinity"` for the labs of a graded session, `0` for a directory whose labs take no hint from another project (where the hints are free they take none, whatever it says) |
 | the path of a Python script, or `""` | `adjust_parameters`: the script run when a project of the lab starts ([Parameters adjusted at the start of a project](#parameters-adjusted-at-the-start-of-a-project-adjust_parameters)); a relative path is relative to the directory of this `titles.json`, `""` means no script for a lab whose file names one |
 

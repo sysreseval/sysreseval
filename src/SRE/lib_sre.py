@@ -48,6 +48,7 @@ from . import adjust_parameters
 from . import source_ids
 from . import hint_penalties
 from . import hint_penalties as hint_penalties_module   # (add_grade_element() has a parameter of that name)
+from . import hint_messages as hint_messages_module     # (the question_*() methods have one of that name)
 from . import hints as hints_log
 from .instructor_text import (hint, hint_levels, instructor, keep_fragments, set_instructor_context,
                               strip_instructor)
@@ -1954,6 +1955,10 @@ class Grade0:
         # no question takes the questions registered just before it
         self._hint_penalties = None
         self._hint_penalties_by_order = False
+        # the messages the lab wrote for the text beside the button of the hints
+        # (SRE.hint_messages), as parse() gives them; None: sre writes it from the costs.  Set like
+        # _hint_penalties
+        self._hint_messages = None
         self.full_reset()
 
     def full_reset(self):
@@ -1988,6 +1993,10 @@ class Grade0:
         # per grade element (the key of _grades): the questions it names (None: it names none),
         # the questions registered just before it, and its own penalties (None: those of the lab)
         self._hint_links = {}
+        # per question (its hash) that has messages of its own for the text beside the button of
+        # its hints: those messages, parsed (an empty list: none, whatever the lab says)
+        self._hint_messages_of = {}
+        self._hint_messages_with_fragment = set()   # those written with an instructor() or hint() text
         self._questions_before_element = []    # the questions registered since the last element...
         self._questions_run_closed = False     # ...a run that the next question starts again
         self._hints_used_called = False        # the lab counts the hints itself (hints_used())
@@ -2339,10 +2348,16 @@ class Grade0:
     # What the hints cost on the grade elements (SRE.hint_penalties)
     #
 
-    def _registered(self, q):
+    def _registered(self, q, own_messages=None, written=None):
         """The question *q* was just registered: with the questions registered since the last
-        grade element, it is what the next elements take when the lab links them by order."""
+        grade element, it is what the next elements take when the lab links them by order.
+        *own_messages*: its own messages for the text beside the button of its hints, parsed
+        (``None``: those of the lab), and *written*: as the lab wrote them."""
         self._last_question = q
+        if own_messages is not None:
+            self._hint_messages_of[q.question_hash] = own_messages
+            if hint_messages_module.has_fragment(written):
+                self._hint_messages_with_fragment.add(q.question_hash)
         if self._questions_run_closed:
             self._questions_before_element = []
             self._questions_run_closed = False
@@ -2407,6 +2422,15 @@ class Grade0:
             if found:
                 costs[question_hash] = found
         return costs
+
+    def _hint_messages_for(self, q, costs) -> list | None:
+        """The messages of the question *q* for the text beside the button of its hints, one
+        entry per level as ``info.json`` holds them (``hint_messages.of_question()``): its own,
+        else those of the lab at the levels that cost something (*costs*: its ``hint_costs``).
+        ``None`` when ``sre`` writes the text at every level, and in a lab that ignores its
+        hints."""
+        return hint_messages_module.of_question(self._hint_messages_of.get(q.question_hash),
+                                                self._hint_messages, costs, self._hint_levels_of(q))
 
     def _hints_have_a_cost(self) -> bool:
         """Whether a hint costs something in this project, as :meth:`grade` just registered it:
@@ -2577,13 +2601,30 @@ class Grade0:
             return tt
         return TranslatedText({lang: section + text for lang, text in tt.items()})
 
+    def _own_hint_messages(self, title, hint_messages):
+        """The argument ``hint_messages`` of the question *title*, parsed; a ``ValueError`` that
+        names the question for a value that gives no messages."""
+        try:
+            return hint_messages_module.parse(hint_messages, self._default_language)
+        except hint_messages_module.MessageError as e:
+            raise ValueError(f"hint_messages of the question {title!r}: {e}") from None
+
     def question_text(self, title, section='', description='', hash=None, order=None, default_answer='',
-                      cheat_answers=None):
+                      cheat_answers=None, hint_messages=None):
         """Register a free-text question and return the student's current answer string.
 
         Returns *default_answer* if the student has not answered yet.
         *cheat_answers* maps state names to answer strings used in automated testing.
+
+        *hint_messages*: the text shown beside the button of the hints of this question, in
+        place of the one of the lab (its attribute ``hint_messages``) and of the sentence
+        ``sre`` writes from the costs: one text for every level, or a list with one text per
+        level (the message read before that level is taken; an empty text: the sentence of
+        ``sre`` at that level, ``[]``: at every level).  The placeholders ``{penalty}``,
+        ``{penalty_now}``, ``{cost}``, ``{now}``, ``{level}`` and ``{levels}`` are filled from
+        what the hints of the question cost (``SRE.hint_messages``).
         """
+        own_messages = None if hint_messages is None else self._own_hint_messages(title, hint_messages)
         title = self._apply_section(section, title)
         if order is None:
             order1 = self._questions_current_order
@@ -2599,7 +2640,7 @@ class Grade0:
         if q.question_hash in self._questions:
             write_error(f"Duplicate question hash {q.question_hash}")
         self._questions[q.question_hash] = q
-        self._registered(q)
+        self._registered(q, own_messages, hint_messages)
 
         if cheat_answers is not None:
             for state, answer in cheat_answers.items():
@@ -2621,7 +2662,8 @@ class Grade0:
 
     _FORM_FIELD_RE = _FORM_SPEC_FIELD_RE  # the one regex of the grammar (SRE.form_spec.FIELD_RE)
 
-    def question_form(self, title, section='', description='', hash=None, order=None, cheat_answers=None):
+    def question_form(self, title, section='', description='', hash=None, order=None, cheat_answers=None,
+                      hint_messages=None):
         """Register a form question with inline @@{field_name:spec}@@ fields.
 
         spec: a regex (single-line text input), '>a|b' or 'Label>>>value|...' (dropdown),
@@ -2632,7 +2674,10 @@ class Grade0:
         (the field is still field_name).
         Returns the student's answers as a dict {field_name: value}, or {} if none yet.
         cheat_answers format: {state_name: {field_name: value, ...}}
+        hint_messages: the text beside the button of the hints of this question, as for
+        :meth:`question_text`.
         """
+        own_messages = None if hint_messages is None else self._own_hint_messages(title, hint_messages)
         title = self._apply_section(section, title)
         from .common import QuestionForm
 
@@ -2655,7 +2700,7 @@ class Grade0:
         if q.question_hash in self._questions:
             write_error(f"Duplicate question hash {q.question_hash}")
         self._questions[q.question_hash] = q
-        self._registered(q)
+        self._registered(q, own_messages, hint_messages)
 
         if cheat_answers is not None:
             for state, field_answers in cheat_answers.items():
@@ -2673,8 +2718,10 @@ class Grade0:
                 return {}
         return {}
 
-    def question_dummy(self, title, section='', description='', hash=None, order=None):
-        """Register a display-only block (no answer widget shown to the student)."""
+    def question_dummy(self, title, section='', description='', hash=None, order=None, hint_messages=None):
+        """Register a display-only block (no answer widget shown to the student).
+        *hint_messages*: the text beside the button of its hints, as for :meth:`question_text`."""
+        own_messages = None if hint_messages is None else self._own_hint_messages(title, hint_messages)
         title = self._apply_section(section, title)
         if order is None:
             order1 = self._questions_current_order
@@ -2690,7 +2737,7 @@ class Grade0:
         if q.question_hash in self._questions:
             write_error(f"Duplicate question hash {q.question_hash}")
         self._questions[q.question_hash] = q
-        self._registered(q)
+        self._registered(q, own_messages, hint_messages)
 
     def add_grade_part(self, title, description=''):
         """Register a new :class:`GradePart` group and return it.
@@ -2954,6 +3001,9 @@ class Grade0:
             # what each level costs on the grade elements: every level, taken or not (the cost
             # of a hint is told before it is taken)
             q.hint_costs = hint_costs.get(q.question_hash) if q.hints else None
+            # the words of the lab for the text beside the button, when it wrote some (plain
+            # text: no fragment is ever in them)
+            q.hint_messages = self._hint_messages_for(q, q.hint_costs)
         hints_text = None
         if self._hints_text is not None and any(q.hints for q in questions):
             hints_text = TranslatedText.from_value(self._hints_text, default_language)

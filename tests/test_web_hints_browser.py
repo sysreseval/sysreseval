@@ -1024,3 +1024,66 @@ class TestHintsThatCostPoints:
                 assert await page.evaluate(ON_ONE_LINE) == []
                 assert page.errors == []
         run(go())
+
+
+# -- a lab that wrote the text shown beside the button of its hints --------------------------------
+
+WORDED = {**COSTLY, 'MOCK_HINT_MESSAGES': '1'}
+FIRST_MESSAGE = "Before you take this hint: " + OWN_AND_THEIRS.format(own=10, theirs=20) + "."
+SECOND_MESSAGE = ("Hint 2 of 2: " + OWN_AND_THEIRS.format(own=20, theirs=50) + ". Until now: "
+                  + OWN_AND_THEIRS.format(own=10, theirs=20) + ".")
+FORM_MESSAGE = "Penalty of this hint, in points: 0.5."
+
+
+class TestTheMessageOfTheLab:
+    """The stub lab that wrote its messages (``MOCK_HINT_MESSAGES``): two for the hints of its
+    text question, one that its form question gives itself."""
+
+    def test_the_message_of_each_level_beside_the_button(self, tmp_path):
+        async def go():
+            async with browsing(tmp_path, ALICE, mock_env=WORDED) as (h, browser, proxies):
+                proxy = proxies['alice']
+                rln = await T.start_project(h, ALICE)
+                page = await questions_tab(browser, proxy, rln)
+                # where the cost of a lab without messages is, drawn the same way
+                assert await page.evaluate(COST) == {'text': FIRST_MESSAGE, 'between': True, 'smaller': True}
+                assert await page.evaluate(BAR_PLACE) == PLACED
+                # a message alone asks no question: the hint comes at the click
+                await page.click(HINT_BUTTON)
+                await page.wait_for(f"({HINTS_SHOWN}).texts.length === 1", what="the first hint")
+                assert await page.evaluate(DIALOG) is None and len(hint_posts(proxy)) == 1
+                await page.wait_for(f"{COST_TEXT} === {json.dumps(SECOND_MESSAGE)} && {ASKABLE}",
+                                    what="the message of the second level")
+                await page.click(HINT_BUTTON)
+                await page.wait_for(f"({HINTS_SHOWN}).texts.length === 2", what="the second hint")
+                # every level taken: the sentence of a lab without messages
+                await page.wait_for(f"{COST_TEXT} === {json.dumps(ALL_TAKEN_COST)}", what="what the hints taken cost")
+                # the other question has its own message
+                await page.evaluate("document.querySelectorAll('.question-list button')[1].click() || true")
+                await page.wait_for(f"(({BAR}) || {{}}).text === 'Show hint 1 of 1'", what="the bar of the form")
+                assert await page.evaluate(COST) == {'text': FORM_MESSAGE, 'between': True, 'smaller': True}
+                # the browser was sent the sentences: no message of the lab as its file holds them
+                assert proxy.received(FORM_MESSAGE)                     # (the proxy does keep the answers)
+                # (the modules of the pages have placeholders of their own: what tells of the project)
+                for raw in ('hint_messages', '{cost}', '{now}', '{penalty}', '{levels}', 'Avant de prendre'):
+                    assert [path for path in proxy.received(raw) if not path.startswith('/static/')] == [], raw
+                assert page.errors == []
+        run(go())
+
+    def test_the_question_of_a_lab_that_says_something_tells_the_message(self, tmp_path):
+        async def go():
+            async with browsing(tmp_path, ALICE, mock_env={**WORDED, 'MOCK_HINTS_TEXT': '1'}) as (h, browser, proxies):
+                proxy = proxies['alice']
+                rln = await T.start_project(h, ALICE)
+                page = await questions_tab(browser, proxy, rln)
+                await page.click(HINT_BUTTON)
+                await page.wait_for(DIALOG, what="the question before the hint")
+                told = await page.evaluate(
+                    "(() => { const d = document.querySelector('dialog.hint-dialog'); "
+                    "const costs = [...d.querySelectorAll('.hint-cost')]; "
+                    "return {costs: costs.map((c) => c.textContent), markup: costs.map((c) => c.children.length)}; })()")
+                assert told == {'costs': [FIRST_MESSAGE], 'markup': [0]}
+                assert hint_posts(proxy) == []
+                await page.click('dialog.hint-dialog .hint-cancel')
+                assert page.errors == []
+        run(go())

@@ -4,7 +4,7 @@ import os
 import sys
 from pathlib import Path
 
-from .. import adjust_parameters, hint_penalties, params, periods, titles_settings
+from .. import adjust_parameters, hint_messages, hint_penalties, params, periods, titles_settings
 from ..params import SRE
 from ..utils import (user_not_allowed, error_quit, generate_default_data, offline_net_scheme,
                      normalized_weight, declared_lab_weight, local_save_restore_allowed, local_run_disabled,
@@ -368,6 +368,114 @@ def hint_penalty_findings(grade, *, declared=None, no_hints: bool = False,
     return failures, notes, lines
 
 
+def _placeholder_names(names) -> str:
+    return ', '.join('{%s}' % name for name in names)
+
+
+def hint_message_findings(grade, *, declared=None, written=None, no_hints: bool = False,
+                          default_language: str = 'en') -> tuple[list, list]:
+    """What ``sre check`` says of the messages of the hints (``hint_messages``): ``(notes,
+    lines)``; nothing for a lab that writes none.  *grade*: the grading object after its
+    ``grade()``; *declared*: the messages of the lab attribute as ``hint_messages.parse()``
+    gives them (``None``: the lab sets none) and *written*: that attribute as the lab wrote it;
+    *no_hints*: the lab ignores its hints.
+
+    Lines: the text a student reads beside the button before each level, for the questions the
+    lab wrote one for, those that read the same on one line.  Notes: messages of the lab where
+    no hint costs anything, messages of a question without hints, more messages than levels, a
+    name between braces that is no placeholder, a ``{penalty}`` that one number does not tell,
+    a fragment in a message, messages in a lab that ignores its hints."""
+    notes, lines = [], []
+    name = params.hint_messages_attribute
+    own = grade._hint_messages_of
+    of_lab = not hint_messages.is_empty(declared)
+    if not of_lab and not own:
+        return notes, lines
+    if no_hints:
+        notes.append(f"{name} in a lab that ignores its hints ({params.no_hints_attribute} = True): no message "
+                     f"is shown")
+        return notes, lines
+
+    def text(value):
+        return repr(TranslatedText.from_value(strip_instructor(value), default_language)
+                    .resolve(default_language))
+
+    def not_placeholders(messages) -> list:
+        return list(dict.fromkeys(found for entry in messages if entry is not None
+                                  for found in hint_messages.unknown_placeholders(entry)))
+
+    shown_as_written = (f"it is shown as written (the placeholders: "
+                        f"{_placeholder_names(hint_messages.PLACEHOLDERS)})")
+    questions = grade.get_questions_ordered()
+    levels_of = {q.question_hash: grade._hint_levels_of(q) for q in questions}
+    costs = grade._hint_costs()
+    if of_lab:
+        most = max(levels_of.values(), default=0)
+        if not costs:
+            notes.append(f"{name} is set and no hint of the lab costs anything "
+                         f"({params.hint_penalties_attribute}): a message of the lab is shown before a level "
+                         f"that costs something, so none is shown")
+        elif len(declared) > most:
+            notes.append(f"{name}: {len(declared)} messages, and no question has more than {most} level(s) of "
+                         f"hints: the messages beyond are shown nowhere")
+        unknown = not_placeholders(declared)
+        if unknown:
+            notes.append(f"{name}: {_placeholder_names(unknown)} is no placeholder, {shown_as_written}")
+        if written is not None and hint_messages.has_fragment(written):
+            notes.append(f"{name}: a hint() or instructor() text in a message is taken out of it (a message is "
+                         f"read by every student)")
+    for q in questions:
+        mine = own.get(q.question_hash)
+        if mine is None:
+            continue
+        levels = levels_of[q.question_hash]
+        if not levels:
+            notes.append(f"question {text(q.title)}: {name} on a question without hint(): shown nowhere")
+            continue
+        if len(mine) > levels:
+            notes.append(f"question {text(q.title)}: {len(mine)} messages for {levels} level(s) of hints: the "
+                         f"messages beyond are shown nowhere")
+        unknown = not_placeholders(mine)
+        if unknown:
+            notes.append(f"question {text(q.title)}: {_placeholder_names(unknown)} is no placeholder, "
+                         f"{shown_as_written}")
+        if q.question_hash in grade._hint_messages_with_fragment:
+            notes.append(f"question {text(q.title)}: a hint() or instructor() text in a message is taken out of "
+                         f"it (a message is read by every student)")
+
+    # what a student reads before each level, the questions that read the same together
+    read = {}       # the texts of the levels -> the titles of the questions
+    for q in questions:
+        levels = levels_of[q.question_hash]
+        of_question = costs.get(q.question_hash)
+        messages = grade._hint_messages_for(q, of_question)
+        if messages is None:
+            continue
+        entry = {params.info_hint_costs_keyword: of_question, params.info_hint_messages_keyword: messages}
+        texts = tuple(hint_messages.text(entry, levels, taken, lambda message: message.get(default_language)
+                                         or next(iter(message.values())), lambda fixed: fixed)
+                      for taken in range(levels))
+        read.setdefault(texts, []).append(text(q.title))
+        # an amount that is no single number is written as the words of {cost}
+        in_words = {}       # the placeholder -> the levels it is written so before
+        for taken, message in enumerate(messages):
+            for found in hint_messages.placeholders(message or {}):
+                if found in hint_messages.AMOUNTS and not hint_penalties.is_one_amount(
+                        of_question, levels, taken + hint_messages.AMOUNTS[found]):
+                    in_words.setdefault(found, []).append(str(taken + 1))
+        for found, before in in_words.items():
+            notes.append(f"question {text(q.title)}, before level {', '.join(before)}: no single number tells "
+                         f"{{{found}}} there (free hints, another penalty in a self-evaluation than in the "
+                         f"other evaluations, or several grade elements that lose points): it is written as "
+                         f"the words of {{cost}}")
+    for texts, titles in read.items():
+        whose = titles[0] if len(titles) == 1 else f"{titles[0]} and {len(titles) - 1} other question(s)"
+        lines.append(f"beside the hint button of {whose}: "
+                     + "; ".join(f"before level {level}: {found!r}" if found else f"before level {level}: nothing"
+                                 for level, found in enumerate(texts, start=1)))
+    return notes, lines
+
+
 def _run_state_method(net_scheme, state_name: str) -> dict:
     """Call net_scheme.<state_name>() directly, bypassing compute_state_ops()
     error suppression, so the full traceback is preserved on failure."""
@@ -555,6 +663,16 @@ def action_check():
             _fail(f"{params.hint_penalties_attribute}: {e}")
             error_quit(f"the {params.hint_penalties_attribute} attribute of the lab does not give the "
                        f"penalties of its hints")
+    # the words of the lab for the text beside the button of the hints (SRE.hint_messages)
+    declared_messages = None
+    if getattr(module, params.hint_messages_attribute, None) is not None:
+        try:
+            declared_messages = hint_messages.parse(getattr(module, params.hint_messages_attribute),
+                                                    getattr(module, 'default_language', 'en'))
+        except hint_messages.MessageError as e:
+            _fail(f"{params.hint_messages_attribute}: {e}")
+            error_quit(f"the {params.hint_messages_attribute} attribute of the lab does not give the messages "
+                       f"of its hints")
     # how far back a project takes the hints of another project of the lab (`sre transfer-hints`)
     transfer_period, fault = lab_hint_transfer_period(module)
     if fault is not None:
@@ -748,6 +866,17 @@ def action_check():
         _ok(f"hint penalties: the hints of {len(lines)} question(s) cost points"
             + (f" ({params.hint_penalties_by_order_attribute}: a grade element takes the questions "
                f"registered just before it)" if grade._hint_penalties_by_order else ""))
+    # the text beside the button of the hints, where the lab wrote it (hint_messages)
+    notes, lines = hint_message_findings(grade, declared=declared_messages,
+                                         written=getattr(module, params.hint_messages_attribute, None),
+                                         no_hints=no_hints, default_language=default_language)
+    for line in lines:
+        print(f"         {line}")
+    for note in notes:
+        print(f"  --  {note}")
+    if lines:
+        _ok(f"hint messages: the lab wrote the text shown beside the button of the hints "
+            f"({len(lines)} wording(s))")
     # the hints a project takes from the other projects of the lab of its student
     line, notes = hint_transfer_findings(module, transfer_period, with_hints=with_hints, no_hints=no_hints,
                                          cost=grade._hints_have_a_cost())

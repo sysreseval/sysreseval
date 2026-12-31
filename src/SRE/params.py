@@ -1161,6 +1161,11 @@ hint_penalty_points_keyword = "points"
 hint_penalty_percent = "percent"      # the kinds: a share of the grade obtained
 hint_penalty_points = "points"        # or points
 info_hint_costs_keyword = "hint_costs"
+# Hint messages (SRE/hint_messages.py): the words a lab wrote for the text shown beside the button of the hints,
+# in place of the sentence sre writes from the costs.  In info.json, per question that has some: one entry per
+# level of its hints, the message read before that level is taken ({language: text}) or null (the sentence of sre)
+info_hint_messages_keyword = "hint_messages"
+hint_message_max_length = 400     # characters of one message in one language
 # What an evaluation would have given had the student taken no hint: the total of the grades obtained and
 # the mark computed from it, per scope.  Keys of an archive, the two of a scope only when a grade element has
 # a penalty rule in that scope (also while no hint is taken: they then equal the usual total and mark)
@@ -1329,6 +1334,12 @@ hint_penalties_attribute = "hint_penalties"
 # Lab attribute (False when the lab does not set it): True = a grade element that names no question
 # (add_grade_element(hints=)) takes the questions registered just before it
 hint_penalties_by_order_attribute = "hint_penalties_by_order"
+# Lab attribute (none when the lab does not set it: sre writes the sentence itself from the costs): the text
+# shown beside the button of the hints of a question before a level that costs something is taken: one text for
+# every level, or a list with one text per level; the placeholders {penalty}, {penalty_now}, {cost}, {now},
+# {level} and {levels} are filled from the costs.  A question may have its own
+# (question_text(..., hint_messages=); SRE/hint_messages.py)
+hint_messages_attribute = "hint_messages"
 # Lab attribute (default_hint_transfer_period when the lab does not set it): a project of the lab takes the hints
 # its student had in another project of the same lab that still ran that long before its own start: a number of
 # seconds, "30m", "4h", "2d", "infinity"; 0 = it takes none (SRE/periods.py, `sre transfer-hints`)
@@ -1358,6 +1369,8 @@ titles_attribute_count = "count"          # a whole number, 0 or more
 titles_attribute_positive = "positive"    # a number above 0
 titles_attribute_strings = "strings"      # a list of non-empty strings
 titles_attribute_hint_penalties = "hint penalties"   # the penalties of the hints (SRE/hint_penalties.py)
+titles_attribute_hint_messages = "hint messages"     # a text or a list of texts, each a string or a table
+#                                                      {language: text} (SRE/hint_messages.py)
 titles_attribute_period = "period"        # a number of seconds, "4h", "infinity" (SRE/periods.py)
 titles_attribute_script = "script"        # the path of a Python script, "" for none
 titles_attribute_kinds = {
@@ -1366,6 +1379,7 @@ titles_attribute_kinds = {
     adjust_parameters_attribute: titles_attribute_script,
     hint_penalties_attribute: titles_attribute_hint_penalties,
     hint_penalties_by_order_attribute: titles_attribute_bool,
+    hint_messages_attribute: titles_attribute_hint_messages,
     hint_transfer_period_attribute: titles_attribute_period,
     "no_mark_on_self_grade": titles_attribute_bool,
     "allow_self_grade": titles_attribute_bool,

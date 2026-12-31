@@ -735,6 +735,149 @@ class TestTheCostOfAHint:
         run(go())
 
 
+# -- a lab that wrote the text shown beside the button of its hints --------------------------------
+
+WORDED = {**COSTLY, 'MOCK_HINT_MESSAGES': '1'}
+
+
+def one_question(messages, costs=None, levels=2, taken=0) -> dict:
+    """An info.json with one question that has hints, and what it tells of their text."""
+    q = {'question_hash': 'q', 'question_type': 1, 'title': 'Q', 'description': 'q',
+         params.info_hints_keyword: levels, params.info_hints_used_keyword: taken,
+         params.info_hint_messages_keyword: messages}
+    if costs is not None:
+        q[params.info_hint_costs_keyword] = costs
+    return {'questions': [q]}
+
+
+TWENTY_THEN_FORTY = {'self': [[['percent', 20, 1]], [['percent', 40, 1]]],
+                     'exo': [[['percent', 20, 1]], [['percent', 40, 1]]]}
+
+
+class TestTheMessageOfALab:
+    """The stub lab with ``MOCK_HINT_MESSAGES``: its two messages for the hints of the text
+    question (the words of the cost: another percentage in a self-evaluation than in the
+    instructor's) and the one its form question gives itself (the amount alone, in points)."""
+
+    def test_the_message_beside_the_button_in_the_language_of_who_reads(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=WORDED) as h:
+                rln = await h.started()
+                with_catalogs(h)
+                view = await view_of(h, rln)
+                assert question(view)['hint_cost'] == (
+                    f"Avant de prendre cet indice : -10{NBSP}% des points de cette question en auto-évaluation, "
+                    f"-20{NBSP}% des points de cette question lors d'une évaluation par l'enseignant.")
+                assert question(view, FORM_HASH)['hint_cost'] == "Pénalité de cet indice, en points : 0.5."
+                english = await view_of(h, rln, PROF)
+                assert question(english)['hint_cost'] == (
+                    "Before you take this hint: -10% of the points of this question in a self-evaluation, "
+                    "-20% of the points of this question in an evaluation by the instructor.")
+                assert question(english, FORM_HASH)['hint_cost'] == "Penalty of this hint, in points: 0.5."
+                # a language the lab did not write: its words, the fixed ones as the site writes them
+                german = PROF.__class__(login='prof', role='instructor', language='de')
+                assert question(await view_of(h, rln, german))['hint_cost'] == (
+                    f"Before you take this hint: -10{NBSP}% der Punkte dieser Frage bei einer Selbstbewertung, "
+                    f"-20{NBSP}% der Punkte dieser Frage bei einer Bewertung durch die Lehrkraft.")
+        run(go())
+
+    def test_the_message_follows_the_levels_taken(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=WORDED) as h:
+                rln = await h.started()
+                with_catalogs(h)
+                status, answer = await take(h, rln, level=1)
+                assert status == 200
+                assert question(answer['project'])['hint_cost'] == (
+                    f"Indice 2 sur 2 : -20{NBSP}% des points de cette question en auto-évaluation, "
+                    f"-50{NBSP}% des points de cette question lors d'une évaluation par l'enseignant. "
+                    f"Jusqu'ici : -10{NBSP}% des points de cette question en auto-évaluation, "
+                    f"-20{NBSP}% des points de cette question lors d'une évaluation par l'enseignant.")
+                # every level taken: the sentence of a lab without messages
+                status, answer = await take(h, rln, level=2)
+                assert status == 200
+                assert question(answer['project'])['hint_cost'] == (
+                    f"Pénalité des indices pris : -20{NBSP}% des points de cette question en auto-évaluation, "
+                    f"-50{NBSP}% des points de cette question lors d'une évaluation par l'enseignant")
+                assert question(await view_of(h, rln), FORM_HASH)['hint_cost'] == (
+                    "Pénalité de cet indice, en points : 0.5.")
+        run(go())
+
+    def test_the_messages_themselves_are_not_sent(self, tmp_path):
+        """A browser is sent the finished sentence: neither the messages of info.json, with
+        their placeholders and their other languages, nor the costs."""
+        async def go():
+            async with Harness(tmp_path, mock_env=WORDED) as h:
+                rln = await h.started()
+                for identity in (ALICE, PROF):
+                    sent = await answer_of(h, rln, identity)
+                    assert params.info_hint_messages_keyword not in sent
+                    assert params.info_hint_costs_keyword not in sent
+                    for placeholder in ('{cost}', '{now}', '{penalty}', '{level}', '{levels}'):
+                        assert placeholder not in sent
+                # the reader of English is sent no French message
+                assert 'Avant de prendre' not in await answer_of(h, rln, PROF)
+        run(go())
+
+    def test_the_view_of_a_lab_without_messages_is_the_one_of_before(self, tmp_path):
+        async def go():
+            async with Harness(tmp_path, mock_env=COSTLY) as h:
+                plain = await view_of(h, await h.started())
+            async with Harness(tmp_path / 'worded', mock_env=WORDED) as h:
+                worded = await view_of(h, await h.started())
+            assert [sorted(q) for q in plain['questions']] == [sorted(q) for q in worded['questions']]
+            assert question(plain)['hint_cost'].startswith("Penalty with this hint: -10% of the points")
+            assert question(plain, FORM_HASH)['hint_cost'] == (
+                "Penalty with this hint: -0.5 on the grade of this question")
+        run(go())
+
+    def test_a_message_for_hints_that_are_free(self):
+        (found,) = sanitise(one_question([{'en': "This hint is free."}], levels=1), ALICE)['questions']
+        assert found['hint_cost'] == "This hint is free."
+        # ... and nothing once it is taken
+        (found,) = sanitise(one_question([{'en': "This hint is free."}], levels=1, taken=1), ALICE)['questions']
+        assert 'hint_cost' not in found
+
+    def test_the_amount_alone(self):
+        info = one_question([{'en': "From {penalty_now} to {penalty} ({level}/{levels})."}] * 2, TWENTY_THEN_FORTY,
+                            taken=1)
+        assert sanitise(info, ALICE)['questions'][0]['hint_cost'] == "From 20% to 40% (2/2)."
+
+    def test_a_level_without_message_reads_the_usual_sentence(self):
+        info = one_question([None, {'en': "Then {penalty}."}], TWENTY_THEN_FORTY)
+        assert sanitise(info, ALICE)['questions'][0]['hint_cost'] == (
+            "Penalty with this hint: -20% of the points of this question")
+
+    @pytest.mark.parametrize('messages', [None, 'x', 3, {}, [], [3], ['text'], [{'en': 3}], [{3: 'a'}],
+                                          [{'en': 'x' * 401}]])
+    def test_messages_that_cannot_be_read_give_the_usual_sentence(self, messages):
+        (found,) = sanitise(one_question(messages, TWENTY_THEN_FORTY), ALICE)['questions']
+        assert found['hint_cost'] == "Penalty with this hint: -20% of the points of this question"
+        (found,) = sanitise(one_question(messages), ALICE)['questions']
+        assert 'hint_cost' not in found and found['hints'] == 2
+
+    def test_a_message_is_sent_as_the_text_it_is(self):
+        """No markup of a lab is turned into a page: the text is sent as it is written, and the
+        pages put it in a text node."""
+        written = "<img src=x onerror=alert(1)> **{penalty}** & more"
+        (found,) = sanitise(one_question([{'en': written}] * 2, TWENTY_THEN_FORTY), ALICE)['questions']
+        assert found['hint_cost'] == "<img src=x onerror=alert(1)> **20%** & more"
+
+    def test_a_question_without_hints_never_has_one(self):
+        info = one_question([{'en': "A message."}], levels=0)
+        assert 'hint_cost' not in sanitise(info, ALICE)['questions'][0]
+
+    def test_an_instructor_reads_the_message_without_any_fragment(self):
+        """A fragment left in a file (the grading object strips them) is shown to nobody, the
+        reader of a debug project included."""
+        from SRE.instructor_text import hint as hint_text
+        info = one_question([{'en': "Cost: {penalty}." + hint_text(" SECRET-IN-A-MESSAGE")}] * 2, TWENTY_THEN_FORTY)
+        info['debug_project'] = True
+        for identity in (ALICE, PROF):
+            (found,) = sanitise(info, identity)['questions']
+            assert found['hint_cost'] == "Cost: 20%."
+
+
 # -- what the last evaluation would have given without any hint ------------------------------------
 
 #: the two keys of the summary of an evaluation (the instructor's scope)

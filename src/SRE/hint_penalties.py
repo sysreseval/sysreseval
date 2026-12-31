@@ -34,7 +34,9 @@ list for it, also while no hint is taken (``value`` and ``points`` 0).
 
 ``info.json`` tells, per question whose hints have a cost, what each level costs
 (``params.info_hint_costs_keyword``, :func:`costs`), from which the student's interface writes
-the text shown beside the button of the hints (:func:`cost_text`).
+the text shown beside the button of the hints (:func:`cost_text`), unless the lab wrote that
+text itself (``hint_messages.py``, which fills the placeholders of such a message with
+:func:`level_text` and :func:`amount_text`).
 
 This module imports nothing from SRE but ``params`` (``titles_settings`` checks the attribute
 with it, the web agent writes the text with it).
@@ -60,7 +62,9 @@ MAX_LEVELS = 99         # the highest level of a hint (instructor_text.MAX_HINT_
 EXPECTED = ('a list of penalties is expected, one per level of hints ("20%" or a number of points), '
             'or a table {"self": list, "exo": list}')
 
-# The English texts given to the translate callable of cost_text() (the keys of the catalogs).
+# The English texts given to the translate callable of cost_text(), of level_text() and of
+# amount_text() (the keys of the catalogs).  The last one is the amount of a penalty alone
+# ("20%"), in a message a lab wrote (hint_messages.py).
 TEXTS = ("Penalty with this hint: {cost}",
          "Penalty with this hint: {cost} (now: {now})",
          "Penalty of the hints taken: {now}",
@@ -70,7 +74,8 @@ TEXTS = ("Penalty with this hint: {cost}",
          "-{value}% (graded elements: {count})",
          "-{value} (graded elements: {count})",
          "nothing",
-         "{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor")
+         "{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor",
+         "{value}%")
 
 _PERCENTAGE = re.compile(r'\s*(\d+(?:\.\d+)?)\s*%\s*\Z')
 
@@ -378,6 +383,20 @@ def _groups_text(groups, translate) -> str:
         for kind, value, count in groups)
 
 
+def _level_words(scopes: dict, level: int, translate) -> str:
+    """The penalty once *level* levels are taken, as words, *scopes* being the costs of a
+    question as :func:`_clean_costs` gives them; empty when it is nothing."""
+    if level <= 0:
+        return ''
+    texts = {name: _groups_text(scopes[name][level - 1], translate) if name in scopes else ''
+             for name, _ in SCOPES}
+    if texts[SELF] == texts[EXO]:
+        return texts[SELF]
+    nothing = translate("nothing")
+    return translate("{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor").format(
+        self_cost=texts[SELF] or nothing, exo_cost=texts[EXO] or nothing)
+
+
 def cost_text(costs_of_question, levels: int, taken: int, translate) -> str:
     """The text shown beside the button of the hints of a question: what the next level costs
     and what the levels taken already cost; once every level is taken, what they cost.  Empty
@@ -390,24 +409,82 @@ def cost_text(costs_of_question, levels: int, taken: int, translate) -> str:
     if not scopes or levels <= 0:
         return ''
     taken = max(0, min(taken, levels))
-
-    def at(level: int) -> str:
-        if level <= 0:
-            return ''
-        texts = {name: _groups_text(scopes[name][level - 1], translate) if name in scopes else ''
-                 for name, _ in SCOPES}
-        if texts[SELF] == texts[EXO]:
-            return texts[SELF]
-        nothing = translate("nothing")
-        return translate("{self_cost} in a self-evaluation, {exo_cost} in an evaluation by the instructor").format(
-            self_cost=texts[SELF] or nothing, exo_cost=texts[EXO] or nothing)
-
-    now = at(taken)
+    now = _level_words(scopes, taken, translate)
     if taken >= levels:
         return translate("Penalty of the hints taken: {now}").format(now=now) if now else ''
-    cost = at(taken + 1)
+    cost = _level_words(scopes, taken + 1, translate)
     if not cost:
         return ''
     if now:
         return translate("Penalty with this hint: {cost} (now: {now})").format(cost=cost, now=now)
     return translate("Penalty with this hint: {cost}").format(cost=cost)
+
+
+#
+# The cost of one level, for a message a lab wrote (hint_messages.py)
+#
+
+def costly_levels(costs_of_question, levels: int) -> list:
+    """Per level of the hints of a question, whether the penalty once that level is taken is
+    something, in a self-evaluation or in the other evaluations (*costs_of_question*: its
+    ``hint_costs``, ``None`` for a question whose hints are free)."""
+    scopes = _clean_costs(costs_of_question, levels)
+    return [any(scopes[name][level] for name in scopes) for level in range(max(levels, 0))]
+
+
+def level_text(costs_of_question, levels: int, level: int, translate) -> str:
+    """The penalty of the hints of a question once *level* of its *levels* levels are taken, as
+    the words of :func:`cost_text` (``-40% of the points of this question``); empty when it is
+    nothing."""
+    scopes = _clean_costs(costs_of_question, levels)
+    if not scopes or levels <= 0:
+        return ''
+    return _level_words(scopes, min(level, levels), translate)
+
+
+def _amount(scopes: dict, level: int):
+    """``(kind, value)`` of the penalty once *level* levels are taken when it is one number,
+    the same in a self-evaluation and in the others: a percentage (of however many grade
+    elements, which need not be as many in a self-evaluation as in the others: an element may
+    be graded in one of them only), or points taken from one grade element; ``(kind, 0)`` for
+    no penalty where every level that costs is of that one kind.  ``None`` when one number
+    does not tell it."""
+    kinds = {group[0] for per_level in scopes.values() for groups in per_level for group in groups}
+    if len(kinds) != 1:
+        return None
+    kind = next(iter(kinds))
+    if level <= 0:
+        return kind, 0
+    values = []
+    for name, _ in SCOPES:
+        groups = scopes[name][level - 1] if name in scopes else []
+        if len(groups) > 1:
+            return None
+        if groups and kind == IN_POINTS and groups[0][2] != 1:
+            return None
+        values.append(groups[0][1] if groups else 0)
+    if values[0] != values[1]:
+        return None
+    return kind, values[0]
+
+
+def is_one_amount(costs_of_question, levels: int, level: int) -> bool:
+    """One number tells the penalty of the hints of a question once *level* levels are taken
+    (what :func:`amount_text` writes; else it writes the words of :func:`level_text`)."""
+    scopes = _clean_costs(costs_of_question, levels)
+    return bool(scopes) and levels > 0 and _amount(scopes, min(level, levels)) is not None
+
+
+def amount_text(costs_of_question, levels: int, level: int, translate) -> str:
+    """The penalty of the hints of a question once *level* of its *levels* levels are taken, as
+    its amount alone: ``40%`` or ``0.5``, ``0%`` or ``0`` for none.  When one number does not
+    tell it (another penalty in a self-evaluation than in the other evaluations, grade elements
+    that lose differently, points taken from several of them, a question whose hints are free):
+    the words of :func:`level_text`, ``nothing`` for none."""
+    scopes = _clean_costs(costs_of_question, levels)
+    level = min(level, levels)
+    amount = _amount(scopes, level) if scopes and levels > 0 else None
+    if amount is None:
+        return (_level_words(scopes, level, translate) if scopes and levels > 0 else '') or translate("nothing")
+    kind, value = amount
+    return translate("{value}%").format(value=fmt(value)) if kind == PERCENT else fmt(value)

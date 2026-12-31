@@ -152,6 +152,13 @@ Numbered after the others too.
       True` (an element takes the questions just before it) only when the user asks for it: naming the question
       survives a reordering. No `set_hints_text()` for a cost alone (it adds a confirmation before each hint):
       only when the user wants one. API: `docs/sphinx/lab-authoring.md`, *The cost of the hints*.
+      The sentence beside the button is the one `sre` writes from that cost, unless the user wants their own
+      words: then `hint_messages` (a lab attribute: one text for every level, or one per level) and
+      `hint_messages=` on a question that has a cost of its own, the amount always written with a placeholder
+      (`{penalty}`: `40%`; `{cost}`: the words of `sre`; `{penalty_now}` / `{now}`, `{level}`, `{levels}`),
+      **never typed**: a number typed in a message is wrong the day the penalties change, in the lab file or for
+      one directory (`titles.json`). `sre check` prints what a student reads before each level. API: *The words
+      beside the hint button*.
     - **True**: a hint states facts (a message, a default, an option), checked live like the course; the hints run
       (`reference/deliverables.md`) proves that the last level is enough to do each part.
     - A hint holds no form field and no `@@sec@@` marker; a hint in a title, the course, a state or a grade
