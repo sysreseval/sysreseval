@@ -84,7 +84,7 @@ default_language = "fr"
 tr = make_tr(default_language)
 
 title = tr("MQTT : messagerie IoT avec Mosquitto (et CoAP)", en="MQTT: IoT messaging with Mosquitto (and CoAP)")
-lab_version = "1.0"
+lab_version = "1.1"
 shared_path = True
 allow_self_grade = True
 no_mark_on_self_grade = True
@@ -238,7 +238,12 @@ class Data(Data0):
         data.faults = [random.choice(BROKER_FAULTS), random.choice(ACCESS_FAULTS), random.choice(CLIENT_FAULTS)]
         data.line2_passwords = {user: _password() for user in ("admin", "press", "panel")}
         data.wrong_password = _password()
-        data.serials = {asset: f"SN-{random.randint(100000, 999999)}" for asset in ASSETS}
+        data.serials = {}
+        for asset in ASSETS:      # a serial number is one asset's: drawn again when another asset has it
+            serial = f"SN-{random.randint(100000, 999999)}"
+            while serial in data.serials.values():
+                serial = f"SN-{random.randint(100000, 999999)}"
+            data.serials[asset] = serial
         data.asked_asset = random.choice(ASSETS)
         data.expiry = random.choice(EXPIRIES)
         data.owner = f"team-{_token(4)}"

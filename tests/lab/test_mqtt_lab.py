@@ -353,6 +353,23 @@ class TestData:
             assert all(mqtt.valid_topic_filter(t) and '+' not in t and '#' not in t for t in d.plant_topics())
             assert d.coap_word in lab.COAP_WORDS and d.coap_nonce.isalnum()
 
+    def test_a_serial_number_drawn_twice_is_drawn_again(self, lab, monkeypatch):
+        """The serial numbers were drawn one by one, and one project in 60 000 had two assets with the same.  Here
+        the generator gives the same number three times."""
+        stuck = [424242] * 3
+        randint = lab.random.randint
+
+        def drawn(low, high):
+            if (low, high) == (100000, 999999) and stuck:
+                return stuck.pop()
+            return randint(low, high)
+
+        monkeypatch.setattr(lab.random, 'randint', drawn)
+        d = lab.Data.generate()
+        assert not stuck                                                 # the three draws were made
+        serials = list(d.serials.values())
+        assert serials.count('SN-424242') == 1 and len(set(serials)) == len(serials) == len(lab.ASSETS)
+
     def test_addresses(self, lab, data):
         nets = [data.nets.plant, data.nets.office, data.nets.building, data.nets.site, data.nets.wan, data.nets.line2]
         assert len({str(n) for n in nets}) == 6
