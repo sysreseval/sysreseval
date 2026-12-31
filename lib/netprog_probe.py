@@ -919,17 +919,18 @@ def _account():
 
 
 class Program:
-    """One run of a program of the student."""
+    """One run of a program of the student.  *interpreter*: what runs it, Python by default."""
 
-    def __init__(self, path, *arguments):
+    def __init__(self, path, *arguments, interpreter=None):
         self.out, self.err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
         environment = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "HOME": "/tmp", "LANG": "C.UTF-8",
                        "PYTHONDONTWRITEBYTECODE": "1"}
         self.start = time.monotonic()
         with _ports_lock:                       # a child holds a copy of every socket until it runs its program
-            self.process = subprocess.Popen([sys.executable, path, *map(str, arguments)], stdin=subprocess.DEVNULL,
-                                            stdout=self.out, stderr=self.err, cwd=os.path.dirname(path) or ".",
-                                            env=environment, start_new_session=True, **_account())
+            self.process = subprocess.Popen([interpreter or sys.executable, path, *map(str, arguments)],
+                                            stdin=subprocess.DEVNULL, stdout=self.out, stderr=self.err,
+                                            cwd=os.path.dirname(path) or ".", env=environment, start_new_session=True,
+                                            **_account())
         self.pid = self.process.pid
 
     def ended(self, limit):

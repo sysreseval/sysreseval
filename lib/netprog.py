@@ -16,7 +16,7 @@ import random
 import re
 import shlex
 from pathlib import Path
-from typing import Mapping, Optional
+from typing import Mapping, Optional, Sequence
 
 from netprog_probe import (ACCOUNT, CROWD, LINE, MANY, calc_answer, digest_of, digest_payloads, documents, report_text,
                            sensor_answer, tls_answer, upload_files)
@@ -125,11 +125,14 @@ exec curl -sSN --max-time 90 "http://hub:{plan['hub']['control']}/$1/$2"
 # ---------------------------------------------------------------------------
 
 
-def programs_cmd(directory: str = DIRECTORY, depth: int = 2) -> str:
+def programs_cmd(directory: str = DIRECTORY, depth: int = 2, patterns: Sequence[str] = ("*.py",)) -> str:
     """The programs of a directory, as an archive in base64; not the copies of the given files (``given/``).  A
-    directory that is gone gives an empty archive: the programs of the others are still run."""
+    directory that is gone gives an empty archive: the programs of the others are still run.  *patterns*: the names of
+    the files to take."""
+    names = " -o ".join(f"-name {shlex.quote(pattern)}" for pattern in patterns)
+    names = names if len(patterns) == 1 else f"\\( {names} \\)"
     return (f"D={shlex.quote(directory)}; [ -d \"$D\" ] || D=$(mktemp -d); cd \"$D\" && "
-            f"find . -maxdepth {depth} -type f -name '*.py' -size -64k ! -path './given/*' -print0 | sort -z | "
+            f"find . -maxdepth {depth} -type f {names} -size -64k ! -path './given/*' -print0 | sort -z | "
             "tar --null -T - --owner=0 --group=0 -czf - | base64 -w0 | "
             f"head -c {MAX_PROGRAMS + 1}")
 

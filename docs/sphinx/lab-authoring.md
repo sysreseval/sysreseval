@@ -3108,6 +3108,61 @@ Facts worth knowing (Python 3.13 on Debian 13, measured):
 - macOS ignores `MSG_DONTWAIT` when it sends, and has no second loopback address: the tests of the lab leave these two
   points to Linux.
 
+### Web programming helpers (from `/opt/sre/lib/webprog.py`, `/opt/sre/lib/webprog_probe.py` and `/opt/sre/lib/webprog_server.py`)
+
+Helpers of the HTTP lab (`lab/sre/_DRAFT_misc/http.py`): the students write raw requests, shell scripts around `curl`, and
+small servers and clients in Python. The way of grading is that of the *Network programming helpers* above, whose tool is
+installed beside this one: **copies of the files run on a hidden machine**, in front of clients and servers that behave as
+real ones do, and one JSON document of facts comes back. `sysreseval/base13` is enough.
+
+```python
+import netprog
+import webprog
+
+plan = webprog.make_plan(judge_address)                      # in Data.generate(), a field of the Data
+
+# in grade()
+programs = webprog.programs_archive(self.test("dev", webprog.PROGRAMS_CMD, allow_error=True)[0])
+state = self.test("site", webprog.STATE_CMD, allow_error=True)[0]
+document = ""
+if programs:                                                 # known from the second pass on
+    self.test("judge", webprog.install_programs_cmd(programs), step=2, allow_error=True)
+    document = self.test("judge", webprog.JUDGE_CMD, step=2, allow_error=True, timeout=100)[0]
+report = webprog.Report(webprog.parse_judge(document), plan, state)
+report.cors_preflight()                                      # one method per thing graded
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `make_plan(address, faults=None)` | everything a project draws, as plain JSON data: the theme of the API, the domain, the accounts, the names of cookies and headers, the allowed origins, the delays, the code words, the faults of the programs to repair |
+| `source(name)` | the text of a file of `lib/`: `webprog_server.py` is the `web.py` given to the students (it reads a request, calls their `answer(request)` and sends exactly what it returns, with `Date` and `Content-Length`) |
+| `PROGRAMS_CMD`, `programs_archive(out)`, `install_programs_cmd(archive)` | the `*.py`, `*.sh` and `*.http` files of `/root/web`, and the command that writes them on the hidden machine |
+| `JUDGE_CMD`, `ACCOUNT_CMD`, `parse_judge(out)` | the tool, run once; the account without rights that the programs run under; its JSON document of facts |
+| `START_SITE_CMD`, `STATE_CMD` | the given machine: the web sites of the lab (several names, one address), and what its API holds after the changes of the students |
+| `try_server_script()` | the command `try-server KIND PORT`: the given machine plays the clients of the evaluation against a server under test and tells the exchange, without a verdict. The script holds no code of the clients |
+| `Report(document, plan, state)` | the verdicts, one method per grade element; a missing fact is `False` |
+
+`Browser`, in the tool, applies the rules of CORS as a browser does: when it asks first with `OPTIONS`, what stops a
+request, which headers the page may read. It gave the same answer as Firefox ESR in 399 cases out of 399 (18 servers, right
+and wrong, 3 origins, 7 requests). A raw request (`*.http`) is sent as it is, byte for byte, to a strict server: a line that
+ends with LF alone, a wrong `Content-Length` or a missing empty line is seen.
+
+**The library must not be called `http`**: `lib/` is on the path of every lab, and a module of that name would hide the
+package of Python that `urllib` needs. The name `http.py` is harmless for a lab, which is loaded by its path.
+
+Facts worth knowing (Debian 13: curl 8.14, Python 3.13, jq 1.7, Firefox ESR; measured):
+
+- With `--etag-compare` and `--etag-save` but without `-f`, the page of an error 500 replaces the file, and the old ETag
+  stays. A download that is cut gives status 18. `curl -X POST` without data sends no `Content-Length`.
+- `http.client.IncompleteRead`, raised when a body is cut, is **not** an `OSError`: a client that catches only `OSError`
+  stops there. 307 and 308 keep the method and the body, 301 to 303 lead to a `GET`.
+- CORS applies to `EventSource`, not to `WebSocket`. Firefox opens an event stream again 4 to 5 seconds after its loss, with
+  `Last-Event-ID`, and calls `open` only when the first bytes have come.
+- Firefox takes an answer 200 or 204 to a preflight, not a 404, and refuses `*` as soon as the page sends cookies.
+
+To add a scene: a function `scene(target, plan)` that returns facts, its line in `Judge.checks()` (and in `SCENES` when
+`try-server` plays it), a method of `Report`; then a wrong program that loses it in `tests/web_programs.py`.
+
 ### Vagrant helpers (from `/opt/sre/lib/vagrant_helpers.py`)
 
 ```python
