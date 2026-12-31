@@ -394,6 +394,19 @@ class TestLab:
 # ---------------------------------------------------------------------------
 
 
+def _clear_of(lab, data, text, values, holds=lambda text, value: value in text):
+    """*data*, or another project, none of whose *values* the *text* holds.  A course has values of its own in its
+    examples (a port, a network, a version number), which a project may draw: the check that a course says nothing
+    of its project is made on a project that drew none of them, so that a value found in the course of that project
+    comes from the project."""
+    for _ in range(200):
+        if not any(holds(text, value) for value in values(data)):
+            return data
+        data = lab.Data.generate()
+        data.compute_post_generate()
+    raise AssertionError("every project draws a value that this text holds")
+
+
 def _texts(lab, data, tmp_pub_dir):
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
@@ -415,9 +428,15 @@ class TestTexts:
             'health', 'scale', 'contexts', 'cheatsheet']
         text = _text(course)
         assert '@@' not in text
-        for value in (str(data.nets.lan.network_address), data.ip('docker1'), str(data.hello_port), data.hello_token,
-                      data.redis_password, data.config_version, data.config_color + '\n', 'Partie 1'):
-            assert value not in text, value
+        # (1.2.0, the version of an example, is one a project may draw)
+        def values(d):
+            return (str(d.nets.lan.network_address), d.ip('docker1'), str(d.hello_port), d.hello_token,
+                    d.redis_password, d.config_version, d.config_color + '\n')
+
+        other = _clear_of(lab, data, text, values)
+        text_of_other = text if other is data else _text(_texts(lab, other, tmp_pub_dir)[0])
+        for value in (*values(other), 'Partie 1'):
+            assert value not in text_of_other, value
 
     def test_translations(self, lab):
         """Every tr() text has its English in _TRANSLATIONS['en'] (the markup kept: checked for every lab of
