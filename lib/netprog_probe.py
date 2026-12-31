@@ -883,17 +883,83 @@ def listening(port, udp=False):
                     if int(words[1].rsplit(":", 1)[1], 16) == port and words[3] == ("07" if udp else "0A"):
                         return True
         return False
-    with socket.socket(type=socket.SOCK_DGRAM if udp else socket.SOCK_STREAM) as trial:       # macOS: the tests
-        try:
-            trial.bind(("", port))
+    found = _lookup.read()                      # macOS: the tests
+    if found is not None:
+        return ("udp" if udp else "tcp", port) in found
+    with socket.socket(type=socket.SOCK_DGRAM if udp else socket.SOCK_STREAM) as trial:
+        try:                                    # nothing to ask: the port is tried, so taken for an instant from
+            trial.bind(("", port))              # the very program that is waited for
         except OSError:
             time.sleep(0.05)
             return True
     return False
 
 
+def listed(text):
+    """The ``(protocol, port)`` that take what comes, in what ``lsof -nP -i -FPnT`` printed: a TCP socket that
+    listens, a UDP socket that is bound and has no peer."""
+    found, protocol, name, state = set(), "", "", ""
+    for line in [*text.splitlines(), "f"]:
+        if line[:1] in ("p", "f"):              # the next socket: the one before is whole
+            port = name.rpartition(":")[2]
+            if port.isdigit() and "->" not in name and (protocol == "UDP" or state == "LISTEN"):
+                found.add((protocol.lower(), int(port)))
+            protocol = name = state = ""
+        elif line[:1] == "P":
+            protocol = line[1:]
+        elif line[:1] == "n":
+            name = line[1:]
+        elif line.startswith("TST="):
+            state = line[4:]
+    return found
+
+
 _ports = iter(random.sample(range(20000, 30000), 3000))
 _ports_lock = threading.Lock()
+
+
+class Lookup:
+    """Who listens on this machine, asked of the system where there is no ``/proc/net``.
+
+    To try the port instead takes it, for an instant, from the program that is about to bind it: the program is told
+    that the address is in use.  One reading serves every scene that waits, and a scene takes only a reading begun
+    after its question: a server just stopped is not taken for the one that starts on its port.  ``read()`` gives
+    ``None`` where the command does not tell a socket of the tool itself."""
+
+    COMMAND = ("/usr/sbin/lsof", "-nP", "-i", "-FPnT")
+
+    def __init__(self):
+        self.lock, self.works, self.begun, self.found = threading.Lock(), None, 0.0, frozenset()
+
+    def ask(self):
+        with _ports_lock:                       # as for a program; and no copy of this process is made to start it
+            process = subprocess.Popen(self.COMMAND, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                       stderr=subprocess.DEVNULL, close_fds=False)
+        try:
+            return listed(process.communicate(timeout=20)[0].decode(errors="replace"))
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+
+    def read(self):
+        asked = time.monotonic()
+        with self.lock:
+            try:
+                if self.works is None:
+                    with socket.socket() as ours:
+                        ours.bind(("127.0.0.1", 0))
+                        ours.listen()
+                        self.works = ("tcp", ours.getsockname()[1]) in self.ask()
+                if self.works and self.begun <= asked:
+                    begun = time.monotonic()
+                    self.found, self.begun = self.ask(), begun
+            except (OSError, subprocess.SubprocessError):
+                self.works = False
+            return self.found if self.works else None
+
+
+_lookup = Lookup()
 
 
 def free_port():

@@ -10,11 +10,15 @@ import importlib.util
 import inspect
 import io
 import json
+import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tarfile
+import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -237,6 +241,150 @@ class TestServices:
             printed = program.printed()['out']
         report = netprog.Report(facts, here, _units(here), printed)
         assert report.service_active() and report.service_journal(), (facts, printed)
+
+
+# ---------------------------------------------------------------------------
+# who listens: the tool asks the system, it does not take the port
+# ---------------------------------------------------------------------------
+
+LISTED = """\
+p702
+f11
+PTCP
+n*:49152
+TST=LISTEN
+TQR=0
+TQS=0
+f12
+PTCP
+n[::1]:2631
+TST=LISTEN
+f13
+PTCP
+n127.0.0.1:26310
+TST=LISTEN
+f14
+PTCP
+n127.0.0.1:26311->127.0.0.1:50012
+TST=ESTABLISHED
+p900
+f3
+PTCP
+n*:26312
+TST=CLOSED
+f4
+PUDP
+n*:26313
+f5
+PUDP
+n192.0.2.7:50013->192.0.2.9:26314
+f6
+PUDP
+n*:*
+p901
+f7
+PTCP
+n*:263
+TST=LISTEN
+"""
+
+
+def _asks():
+    """Whether the tool can ask this system who listens: where it cannot, it tries the port."""
+    return os.path.isdir('/proc/net') or netprog_probe._lookup.read() is not None
+
+
+class TestListening:
+    def test_what_the_system_lists(self):
+        """Kept: what listens.  Not kept: a connection, a TCP socket that is bound and does not listen yet, a UDP
+        socket with a peer, one without a port.  ``263`` is not ``2631`` nor ``26310``."""
+        assert netprog_probe.listed(LISTED) == {('tcp', 49152), ('tcp', 2631), ('tcp', 26310), ('udp', 26313),
+                                                ('tcp', 263)}
+        assert netprog_probe.listed('') == set()
+        assert netprog_probe.listed('p1\nf3\nn*:80\n') == set()           # neither a protocol nor a state
+
+    def test_a_reading_begun_after_the_question(self):
+        """A scene that asks while a reading is under way waits for the next one: what was read before its question
+        may be the server that was just stopped."""
+        under_way, go = threading.Event(), threading.Event()
+
+        class Slow(netprog_probe.Lookup):
+            def __init__(self):
+                super().__init__()
+                self.works, self.readings = True, 0         # the command was tried already
+
+            def ask(self):
+                self.readings += 1
+                if self.readings == 1:
+                    under_way.set()
+                    go.wait(30)
+                return {('tcp', self.readings)}
+
+        lookup = Slow()
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            first = pool.submit(lookup.read)
+            assert under_way.wait(30)
+            second = pool.submit(lookup.read)
+            go.set()
+            assert first.result() == {('tcp', 1)} and second.result() == {('tcp', 2)}
+        lookup.begun = time.monotonic() + 3600  # a reading begun after the question serves it: no other one
+        assert lookup.read() == {('tcp', 2)} and lookup.readings == 2
+
+    def test_a_command_that_does_not_see_the_tool(self):
+        """Where the command tells nothing of a socket of the tool itself, or is not there, it is not believed."""
+        class Blind(netprog_probe.Lookup):
+            asked = 0
+
+            def ask(self):
+                self.asked += 1
+                return set()
+
+        class Absent(Blind):
+            def ask(self):
+                self.asked += 1
+                raise FileNotFoundError('lsof')
+
+        for lookup in (Blind(), Absent()):
+            assert lookup.read() is None and lookup.read() is None and lookup.asked == 1
+
+    def test_the_sockets_of_this_machine(self):
+        with socket.socket() as bound, socket.socket() as server, socket.socket(type=socket.SOCK_DGRAM) as udp:
+            for one in (bound, server, udp):
+                one.bind(('', netprog_probe.free_port()))
+            server.listen()
+            bound_port, port, udp_port = (one.getsockname()[1] for one in (bound, server, udp))
+            assert netprog_probe.listening(port) and not netprog_probe.listening(port, udp=True)
+            assert netprog_probe.listening(udp_port, udp=True) and not netprog_probe.listening(udp_port)
+            assert not netprog_probe.listening(netprog_probe.free_port())
+            if _asks():                         # a trial cannot tell a port that is bound from one that listens
+                assert not netprog_probe.listening(bound_port)
+
+    def test_a_port_that_is_waited_for_is_never_taken(self):
+        """A program binds its port again and again while eight scenes wait for it: it is never refused."""
+        if not _asks():
+            pytest.skip("nothing tells who listens on this system: the tool tries the port")
+        port, over, refused = netprog_probe.free_port(), threading.Event(), []
+
+        def wait():
+            while not over.is_set():
+                netprog_probe.listening(port)
+
+        scenes = [threading.Thread(target=wait) for _ in range(8)]
+        for scene in scenes:
+            scene.start()
+        try:
+            for _ in range(200):
+                with socket.socket() as program:            # as a program that does not set SO_REUSEADDR
+                    try:
+                        program.bind(('', port))
+                    except OSError as error:
+                        refused.append(error.errno)
+                time.sleep(0.001)
+        finally:
+            over.set()
+            for scene in scenes:
+                scene.join()
+        assert not refused
 
 
 # ---------------------------------------------------------------------------
