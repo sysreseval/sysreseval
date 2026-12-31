@@ -211,6 +211,11 @@ def _text(value, lang='en'):
     return value.resolve(lang) if hasattr(value, 'resolve') else str(value)
 
 
+def _holds_address(text, address):
+    """(10.0.0.19 is not in 10.0.0.190.)"""
+    return re.search(rf'(?<![0-9.]){re.escape(address)}(?![0-9])', text) is not None
+
+
 def _texts(lab, data, lang='en', **kwargs):
     return {q.question_hash: _text(q.description, lang) for q in _questions(lab, data, **kwargs)}
 
@@ -420,7 +425,7 @@ class TestQuestions:
     def test_no_text_of_a_student_tells_the_hidden_side(self, lab, data, lang):
         for text in _texts(lab, data, lang).values():
             shown = keep_fragments(text, instructor=False, hints=3)
-            assert 'judge' not in shown and data.addresses['judge'] not in shown
+            assert 'judge' not in shown and not _holds_address(shown, data.addresses['judge'])
 
     @pytest.mark.parametrize('lang', LANGS)
     def test_the_faults_are_named_to_the_instructor_only(self, lab, data, lang):
@@ -613,7 +618,7 @@ class TestStates:
         assert files[f'{netprog.DIRECTORY}/tls/dev.key'] == certificates['dev_key']
         others = [certificates[key] for key in certificates if key not in ('dev', 'dev_key')]
         assert not [name for name, text in files.items() if text in others]
-        assert data.addresses['judge'] not in ''.join(files.values())
+        assert not _holds_address('\n'.join(files.values()), data.addresses['judge'])
 
     def test_the_faults_are_not_named_on_the_machine(self, lab, data, initial):
         """`given/` holds the programs as they were: faulty."""
