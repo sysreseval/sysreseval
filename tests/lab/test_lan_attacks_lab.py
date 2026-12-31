@@ -280,7 +280,8 @@ class TestStates:
         ops = _state_ops(ns, 'initial')
         hosts = [op.content.decode() for m, op_list in ops.items() for op in op_list
                  if getattr(op, 'filename', None) == '/etc/hosts']
-        assert hosts and all(str(data.ips.pc.ip) not in h and 'pc.lab' not in h for h in hosts)
+        pc = re.compile(rf'(?<![0-9.]){re.escape(str(data.ips.pc.ip))}(?![0-9])')      # .25 is not .254, the router
+        assert hosts and all(pc.search(h) is None and 'pc.lab' not in h for h in hosts)
         assert all(f"{data.ips.m1.ip}\t\tm1.lab\tm1" in h for h in hosts)
 
     @pytest.mark.parametrize('state, machine, needle', [
