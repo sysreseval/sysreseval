@@ -510,7 +510,9 @@ class TestTexts:
             text = _text(question.description, lang)
             text = text[text.index('**Pour' if lang == 'fr' else '**For'):]
             assert f"{sum(len(s) for s in sessions.values())} sessions" in text
-            lines = [set(re.findall(r'`([0-9.]+)`', line)) for line in text.splitlines() if line.startswith('- ')]
+            # (the addresses: the id of a session may have digits only)
+            lines = [set(re.findall(r'`((?:[0-9]+[.]){3}[0-9]+)`', line))
+                     for line in text.splitlines() if line.startswith('- ')]
             assert lines == [{answers['top_ip']}, {main}, succeeded - {main},
                              set(sessions) - succeeded - scanners - {answers['top_ip']}, scanners]
             assert f"`{honeypot}`" in text and answers['session'] in text
