@@ -59,6 +59,11 @@ def _running_name():
                                        username='check')
 
 
+def _holds_address(text, address):
+    """An address as a whole: 10.56.2.16 is also the beginning of 10.56.2.165."""
+    return re.search(rf'(?<![0-9.]){re.escape(address)}(?![0-9])', text) is not None
+
+
 def _text(t, lang='fr'):
     return t.resolve(lang) if hasattr(t, 'resolve') else str(t)
 
@@ -838,7 +843,8 @@ class TestStates:
         # nothing a student can read names a hidden machine or what it announces; each site its own names
         for machine in list(lab.ROUTER_IFACES) + list(lab.HOSTS):
             hosts = _files(ops, 1, machine)['/etc/hosts']
-            assert str(data.ips.intruder.ip) not in hosts and 'intruder' not in hosts and 'probe' not in hosts
+            assert not _holds_address(hosts, str(data.ips.intruder.ip))
+            assert 'intruder' not in hosts and 'probe' not in hosts
             names = set(re.findall(r'\t(\S+)', hosts)) - {'localhost', 'ip6-localhost'}
             assert {lab.site_of(n) for n in names if n not in ('vm', 'internet')} == {lab.site_of(machine)}, machine
         red = _files(ops, 1, 'red_h2')['/etc/hosts']
@@ -1408,7 +1414,8 @@ class TestTexts:
     def test_students_never_read_the_hidden_machines(self, lab, data, tmp_pub_dir):
         g0, ns0 = _simulate(lab, data, tmp_pub_dir, instructor_mode=False)
         student = "\n".join(text for _where, text in _all_texts(g0, ns0))
-        for secret in (str(data.ips.intruder.ip), str(data.nets.ghost), 'intruder', 'probe', 'sonde'):
+        assert not _holds_address(student, str(data.ips.intruder.ip))
+        for secret in (str(data.nets.ghost), 'intruder', 'probe', 'sonde'):
             assert secret not in student, secret
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         instructor = "\n".join(text for _where, text in _all_texts(g1, ns1))
@@ -1479,7 +1486,8 @@ class TestTexts:
         g0, ns0 = _simulate(lab, data, tmp_pub_dir, instructor_mode=False)
         for lang in ('en', 'de'):
             student = "\n".join(text for _where, text in _all_texts(g0, ns0, lang))
-            for secret in (str(data.ips.intruder.ip), str(data.nets.ghost), 'intruder', 'probe'):
+            assert not _holds_address(student, str(data.ips.intruder.ip)), lang
+            for secret in (str(data.nets.ghost), 'intruder', 'probe'):
                 assert secret not in student, (lang, secret)
         g1, ns1 = _simulate(lab, data, tmp_pub_dir, instructor_mode=True)
         for (where, fr), (_, en), (_, de) in zip(_all_texts(g1, ns1), _all_texts(g1, ns1, 'en'),
