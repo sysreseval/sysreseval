@@ -95,7 +95,7 @@ def _patch_readers(monkeypatch, lab, data, solved):
         return want in solved
 
     def route_mentions(grade, machine, text, step=1):
-        if 'bad' in text.lower():
+        if str(lab.BOGUS_PREFIX.network_address).startswith(text.lower()):     # not 'bad': fd3c:bad7:… is drawn too
             return 'part1' not in solved          # the bogus prefix: installed unless RA guard
         return True                                # the real prefix is always learned
 
