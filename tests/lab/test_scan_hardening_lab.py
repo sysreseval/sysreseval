@@ -370,6 +370,19 @@ def _instructor_literals():
     return literals
 
 
+def _clear_of(lab, data, text, values, holds=lambda text, value: value in text):
+    """*data*, or another project, none of whose *values* the *text* holds.  A course has values of its own in its
+    examples (a port, a network, a version number), which a project may draw: the check that a course says nothing
+    of its project is made on a project that drew none of them, so that a value found in the course of that project
+    comes from the project."""
+    for _ in range(200):
+        if not any(holds(text, value) for value in values(data)):
+            return data
+        data = lab.Data.generate()
+        data.compute_post_generate()
+    raise AssertionError("every project draws a value that this text holds")
+
+
 def _texts(lab, data, tmp_pub_dir):
     name = _running_name()
     marker = Path(params.instructor_mode_marker_filename(name))
@@ -391,10 +404,16 @@ class TestTexts:
             'web', 'firewall', 'verify', 'memo']
         text = _text(course)
         assert '@@' not in text
-        # no value of the instance and no summary of the questions in the course
-        for value in (str(data.nets.office.network_address), str(data.ips.www.ip), data.redis_password,
-                      data.snmp_secret, data.printer_community, data.server_cn, 'Partie 1', 'SRE-ASSET'):
-            assert value not in text, value
+        # no value of the instance and no summary of the questions in the course (192.168.1.0/24, the example
+        # of a target, is a network a project may draw)
+        def values(d):
+            return (str(d.nets.office.network_address), str(d.ips.www.ip), d.redis_password, d.snmp_secret,
+                    d.printer_community, d.server_cn)
+
+        other = _clear_of(lab, data, text, values)
+        text_of_other = text if other is data else _text(_texts(lab, other, tmp_pub_dir)[0])
+        for value in (*values(other), 'Partie 1', 'SRE-ASSET'):
+            assert value not in text_of_other, value
         # the reason that question "Pourquoi ces restrictions" asks for
         assert 'collision' in text and 'collision' in _text(course, 'en')
 
