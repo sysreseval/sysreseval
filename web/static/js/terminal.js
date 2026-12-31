@@ -54,6 +54,7 @@ function closeMessage(code) {
     case 4404: return _('The project is gone.');
     case 4409: return _('Too many terminals are open.');
     case 4410: return _('This connection fell behind the terminal output.');
+    case 4411: return _('The presentation has ended.');
     case 4413: return _('This project is no longer shared with you.');
     case 4414: return _('Connection closed by the rules of your exam.');
     case 4429: return _('Too many connections are open with your account: close a page or a terminal.');

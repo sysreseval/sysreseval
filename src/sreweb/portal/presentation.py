@@ -24,6 +24,11 @@ to a presence socket opened while the others knew.  The push to an instructor of
 says ``"free": true``: their browser lets them leave the presentation.  A presentation ends
 when the presenter asks, when the presenter's page has kept no socket open for
 ``PRESENTER_GRACE`` seconds (a reload survives), or when the portal shuts down.
+
+What a spectator is relayed of the project (its events, a terminal, the display: sockets of the
+project, not of the presentation) lasts as long as their place in the audience: each such socket
+holds a ``SpectatorGrant``, revoked as soon as a new request of that student for that project
+would no longer be let through as a spectator of that presentation (``check_grants()``).
 """
 import asyncio
 import contextlib
@@ -56,8 +61,10 @@ CLIENT_ID = re.compile(r'^[A-Za-z0-9_-]{8,64}$')
 #: back/forward cache of the browser with its socket open), it is shown again from that cache.
 FRAME_AWAY = 'away'
 FRAME_BACK = 'back'
-#: Close code of a presentation socket when the presentation is over.
+#: Close code of a presentation socket when the presentation is over, and of what a spectator
+#: was relayed of its project (events, terminal, display) when it is no longer shown to them.
 WS_PRESENTATION_ENDED = 4411
+PRESENTATION_ENDED_TEXT = "the presentation has ended"
 #: ``request[SPECTATOR_KEY]``: the ``Presentation`` a project call is relayed for (a spectator).
 SPECTATOR_KEY = request_key('spectator')
 
@@ -312,6 +319,44 @@ def audience_size(audience: tuple) -> int:
     return len(audience[0]) + len(audience[1])
 
 
+@dataclass(eq=False)
+class SpectatorGrant:
+    """The access of a spectator to the project of the presentation shown to them: what a relayed
+    WebSocket of that project (its events, a terminal, the display) holds while it is open, as a
+    participant of a shared project holds a ``sharing.Grant``.  ``revoked`` is set when a new
+    request of *identity* for the project would no longer be relayed as a spectator of
+    *presentation* (it ended, the student left its audience, a newer presentation took them):
+    the relay then closes the socket with ``closing``.  Before, such a socket stayed open for as
+    long as its client kept it: a student went on reading the presenter's terminal after the end."""
+    presentations: 'Presentations'
+    presentation: Presentation
+    identity: Identity               # the student's own, as their request gave it
+    revoked: asyncio.Event = field(default_factory=asyncio.Event)
+
+    #: The close code of the browser's side and its text.
+    closing = (WS_PRESENTATION_ENDED, PRESENTATION_ENDED_TEXT)
+
+    def valid(self) -> bool:
+        """Whether a request of the student would be let through now (``Routes._target``)."""
+        p = self.presentation
+        return self.presentations.spectator_of(self.identity, p.host, p.rln) is p
+
+    def hold(self) -> bool:
+        """The grant kept for an open socket; ``False`` when the access ended since the request
+        was checked (the socket must be closed): nothing is awaited in between."""
+        if self.revoked.is_set() or not self.valid():
+            self.revoked.set()
+            return False
+        self.presentations.grants.add(self)
+        return True
+
+    def release(self):
+        self.presentations.grants.discard(self)
+
+    def revoke(self):
+        self.revoked.set()
+
+
 class Presentations:
     """The running presentations and what the browsers were told (``shown``: login -> the id
     of the presentation pushed to its pages).  *clock* (``time.time``) dates the starts and
@@ -326,6 +371,7 @@ class Presentations:
         self.memberships = memberships
         self._presentations: dict[str, Presentation] = {}
         self.shown: dict[str, str] = {}
+        self.grants: set = set()         # the SpectatorGrant of each relayed socket a spectator has open
         self._task: asyncio.Task | None = None
 
     # -- queries --------------------------------------------------------------------------------
@@ -351,6 +397,23 @@ class Presentations:
     def presentation_id_of(self, identity: Identity | None) -> str | None:
         p = self.of_spectator(identity)
         return p.id if p is not None else None
+
+    # -- what a spectator is relayed of the project ---------------------------------------------
+
+    def grant(self, presentation: Presentation, identity: Identity) -> SpectatorGrant:
+        """The grant of a request of *identity* let through as a spectator of *presentation*,
+        for the socket it opens (held only once the socket is open: ``SpectatorGrant.hold``)."""
+        return SpectatorGrant(self, presentation, identity)
+
+    def check_grants(self):
+        """Revokes the grants that no longer hold: the relayed sockets of a student to whom
+        their presentation is no longer shown are closed.  Nothing is awaited, and it does not
+        depend on the pages of the student (their own client may keep no presence socket):
+        called where a presentation ends, by every ``resync()`` (a start, a change of an
+        audience or of the groups) and by the tick (the memberships of a directory)."""
+        for grant in [g for g in self.grants if not g.valid()]:
+            self.grants.discard(grant)
+            grant.revoke()
 
     def _require(self, presentation_id: str) -> Presentation:
         p = self._presentations.get(presentation_id)
@@ -446,19 +509,21 @@ class Presentations:
                     watchers.discard(watcher)
 
     async def end(self, presentation_id: str, reason: str = 'requested') -> Presentation | None:
-        """Over: every socket closed with ``WS_PRESENTATION_ENDED``, the browsers told
-        (``resync``); idempotent."""
+        """Over: every socket closed with ``WS_PRESENTATION_ENDED`` (those of the presentation
+        here, those of its project relayed for the spectators by their grants), the browsers
+        told (``resync``); idempotent."""
         p = self._presentations.pop(presentation_id, None)
         if p is None:
             return None
         log.info("presentation %s of %s on %s ended (%s)", p.id, p.presenter.login, p.rln, reason)
+        self.check_grants()      # first: what the spectators were relayed of the project waits for no socket
         affected = set(p.spectator_sockets) | {login for login, shown in self.shown.items() if shown == p.id}
         for watchers in list(p.spectator_sockets.values()):
             for watcher in list(watchers):
-                await watcher.close_quietly(WS_PRESENTATION_ENDED, "the presentation has ended")
+                await watcher.close_quietly(WS_PRESENTATION_ENDED, PRESENTATION_ENDED_TEXT)
         p.spectator_sockets.clear()
         for watcher in list(p.presenter_sockets):
-            await watcher.close_quietly(WS_PRESENTATION_ENDED, "the presentation has ended")
+            await watcher.close_quietly(WS_PRESENTATION_ENDED, PRESENTATION_ENDED_TEXT)
         p.presenter_sockets.clear()
         await self.resync(affected)
         return p
@@ -467,7 +532,10 @@ class Presentations:
         """For each login, the presentation its browser must show now (``of_spectator`` of
         its connected identity) compared with the one it was told about (``shown``): the
         ``ended`` and ``started`` pushes of the difference, the spectator sockets of a
-        presentation no longer shown closed."""
+        presentation no longer shown closed.  Before anything is awaited, the grants of every
+        student are checked (not those of *logins* alone: the members of a group who have no
+        page open are not among them)."""
+        self.check_grants()
         for login in set(logins):
             identity = self.presence.identity_of(login)
             current = self.of_spectator(identity) if identity is not None else None
@@ -478,7 +546,7 @@ class Presentations:
                 old = self._presentations.get(shown)
                 if old is not None:
                     for watcher in list(old.spectator_sockets.pop(login, ())):
-                        await watcher.close_quietly(WS_PRESENTATION_ENDED, "the presentation has ended")
+                        await watcher.close_quietly(WS_PRESENTATION_ENDED, PRESENTATION_ENDED_TEXT)
                     await self._notify_presenter(old)
                 del self.shown[login]
                 await self.presence.push(login, {'t': 'presentation', 'id': shown, 'ended': True})
@@ -582,11 +650,14 @@ class Presentations:
     # -- the grace of an absent presenter ---------------------------------------------------------
 
     async def tick(self, now: float | None = None):
-        """End the presentations whose presenter has been away for the grace period."""
+        """End the presentations whose presenter has been away for the grace period, and what
+        the students who left an audience by a change nobody told (the groups of a directory)
+        were still relayed."""
         now = self.clock() if now is None else now
         for p in list(self._presentations.values()):
             if p.presenter_absent_since is not None and now - p.presenter_absent_since >= self.grace:
                 await self.end(p.id, 'presenter gone')
+        self.check_grants()
 
     async def shutdown(self):
         for p in list(self._presentations.values()):

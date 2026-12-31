@@ -1230,7 +1230,9 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   address with 403. Without TLS the token and the terminals cross the network in clear: keep the
   agents on a trusted management network or behind a tunnel (the agent warns at startup).
 - The session cookie is signed (HMAC-SHA256), `HttpOnly`, `SameSite=Strict`, `Secure` behind
-  HTTPS; it lives 14 days from the sign-in (a language change sets it again with its original
+  HTTPS (its signature and the administration token are compared as bytes, in constant time: a
+  value that is no ASCII text, or no text at all, is a wrong one like another, answered as a
+  visitor not signed in or by a 401, never by an error); it lives 14 days from the sign-in (a language change sets it again with its original
   date: a session never slides) and carries the role, group and administrator flag of the
   sign-in (a change in the directory applies at the next sign-in: Logout, or the expiry); the
   state-changing calls need the `X-Requested-With: sre-web` header and the WebSockets a
@@ -1507,6 +1509,16 @@ firewall rule closing the X11 ports must let the loopback in (*Security* below).
   frame ignored; a spectator's frames are ignored); the pointer and the selection name nodes of
   the page and cells of a terminal, never a pixel, and a spectator's page resolves them on its
   own layout. The presentations live in the portal's memory.
+  What a spectator's browser has open on the presented project (its events, the terminals it
+  joined, the display) lasts as long as a new request of that student would be relayed, and no
+  longer: when the presentation ends (stopped, replaced by another one, its presenter gone for a
+  minute, the portal stopping), when the student is taken out of its audience, when a newer
+  presentation takes them, the portal closes these sockets itself, towards the browser (code
+  4411, *the presentation has ended*) and towards the agent; a student who left a group of the
+  audience is found by a check made every ten seconds, on the memberships the portal knows.
+  A page closes them when it is told; a client that kept them open used to go on reading the
+  presenter's terminals.
+  The sockets of the presenter, of the owner and of the spectators who stay are not touched.
 
 **The virtual desktops.** Each `Xvnc` listens on TCP port 6000+N on every interface of the pool
 host, protected by the MIT cookie of its project only, exactly like the X server of a workstation

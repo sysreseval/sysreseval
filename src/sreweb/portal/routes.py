@@ -4,7 +4,6 @@ headers of the reverse proxy); the non-GET ones and the WebSockets need the
 ``X-Requested-With: sre-web`` header (CSRF)."""
 import asyncio
 import contextlib
-import hmac
 import json
 import logging
 import re
@@ -34,14 +33,14 @@ from .groups import (Memberships, GroupError, KINDS, KIND_CUSTOM, MAX_BATCH, MAX
                      group_dict, group_key, parse_group_key, sort_key as group_sort_key)
 from .pool import Pool, PoolError
 from .presentation import (Presence, Presentation, Presentations, Watcher, SPECTATOR_KEY, WS_PRESENTATION_ENDED,
-                           MAX_VIEW_BYTES, MAX_EVALUATION_BYTES, parse_audience, audience_size, clean_page,
-                           clean_client, away_after)
+                           PRESENTATION_ENDED_TEXT, MAX_VIEW_BYTES, MAX_EVALUATION_BYTES, parse_audience,
+                           audience_size, clean_page, clean_client, away_after)
 from .focus import Focus, Focuses, WS_FOCUS_ENDED, FOCUS_MAX_FRAME
 from .bbb import BbbError, BbbUnavailable
 from .webconf import (Webconfs, Room, RoomGone, Refused, InvitationGone, ROOM_ID_RE, ROLE_NAMES, MAX_REQUEST_TEXT,
                       check_tab)
-from .exams import (Exams, Exam, Member, PHASE_STARTING, START_PHASES, REASON_ADDRESS, lab_of_rln, normal_lab,
-                    parse_exam, parse_labs, parse_selection, parse_extra_minutes, host_conflict)
+from .exams import (Exams, Exam, Member, NotAMember, PHASE_STARTING, START_PHASES, REASON_ADDRESS, lab_of_rln,
+                    normal_lab, parse_exam, parse_labs, parse_selection, parse_extra_minutes, host_conflict)
 from .examprojects import ExamProjects, exam_payload, instructor_identity
 from .examhosts import ExamHosts
 from .examsockets import ExamSockets, WATCHED_KEY
@@ -133,6 +132,9 @@ def archives_policy(cfg: WebConfig) -> str:
         return csp
     return csp.replace("connect-src 'self'", "connect-src 'self' " + ' '.join(cfg.moodle.origins))
 
+
+#: What is answered (404) about an exam that does not exist, and to who is none of its students.
+NO_SUCH_EXAM = "no such exam"
 
 #: ``(method, canonical route)`` of the project calls a spectator of a presentation may make: they
 #: are relayed with the presenter's identity (``Routes._target``), read-only by construction (the
@@ -559,7 +561,8 @@ class Routes:
         spectator of a presentation of that project gets the presenter's identity (their own
         language) flagged ``spectator`` on the read-only routes of ``SPECTATOR_ROUTES``, the
         instructor view following the presenter's; ``request[SPECTATOR_KEY]`` then holds the
-        presentation.  The flag tells the agent a student is watching: it keeps from them the
+        presentation (a socket opened by the request lives by it: ``_grant``).  The flag tells
+        the agent a student is watching: it keeps from them the
         hidden machines of a debug project, which the presenter is shown.  The page of a
         presentation says which it is (``?presentation=<id>`` on its calls): a participant who is
         also in the audience of a presentation of the same project is a spectator there, and a
@@ -603,6 +606,17 @@ class Routes:
         if view == VIEW_INSTRUCTOR and identity.role == ROLE_INSTRUCTOR:
             identity = identity.with_view(VIEW_INSTRUCTOR)
         return host, rln, identity
+
+    def _grant(self, request):
+        """What a relayed socket of this request (after ``_target``) lives by, when who asks is
+        neither the owner of the project nor an instructor: the grant of a participant of a
+        shared project, or of a spectator of a presentation of it — made with the student's own
+        identity, the one a new request of theirs would be checked with.  ``None`` otherwise."""
+        grant = request.get(PARTICIPANT_KEY)
+        presentation = request.get(SPECTATOR_KEY)
+        if grant is None and presentation is not None:
+            grant = self.presentations.grant(presentation, self._require_identity(request))
+        return grant
 
     # -- the exam of a student (the rules of exams.Exams on the project routes) -------------------
 
@@ -1001,8 +1015,7 @@ class Routes:
         ``listen_any``; every admin call is logged with its source."""
         token = self.cfg.admin.token
         scheme, _, given = request.headers.get('Authorization', '').partition(' ')
-        if not token or scheme.lower() != 'bearer' \
-                or not hmac.compare_digest(given.strip().encode('utf-8'), token.encode('utf-8')):
+        if not token or scheme.lower() != 'bearer' or not S.same_secret(given.strip(), token):
             return False
         if not self.cfg.admin.listen_any and request.remote not in ('127.0.0.1', '::1'):
             log.warning("admin call from %s refused (admin.listen_any is false)", request.remote)
@@ -2446,7 +2459,7 @@ class Routes:
         with self._exam_watch(request, identity, host, rln) as watch:
             return await self.relay.websocket(request, host, identity, self._path(rln, '/events'),
                                               upstream=request.get(SPECTATOR_KEY) is None,
-                                              grant=request.get(PARTICIPANT_KEY), watch=watch)
+                                              grant=self._grant(request), watch=watch)
 
     async def api_display(self, request):
         return await self._relay_json(request, 'GET', '/display')
@@ -2462,7 +2475,7 @@ class Routes:
             params = {'readonly': '1'} if request.get(SPECTATOR_KEY) is not None else None
             return await self.relay.websocket(request, host, identity, self._path(rln, '/display/ws'),
                                               protocols=(DISPLAY_SUBPROTOCOL,), params=params,
-                                              grant=request.get(PARTICIPANT_KEY), watch=watch)
+                                              grant=self._grant(request), watch=watch)
 
     async def api_terminal(self, request):
         host, rln, identity = self._target(request)
@@ -2480,7 +2493,7 @@ class Routes:
             return await self.relay.websocket(request, host, identity,
                                               self._path(rln, f"/terminals/{urllib.parse.quote(device, safe='')}"),
                                               protocols=(TERMINAL_SUBPROTOCOL,), params=params, upstream=not spectator,
-                                              grant=request.get(PARTICIPANT_KEY), watch=watch)
+                                              grant=self._grant(request), watch=watch)
 
     # -- exams ------------------------------------------------------------------------------------
     # The state lives in ``exams.py`` (the database behind it in ``examstore.py``, the agents
@@ -2513,11 +2526,14 @@ class Routes:
                                                                   titles=titles)})
 
     async def api_exam_dismiss(self, request):
-        """The student has seen the end banner of their exam: the usual pages come back."""
+        """The student has seen the end banner of their exam: the usual pages come back.  Who
+        has no record in the exam is answered as for an exam that does not exist."""
         identity = self._require_identity(request)
         exam = self._exam(request)
         try:
             phase = await self.exams.dismiss(exam.id, identity.login)
+        except NotAMember:
+            raise PoolError(404, NO_SUCH_EXAM)
         except ValueError as e:
             raise PoolError(409, str(e))
         self._log_exam(request, exam=exam.id)
@@ -2526,7 +2542,7 @@ class Routes:
     def _exam(self, request) -> Exam:
         exam = self.exams.get(request.match_info['id'])
         if exam is None:
-            raise PoolError(404, "no such exam")
+            raise PoolError(404, NO_SUCH_EXAM)
         return exam
 
     def _exam_store_required(self):
@@ -2996,7 +3012,7 @@ class Routes:
         ws = web.WebSocketResponse(heartbeat=30.0, max_msg_size=4096)
         if p is None:
             await ws.prepare(request)
-            await ws.close(code=WS_PRESENTATION_ENDED, message=b"the presentation has ended")
+            await ws.close(code=WS_PRESENTATION_ENDED, message=PRESENTATION_ENDED_TEXT.encode())
             return ws
         presenter = identity.login == p.presenter.login
         if not presenter:
@@ -3010,7 +3026,7 @@ class Routes:
         else:
             attached = await self.presentations.attach_spectator(p.id, identity, watcher)
         if not attached:
-            await ws.close(code=WS_PRESENTATION_ENDED, message=b"the presentation has ended")
+            await ws.close(code=WS_PRESENTATION_ENDED, message=PRESENTATION_ENDED_TEXT.encode())
             return ws
         try:
             async for msg in ws:

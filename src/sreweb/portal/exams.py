@@ -538,6 +538,10 @@ class Exam:
                 'record_sessions': self.record_sessions}
 
 
+class NotAMember(KeyError):
+    """The exam has no record of this login: for them it is an exam that does not exist."""
+
+
 class ExamRefused(Exception):
     """A project call refused by the exam rules (the routes answer 403 with the reason)."""
 
@@ -1192,7 +1196,7 @@ class Exams:
                 m.labs = None
                 self._orphan(exam, m)
             await self._persist_exam(exam)
-            for m in exam.members.values():
+            for m in list(exam.members.values()):      # a copy: a student may get their record meanwhile
                 await self._persist_member(exam, m)
             affected = self.members_of(exam)
         else:
@@ -1223,10 +1227,15 @@ class Exams:
 
     async def dismiss(self, exam_id, login: str, now: float | None = None) -> str:
         """The student has seen the end banner: ``done`` (``ValueError`` unless their exam is
-        ``ended``)."""
+        ``ended``).  Somebody the exam has no record of has nothing to do with it:
+        ``NotAMember``, a ``KeyError`` as for an exam that does not exist, and no record is made
+        (a stranger was a member of the exam afterwards, listed with its students, and learnt
+        which exams exist)."""
         now = self._at(now)
         exam = self._require(exam_id)
-        m = exam.member(login, create=True)
+        m = exam.member(login)
+        if m is None:
+            raise NotAMember(exam_id)
         if exam.phase(m, now) != PHASE_ENDED:
             raise ValueError("nothing to dismiss")
         m.dismissed_at = now
@@ -1458,7 +1467,7 @@ class Exams:
         for exam in list(self._exams.values()):
             if exam.start_after is None or now < exam.start_after:
                 continue
-            for m in exam.members.values():
+            for m in list(exam.members.values()):      # a copy: a student may get their record meanwhile
                 if exam.may_start(m, now):
                     m.started_at = exam.start_after     # their projects were ready before the start
                     log.info("exam %d: the clock of %s starts (ends %s)", exam.id, m.login,

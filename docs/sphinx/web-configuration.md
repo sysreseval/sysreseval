@@ -396,6 +396,9 @@ session and the request following a logout opens another one. The other events:
   connection the portal closed because the exam of the student no longer allows the project
   (*What is open when the rule changes* in *Exams*; the portal closed it with the code 4414, and
   `code` is the one the client answered with: a browser repeats 4414, another client may not);
+  likewise the close line of a socket of a spectator (`spectator=1`) that the portal closed
+  because the presentation was no longer shown to that student has the code their client
+  answered with, 4411 from a browser;
 - `eval`, `state` (`state`), `stop`, `display_start`: the HTTP status and the duration;
 - `hint`: a level of the hints of a question asked for (`question`, the hash of the question;
   `level`), with the HTTP status and the duration: 200 for a level taken or taken before, 409
@@ -1358,6 +1361,11 @@ page they are and answers; an accepted student is a **participant** until the ow
 instructor takes them out, they leave, the sharing stops, or the project closes — they need not
 ask again when they come back. `max_participants` (4) bounds the participants of a project, and
 `request_timeout` (2 minutes) how long a request waits for the owner, who must be connected.
+A request that ends without an acceptance — the owner said no, the student took it back, an
+instructor cancelled it, nobody answered in time — is followed by a pause of 30 seconds before
+that student may ask the same owner again (429, *please wait before asking again*, with the
+seconds left): the pages of the owner are told of each request and of its end, and a student
+asking and taking back in a loop is told to wait after the first.
 
 A participant does what the owner does: they type in the terminals (the same shells, every
 keystroke seen by all), open new ones, answer the questions, apply the states, use the virtual
@@ -1446,7 +1454,9 @@ What a student sees, in order:
   now* ends everybody's exam, or a selection's, at once.
 - **ended**: the end banner (*That's all folks*) until the student presses *Continue*; the agent
   has cut the terminals and the X desktop, run the final evaluation and refuses every change
-  (the answers included). After *Continue* the usual pages are back; the exam projects stay
+  (the answers included). *Continue* is for the students the exam has a record of: anybody
+  else is answered as for an exam that does not exist (404) and is not made one of its
+  students. After *Continue* the usual pages are back; the exam projects stay
   hidden from the student (and refused) until they are closed: `close_after` after the end by
   the agent (the idle timeout of an exam project counts from its end), or by the instructor
   (*Close projects* on the page, or the Watch page; the page stops them in the background,

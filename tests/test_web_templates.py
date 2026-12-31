@@ -2945,6 +2945,41 @@ class TestJavaScript:
         terminal = (JS / 'terminal.js').read_text(encoding='utf-8')
         assert str(WS_EXAM_REFUSED) not in terminal.replace(said, '')
 
+    def test_a_socket_closed_with_the_presentation(self):
+        """The portal closes what a spectator was relayed of the project (events, terminal,
+        display) with the code of the presentation sockets when the presentation is no longer
+        shown to them: a terminal and the display say why, in each language, and the page of
+        the spectator shows that it is over instead of opening its events socket again (the
+        portal would refuse it for ever)."""
+        from sreweb.portal.presentation import PRESENTATION_ENDED_TEXT, WS_PRESENTATION_ENDED
+        assert WS_PRESENTATION_ENDED == 4411 and PRESENTATION_ENDED_TEXT == 'the presentation has ended'
+        sentence = 'The presentation has ended.'
+        said = f"case {WS_PRESENTATION_ENDED}: return _('{sentence}');"
+        for name in ('terminal.js', 'tabs/display.js'):
+            module = (JS / name).read_text(encoding='utf-8')
+            assert module.count(said) == 1, name
+            assert module.index('function closeMessage(code)') < module.index(said) < module.index('default:'), name
+            assert str(WS_PRESENTATION_ENDED) not in module.replace(said, ''), name
+        for lang in PO_LANGS:
+            catalog = po_of(lang).read_text(encoding='utf-8')
+            entry = catalog[catalog.index(f'msgid "{sentence}"\n'):].split('\n\n', 1)[0].splitlines()
+            assert len(entry) == 2 and entry[1].startswith('msgstr "') and len(entry[1]) > 30, lang
+            assert sentence not in entry[1], lang
+        project = (JS / 'project.js').read_text(encoding='utf-8')
+        assert project.count(f'const WS_PRESENTATION_ENDED = {WS_PRESENTATION_ENDED};') == 1
+        assert str(WS_PRESENTATION_ENDED) not in project.replace(f'const WS_PRESENTATION_ENDED = {WS_PRESENTATION_ENDED};', '')
+        on_close = project[project.index('  onClose: (ev) => {'):]
+        on_close = on_close[:on_close.index('\n});')]
+        ended = on_close.index('if (ev.code === WS_PRESENTATION_ENDED && spectator) {')
+        # for a spectator alone (a participant who is one is on the page of the presentation),
+        # before the lines of a participant, and the socket is not opened again
+        assert ended < on_close.index('presentationEnded();') < on_close.index('return false;') \
+            < on_close.index('if (!participant || state.closed) {')
+        # the socket of the presentation itself, as before, by the same name
+        assert 'if (ev.code === WS_PRESENTATION_ENDED || ev.code === 4403 || ev.code === 4404) {' in project
+        assert (JS / 'present.js').read_text(encoding='utf-8').count(
+            f'const WS_PRESENTATION_ENDED = {WS_PRESENTATION_ENDED};') == 1
+
     def test_a_socket_that_was_one_too_many(self):
         """At the limit of the sockets of a user the portal accepts a terminal and the display
         and closes them at once with a code of its own: both say why, in each language.  The

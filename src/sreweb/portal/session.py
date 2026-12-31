@@ -39,6 +39,15 @@ def _sign(secret: str, payload: bytes) -> str:
     return hmac.new(secret.encode('utf-8'), payload, hashlib.sha256).hexdigest()
 
 
+def same_secret(given: str, expected: str) -> bool:
+    """Whether *given* (what a request brought: the signature of a cookie, a bearer token) is
+    *expected*, compared in constant time.  As bytes: ``hmac.compare_digest`` refuses two strings
+    when one holds a character that is not ASCII, and a header that is no UTF-8 reaches the portal
+    as lone surrogates, which a plain ``encode`` refuses too (``surrogatepass`` encodes every
+    string, and two strings give the same bytes only when they are equal)."""
+    return hmac.compare_digest(given.encode('utf-8', 'surrogatepass'), expected.encode('utf-8', 'surrogatepass'))
+
+
 def encode(identity: Identity, secret: str, now: float | None = None) -> str:
     payload = dict(identity.to_dict(), iat=int(now if now is not None else time.time()))
     raw = json.dumps(payload, separators=(',', ':')).encode('utf-8')
@@ -57,7 +66,7 @@ def decode_iat(value: str, secret: str, now: float | None = None,
         raw = base64.urlsafe_b64decode(body + '=' * (-len(body) % 4))
     except (ValueError, TypeError):
         return None, None
-    if not hmac.compare_digest(_sign(secret, raw), signature):
+    if not same_secret(signature, _sign(secret, raw)):
         return None, None
     try:
         payload = json.loads(raw)

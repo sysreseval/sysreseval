@@ -420,9 +420,13 @@ class TestRegistry:
         assert reg.start_access('alice', 'INFO1', DHCP) == (True, '')                     # a new project of the lab: fine
         with pytest.raises(ValueError, match="nothing to dismiss"):
             run(reg.dismiss(exam.id, 'alice'))
-        # bob never bound: nothing to dismiss either
-        with pytest.raises(ValueError):
+        # bob, of whom the exam has no record: it is not his to dismiss, as an exam that does not exist
+        with pytest.raises(X.NotAMember):
             run(reg.dismiss(exam.id, 'bob'))
+        with pytest.raises(KeyError):
+            run(reg.dismiss(999, 'bob'))
+        assert issubclass(X.NotAMember, KeyError) and not issubclass(X.NotAMember, ValueError)
+        assert set(exam.members) == {'alice'}
 
     def test_visible_rows(self):
         clock, presence, reg = registry()
@@ -733,6 +737,65 @@ class TestRegistry:
         assert wa.sent[-1] == pushed(1, None) and wc.sent[-1] == pushed(1, None)
         with pytest.raises(KeyError):
             run(reg.delete(exam.id))
+
+    def test_dismissing_makes_nobody_a_member(self):
+        """Who has no record in an exam dismisses nothing and gets none: before, the call made a
+        record of anybody who asked, a stranger was listed with the students of the exam and
+        written in the database, and the two refusals told an exam that exists from one that
+        does not."""
+        server = FakeExamsServer()
+        clock, presence, reg = registry(store=make_store(server))
+        exam = run(reg.create(PROF, spec(end_before=NOW + 7200)))
+        run(reg.observe(exam, 'alice', [row(DHCP, rln_of(DHCP))]))
+        assert set(exam.members) == {'alice'} and set(server.members) == {(exam.id, 'alice')}
+        for when in (NOW + 60, NOW + 5400, NOW + 7200, NOW + 86400):  # while it runs, at her end, at its end, a day later
+            clock.now = when
+            for login in ('mallory', 'bob', 'prof', ''):             # a stranger, a student who never came, an instructor
+                with pytest.raises(X.NotAMember):
+                    run(reg.dismiss(exam.id, login))
+                assert reg.for_login(login, 'INFO2') is None
+            assert set(exam.members) == {'alice'} and set(server.members) == {(exam.id, 'alice')}
+            assert reg.members_of(exam) == {'alice'}                 # whom the Exams page lists
+        # the member herself: refused while her exam runs, done once it ended, as before
+        clock.now = NOW + 60
+        with pytest.raises(ValueError, match="nothing to dismiss"):
+            run(reg.dismiss(exam.id, 'alice'))
+        clock.now = NOW + 5400
+        assert run(reg.dismiss(exam.id, 'alice')) == X.PHASE_DONE
+        assert exam.members['alice'].dismissed_at == NOW + 5400 and server.members[(exam.id, 'alice')][3] is not None
+        assert reg.members_of(exam) == {'alice'}
+        # nobody loses anything: an exam is never ``ended`` for who has no record (their clock
+        # never started), so the record the call made was dismissed by nobody
+        assert all(exam.phase(None, when) != X.PHASE_ENDED for when in (NOW, NOW + 5400, NOW + 7200, NOW + 86400))
+
+    def test_a_student_gets_their_record_while_the_others_are_written(self):
+        """The loops over the students of an exam that write each of them — the tick that
+        starts the clocks, the labs of everybody changed — go on when the first request of
+        another student makes their record during a write (they stopped with "dictionary
+        changed size during iteration", and the tick with them)."""
+        clock, presence, reg = registry()
+        start = NOW + 3600
+        exam = run(reg.create(PROF, spec(start_after=start)))
+        clock.now = start - 300                                      # the pre-start: their projects are ready
+        for login in ('alice', 'bob'):
+            run(reg.observe(exam, login, [row(DHCP, rln_of(DHCP, login), owner=login)]))
+        written, late, write = [], iter(range(1, 99)), reg._persist_member
+
+        async def persist(exam, m):
+            written.append(m.login)
+            exam.member(f'late{next(late)}', create=True)            # what note_seen() does at a first request
+            await write(exam, m)
+
+        reg._persist_member = persist
+        clock.now = start
+        run(reg.tick())
+        assert written == ['alice', 'bob']
+        assert exam.members['alice'].started_at == exam.members['bob'].started_at == start
+        assert list(exam.members) == ['alice', 'bob', 'late1', 'late2']
+        del written[:]
+        run(reg.set_labs(exam.id, None, [X.ExamLab(SSH)]))
+        assert written == ['alice', 'bob', 'late1', 'late2']         # those who were there when it began
+        assert len(exam.members) == 8 and exam.labs == [X.ExamLab(SSH)]
 
     def test_tick_runs_the_hooks_and_refreshes(self):
         memberships = FakeMemberships()
@@ -1327,6 +1390,27 @@ class TestExamProjects:
             assert not job.running and xp.closing_of(exam) is None
         run(go())
 
+    def test_release_while_a_student_gets_their_record(self):
+        """An exam deleted: each of its projects is told, also when a student gets their record
+        while an agent answers (the loop stopped there, the projects of the students after it
+        kept their exam object)."""
+        clock, presence, reg = registry()
+        relay, pool = FakeRelay(), FakePool()
+        xp = XP.ExamProjects(reg, pool, relay, clock=clock)
+        exam = run(reg.create(PROF, spec()))
+        for login, rln in (('alice', 'ra'), ('bob', 'rb')):
+            run(reg.observe(exam, login, [row(DHCP, rln, owner=login)]))
+        answer = relay.json
+
+        async def json(*args, **kwargs):
+            exam.member(f'late{len(relay.calls)}', create=True)      # a first request of another student
+            return await answer(*args, **kwargs)
+
+        relay.json = json
+        run(xp.release(exam))
+        assert [c[3:5] for c in relay.calls] == [('DELETE', '/projects/ra/exam'), ('DELETE', '/projects/rb/exam')]
+        assert list(exam.members) == ['alice', 'bob', 'late0', 'late1']
+
     def test_sync_release_and_close(self):
         clock, presence, reg = registry()
         relay, pool = FakeRelay(), FakePool()
@@ -1640,6 +1724,52 @@ class TestThroughThePortal:
                                                                         'labs': [DHCP], 'duration': 10})
                 assert status == 409 and 'access_log.database' in data['error']
                 assert (await api(h, 'GET', '/api/exams', prof))[1]['database'] is None
+        run(go())
+
+    def test_dismissing_an_exam_one_is_no_student_of(self, tmp_path):
+        """``POST /api/exam/{id}/dismiss`` by somebody the exam has no record of — a student of
+        another group, one of its audience who never came, an instructor — is answered as for an
+        exam that does not exist, whatever the state of the exam, and adds nobody to its
+        students (it answered 409 for an exam that exists, and the caller was one of its
+        students afterwards, in the list of the Exams page and in the database)."""
+        async def go():
+            alice, bob, carol, prof = (P.who('alice', 'Alice A', group='INFO1'), P.who('bob', group='INFO1'),
+                                       P.who('carol', group='INFO2'), P.who('prof', groups=P.TEACHERS))
+            server = FakeExamsServer()
+            async with harness(tmp_path, server) as h:
+                status, exam = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': {'groups': ['INFO1']}, 'labs': [DHCP], 'duration': 90})
+                assert status == 201, exam
+                xid = exam['id']
+                members = h.portal.exams.get(xid).members
+                unknown = await api(h, 'POST', f'/api/exam/{xid + 1}/dismiss', carol)
+                assert unknown == (404, {'error': 'no such exam', 'status': 404})
+
+                async def strangers(*students):
+                    for who in (carol, bob, prof):
+                        assert await api(h, 'POST', f'/api/exam/{xid}/dismiss', who) == unknown
+                    assert sorted(members) == sorted(students)
+                    assert sorted(login for _, login in server.members) == sorted(students)
+                    detail = (await api(h, 'GET', f'/api/exams/{xid}', prof))[1]
+                    assert [m['login'] for m in detail['members']] == sorted(students)
+
+                await strangers()                                    # before anybody took it
+                assert (await api(h, 'GET', '/api/exam', alice))[1]['exam']['phase'] == 'starting'
+                await T.start_project(h, alice, lab=DHCP)
+                await until(lambda: members['alice'].started_at is not None)
+                await strangers('alice')                             # while it runs
+                assert await api(h, 'POST', f'/api/exam/{xid}/dismiss', alice) == \
+                    (409, {'error': 'nothing to dismiss', 'status': 409})
+                assert (await api(h, 'POST', f'/api/exams/{xid}/end', prof, {'all': True}))[0] == 200
+                await strangers('alice')                             # once it is over
+                assert await api(h, 'POST', f'/api/exam/{xid}/dismiss', alice) == (200, {'ok': True, 'phase': 'done'})
+                assert (await api(h, 'POST', f'/api/exam/{xid}/dismiss', alice))[0] == 409
+                await strangers('alice')
+                lines = [parse_line(l) for l in (tmp_path / 'access.log').read_text().splitlines()]
+                told = [(l['login'], l['status']) for l in lines if l['event'] == 'exam_dismiss']
+                assert told == [('carol', '404')] + [('carol', '404'), ('bob', '404'), ('prof', '404')] * 2 \
+                    + [('alice', '409')] + [('carol', '404'), ('bob', '404'), ('prof', '404')] \
+                    + [('alice', '200'), ('alice', '409')] + [('carol', '404'), ('bob', '404'), ('prof', '404')]
         run(go())
 
     def test_lifecycle(self, tmp_path):

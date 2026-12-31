@@ -165,7 +165,7 @@ class ExamProjects:
 
     async def release(self, exam: Exam):
         """An exam deleted: its projects become normal projects (best effort)."""
-        for m in exam.members.values():
+        for m in list(exam.members.values()):          # a copy: a student may get their record meanwhile
             for p in m.recorded():
                 await self._call(exam, p.get('host', ''), p.get('rln', ''), 'DELETE', '/exam')
             for orphan in list(m.orphans):

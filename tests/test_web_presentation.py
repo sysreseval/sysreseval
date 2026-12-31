@@ -75,6 +75,20 @@ def ended(p: PR.Presentation) -> dict:
     return {'t': 'presentation', 'id': p.id, 'ended': True}
 
 
+class FakeMemberships:
+    """``groups.Memberships`` as a presentation reads it: who is in a custom group, by key."""
+
+    def __init__(self, groups):
+        self.groups = groups
+
+    def members_of(self, keys):
+        return set().union(*(self.groups.get(key, ()) for key in keys))
+
+    def is_member(self, login, keys, department=''):
+        keys = set(keys)
+        return (bool(department) and f'department:{department}' in keys) or login in self.members_of(keys)
+
+
 # ---------------------------------------------------------------------------------------------
 # the registries
 # ---------------------------------------------------------------------------------------------
@@ -368,6 +382,147 @@ class TestPresentationsRegistry:
             PR.parse_audience([f'u{i}' for i in range(PR.MAX_AUDIENCE + 1)], 'prof')
 
 
+class TestSpectatorGrants:
+    """What a spectator is relayed of the project (its events, a terminal, the display) lives by
+    a grant, which holds while a new request of that student for that project would be let
+    through as a spectator of that presentation.  Before, such a socket lasted as long as its
+    client kept it: after the end, a student went on reading what the presenter typed."""
+
+    def test_held_by_a_socket_and_revoked_at_the_end(self):
+        clock, presence, pres = registries()
+        p = run(pres.start(PROF, 'a01', RLN, ({'bob'}, {'INFO2'})))
+        # bob (named) and carol (her group) have no page open: nothing depends on a presence socket
+        assert presence.logins() == set()
+        bob, carol = pres.grant(p, BOB), pres.grant(p, CAROL)
+        assert pres.grants == set()                                # made by a request, held by an open socket
+        assert bob.hold() and carol.hold() and pres.grants == {bob, carol}
+        assert bob.closing == (4411, "the presentation has ended") == (PR.WS_PRESENTATION_ENDED, PR.PRESENTATION_ENDED_TEXT)
+        second = pres.grant(p, BOB)
+        assert second.hold() and len(pres.grants) == 3             # one per socket
+        second.release()
+        second.release()                                           # the socket closed by itself; twice is harmless
+        assert pres.grants == {bob, carol} and not second.revoked.is_set()
+        # who is not in the audience, the presenter, the same student for another project
+        for identity in (ALICE, DAVE, PROF, PROF2):
+            stranger = pres.grant(p, identity)
+            assert not stranger.hold() and stranger.revoked.is_set()
+        elsewhere = PR.Presentation('other', PROF, 'a01', RLN2, {'bob'}, set(), 1000.0)
+        assert not pres.grant(elsewhere, BOB).hold() and pres.grants == {bob, carol}
+        run(pres.tick(1010))                                       # nothing changed: nothing cut
+        assert pres.grants == {bob, carol} and not bob.revoked.is_set() and not carol.revoked.is_set()
+        # the end
+        assert run(pres.end(p.id)) is p
+        assert bob.revoked.is_set() and carol.revoked.is_set() and pres.grants == set()
+        # a socket whose handshakes finish after the end (the request was checked before): not held
+        late = pres.grant(p, BOB)
+        assert not late.hold() and late.revoked.is_set() and not bob.hold() and pres.grants == set()
+
+    def test_out_of_the_audience_and_taken_by_a_newer_presentation(self):
+        clock, presence, pres = registries()
+        p1 = run(pres.start(PROF, 'a01', RLN, ({'carol'}, {'INFO1'})))      # alice, bob and dave by their group
+        a, b, c = (pres.grant(p1, who) for who in (ALICE, BOB, CAROL))
+        assert a.hold() and b.hold() and c.hold()
+        # carol taken out of the audience
+        run(pres.set_audience(p1.id, (set(), {'INFO1'})))
+        assert c.revoked.is_set() and pres.grants == {a, b}
+        # a newer presentation, of another project, takes bob: p1 goes on, no longer for him
+        clock.now = 1010
+        p2 = run(pres.start(PROF2, 'a01', RLN2, ({'bob'}, set())))
+        assert b.revoked.is_set() and not a.revoked.is_set() and pres.grants == {a}
+        assert not pres.grant(p1, BOB).hold()
+        b2 = pres.grant(p2, BOB)
+        assert b2.hold() and pres.grants == {a, b2}
+        # it ends: bob is shown p1 again; what was cut stays cut, a new request of his passes
+        run(pres.end(p2.id))
+        b3 = pres.grant(p1, BOB)
+        assert b2.revoked.is_set() and b.revoked.is_set() and b3.hold() and pres.grants == {a, b3}
+        # another instructor presents the same project to alice: p1 goes on for the others, but
+        # what alice had open carried what the first presenter is shown
+        clock.now = 1020
+        p3 = run(pres.start(PROF2, 'a01', RLN, ({'alice'}, set())))
+        assert a.revoked.is_set() and pres.get(p1.id) is p1 and pres.grants == {b3}
+        a3 = pres.grant(p3, ALICE)
+        assert a3.hold()
+        # the same presenter on the same project again, with the same audience: the first one is replaced
+        clock.now = 1030
+        p4 = run(pres.start(PROF, 'a01', RLN, (set(), {'INFO1'})))
+        assert pres.get(p1.id) is None and b3.revoked.is_set() and a3.revoked.is_set() and pres.grants == set()
+        assert pres.grant(p4, BOB).hold() and pres.grant(p4, ALICE).hold() and not pres.grant(p3, ALICE).hold()
+
+    def test_a_group_that_changed_the_presenter_gone_and_the_shutdown(self):
+        clock = Clock()
+        presence = PR.Presence(clock=clock)
+        members = FakeMemberships({'custom:TP': {'bob', 'dave'}})
+        pres = PR.Presentations(presence, clock=clock, memberships=members)
+        p = run(pres.start(PROF, 'a01', RLN, (set(), {'custom:TP'})))
+        b, d = pres.grant(p, BOB), pres.grant(p, DAVE)
+        assert b.hold() and d.hold() and not pres.grant(p, ALICE).hold()
+        w = FakeWatcher()
+        run(pres.attach_presenter(p.id, w))                        # the presenter is there: the tick ends nothing
+        run(pres.tick(1500))
+        assert pres.grants == {b, d}
+        # bob leaves the group: nobody tells the presentations, the next tick finds out
+        members.groups['custom:TP'] = {'dave'}
+        assert not b.revoked.is_set()
+        run(pres.tick(1510))
+        assert b.revoked.is_set() and not d.revoked.is_set() and pres.grants == {d}
+        # the presenter away for the grace period
+        clock.now = 2000
+        pres.detach_presenter(p.id, w)
+        run(pres.tick(2059))
+        assert not d.revoked.is_set()
+        run(pres.tick(2060))
+        assert d.revoked.is_set() and pres.grants == set() and pres.get(p.id) is None
+        # the portal stops
+        p = run(pres.start(PROF, 'a01', RLN, ({'bob'}, set())))
+        b = pres.grant(p, BOB)
+        assert b.hold()
+        run(pres.shutdown())
+        assert b.revoked.is_set() and pres.grants == set()
+
+    def test_the_cut_waits_for_no_socket_of_the_presentation(self):
+        """The sockets of the presentation are closed one after the other at its end, each
+        awaited: a page that does not answer must not keep the others reading meanwhile."""
+        async def go():
+            clock, presence, pres = registries()
+            p = await pres.start(PROF, 'a01', RLN, ({'bob', 'dave'}, set()))
+            gate = asyncio.Event()
+
+            class Slow(FakeWatcher):
+                async def _close(self, code, reason):
+                    await gate.wait()
+                    await super()._close(code, reason)
+
+            slow = Slow()
+            await pres.attach_spectator(p.id, DAVE, slow)
+            b, d = pres.grant(p, BOB), pres.grant(p, DAVE)
+            assert b.hold() and d.hold()
+            ending = asyncio.ensure_future(pres.end(p.id))
+            for _ in range(20):
+                await asyncio.sleep(0)
+            assert not ending.done() and slow.closed is None       # still closing dave's page
+            assert b.revoked.is_set() and d.revoked.is_set() and pres.grants == set()
+            gate.set()
+            assert await asyncio.wait_for(ending, 5) is p
+            assert slow.closed == (PR.WS_PRESENTATION_ENDED, "the presentation has ended")
+            # the same for a student taken out of an audience while another page is being closed
+            gate.clear()
+            p = await pres.start(PROF, 'a01', RLN, ({'bob', 'dave'}, set()))
+            presence.add(DAVE, '/', FakeWatcher())
+            await pres.resync({'dave'})
+            slow = Slow()
+            await pres.attach_spectator(p.id, DAVE, slow)
+            b, d = pres.grant(p, BOB), pres.grant(p, DAVE)
+            assert b.hold() and d.hold()
+            changing = asyncio.ensure_future(pres.set_audience(p.id, (set(), set())))
+            for _ in range(20):
+                await asyncio.sleep(0)
+            assert not changing.done() and b.revoked.is_set() and d.revoked.is_set()
+            gate.set()
+            await asyncio.wait_for(changing, 5)
+        run(go())
+
+
 # ---------------------------------------------------------------------------------------------
 # through the portal
 # ---------------------------------------------------------------------------------------------
@@ -419,6 +574,220 @@ async def collect_bytes(ws, n: int, timeout=5.0) -> bytes:
             assert msg.type == aiohttp.WSMsgType.BINARY, msg
             out += msg.data
     return out
+
+
+async def receive_closing(ws, timeout=5.0):
+    """The close frame of a socket, whatever came before it: ``(code, text)``, what a browser
+    gets as the code and the reason of the close event."""
+    async with asyncio.timeout(timeout):
+        while True:
+            msg = await ws.receive()
+            if msg.type == aiohttp.WSMsgType.CLOSE:
+                return msg.data, msg.extra
+            assert msg.type in (aiohttp.WSMsgType.TEXT, aiohttp.WSMsgType.BINARY), msg
+
+
+async def held(h, n: int, timeout=5.0):
+    """The portal holds *n* grants of spectators: one per socket relayed for them that is open."""
+    async with asyncio.timeout(timeout):
+        while len(h.portal.presentations.grants) != n:
+            await asyncio.sleep(0.02)
+
+
+ENDED = (PR.WS_PRESENTATION_ENDED, "the presentation has ended")
+
+
+class TestWhatASpectatorIsRelayedEndsWithTheirPlace:
+    """A real portal and a real agent: the sockets of the project a student opened as a
+    spectator are closed by the portal when the presentation is no longer shown to them, with
+    the code of the presentation sockets (4411).  A page closes them itself when it is told;
+    a client that does not was relayed the presenter's terminal for as long as it liked."""
+
+    @staticmethod
+    async def a_terminal_of(h, base, who):
+        term = await h.client.ws_connect(f'{base}/terminals/m1?cols=100&rows=30', headers=who,
+                                         protocols=(TERMINAL_SUBPROTOCOL,))
+        sid = (await asyncio.wait_for(term.receive_json(), 5))['session']
+        await read_until(term, b'mock$')
+        return term, sid
+
+    @staticmethod
+    async def watching(h, base, sid, who):
+        term = await h.client.ws_connect(f'{base}/terminals/m1?join={sid}&private=1', headers=who,
+                                         protocols=(TERMINAL_SUBPROTOCOL,))
+        assert (await asyncio.wait_for(term.receive_json(), 5))['readonly'] is True
+        await read_until(term, b'mock$')
+        return term
+
+    @staticmethod
+    async def viewers(h, base, who, n: int):
+        """The agent counts *n* read-only clients on the terminal: the agent's side of a socket
+        the portal cut is closed too."""
+        async with asyncio.timeout(5):
+            while [t['viewers'] for t in (await (await h.client.get(base, headers=who)).json())['terminals']] != [n]:
+                await asyncio.sleep(0.05)
+
+    def test_out_of_the_audience_then_the_end(self, tmp_path):
+        async def go():
+            async with P.Harness(tmp_path, auth_mode='proxy', web_over=P.PROXY_OVER) as h:
+                alice, bob, dave = P.who('alice', 'Alice'), P.who('bob', 'Bob'), P.who('dave')
+                prof = P.who('prof', 'Pr. Of', groups=P.TEACHERS)
+                rln = await start_project(h, alice)
+                base = f'/api/projects/a01/{rln}'
+                pid = (await present(h, prof, rln, ['bob', 'dave']))['id']
+                grants = h.portal.presentations.grants
+                prof_term, sid = await self.a_terminal_of(h, base, prof)
+                bob_events = await h.client.ws_connect(f'{base}/events', headers=bob)
+                bob_term, dave_term = await self.watching(h, base, sid, bob), await self.watching(h, base, sid, dave)
+                await held(h, 3)
+                assert sorted(g.identity.login for g in grants) == ['bob', 'bob', 'dave']
+                assert {g.presentation.id for g in grants} == {pid}
+                await self.viewers(h, base, prof, 2)
+                # a socket its client closes gives its grant back
+                extra = await h.client.ws_connect(f'{base}/events', headers=dave)
+                await held(h, 4)
+                await extra.close()
+                await held(h, 3)
+                # the owner and the presenter hold none: their sockets are their own
+                alice_events = await h.client.ws_connect(f'{base}/events', headers=alice)
+                prof_events = await h.client.ws_connect(f'{base}/events', headers=prof)
+                await asyncio.sleep(0.2)
+                assert len(grants) == 3
+                # bob taken out of the audience: what he kept open is closed, on both sides
+                resp = await h.client.put(f'/api/presentations/{pid}/audience', json={'audience': ['dave']},
+                                          headers={**prof, **P.CSRF})
+                assert resp.status == 200, await resp.text()
+                assert await receive_closing(bob_events) == ENDED and await receive_closing(bob_term) == ENDED
+                await held(h, 1)
+                await self.viewers(h, base, prof, 1)
+                # what the presenter types now is for dave alone
+                await prof_term.send_bytes(b'echo AFTER\n')
+                await read_until(prof_term, b'AFTER', after=b'echo AFTER')
+                await read_until(dave_term, b'AFTER', after=b'echo AFTER')
+                assert bob_term.closed and bob_events.closed
+                assert (await bob_term.receive()).type == aiohttp.WSMsgType.CLOSED
+                for path, protocols in ((f'{base}/events', ()), (f'{base}/terminals/m1?join={sid}&private=1',
+                                                                 (TERMINAL_SUBPROTOCOL,))):
+                    with pytest.raises(aiohttp.WSServerHandshakeError) as refused:
+                        await h.client.ws_connect(path, headers=bob, protocols=protocols)
+                    assert refused.value.status == 403
+                # the presentation over: dave's too; the presenter's terminal and the events of
+                # the owner and of the presenter, which are no spectator's, go on
+                assert (await h.client.delete(f'/api/presentations/{pid}', headers={**prof, **P.CSRF})).status == 200
+                assert await receive_closing(dave_term) == ENDED
+                await held(h, 0)
+                await self.viewers(h, base, prof, 0)
+                await prof_term.send_bytes(b'echo ALIVE\n')
+                await read_until(prof_term, b'ALIVE', after=b'echo ALIVE')
+                assert not alice_events.closed and not prof_events.closed and not prof_term.closed
+                assert (await receive_event(alice_events, 'terminals'))['terminals'][0]['id'] == sid
+                for ws in (prof_term, alice_events, prof_events):
+                    await ws.close()
+        P.run(go())
+
+    def test_a_newer_presentation_and_a_presenter_who_left(self, tmp_path):
+        async def go():
+            async with P.Harness(tmp_path, auth_mode='proxy', web_over=P.PROXY_OVER) as h:
+                alice, bob, carol, dave = P.who('alice'), P.who('bob'), P.who('carol'), P.who('dave')
+                prof, prof2 = P.who('prof', groups=P.TEACHERS), P.who('prof2', groups=P.TEACHERS)
+                rln, other = await start_project(h, alice), await start_project(h, carol)
+                base = f'/api/projects/a01/{rln}'
+                p1 = (await present(h, prof, rln, ['bob', 'dave']))['id']
+                bob_events = await h.client.ws_connect(f'{base}/events', headers=bob)
+                dave_events = await h.client.ws_connect(f'{base}/events', headers=dave)
+                await held(h, 2)
+                # another instructor shows bob another project: he is no spectator of the first any more
+                p2 = (await present(h, prof2, other, ['bob']))['id']
+                assert await receive_closing(bob_events) == ENDED and not dave_events.closed
+                await held(h, 1)
+                assert (await h.client.get(base, headers=bob)).status == 403
+                assert (await h.client.get(f'/api/projects/a01/{other}', headers=bob)).status == 200
+                assert (await h.client.delete(f'/api/presentations/{p2}', headers={**prof2, **P.CSRF})).status == 200
+                assert (await h.client.get(base, headers=bob)).status == 200       # shown the first one again
+                # the presenter's page gone for the grace period: the tick ends the presentation
+                p = h.portal.presentations.get(p1)
+                await h.portal.presentations.tick(p.presenter_absent_since + PR.PRESENTER_GRACE)
+                assert await receive_closing(dave_events) == ENDED
+                await held(h, 0)
+                assert h.portal.presentations.listing() == []
+        P.run(go())
+
+    def test_a_socket_being_opened_while_the_presentation_ends(self, tmp_path):
+        """The request is checked, then the socket to the agent is opened (awaits), then the
+        browser's is accepted: an end in between must not leave a live socket behind, and
+        nothing of the project is piped through it: the close frame is all its client gets (the
+        agent sends the text of a terminal as soon as its socket is open)."""
+        async def go():
+            async with P.Harness(tmp_path, auth_mode='proxy', web_over=P.PROXY_OVER) as h:
+                alice, bob, prof = P.who('alice'), P.who('bob'), P.who('prof', groups=P.TEACHERS)
+                rln = await start_project(h, alice)
+                base = f'/api/projects/a01/{rln}'
+                prof_term, sid = await self.a_terminal_of(h, base, prof)
+                await prof_term.send_bytes(b'echo SHOWN\n')
+                await read_until(prof_term, b'SHOWN', after=b'echo SHOWN')
+                session = h.portal.relay.session
+                real = session.ws_connect
+                for path, protocols in ((f'{base}/terminals/m1?join={sid}&private=1', (TERMINAL_SUBPROTOCOL,)),
+                                        (f'{base}/events', ())):
+                    pid = (await present(h, prof, rln, ['bob']))['id']
+                    entered, release = asyncio.Event(), asyncio.Event()
+
+                    async def slow(*args, **kwargs):
+                        entered.set()
+                        await release.wait()
+                        agent_ws = await real(*args, **kwargs)
+                        await asyncio.sleep(0.3)        # what the agent sends first has arrived
+                        return agent_ws
+
+                    session.ws_connect = slow
+                    try:
+                        opening = asyncio.ensure_future(h.client.ws_connect(path, headers=bob, protocols=protocols))
+                        await asyncio.wait_for(entered.wait(), 5)
+                        resp = await h.client.delete(f'/api/presentations/{pid}', headers={**prof, **P.CSRF})
+                        assert resp.status == 200
+                        release.set()
+                        ws = await asyncio.wait_for(opening, 5)
+                    finally:
+                        session.ws_connect = real
+                    first = await asyncio.wait_for(ws.receive(), 5)
+                    assert (first.type, first.data, first.extra) == (aiohttp.WSMsgType.CLOSE, *ENDED), (path, first)
+                    assert h.portal.presentations.grants == set()
+                # the same socket of a spectator whose presentation goes on starts with the terminal's text
+                await present(h, prof, rln, ['bob'])
+                term = await h.client.ws_connect(f'{base}/terminals/m1?join={sid}&private=1', headers=bob,
+                                                 protocols=(TERMINAL_SUBPROTOCOL,))
+                assert (await asyncio.wait_for(term.receive_json(), 5))['readonly'] is True
+                await read_until(term, b'SHOWN')
+                await term.close()
+                await prof_term.close()
+        P.run(go())
+
+    def test_no_task_is_left_waiting(self, tmp_path):
+        """Each relayed socket of a spectator waits for the end of its grant in a task of its
+        own: gone with the socket, whoever closed it."""
+        async def go():
+            def waiting():
+                return sum(1 for t in asyncio.all_tasks() if getattr(t.get_coro(), '__qualname__', '') == 'Event.wait')
+
+            async with P.Harness(tmp_path, auth_mode='proxy', web_over=P.PROXY_OVER) as h:
+                alice, bob, prof = P.who('alice'), P.who('bob'), P.who('prof', groups=P.TEACHERS)
+                rln = await start_project(h, alice)
+                base = f'/api/projects/a01/{rln}'
+                pid = (await present(h, prof, rln, ['bob']))['id']
+                before = waiting()
+                sockets = [await h.client.ws_connect(f'{base}/events', headers=bob) for _ in range(4)]
+                await held(h, 4)
+                assert waiting() == before + 4
+                await sockets[0].close()                           # by the client
+                await held(h, 3)
+                assert (await h.client.delete(f'/api/presentations/{pid}', headers={**prof, **P.CSRF})).status == 200
+                for ws in sockets[1:]:                             # by the portal
+                    assert await receive_closing(ws) == ENDED
+                async with asyncio.timeout(5):
+                    while waiting() != before:
+                        await asyncio.sleep(0.02)
+                assert h.portal.presentations.grants == set()
+        P.run(go())
 
 
 class TestPresentationThroughThePortal:
@@ -909,6 +1278,36 @@ class TestSpectatorDisplay:
                 await ws.send_bytes(b'\x07')
                 closing = await asyncio.wait_for(ws.receive(), 5)
                 assert closing.type == aiohttp.WSMsgType.CLOSE and closing.data == 4403
+        try:
+            P.run(go())
+        finally:
+            shutil.rmtree(runtime_dir, ignore_errors=True)
+
+    def test_the_stream_ends_with_the_presentation(self, tmp_path):
+        """The display of the presenter's project, which a spectator is relayed view-only: closed
+        by the portal when the presentation ends (it went on for as long as its client kept it)."""
+        runtime_dir = Path(tempfile.mkdtemp(prefix='sre-x11-', dir='/tmp'))    # short: an AF_UNIX path
+
+        async def go():
+            display = P.TestDisplayThroughThePortal.display_over(runtime_dir)
+            async with P.Harness(tmp_path, auth_mode='proxy', web_over=P.PROXY_OVER, mock_env={'MOCK_X11': '1'},
+                                 agent_over=display) as h:
+                alice, bob, prof = P.who('alice'), P.who('bob'), P.who('prof', groups=P.TEACHERS)
+                rln = await start_project(h, alice)
+                base = f'/api/projects/a01/{rln}'
+                pid = (await present(h, prof, rln, ['bob']))['id']
+                ws = await h.client.ws_connect(f'{base}/display/ws', headers=bob, protocols=(DISPLAY_SUBPROTOCOL,))
+                assert (await asyncio.wait_for(ws.receive(), 5)).data == b'RFB 003.008\n'
+                handshake = b'RFB 003.008\n\x01\x01'
+                await ws.send_bytes(handshake)
+                assert await collect_bytes(ws, len(handshake)) == handshake
+                await held(h, 1)
+                assert (await h.client.delete(f'/api/presentations/{pid}', headers={**prof, **P.CSRF})).status == 200
+                assert await receive_closing(ws) == ENDED
+                await held(h, 0)
+                with pytest.raises(aiohttp.WSServerHandshakeError) as refused:
+                    await h.client.ws_connect(f'{base}/display/ws', headers=bob, protocols=(DISPLAY_SUBPROTOCOL,))
+                assert refused.value.status == 403
         try:
             P.run(go())
         finally:

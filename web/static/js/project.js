@@ -75,6 +75,10 @@ let ownerName = '';
 // by the presenter's view
 const presentationId = body.dataset.presentation || '';
 const spectator = Boolean(presentationId);
+// The close code of the sockets of a presentation when it is over, and of what a student of its
+// audience was relayed of the project (the events, a terminal, the display) once it is no
+// longer shown to them.
+const WS_PRESENTATION_ENDED = 4411;
 const groupSourcesEnabled = body.dataset.groupSources === 'true';   // any user group source: the groups of the audience dialog
 // an instructor on somebody else's project (the helper: joins the student's terminals, sees the
 // last archived evaluation, runs sre privileged): the top bars take the helper colour (sre.css);
@@ -893,6 +897,11 @@ const events = new ProjectEvents(ctx.url('/events'), {
       // and applyExam() leaves for the Projects page or shuts this one down
       refreshExam();
     }
+    if (ev.code === WS_PRESENTATION_ENDED && spectator) {
+      // the portal no longer shows the presentation to this user: a new socket would be refused
+      presentationEnded();
+      return false;
+    }
     if (!participant || state.closed) {
       return true;
     }
@@ -1076,7 +1085,7 @@ async function main() {
         }
       },
       onClose: (ev) => {
-        if (ev.code === 4411 || ev.code === 4403 || ev.code === 4404) {
+        if (ev.code === WS_PRESENTATION_ENDED || ev.code === 4403 || ev.code === 4404) {
           presentationEnded();
           return false;
         }

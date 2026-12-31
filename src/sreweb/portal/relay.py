@@ -27,7 +27,6 @@ from .accesslog import WS_KEY
 from .hostanswers import AnswerError, TOO_LONG, parse, read_at_most, text_of
 from .pool import Pool, PoolError
 from .examsockets import WS_EXAM_REFUSED, close_text
-from .sharing import WS_SHARE_ENDED
 from ..agent.runner import RESULT_ERROR, RESULT_FULL
 from ..config import HostConfig
 from ..identity import Identity, request_key
@@ -359,11 +358,14 @@ class Relay:
         socket is kept in ``request[WS_KEY]`` for the connection log (the handler is cancelled
         when the browser leaves).  With *upstream* false the frames of the browser are discarded
         (a spectator of a presentation: nothing of theirs reaches the agent).  *grant*: the
-        access of a participant of a shared project (``sharing.Grant``), held for as long as
-        the socket is open; when it is revoked — the participant removed, the sharing over —
-        the browser side is closed with ``WS_SHARE_ENDED``.  *watch*: the socket of a student on
-        a project of theirs (``examsockets.Watch``); when their exam no longer allows it, the
-        browser side is closed with ``WS_EXAM_REFUSED`` and the reason as its text."""
+        access of somebody who is neither the owner nor an instructor — a participant of a
+        shared project (``sharing.Grant``), a spectator of a presentation
+        (``presentation.SpectatorGrant``) —, held for as long as the socket is open; when it is
+        revoked — the participant removed, the sharing over; the presentation ended, the student
+        out of its audience — the browser side is closed with the code and the text of the grant
+        (``grant.closing``: ``WS_SHARE_ENDED``, ``WS_PRESENTATION_ENDED``).  *watch*: the socket
+        of a student on a project of theirs (``examsockets.Watch``); when their exam no longer
+        allows it, the browser side is closed with ``WS_EXAM_REFUSED`` and the reason as its text."""
         ws = web.WebSocketResponse(protocols=protocols, heartbeat=heartbeat, max_msg_size=1 << 20)
         request[WS_KEY] = ws
         try:
@@ -383,10 +385,11 @@ class Relay:
             await ws.close(code=WS_EXAM_REFUSED, message=close_text(watch.reason))
             return ws
         if grant is not None and not grant.hold():
-            # the participation ended while the two handshakes were made: nothing is piped
+            # the access ended while the two handshakes were made: nothing is piped
             with contextlib.suppress(Exception):
                 await agent_ws.close()
-            await ws.close(code=WS_SHARE_ENDED, message=b'the sharing has ended')
+            code, text = grant.closing
+            await ws.close(code=code, message=text.encode())
             return ws
 
         async def pump(src, dst, close_code_default=1000, forward=True):
@@ -412,7 +415,7 @@ class Relay:
         # code and its text, read when it happens
         cuts = {}
         if grant is not None:
-            cuts[asyncio.ensure_future(grant.revoked.wait())] = lambda: (WS_SHARE_ENDED, b'the sharing has ended')
+            cuts[asyncio.ensure_future(grant.revoked.wait())] = lambda: (grant.closing[0], grant.closing[1].encode())
         if watch is not None:
             cuts[asyncio.ensure_future(watch.refused.wait())] = lambda: (WS_EXAM_REFUSED, close_text(watch.reason))
         try:

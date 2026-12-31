@@ -74,7 +74,11 @@ TICK = 2.0                      # period of the expiry of the requests, the exam
 #: A project missing from the statuses of its host this long (and at least ``GONE_POLLS`` of them) is gone.
 GONE_AFTER = 20.0
 GONE_POLLS = 2
-REFUSAL_PAUSE = 30.0            # seconds before a student refused by the owner may ask the same project again
+#: Seconds before a student whose request to join a project ended without their being accepted
+#: (refused by the owner, taken back, expired) may ask the same project again.  It followed a
+#: refusal alone at first: asking and taking back at once, again and again, sent the pages of the
+#: owner two messages each time, as fast as the requests came.
+REFUSAL_PAUSE = 30.0
 MAX_PENDING = 10                # requests waiting for the owner on one project
 MAX_AUDIENCE_LENGTH = 200
 MAX_TEXT = 300                  # a lab name, a title, a full name kept in the state file
@@ -131,6 +135,9 @@ class Grant:
     revoked: asyncio.Event = field(default_factory=asyncio.Event)
     reason: str = ''
 
+    #: The close code of the browser's side of such a socket and its text.
+    closing = (WS_SHARE_ENDED, "the sharing has ended")
+
     def hold(self) -> bool:
         """The grant kept for an open socket; ``False`` when the participation ended since the
         request was checked (the socket must be closed): nothing is awaited in between."""
@@ -168,7 +175,7 @@ class Share:
     participants: dict = field(default_factory=dict)        # login -> Participant
     requests: dict = field(default_factory=dict)            # id -> JoinRequest
     grants: dict = field(default_factory=dict)              # login -> the grants their open sockets hold
-    refused: dict = field(default_factory=dict)             # login -> when the owner last refused them
+    refused: dict = field(default_factory=dict)             # login -> when their last request ended, not accepted
     ended: bool = False
 
     @property
@@ -462,11 +469,14 @@ class Sharing:
                 'from': {'login': request.identity.login, 'fullname': request.identity.fullname},
                 'to': {'login': share.owner, 'fullname': share.owner_fullname}}
 
-    async def _resolve(self, share: Share, request: JoinRequest, reason: str):
-        """A request is over: the owner's pages and the requester's are told why."""
+    async def _resolve(self, share: Share, request: JoinRequest, reason: str, now: float | None = None):
+        """A request is over: the owner's pages and the requester's are told why.  Unless it
+        was accepted, the requester waits ``REFUSAL_PAUSE`` before the next one."""
         if share.requests.pop(request.id, None) is None:
             return
         self._requests.pop(request.id, None)
+        if reason != 'accepted':
+            share.refused[request.identity.login] = self.clock() if now is None else now
         message = {**self._request_message(share, request), 'ended': True, 'reason': reason}
         if reason == 'accepted':
             message['url'] = project_page_url(share.host, share.rln)
@@ -538,7 +548,6 @@ class Sharing:
         share, request = self._pending(request_id)
         if share.owner != owner.login:
             raise PermissionError("only the owner of the project answers")
-        share.refused[request.identity.login] = self.clock()
         await self._resolve(share, request, 'declined')
         return share, request
 
@@ -636,7 +645,9 @@ class Sharing:
         for share in self.listing():
             for request in list(share.requests.values()):
                 if now - request.created_at >= self.request_timeout:
-                    await self._resolve(share, request, 'expired')
+                    await self._resolve(share, request, 'expired', now)
+            for login in [login for login, at in share.refused.items() if now - at >= REFUSAL_PAUSE]:
+                del share.refused[login]        # the pause is over: nothing to remember
             if self.bound(share.owner, share.owner_group):
                 await self.stop(share.host, share.rln, 'exam')
                 continue

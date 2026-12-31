@@ -2,6 +2,7 @@
 in the state file across restarts) and the ``sre-web-tool`` command line on top of it."""
 import asyncio
 import json
+import logging
 import os
 import re
 import subprocess
@@ -59,6 +60,52 @@ async def reservations_consumed(h, name='a01', timeout=10.0):
     async with asyncio.timeout(timeout):
         while h.portal.pool._reservations[name]:
             await asyncio.sleep(0.02)
+
+
+class TestATokenThatIsNoText:
+    """The administration token as a client may send it: with bytes that are no UTF-8 it is a
+    wrong token, answered as one (the comparison raised: an error 500 and a traceback in the
+    log for each such request, sent by anybody who reaches the portal)."""
+
+    PATHS = ('/api/pool', '/api/pool/status', '/api/pool/costs', '/api/pool/group-priorities')
+
+    @staticmethod
+    async def ask(h, token=None, path='/api/pool'):
+        head = f'GET {path} HTTP/1.1\nHost: site'.encode()
+        if token is not None:
+            head += b'\nAuthorization: Bearer ' + token
+        status, headers, answer = await P.by_hand(h, head)
+        return status, headers.get('content-type'), answer
+
+    def test_it_is_a_wrong_token(self, tmp_path, caplog):
+        async def go():
+            async with P.Harness(tmp_path, web_over={'admin': {'token': ADMIN}, 'pool': QUIET_POOL}) as h:
+                admin = ADMIN.encode()
+                for path in self.PATHS:
+                    wrong = await self.ask(h, b'x' * 32, path)
+                    assert wrong[0] == 401 and json.loads(wrong[2])['error'] == 'bad administration token', path
+                    assert (await self.ask(h, None, path))[0] == 401
+                    for token in (b'\xff\xfe', admin + b'\xff', admin[:-1] + b'\xe9', admin[:-1] + 'é'.encode(),
+                                  'é'.encode() * 16, b'\xc3', b'\xff' * 32):
+                        assert await self.ask(h, token, path) == wrong, (path, token)
+                    assert (await self.ask(h, admin, path))[0] == 200, path
+
+        with caplog.at_level(logging.WARNING):
+            run(go())
+        assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
+
+    def test_a_token_with_accents_is_a_token_like_another(self, tmp_path):
+        accented = 'clé-de-l’administration-' + 'é' * 16
+
+        async def go():
+            async with P.Harness(tmp_path, web_over={'admin': {'token': accented}, 'pool': QUIET_POOL}) as h:
+                assert (await self.ask(h, accented.encode()))[0] == 200
+                assert (await h.client.get('/api/pool', headers={'Authorization': 'Bearer ' + accented})).status == 200
+                # the same text in another encoding, and one that differs by an accent: wrong tokens
+                for token in (accented.replace('’', "'").encode('latin-1'), accented.replace('é', 'e').encode(),
+                              accented.encode()[:-1], accented.encode() + b'\xa9'):
+                    assert (await self.ask(h, token))[0] == 401, token
+        run(go())
 
 
 class TestAdminApi:

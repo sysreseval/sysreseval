@@ -321,6 +321,31 @@ class TestSessionCookie:
         body, _, sig = value.rpartition('.')
         assert S.decode('eyJ4IjoxfQ.' + sig, SECRET, now=2000) is None   # another payload, same signature
 
+    def test_a_cookie_that_is_not_ascii_is_a_cookie_with_a_wrong_signature(self):
+        """A character outside ASCII in the cookie, or bytes that are no UTF-8 (lone surrogates
+        once the header is decoded): no session, and no exception — the comparison of the
+        signatures raised (``hmac.compare_digest`` refuses such strings)."""
+        me = Identity(login='alice', anonymous=True)
+        value = S.encode(me, SECRET, now=1000)
+        body, _, sig = value.rpartition('.')
+        for forged in (body + '.é', body + '.' + sig[:-1] + 'é', body + '.' + sig + 'é', body + '.\udcff\udcfe',
+                       body + '.' + sig + '\udc80', body + '.' + '€' * 64, 'é.' + sig, '\udcff.' + sig, 'é', '.é',
+                       'é.é', '\udcff\udcfe', body + 'é.' + sig):
+            assert S.decode_iat(forged, SECRET, now=2000) == (None, None), ascii(forged)
+            assert S.decode(forged, SECRET, now=2000) is None, ascii(forged)
+        assert S.decode(value, SECRET, now=2000) == me
+
+    def test_two_secrets_are_the_same_when_their_strings_are(self):
+        for given, expected, same in (
+                ('abc', 'abc', True), ('abc', 'abd', False), ('abc', 'ab', False), ('ab', 'abc', False),
+                ('', '', True), ('a', '', False), ('', 'a', False), ('a' * 64, 'a' * 64, True),
+                ('é', 'é', True), ('é', 'e', False), ('e', 'é', False), ('clé d’école', 'clé d’école', True),
+                ('é', 'Ã©', False),                                # its two bytes read as Latin-1
+                ('\udcff\udcfe', '\udcff\udcfe', True), ('\udcff', '\udcfe', False), ('\udcff', 'ÿ', False),
+                ('\udcc3\udca9', 'é', False),                      # the bytes of é, not decoded: another string
+                ('日本', '日本', True), ('😀', '😀', True), ('😀', '\ud83d\ude00', False)):
+            assert S.same_secret(given, expected) is same, (ascii(given), ascii(expected))
+
     def test_reissue_keeps_the_issue_date(self):
         """A session never slides (security review, third Low finding): the cookie set again at
         a language change carries the original iat and the time left, and expires with it."""
@@ -1586,13 +1611,15 @@ class Directory:
         return None
 
 
-async def by_hand(h, head: str, body: bytes = b'', *, timeout: float = 5.0) -> tuple:
+async def by_hand(h, head: str | bytes, body: bytes = b'', *, timeout: float = 5.0) -> tuple:
     """One request written by hand on a connection of its own: *head* (one header per line,
     without the empty line), then *body* as it is, then nothing more.  ``(status, headers,
     body)`` of the answer, which must come although the request may never end."""
     reader, writer = await asyncio.open_connection('127.0.0.1', h.client.port)
     try:
-        writer.write(head.replace('\n', '\r\n').encode() + b'\r\n\r\n' + body)
+        # bytes: a header whose value is no text (a client sends what it likes)
+        raw = head if isinstance(head, bytes) else head.encode()
+        writer.write(raw.replace(b'\n', b'\r\n') + b'\r\n\r\n' + body)
         await writer.drain()
         async with asyncio.timeout(timeout):
             status = int((await reader.readline()).split()[1])
@@ -1607,6 +1634,45 @@ async def by_hand(h, head: str, body: bytes = b'', *, timeout: float = 5.0) -> t
         return status, headers, answer
     finally:
         writer.close()
+
+
+class TestACookieThatIsNoText:
+    """The session cookie as a client may send it: with a character outside ASCII, with bytes
+    that are no UTF-8.  It is the cookie of nobody, on every kind of address; each was an error
+    500 with a traceback in the log (the identity is read before anything else)."""
+
+    PATHS = ('/', '/projects', '/login', '/api/me', '/api/projects', '/api/labs', '/api/pool', '/static/x.css',
+             '/nowhere')
+
+    def test_it_is_the_cookie_of_nobody(self, tmp_path, caplog):
+        async def go():
+            async with Harness(tmp_path) as h:
+                await h.login('A')
+                good = [c for c in h.client.session.cookie_jar if c.key == S.COOKIE_NAME][0].value.encode()
+                body = good.rpartition(b'.')[0]
+
+                async def ask(path, cookie=None):
+                    head = f'GET {path} HTTP/1.1\nHost: site'.encode()
+                    if cookie is not None:
+                        head += b'\nCookie: ' + S.COOKIE_NAME.encode() + b'=' + cookie
+                    status, headers, answer = await by_hand(h, head)
+                    return status, headers.get('location'), headers.get('content-type'), answer
+
+                cookies = (body + '.é'.encode(), body + b'.\xff\xfe', good[:-1] + b'\xe9', good + b'\x80',
+                           good[:-1] + 'é'.encode(), 'é.é'.encode(), b'\xff', b'.\xff\xfe')
+                for path in self.PATHS:
+                    nobody = await ask(path)
+                    assert nobody[0] in (200, 302, 401, 404), (path, nobody)
+                    for cookie in cookies:
+                        assert await ask(path, cookie) == nobody, (path, cookie)
+                # the two ends: nobody without cookie, the guest with the one of the sign-in
+                assert json.loads((await ask('/api/me'))[3])['identity'] is None
+                assert json.loads((await ask('/api/me', good))[3])['identity']['login'].startswith('guest-')
+                assert (await ask('/api/projects', good))[0] == 200 and (await ask('/api/projects'))[0] == 401
+
+        with caplog.at_level(logging.WARNING):
+            run(go())
+        assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
 class TestSignInRequests:

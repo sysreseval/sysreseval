@@ -338,9 +338,10 @@ class TestJoining:
                 await w.reg.cancel(second.id, DAVE)                         # not their request
             await w.reg.cancel(second.id, BOB)
             assert wa.sent[-1] == wb.sent[-1] == answered(share, second, 'cancelled')
-            # taken back, not refused: no pause
-            third = await w.reg.request(DAVE, 'a01', RLN, [])
+            third = await w.reg.request(DAVE, 'a01', RLN, [])               # the pause of bob is not dave's
             await w.reg.cancel(third.id, PROF)                              # an instructor may too
+            assert wa.sent[-1] == wd.sent[-1] == answered(share, third, 'cancelled')
+            w.clock.now += SH.REFUSAL_PAUSE
             fourth = await w.reg.request(DAVE, 'a01', RLN, [])
             w.clock.now += 59
             await w.reg.tick()
@@ -351,9 +352,74 @@ class TestJoining:
             with pytest.raises(SH.RequestGone):
                 await w.reg.decline(fourth.id, ALICE)
             # the sharing stopped with a request waiting
+            w.clock.now += SH.REFUSAL_PAUSE
             fifth = await w.reg.request(DAVE, 'a01', RLN, [])
             await w.reg.stop('a01', RLN)
             assert wd.sent[-1] == wa.sent[-1] == answered(share, fifth, 'stopped')
+        run(go())
+
+    def test_a_pause_after_every_request_that_was_not_accepted(self):
+        """Refused by the owner, taken back by the student or by an instructor, expired: the
+        student waits ``REFUSAL_PAUSE`` before asking that project again, and a request refused
+        for the pause tells the owner nothing.  After a refusal alone, a student who asked and
+        took back at once could send the pages of the owner two messages per pair, without end."""
+        async def go():
+            daves = '20261126100200@@@sre@dhcp.py@@@dave'
+            w = World(request_timeout=60.0, names=(RLN, daves))
+            share = await w.shared()
+            wa = w.page(ALICE)
+
+            async def paused(identity, seconds):
+                told = len(wa.sent)
+                error = await refused_by(w.reg.request(identity, 'a01', RLN, []))
+                assert (error.status, error.message, error.extra) == (429, "please wait before asking again",
+                                                                      {'retry_after': seconds})
+                assert len(wa.sent) == told and share.requests == {}
+
+            async def expire(request):
+                w.clock.now += 60
+                await w.reg.tick()
+
+            for reason, end in (('cancelled', lambda r: w.reg.cancel(r.id, BOB)),
+                                ('cancelled', lambda r: w.reg.cancel(r.id, PROF)),
+                                ('declined', lambda r: w.reg.decline(r.id, ALICE)),
+                                ('expired', expire)):
+                request = await w.reg.request(BOB, 'a01', RLN, [])
+                told = len(wa.sent)
+                await end(request)
+                assert wa.sent[told:] == [answered(share, request, reason)], reason
+                assert share.refused == {'bob': w.clock.now}, reason        # counted from the end of the request
+                await paused(BOB, 30)
+                w.clock.now += SH.REFUSAL_PAUSE - 1
+                await paused(BOB, 1)
+                w.clock.now += 1
+            # the pause is one student's on one project: another student asks it, and this one another project
+            request = await w.reg.request(BOB, 'a01', RLN, [])
+            await w.reg.cancel(request.id, BOB)
+            other = await w.reg.request(DAVE, 'a01', RLN, [])
+            assert other.identity is DAVE and share.requests == {other.id: other}
+            await w.reg.start(DAVE, 'a01', daves, SH.AUDIENCE_ALL, own_keys=(INFO1,), row=ROW)
+            w.page(DAVE)
+            assert (await w.reg.request(BOB, 'a01', daves, [])).identity is BOB
+            await w.reg.decline(other.id, ALICE)
+            await paused(BOB, 30)
+            await paused(DAVE, 30)
+            # an acceptance leaves no pause: removed by the owner, bob asks again at once
+            w.clock.now += SH.REFUSAL_PAUSE
+            await w.joined(BOB)
+            assert 'bob' not in share.refused
+            await w.reg.remove('a01', RLN, 'bob')
+            again = await w.reg.request(BOB, 'a01', RLN, [])
+            assert share.requests == {again.id: again}
+            # and nothing is kept of a pause that is over
+            await w.reg.cancel(again.id, BOB)
+            w.clock.now += SH.REFUSAL_PAUSE - 1
+            await w.reg.tick()
+            assert set(share.refused) == {'bob'}
+            w.clock.now += 1
+            await w.reg.tick()
+            assert share.refused == {}
+            assert (await w.reg.request(BOB, 'a01', RLN, [])).identity is BOB
         run(go())
 
     def test_the_cap(self):
@@ -816,6 +882,42 @@ class TestThroughThePortal:
                     await ws.close()
         run(go())
 
+    def test_asking_and_taking_back_again_and_again(self, tmp_path):
+        """A student who asks to join and takes the request back at once, fifty times in a row:
+        the pages of the owner are told of one request and of its end; the forty-nine other
+        requests are refused for the pause and tell them nothing (they got a hundred messages)."""
+        async def go():
+            async with harness(tmp_path) as h:
+                rln = await T.start_project(h, A_ALICE)
+                requests = base_of(rln) + '/sharing/requests'
+                await share(h, rln)
+                alice_ws = await presence(h, A_ALICE)
+                statuses = []
+                for _ in range(50):
+                    status, answer = await call(h, 'POST', requests, A_BOB)
+                    statuses.append(status)
+                    if status == 201:
+                        first = answer['id']
+                        assert await call(h, 'DELETE', f'{requests}/{first}', A_BOB) == (200, {'ok': True})
+                    else:
+                        wait = answer.pop('retry_after')
+                        assert answer == {'error': "please wait before asking again", 'status': 429} and 0 < wait <= 30
+                assert statuses == [201] + [429] * 49
+                # the request of another student ends what the owner's page is read for
+                status, other = await call(h, 'POST', requests, A_DAVE)
+                assert status == 201
+                told = []
+                while not told or told[-1] != (other['id'], 'dave', None):
+                    message = await pushed(alice_ws, 'share-request')
+                    told.append((message['id'], message['from']['login'], message.get('reason')))
+                assert told == [(first, 'bob', None), (first, 'bob', 'cancelled'), (other['id'], 'dave', None)]
+                # the pause over, the student asks again
+                share_ = h.portal.sharing.get('a01', rln)
+                share_.refused['bob'] -= SH.REFUSAL_PAUSE
+                assert (await call(h, 'POST', requests, A_BOB))[0] == 201
+                await alice_ws.close()
+        run(go())
+
     def test_a_participant_removed_is_cut_at_once(self, tmp_path):
         async def go():
             async with harness(tmp_path) as h:
@@ -850,7 +952,8 @@ class TestThroughThePortal:
                 status, view = await call(h, 'DELETE', base + '/sharing/participants/bob', A_ALICE)
                 assert status == 200 and [p['login'] for p in view['participants']] == ['dave']
                 # closed from another task than their handler: the code is the CLOSE frame's
-                assert (await T.receive_close(events)).data == SH.WS_SHARE_ENDED
+                closing = await T.receive_close(events)
+                assert (closing.data, closing.extra) == (SH.WS_SHARE_ENDED, "the sharing has ended") == SH.Grant.closing
                 async with asyncio.timeout(5):
                     while True:
                         msg = await term.receive()
