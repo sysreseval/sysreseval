@@ -455,11 +455,12 @@ class TestData:
         assert {d.p6_mss_fault for d in draws} == set(isp_access.MSS_FAULTS)
 
     def test_two_instances_differ_in_what_a_student_types(self, lab):
-        a, b = _draw(lab), _draw(lab)
-        assert a.p1_logins != b.p1_logins and a.p1_passwords != b.p1_passwords
-        assert a.p2_secret != b.p2_secret and a.nets.pool1 != b.nets.pool1
-        assert a.nets6.pd_pool != b.nets6.pd_pool and a.ips.cgn4_public != b.ips.cgn4_public
-        assert a.p4_sessions != b.p4_sessions and a.p4_answers != b.p4_answers
+        """(Several instances: two alone may draw the same pool, one pair in two thousand.)"""
+        drawn = [_draw(lab) for _ in range(6)]
+        for value in (lambda d: d.p1_logins, lambda d: d.p1_passwords, lambda d: d.p2_secret, lambda d: d.nets.pool1,
+                      lambda d: d.nets6.pd_pool, lambda d: d.ips.cgn4_public, lambda d: d.p4_sessions,
+                      lambda d: d.p4_answers):
+            assert len({repr(value(d)) for d in drawn}) > 1
 
 
 # ---------------------------------------------------------------------------
