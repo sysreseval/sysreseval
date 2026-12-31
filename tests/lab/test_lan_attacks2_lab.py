@@ -259,7 +259,14 @@ class TestCourse:
         assert data.secret not in course
         for m in ('a1', 'srv2', 'victim5', 'a6', 'web7'):
             assert str(getattr(data.ips, m).ip) not in course
-        for vlan in (data.user_vlan_a, data.user_vlan_b, data.native_vlan):
+        # A VLAN id is a small number, and the course has small numbers of its own (a port, the id of an example):
+        # one project in sixteen draws one of them.  So a project is given ids this text does not hold, in the ranges
+        # of the lab: one that is found in its course comes from the project.
+        free = [vlan for vlan in range(10, 200) if not re.search(rf'\b({vlan}|{900 + vlan})\b', course)]
+        other = lab.Data.generate()
+        other.user_vlan_a, other.user_vlan_b, other.native_vlan = free[0], free[1], 900 + free[2]
+        course = str(lab.NetScheme(data=other, running_lab_name=_running_name()).informations)
+        for vlan in (other.user_vlan_a, other.user_vlan_b, other.native_vlan):
             assert re.search(rf'\b{vlan}\b', course) is None
 
 
