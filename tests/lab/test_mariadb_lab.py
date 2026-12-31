@@ -251,7 +251,8 @@ class TestInitial:
         assert books[0] == ['id', 'isbn', 'title', 'author_id', 'price', 'stock', 'published']
         assert len(books) - 1 == len(shop.books) == data.libris['counts'][1]
         assert any(row[2] == lab.EMOJI_TITLE for row in books)
-        assert any(r'\N' in row for row in books[1:])              # the NULL dates
+        # the NULL dates (each of the 60 books has no date once in ten: one project in 550 has no such book)
+        assert [row[6] == r'\N' for row in books[1:]] == [book[6] is None for book in shop.books]
         items = list(csv.reader(io.StringIO(files['order_items.csv'])))[1:]
         rows = sorted((int(a), int(b), int(c), d) for a, b, c, d in items)
         assert md.digest(rows) == tuple(data.libris['items'])
