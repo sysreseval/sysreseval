@@ -493,8 +493,9 @@ def _simulate_with_answers(lab, data, answers):
 
 class TestTexts:
     def test_the_course_is_the_same_for_every_instance(self, lab, tmp_pub_dir):
-        first, second = _data(lab), _data(lab)
-        assert first.nets.lan != second.nets.lan
+        first = _data(lab)
+        # (two projects may draw the same network)
+        second = next(d for d in (_data(lab) for _ in range(50)) if d.nets.lan != first.nets.lan)
         a = lab.NetScheme(data=first, running_lab_name=_running_name()).informations
         b = lab.NetScheme(data=second, running_lab_name=_running_name()).informations
         assert str(a) == str(b)
