@@ -3108,6 +3108,65 @@ Facts worth knowing (Python 3.13 on Debian 13, measured):
 - macOS ignores `MSG_DONTWAIT` when it sends, and has no second loopback address: the tests of the lab leave these two
   points to Linux.
 
+### Network programming helpers in C (from `/opt/sre/lib/netprog_c.py` and `/opt/sre/lib/netprog_c_probe.py`)
+
+Helpers of the lab of sockets in C (`lab/sre/_DRAFT_misc/sockets-c.py`), over those of the previous section: the plan, the
+protocols, the servers of the given machine and most verdicts are the same. The students' `*.c` files are read, then
+**built and run on the hidden machine**, under the account without rights and for a limited time. The three machines that
+build programs use the image `sysreseval/cdev13` (init13 with gcc, the headers of the C library and of OpenSSL, their
+manual pages, gdb and valgrind; `prod` runs `/sbin/init`, the others do not).
+
+```python
+import netprog
+import netprog_c
+
+plan = netprog_c.make_plan(judge_address, prod_address)      # the faults to repair are those of C programs
+for path, text in netprog_c.probe_files().items():           # two files, on the given and on the hidden machine
+    self.file("judge", path, text, permissions=0o700)
+
+# in grade(), as with netprog
+programs = netprog.programs_archive(self.test("dev", netprog_c.sources_cmd(), allow_error=True)[0])
+document = ""
+if programs:
+    self.test("judge", netprog.install_programs_cmd(programs), step=2, allow_error=True)
+    document = self.test("judge", netprog_c.JUDGE_CMD, step=2, allow_error=True, timeout=100)[0]
+report = netprog_c.Report(netprog.parse_judge(document), plan, units, journal)
+report.calc_memory()                                         # one method per thing graded, those of netprog included
+report.said("calc")                                          # what the compiler said of a program it refused, or ""
+```
+
+| Function | Returns / does |
+|----------|----------------|
+| `make_plan(address, prod, faults=None)` | the plan of `netprog.make_plan()` with the faults of `netprog_c.FAULTS` |
+| `probe_files()` | `{path: text}` of the tool: `netprog_c_probe.py` and `netprog_probe.py`, which it imports |
+| `sources_cmd(directory, depth=2)` | the `*.c` and `*.h` files of a machine as a base64 archive |
+| `JUDGE_CMD`, `START_HUB_CMD` | the evaluation; the given servers, whose `try-server` also plays the scenes of the C lab |
+| `Report` | adds `fetch_memory`, `calc_memory`, `calc_descriptors`, `room_memory`, `digest_memory`, `udp_memory`, and `said(program)` |
+
+**Two builds of each program.** The ordinary one shows the behaviour. The second one has the checkers of the compiler
+(AddressSanitizer, UndefinedBehaviorSanitizer) and serves only the elements named `..._memory`, whose partner sends lines
+without an end, false sizes and datagrams that fill a buffer. Such an element wants **the right answers and no report**: a
+program that does nothing makes no mistake and gets nothing. The tool first runs a small right program built with the
+checkers; where they cannot start, the ordinary build takes their place, so that a host never costs a point. Warnings are
+not graded.
+
+Facts worth knowing (gcc 14.2 and glibc 2.41 on Debian 13, measured):
+
+- `signal()` restarts the interrupted calls: with an empty handler `accept()` goes on waiting. `sigaction()` without
+  `SA_RESTART` gives `EINTR`. A handler that closes the listening socket gives `EBADF` with `signal()`, `EINTR` with
+  `sigaction()`; one that calls `shutdown()` on it, `EINVAL`.
+- A `connect()` with `SO_SNDTIMEO` to a machine that does not answer fails with `EINPROGRESS`; a `recv()` that times out,
+  with `EAGAIN`.
+- The first `send()` to a peer that has closed succeeds, the second one raises SIGPIPE: a server that ignores nothing dies
+  with status 141 for its shell. A client that leaves **without reading** its answers shows it at once.
+- `recvfrom()` with an address length of 0 leaves the address empty and sets the length to 16; the `sendto()` that
+  follows fails with `EINVAL`. It never writes the final NUL.
+- `strlen()` on a block of random bytes stops at the first zero, after some 255 bytes: of a photo of 5 000 000 bytes sent
+  by blocks of 4096, 317 961 arrived.
+- `accept()` reserves the number of its descriptor before it waits: when none is left, it fails at once, without a client.
+- macOS lets an IPv6 server and an IPv4 one listen on the same port, `shutdown()` does not wake up an `accept()` there,
+  and `gethostbyname()` gives addresses that are not aligned: the tests leave these cases to Linux.
+
 ### Web programming helpers (from `/opt/sre/lib/webprog.py`, `/opt/sre/lib/webprog_probe.py` and `/opt/sre/lib/webprog_server.py`)
 
 Helpers of the HTTP lab (`lab/sre/_DRAFT_misc/http.py`): the students write raw requests, shell scripts around `curl`, and

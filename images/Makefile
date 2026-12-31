@@ -24,6 +24,7 @@ VERSION_podman13 := 1.63
 VERSION_netdev13 := 1.66
 VERSION_security13 := 1.66
 VERSION_ad13 := 1.67
+VERSION_cdev13 := 1.68
 # What the versions before 1.55 brought to one image alone:
 # web13 1.39: mariadb-backup for the MariaDB lab; 1.40: the .deb pool of the S103 server project;
 # 1.41: ModSecurity + OWASP CRS + sqlmap for the web application security lab
@@ -77,8 +78,10 @@ VERSION_ad13 := 1.67
 # podman13 1.63: a new image, a guest as that of storage13 with Podman, skopeo, Docker's client and the Docker Hub images of the
 # labs, for the Podman labs (lab/sre/_DRAFT_misc/podman1.py, podman2.py, podman3.py) with every engine, FROM base13; amd64 only;
 # nothing is built FROM podman13
+# cdev13 1.68: a new image, gcc, the headers of OpenSSL, gdb, valgrind and the manual pages of the system calls, for the lab of
+# sockets in C (lab/sre/_DRAFT_misc/sockets-c.py), FROM init13; nothing is built FROM cdev13
 
-IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 storage13 podman13 wifi13 security13 base12 init12
+IMAGES := base13 init13 netdev13 identity13 proxy13 web13 monitoring13 observability13 voip13 scan13 nsm13 devops13 mobile13 ad13 mongo13 storage13 podman13 wifi13 security13 cdev13 base12 init12
 
 .PHONY: all $(IMAGES) push $(addprefix push-,$(IMAGES)) help docker-hub-images
 
@@ -208,6 +211,11 @@ podman13: base13 docker-hub-images
 security13: base13
 	$(BUILD)
 
+# The lab of sockets in C (sockets-c.py): gcc with its checkers of memory, the headers of OpenSSL, gdb, valgrind and the
+# manual pages of the system calls, on init13 (one of its machines runs a program as a service).  About 330 MB.
+cdev13: init13
+	$(BUILD)
+
 # The Docker Hub images shipped in the devops13 image and in the guest of podman13: one `docker save` per tag into
 # devops13/cache/ (<repository>_<tag>.tar), pulled through the build host's own Docker daemon (its registry mirror
 # and proxy apply), for the architecture of that daemon.  A tarball already there is kept.  The
@@ -247,8 +255,8 @@ $(PUSH_TARGETS): push-%:
 
 help:
 	@echo "Targets:"
-	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + mongo13 + storage13 + podman13 + wifi13 + base12 + init12"
-	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | mongo13 | storage13 | podman13 | wifi13 | base12 | init12  build one image (deps included)"
+	@echo "  all (default)     build base13 + init13 + netdev13 + identity13 + proxy13 + web13 + monitoring13 + observability13 + voip13 + scan13 + nsm13 + devops13 + mobile13 + ad13 + mongo13 + storage13 + podman13 + wifi13 + cdev13 + base12 + init12"
+	@echo "  base13 | init13 | netdev13 | identity13 | proxy13 | web13 | monitoring13 | observability13 | voip13 | scan13 | nsm13 | devops13 | mobile13 | ad13 | mongo13 | storage13 | podman13 | wifi13 | cdev13 | base12 | init12  build one image (deps included)"
 	@echo "  docker-hub-images the Docker Hub tarballs of the devops13 and podman13 images (devops13/cache/)"
 	@echo "  push              push all images"
 	@echo "  push-<name>       push one image"

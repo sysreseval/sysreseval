@@ -999,12 +999,21 @@ class Judge:
         if not os.path.isfile(self.path(name)):
             raise NotServing(f"no file {name}")
 
+    def program(self, name, *arguments):
+        """One run of a program of the student.  The names are those of the Python programs: a tool for another language
+        runs its own ones here (``netprog_c_probe.py``)."""
+        self.there(name)
+        return Program(self.path(name), *arguments)
+
+    def noted(self, name, program, facts):
+        """The facts of a run that ends, with what another tool has to add."""
+        return facts
+
     @contextlib.contextmanager
     def server(self, name, *arguments, udp=False, port=None):
         """A server of the student, listening: ``(program, port)``."""
-        self.there(name)
         port = port or free_port()
-        with Program(self.path(name), port, *arguments) as program:
+        with self.program(name, port, *arguments) as program:
             end = time.monotonic() + START
             while not listening(port, udp):
                 if program.process.poll() is not None or time.monotonic() > end:
@@ -1019,15 +1028,14 @@ class Judge:
             facts = play(Target(host, port), self.plan, **options)
             if (status := program.process.poll()) is not None:
                 facts["died"] = [status, program.printed()["err"][-600:]]
-            return facts
+            return self.noted(name, program, facts)
 
     def client(self, name, *arguments, limit=8.0):
         """One run of a client to its end."""
-        self.there(name)
-        with Program(self.path(name), *arguments) as program:
+        with self.program(name, *arguments) as program:
             facts = program.ended(limit)
             facts["sha256"], facts["size"] = hashlib.sha256(program.output()).hexdigest(), len(program.output())
-            return facts
+            return self.noted(name, program, facts)
 
     # -- part 1 ---------------------------------------------------------------------------------------------------
 
@@ -1276,11 +1284,11 @@ def hub_rules(plan):
 
 class Control(http.server.BaseHTTPRequestHandler):
     """``GET /KIND/PORT``: the scenes of that kind played to the caller, told line by line."""
-    plan = {}
+    plan, scenes = {}, SCENES
 
     def do_GET(self):  # noqa: N802
         found = re.fullmatch(r"/([a-z]+)/([0-9]{1,5})", self.path)
-        if not found or found[1] not in SCENES:
+        if not found or found[1] not in self.scenes:
             self.send_error(404)
             return
         self.send_response(200)
@@ -1293,7 +1301,7 @@ class Control(http.server.BaseHTTPRequestHandler):
 
         target = Target(self.client_address[0], int(found[2]), lambda text: tell(f"   {text}"))
         with contextlib.suppress(OSError):
-            for play in SCENES[found[1]]:
+            for play in self.scenes[found[1]]:
                 tell(f"\n-- {' '.join(play.__doc__.split())}")
                 options = {"authority": "lab", "server_name": "dev"} if found[1] == "tls" else {}
                 play(target, self.plan, **options)
@@ -1302,11 +1310,12 @@ class Control(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def hub(plan):
-    """Runs the servers of ``hub`` until it is killed."""
+def hub(plan, documents=Documents, scenes=SCENES):
+    """Runs the servers of ``hub`` until it is killed.  *documents*: the class of the document server, *scenes*: what
+    ``try-server`` plays."""
     ports, keep = plan["hub"], []
     files, modes = hub_documents(plan)
-    keep.append(Listener(Documents(plan, files, modes, pause=0.2, stay=60).talk, "", ports["documents"]))
+    keep.append(Listener(documents(plan, files, modes, pause=0.2, stay=60).talk, "", ports["documents"]))
 
     def upload(connection, _address):
         receive_upload(connection, 60)
@@ -1322,11 +1331,11 @@ def hub(plan):
         talk = tls_talk(plan, os.path.join(directory, f"{certificate}.pem"),
                         os.path.join(directory, f"{certificate}_key.pem"))
         keep.append(Listener(talk, "", ports[service]))
-    Control.plan = plan
+    Control.plan, Control.scenes = plan, scenes
     http.server.ThreadingHTTPServer(("", ports["control"]), Control).serve_forever()
 
 
-def main(argv):
+def main(argv, judge=Judge, hub=hub):
     if len(argv) not in (3, 4) or argv[1] not in ("judge", "hub"):
         print(__doc__, file=sys.stderr)
         return 2
@@ -1340,7 +1349,7 @@ def main(argv):
         hub(plan)
         return 0
     started = time.monotonic()
-    facts = Judge(plan, argv[3]).run()
+    facts = judge(plan, argv[3]).run()
     facts["seconds"] = round(time.monotonic() - started, 1)
     print(json.dumps(facts, sort_keys=True))
     return 0

@@ -88,6 +88,7 @@
     "sed2.py": 3,
     "sed3.py": 3,
     "snmp.py": 84,
+    "sockets-c.py": 45,
     "sockets.py": 29,
     "sso.py": 307,
     "static_routing2.py": 33,
@@ -462,6 +463,9 @@
       "fr",
       "en"
     ],
+    "sockets-c.py": [
+      "en"
+    ],
     "sockets.py": [
       "en",
       "fr"
@@ -542,6 +546,7 @@
     "network-automation.py": true,
     "nfs.py": true,
     "quic.py": true,
+    "sockets-c.py": true,
     "sockets.py": true,
     "wifi.py": true
   },
@@ -644,6 +649,9 @@
   "sockets.py": {
     "en": "Sockets: clients and servers in Python (TCP, UDP, threads, framing, service)",
     "fr": "Sockets : clients et serveurs en Python (TCP, UDP, threads, délimitation des messages, service)"
+  },
+  "sockets-c.py": {
+    "en": "Sockets: clients and servers in C (TCP, UDP, threads, framing, service)"
   },
   "http.py": {
     "en": "HTTP by hand (requests, APIs, sessions, caches, CORS, clients that cope)",
