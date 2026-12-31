@@ -83,6 +83,19 @@ def _mentions(text, value):
     return re.search(r'(?<![0-9A-Za-z.])' + re.escape(value) + r'(?![0-9A-Za-z])', text) is not None
 
 
+def _clear_of(lab, data, text, values, holds=lambda text, value: value in text):
+    """*data*, or another project, none of whose *values* the *text* holds.  A course has values of its own in its
+    examples (a port, a network, a version number), which a project may draw: the check that a course says nothing
+    of its project is made on a project that drew none of them, so that a value found in the course of that project
+    comes from the project."""
+    for _ in range(200):
+        if not any(holds(text, value) for value in values(data)):
+            return data
+        data = lab.Data.generate()
+        data.compute_post_generate()
+    raise AssertionError("every project draws a value that this text holds")
+
+
 def _state_ops(ns, name):
     """{(step, machine): [ops]} registered by the state method *name*."""
     ns._ops, ns._host_ops = {}, {}
@@ -625,10 +638,16 @@ class TestTexts:
         for q in g1.get_questions_ordered():
             description = _text(resolve_text(q.description, numbering))
             assert '@@ref' not in description and '@@sec' not in description, _text(q.title)
-        # the course has no summary of the questions and no value of the instance
-        for value in (str(data.nets.srv.network_address), data.key_secret, 'Partie 1', 'legacy', 'cam1',
-                      f"ntp1.{lab.PUBLIC_DOMAIN}", lab.hms(data.t1)):
-            assert not _mentions(informations, value), value
+        # the course has no summary of the questions and no value of the instance (192.168.10.0/24, the network
+        # of an example, is one a project may draw)
+        def values(d):
+            return str(d.nets.srv.network_address), d.key_secret, lab.hms(d.t1)
+
+        other = _clear_of(lab, data, informations, values, holds=_mentions)
+        of_other = informations if other is data else _text(resolve_informations(
+            _simulate(lab, other, tmp_pub_dir, instructor_mode=True)[1].informations)[0])
+        for value in (*values(other), 'Partie 1', 'legacy', 'cam1', f"ntp1.{lab.PUBLIC_DOMAIN}"):
+            assert not _mentions(of_other, value), value
 
     def test_values_of_the_instance_in_the_questions(self, lab, data, tmp_pub_dir):
         g0, _ = _simulate(lab, data, tmp_pub_dir, instructor_mode=False)
