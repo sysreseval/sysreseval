@@ -5,6 +5,7 @@ is on the screen.  Offscreen Qt; the wrapper is a small program the tests write.
 """
 import json
 import os
+import signal
 import stat
 import sys
 import time
@@ -43,6 +44,9 @@ SWITCHES = [{"name": "lan", "mode": "hub", "allow_connection": True},
 ALL_UP = {"pc1": {"eth0": "up"}, "r1": {"eth0": "up", "eth1": "up"}, "r2": {"eth0": "up"}}
 CUT = {"pc1": {"eth0": "up"}, "r1": {"eth0": "up", "eth1": "down"}, "r2": {"eth0": "no-carrier"}}
 
+# The pid of every program the follower started in a test that is over (read by the last class of the file).
+_PROGRAMS: list[int] = []
+
 # Notes its start (its pid and arguments) and its end in a file of its directory, prints the lines of
 # `say` as they are added, ends when its standard input does, or at the word "quit" in `say`.
 WRAPPER = '''#!{python} -IS
@@ -75,6 +79,28 @@ class Wrapper:
         self.path.write_text(WRAPPER.format(python=sys.executable))
         self.path.chmod(self.path.stat().st_mode | stat.S_IXUSR)
         (directory / 'say').write_text('')
+        self.pids: list[int] = []       # the programs the follower started in this test
+
+    def wait_for_the_programs(self, seconds=10.0) -> list[int]:
+        """Wait for the end of every program the follower started; the pids of those that went on, which are
+        killed.  The follower leaves a command it closed to end by itself, and the next command of the GUI waits
+        for it: in the test process nothing would, and a child left there is found by the tests of other files."""
+        running = set(self.pids)
+
+        def all_ended():
+            for pid in sorted(running):
+                try:
+                    if os.waitpid(pid, os.WNOHANG)[0] == pid:
+                        running.discard(pid)
+                except ChildProcessError:       # the follower waited for it itself
+                    running.discard(pid)
+            return not running
+
+        _wait(all_ended, seconds)
+        for pid in sorted(running):
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+        return sorted(running)
 
     def say(self, states):
         with open(self.directory / 'say', 'a') as f:
@@ -96,7 +122,17 @@ class Wrapper:
 def wrapper(tmp_path, monkeypatch):
     fake = Wrapper(tmp_path)
     monkeypatch.setattr(params, 'sre_wrapper', str(fake.path))
-    return fake
+    launch = link_states_follower.LinkStatesFollower._launch
+
+    def launch_and_note(follower):
+        launch(follower)
+        if follower._command.process is not None:
+            fake.pids.append(follower._command.process.pid)
+
+    monkeypatch.setattr(link_states_follower.LinkStatesFollower, '_launch', launch_and_note)
+    yield fake
+    _PROGRAMS.extend(fake.pids)
+    assert fake.wait_for_the_programs() == [], "a command of the follower went on after its test"
 
 
 def _wait(condition, seconds=10.0):
@@ -331,3 +367,31 @@ class TestProjectWidget:
         assert _wait(lambda: wrapper.starts == 1)
         widget.kill_terminals()
         assert _wait(lambda: 'end' in wrapper.journal)
+
+
+class TestNoChildIsLeft:
+    """The tests of this file leave no child in the test process: the fixture `wrapper` waits for the programs of
+    each test.  A test of another file that looks at the children of the process (tests/test_lab_part.py had one)
+    then never finds a command of this one still ending."""
+
+    def test_none_of_the_tests_before(self):
+        for pid in _PROGRAMS:
+            with pytest.raises(ChildProcessError):      # no longer a child to wait for
+                os.waitpid(pid, os.WNOHANG)
+
+    def test_a_command_the_follower_closed_is_waited_for(self, view, wrapper):
+        view.show()
+        assert _wait(lambda: wrapper.starts == 1)
+        view.stop_links()
+        assert wrapper.wait_for_the_programs() == [] and len(wrapper.pids) == 1
+        with pytest.raises(ChildProcessError):
+            os.waitpid(wrapper.pids[0], os.WNOHANG)
+        assert wrapper.journal[-1] == 'end', "it ended by itself, its standard input closed"
+
+    def test_a_command_that_goes_on_is_killed_and_named(self, view, wrapper):
+        view.show()
+        assert _wait(lambda: wrapper.starts == 1)
+        assert wrapper.wait_for_the_programs(0.3) == wrapper.pids and len(wrapper.pids) == 1
+        with pytest.raises(ChildProcessError):
+            os.waitpid(wrapper.pids[0], os.WNOHANG)
+        assert 'end' not in wrapper.journal

@@ -301,9 +301,13 @@ class TestInAChild:
             lab_part(steps)
 
     def test_no_child_is_left(self, apart):
+        """The child of the lab part was waited for.  It is asked by its pid, and not "any child": a child
+        that a test of another file left in this process is not what this test is about."""
         lab_part(a_save, lambda request: None)
-        with pytest.raises(ChildProcessError):
-            os.waitpid(-1, os.WNOHANG)
+        child = int(apart.read_text())
+        assert child != os.getpid()
+        with pytest.raises(ChildProcessError):      # no longer a child to wait for
+            os.waitpid(child, os.WNOHANG)
 
 
 COMMAND = textwrap.dedent("""
