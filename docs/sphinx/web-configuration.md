@@ -1850,6 +1850,26 @@ their `Content-Security-Policy`, nothing else. BBB 2.4 at least (the `role` of t
 passwords are still passed for older servers). Safari may refuse the camera in a cross-origin
 frame: pop the client out.
 
+**The session cookie of the server**: when the portal and the BBB server are not under the same
+domain, the client may open on *This session has ended* (error 410) instead of the meeting. The
+server recognises a participant by a cookie, which the browser does not send back from a frame
+of another site (seen with Chrome and BBB 4.0). Two ways to avoid it:
+
+- give both an HTTPS name under the same domain (`labs.example.org` and `bbb.example.org`):
+  nothing to change on the server;
+- or let the server accept requests without that cookie, in
+  `/etc/bigbluebutton/bbb-web.properties` on the BBB server, then `sudo bbb-conf --restart`,
+  which ends the meetings in progress:
+
+  ```properties
+  allowRequestsWithoutSession=true
+  ```
+
+The setting holds for every meeting of the server, those of other sites included, and the
+documentation of BBB warns that it reduces security: the session token in the address of the
+client is then enough to take the place of a participant, without their cookie. Prefer the same
+domain when you have the choice. Without either, the separate window still works.
+
 ### Private conversations
 
 An instructor who opened a student's project (the helper view) may talk with that student alone,
