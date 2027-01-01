@@ -2598,10 +2598,17 @@ class Routes:
             raise PoolError(409, conflict)
 
     async def _sync_exam(self, exam: Exam, logins: set | None = None):
-        for login in sorted(exam.members if logins is None else logins):
-            member = exam.members.get(login)
-            if member is not None:
-                await self._sync_exam_member(exam, member)
+        """The agents of the exam projects of everybody, or of the students given, told their
+        exam object: all at the same time, with one bounded wait (they were told one after
+        the other, each awaited)."""
+        if self.exam_projects is None:
+            return
+        members = [exam.members[login] for login in sorted(exam.members if logins is None else logins)
+                   if login in exam.members]
+        try:
+            await self.exam_projects.sync_members(exam, members)
+        except Exception:
+            log.exception("exam %d: syncing the projects of %d student(s) failed", exam.id, len(members))
 
     async def api_exams(self, request):
         """Instructors: every exam with its status and the size of its audience."""

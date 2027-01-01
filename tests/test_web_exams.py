@@ -3,6 +3,7 @@
 alone with fake sockets and a fixed clock, the store on a fake database, then the whole thing
 through the portal of test_web_portal.py (proxy mode, a real agent on the fake ``sre``)."""
 import asyncio
+import collections
 import contextlib
 import ipaddress
 import json
@@ -1311,6 +1312,37 @@ class SlowRelay(FakeRelay):
             self.in_flight -= 1
 
 
+class HostRelay(FakeRelay):
+    """A relay with hosts that do not answer: a call to a host of ``silent`` waits for ``gate``
+    (an ``asyncio.Event`` the test makes in its loop), then fails as a call that reached its
+    time limit does.  ``waiting``: those calls in flight, per host, ``most`` the most there
+    were at once; ``timeouts``: the limit each call was given."""
+
+    def __init__(self, silent=(), answers=None):
+        super().__init__(answers)
+        self.silent = set(silent)
+        self.gate = None
+        self.waiting, self.most = collections.Counter(), collections.Counter()
+        self.timeouts = []
+
+    def to(self, name) -> list:
+        """The calls a host got: ``(method, path, exam object)``."""
+        return [c[3:6] for c in self.calls if c[0] == name]
+
+    async def json(self, host, identity, method, path, *, json=None, params=None, timeout=60.0):
+        self.timeouts.append(timeout)
+        if host.name not in self.silent:
+            return await super().json(host, identity, method, path, json=json, params=params, timeout=timeout)
+        self.calls.append((host.name, identity.login, identity.role, method, path, json))
+        self.waiting[host.name] += 1
+        self.most[host.name] = max(self.most[host.name], self.waiting[host.name])
+        try:
+            await self.gate.wait()
+        finally:
+            self.waiting[host.name] -= 1
+        raise P.PoolError(502, f"the host {host.name} does not answer: TimeoutError")
+
+
 class FakePool:
     def __init__(self, hosts=('a01',), rows=None):
         self._hosts = {name: P.HostConfig(name=name, url=f'http://{name}', token=P.TOKEN) for name in hosts}
@@ -1325,6 +1357,13 @@ class FakePool:
     async def projects_of(self, identity, *, all_projects=False):
         self.listed += 1
         return list(self.rows)
+
+
+async def passed(xp, now=None):
+    """A pass of the reconciler and the calls it started, to their end: the tick of the portal
+    waits for none of them (``ExamProjects.reconcile``)."""
+    await xp.reconcile(now)
+    await xp.idle()
 
 
 class TestExamProjects:
@@ -1418,17 +1457,17 @@ class TestExamProjects:
         exam = run(reg.create(PROF, spec(labs=[DHCP, SSH])))
         run(reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2')]))
         m = exam.members['alice']
-        run(xp.reconcile())
+        run(passed(xp))
         assert [c[3:5] for c in relay.calls] == [('PUT', '/projects/r1/exam'), ('PUT', '/projects/r2/exam')]
         assert relay.calls[0][1:3] == ('prof', 'instructor')
         assert relay.calls[0][5]['started_at'] == X.iso_utc(NOW) and relay.calls[0][5]['end_at'] == X.iso_utc(NOW + 5400)
         wanted = [X.iso_utc(NOW), X.iso_utc(NOW + 5400), 60, 'Partiel', True]
         assert m.projects[DHCP]['synced'] == wanted and m.projects[SSH]['synced'] == wanted
-        run(xp.reconcile())
+        run(passed(xp))
         assert len(relay.calls) == 2                       # nothing changed: not asked again
         run(reg.adjust(exam.id, {'alice'}, 5))
         clock.now = NOW + XP.RECONCILE_INTERVAL
-        run(xp.reconcile())
+        run(passed(xp))
         assert len(relay.calls) == 4 and relay.calls[-1][5]['end_at'] == X.iso_utc(NOW + 5700)
         # a lab dropped: its project told to drop its exam object (an orphan), then forgotten
         run(reg.set_labs(exam.id, {'alice'}, [X.ExamLab(SSH)]))
@@ -1464,16 +1503,24 @@ class TestExamProjects:
         assert (job.total, job.closed, job.failed, job.running) == (1, 1, 0, False) and m.projects == {}
         assert relay.calls[-1][3:5] == ('DELETE', '/projects/r2')
         run(reg.observe(exam, 'alice', [row(SSH, 'r5')]))
-        before = len(relay.calls)
-        run(xp.release(exam))
-        # the project recorded; the orphan that was told is not told again
-        assert [c[3:5] for c in relay.calls[before:]] == [('DELETE', '/projects/r5/exam')]
         # an unknown host: logged, no call; the project of before, not listed, is asked again
         run(reg.observe(exam, 'alice', [row(SSH, 'r6', host='zz')]))
         before = len(relay.calls)
         run(xp.sync_member(exam, m))
         assert [c[0:1] + c[3:5] for c in relay.calls[before:]] == [('a01', 'PUT', '/projects/r5/exam')]
         assert m.projects[SSH]['synced'] is None and m.extras == []            # an older agent's 404: gone
+        # release: the projects recorded; the orphan that was told is not told again, the unknown host not called
+        run(reg.observe(exam, 'alice', [row(SSH, 'r7')]))
+        before = len(relay.calls)
+        run(xp.release(exam))
+        assert [c[3:5] for c in relay.calls[before:]] == [('DELETE', '/projects/r7/exam')]
+        # ... and nothing more is told of the exam: its deletion follows
+        del relay.answers[('PUT', 'exam')]
+        run(reg.adjust(exam.id, {'alice'}, 1))
+        clock.now += XP.RECONCILE_INTERVAL + XP.RETRY_DELAY
+        run(xp.sync_member(exam, m))
+        run(passed(xp))
+        assert len(relay.calls) == before + 1
 
     def test_every_exam_project_of_a_lab_is_kept_in_step_and_closed(self):
         """A second exam project of a lab is told the clock and the end like the first, is
@@ -1484,7 +1531,7 @@ class TestExamProjects:
         exam = run(reg.create(PROF, spec()))
         run(reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(DHCP, 'r2', host='a02')]))
         m = exam.members['alice']
-        run(xp.reconcile())
+        run(passed(xp))
         assert [(c[0], c[3], c[4]) for c in relay.calls] == [('a01', 'PUT', '/projects/r1/exam'),
                                                              ('a02', 'PUT', '/projects/r2/exam')]
         assert relay.calls[0][5] == relay.calls[1][5] and relay.calls[1][5]['end_at'] == X.iso_utc(NOW + 5400)
@@ -1547,11 +1594,11 @@ class TestExamProjects:
         xp = XP.ExamProjects(reg, FakePool(), relay, clock=clock)
         exam = run(reg.create(PROF, spec()))
         run(reg.observe(exam, 'alice', [row(DHCP, 'r1')]))
-        run(xp.reconcile())
+        run(passed(xp))
         assert [c[5]['record_sessions'] for c in relay.calls] == [True]
         run(reg.update(exam.id, X.parse_exam({'record_sessions': False}, cfg=CFG, now=NOW, current=exam)))
         clock.now += XP.RECONCILE_INTERVAL
-        run(xp.reconcile())
+        run(passed(xp))
         assert [c[5]['record_sessions'] for c in relay.calls] == [True, False]
 
     def test_rows_of(self):
@@ -1583,6 +1630,413 @@ class TestExamProjects:
         found = run(xp.rows_of(exam, PROF))
         assert [p['rln'] for p in found['alice']] == ['r1', 'r6', 'g1']
         assert [p['rln'] for p in found['carol']] == ['r2']
+
+
+class TestNoAgentHoldsThePortal:
+    """A host that does not answer the calls about its exam projects (security review of
+    2026-12-31, finding A11): the agents were told one after the other, each awaited 60 s, by
+    the tick of the exams and by the requests of the instructors; 25 exam projects on one silent
+    host held the clocks and the phases of every student for 25 minutes.  Each test fails on
+    that code by its time limit."""
+
+    @staticmethod
+    def rig(silent=('a02',), relay=None, **over):
+        clock, presence, reg = registry()
+        relay = relay if relay is not None else HostRelay(silent=silent)
+        xp = XP.ExamProjects(reg, FakePool(hosts=('a01', 'a02')), relay, clock=clock)
+        return clock, reg, relay, xp, run(reg.create(PROF, spec(**over)))
+
+    @staticmethod
+    def bounded(coro, seconds=10.0):
+        """The scene of a test, within a time limit of its own (what it waits for never comes
+        with the code of before)."""
+        async def limited():
+            async with asyncio.timeout(seconds):
+                await coro
+        run(limited())
+
+    def test_the_tick_waits_for_no_agent(self):
+        """25 exam projects on a host that does not answer: the tick returns at once, the
+        clocks of everybody start at the start of the exam, and the agent of another host is
+        told the clock of its student by that very tick.  The silent host has
+        HOST_CONCURRENCY calls in flight, each with a time limit; once it is given up, the
+        calls that waited for it are not sent."""
+        start = NOW + 3600
+        clock, reg, relay, xp, exam = self.rig(start_after=start)
+        reg.on_tick.append(xp.reconcile)
+
+        async def tick():
+            async with asyncio.timeout(2):
+                await reg.tick()
+
+        async def go():
+            relay.gate = asyncio.Event()
+            clock.now = start - 300                       # the pre-start: the projects of everybody are there
+            for i in range(25):
+                login = f'user{i:02d}'
+                assert await reg.observe(exam, login, [row(DHCP, f's{i}', host='a02', owner=login)])
+            assert await reg.observe(exam, 'zoe', [row(DHCP, 'z1', owner='zoe')])
+            await tick()
+            await until(lambda: relay.to('a01') and relay.waiting['a02'] == XP.HOST_CONCURRENCY)
+            assert [(c[0], c[2]['started_at']) for c in relay.to('a01')] == [('PUT', None)]
+            clock.now = start                             # the start
+            await tick()
+            assert len(exam.members) == 26 and all(m.started_at == start for m in exam.members.values())
+            await until(lambda: len(relay.to('a01')) == 2)
+            assert relay.to('a01')[1][2]['started_at'] == X.iso_utc(start)
+            assert exam.members['zoe'].projects[DHCP]['synced'][0] == X.iso_utc(start)
+            for _ in range(3):                            # the later ticks start nothing more for that host
+                clock.now += XP.RECONCILE_INTERVAL
+                await tick()
+                await asyncio.sleep(0.01)
+            assert relay.waiting['a02'] == relay.most['a02'] == len(relay.to('a02')) == XP.HOST_CONCURRENCY
+            assert set(relay.timeouts) == {XP.CALL_TIMEOUT}
+            relay.gate.set()                              # ... which is given up: 17 calls never leave
+            await xp.idle()
+            assert len(relay.to('a02')) == relay.most['a02'] == XP.HOST_CONCURRENCY
+            assert all(m.projects[DHCP]['synced'] is None for login, m in exam.members.items() if login != 'zoe')
+        self.bounded(go())
+
+    def test_a_host_that_did_not_answer_is_left_alone_from_its_failure(self):
+        """The delay before a host that did not answer is asked again runs from the failure:
+        it ran from the start of the pass, so a call that failed at its time limit was due at
+        once again.  Left alone, the host is asked nothing of its other projects either; asked
+        again, its first failure leaves the call that waited behind it unsent."""
+        clock, reg, relay, xp, exam = self.rig(labs=[DHCP, SSH])
+
+        async def go():
+            relay.gate = asyncio.Event()
+            await reg.observe(exam, 'alice', [row(DHCP, 'r1', host='a02')])
+            m = exam.members['alice']
+            await xp.reconcile()
+            await until(lambda: relay.waiting['a02'] == 1)
+            clock.now += XP.CALL_TIMEOUT                  # the call reaches its time limit
+            relay.gate.set()
+            await xp.idle()
+            failed = clock.now
+            await reg.observe(exam, 'alice', [row(DHCP, 'r1', host='a02'), row(SSH, 'r2', host='a02')])
+            for later, calls in ((0, 1), (XP.RETRY_DELAY - 1, 1), (XP.RETRY_DELAY, 2), (XP.RETRY_DELAY + 1, 2)):
+                clock.now = failed + later
+                await xp.sync_member(exam, m)
+                await xp.idle()
+                assert len(relay.to('a02')) == calls, later
+        self.bounded(go())
+
+    def test_an_agent_that_answers_an_error_is_asked_again_alone(self):
+        """An agent that answers an error about one project is asked again about that project
+        RETRY_DELAY later; its other projects are told meanwhile (the host answers)."""
+        clock, reg, relay, xp, exam = self.rig(silent=(), labs=[DHCP, SSH])
+
+        async def go():
+            await reg.observe(exam, 'alice', [row(DHCP, 'r1')])
+            m = exam.members['alice']
+            relay.answers[('PUT', 'exam')] = 503
+            await xp.sync_member(exam, m)
+            assert [c[1] for c in relay.to('a01')] == ['/projects/r1/exam'] and m.projects[DHCP]['synced'] is None
+            del relay.answers[('PUT', 'exam')]
+            await reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2')])
+            await xp.sync_member(exam, m)
+            assert [c[1] for c in relay.to('a01')] == ['/projects/r1/exam', '/projects/r2/exam']
+            assert m.projects[DHCP]['synced'] is None and m.projects[SSH]['synced'] is not None
+            clock.now += XP.RETRY_DELAY
+            await xp.sync_member(exam, m)
+            assert [c[1] for c in relay.to('a01')][2:] == ['/projects/r1/exam'] and m.projects[DHCP]['synced'] is not None
+        self.bounded(go())
+
+    def test_one_call_at_a_time_for_a_project_and_the_last_value(self):
+        """While an agent answers about a project nobody sends it a second exam object: what
+        changed meanwhile is told when the answer comes, so the agent ends with the last value.
+        The time of the portal that goes with each is the time when it leaves (an agent
+        compares it with its own clock, and warns of a difference)."""
+        clock, reg, relay, xp, exam = self.rig(relay=SlowRelay())
+
+        async def go():
+            relay.gate = asyncio.Event()
+            await reg.observe(exam, 'alice', [row(DHCP, 'r1')])
+            m = exam.members['alice']
+            first = asyncio.ensure_future(xp.sync_member(exam, m))
+            await until(lambda: relay.in_flight == 1)
+            await reg.adjust(exam.id, {'alice'}, 5)       # five minutes more while the agent answers
+            second = asyncio.ensure_future(xp.sync_member(exam, m))
+            await xp.reconcile()
+            await asyncio.sleep(0.05)
+            assert relay.in_flight == 1 and not relay.calls
+            clock.now = NOW + 2                           # ... which took it two seconds
+            relay.gate.set()
+            await asyncio.gather(first, second)
+            await xp.idle()
+            assert [c[5]['end_at'] for c in relay.calls] == [X.iso_utc(NOW + 5400), X.iso_utc(NOW + 5700)]
+            assert [c[5]['now'] for c in relay.calls] == [X.iso_utc(NOW), X.iso_utc(NOW + 2)]
+            assert m.projects[DHCP]['synced'][1] == X.iso_utc(NOW + 5700) and relay.max_in_flight == 1
+        self.bounded(go())
+
+    def test_a_request_waits_a_bounded_time(self, monkeypatch):
+        """``sync_member`` and ``sync_members`` (what a request awaits) return SYNC_WAIT after
+        they told the agents, answered or not; the agents that answer were told, and the
+        calls to the other host go on."""
+        monkeypatch.setattr(XP, 'SYNC_WAIT', 0.05, raising=False)
+        clock, reg, relay, xp, exam = self.rig(labs=[DHCP, SSH])
+
+        async def go():
+            relay.gate = asyncio.Event()
+            await reg.observe(exam, 'alice', [row(DHCP, 'r1', host='a02'), row(SSH, 'r2')])
+            await reg.observe(exam, 'bob', [row(DHCP, 'r3', host='a02', owner='bob'), row(SSH, 'r4', owner='bob')])
+            alice, bob = exam.members['alice'], exam.members['bob']
+            started = time.monotonic()
+            await xp.sync_member(exam, alice)
+            assert [c[1] for c in relay.to('a01')] == ['/projects/r2/exam'] and alice.projects[SSH]['synced']
+            await xp.sync_members(exam, [alice, bob])
+            assert time.monotonic() - started < 2
+            assert [c[1] for c in relay.to('a01')] == ['/projects/r2/exam', '/projects/r4/exam']
+            assert relay.waiting['a02'] == 2 and alice.projects[DHCP]['synced'] is None
+            await xp.shutdown()                           # the portal stops: the calls in flight are dropped
+            assert relay.waiting['a02'] == 0
+            await xp.idle()
+        self.bounded(go())
+
+    def test_a_change_made_while_the_record_is_written_is_told(self, monkeypatch):
+        """The task of a student ends only when nothing is due: minutes given while it writes
+        the record (the agent has answered) are told by that task, not five seconds later."""
+        monkeypatch.setattr(XP, 'SYNC_WAIT', 0.05, raising=False)
+        clock, reg, relay, xp, exam = self.rig(silent=())
+
+        async def go():
+            await reg.observe(exam, 'alice', [row(DHCP, 'r1')])
+            m = exam.members['alice']
+            writing, holds = asyncio.Event(), [asyncio.Event()]
+
+            async def persist(of_exam, member):           # the first write waits for the test
+                if holds:
+                    hold = holds.pop()
+                    writing.set()
+                    await hold.wait()
+
+            hold, reg._persist_member = holds[0], persist
+            first = asyncio.ensure_future(xp.sync_member(exam, m))
+            await writing.wait()
+            assert [c[2]['end_at'] for c in relay.to('a01')] == [X.iso_utc(NOW + 5400)]
+            await reg.adjust(exam.id, {'alice'}, 5)
+            await xp.sync_member(exam, m)
+            hold.set()
+            await first
+            await xp.idle()
+            assert [c[2]['end_at'] for c in relay.to('a01')] == [X.iso_utc(NOW + 5400), X.iso_utc(NOW + 5700)]
+        self.bounded(go())
+
+    def test_a_project_closed_while_its_call_waits_is_not_told(self):
+        """An exam object that waited for a slot of its host is not sent for a project closed
+        meanwhile (its agent would answer that it knows no such project, as an older agent does)."""
+        clock, reg, relay, xp, exam = self.rig(relay=SlowRelay())
+
+        async def go():
+            relay.gate = asyncio.Event()
+            logins = [f'user{i}' for i in range(XP.HOST_CONCURRENCY + 1)]
+            for login in logins:
+                await reg.observe(exam, login, [row(DHCP, f'p-{login}', owner=login)])
+            await xp.reconcile()
+            await until(lambda: relay.in_flight == XP.HOST_CONCURRENCY)
+            last = exam.members[logins[-1]]
+            assert last.forget(last.projects[DHCP])       # closed while its call waits for a slot
+            relay.gate.set()
+            await xp.idle()
+            assert sorted(c[4] for c in relay.calls) == sorted(f'/projects/p-{login}/exam' for login in logins[:-1])
+        self.bounded(go())
+
+    def test_an_exam_released_while_an_agent_is_told(self, monkeypatch):
+        """An exam deleted while an agent is being told its object: the request waits a bounded
+        time, the object in flight lands first and its removal after it, and nothing more is
+        told of the exam (an object put after its removal would stay on the project)."""
+        monkeypatch.setattr(XP, 'SYNC_WAIT', 0.05, raising=False)
+        clock, reg, relay, xp, exam = self.rig(relay=SlowRelay())
+
+        async def go():
+            relay.gate = asyncio.Event()
+            await reg.observe(exam, 'alice', [row(DHCP, 'r1')])
+            m = exam.members['alice']
+            await xp.sync_member(exam, m)                 # returns: the agent has not answered yet
+            assert relay.in_flight == 1
+            await xp.release(exam)
+            await reg.adjust(exam.id, {'alice'}, 5)
+            await xp.sync_member(exam, m)
+            clock.now += XP.RECONCILE_INTERVAL
+            await xp.reconcile()
+            assert relay.in_flight == 1 and not relay.calls
+            relay.gate.set()
+            await xp.idle()
+            assert [c[3:5] for c in relay.calls] == [('PUT', '/projects/r1/exam'), ('DELETE', '/projects/r1/exam')]
+            assert relay.calls[0][5]['end_at'] == X.iso_utc(NOW + 5400)
+        self.bounded(go())
+
+    def test_an_exam_released_with_a_host_that_does_not_answer(self, monkeypatch):
+        """The release of an exam tells every agent at the same time: the projects of the
+        hosts that answer are released while the silent one is waited for, which is asked
+        HOST_CONCURRENCY removals and no more once it has failed."""
+        monkeypatch.setattr(XP, 'SYNC_WAIT', 0.05, raising=False)
+        clock, reg, relay, xp, exam = self.rig()
+
+        async def go():
+            relay.gate = asyncio.Event()
+            for i in range(12):
+                login = f'user{i:02d}'
+                await reg.observe(exam, login, [row(DHCP, f's{i}', host='a02', owner=login)])
+            await reg.observe(exam, 'zoe', [row(DHCP, 'z1', owner='zoe')])
+            for m in exam.members.values():               # every agent has the object of the exam
+                told = XP.exam_payload(exam, m, clock.now)
+                m.projects[DHCP]['synced'] = [told['started_at'], told['end_at'], told['eval_interval'], exam.title,
+                                              told['record_sessions']]
+            await xp.release(exam)
+            assert relay.to('a01') == [('DELETE', '/projects/z1/exam', None)]
+            assert relay.waiting['a02'] == XP.HOST_CONCURRENCY
+            relay.gate.set()
+            await xp.idle()
+            assert len(relay.to('a02')) == XP.HOST_CONCURRENCY
+        self.bounded(go())
+
+    def test_a_close_job_with_a_host_that_does_not_answer(self):
+        """The stops of a close job wait for a slot of their own host: the projects of the
+        other hosts are closed while a silent host holds its CLOSE_CONCURRENCY stops (one set
+        of slots for all hosts let it hold every one of them); once it has failed, the stops
+        that waited for it are not sent and their projects stay recorded."""
+        clock, reg, relay, xp, exam = self.rig()
+
+        async def go():
+            relay.gate = asyncio.Event()
+            for i in range(20):
+                login = f'user{i:02d}'
+                await reg.observe(exam, login, [row(DHCP, f'p{i}', host='a02' if i < 10 else 'a01', owner=login)])
+            job = await xp.close(exam, set(exam.members))
+            await until(lambda: job.closed == 10, timeout=3)
+            assert (job.done, job.failed, job.running) == (10, 0, True)
+            assert relay.waiting['a02'] == relay.most['a02'] == XP.CLOSE_CONCURRENCY
+            assert set(relay.timeouts) == {XP.CLOSE_TIMEOUT}
+            relay.gate.set()
+            await job.task
+            assert (job.done, job.closed, job.failed, job.running) == (20, 10, 10, False)
+            assert len(relay.to('a02')) == XP.CLOSE_CONCURRENCY
+            assert [login for login, m in sorted(exam.members.items()) if m.projects] == [f'user{i:02d}' for i in range(10)]
+        self.bounded(go())
+
+    def test_the_projects_of_one_student_closed_with_a_host_that_does_not_answer(self):
+        """``close_member`` (a student who sat down at a machine of the exam): the project on
+        the host that answers is closed and forgotten while the other one waits."""
+        clock, reg, relay, xp, exam = self.rig(labs=[DHCP, SSH])
+
+        async def go():
+            relay.gate = asyncio.Event()
+            await reg.observe(exam, 'alice', [row(DHCP, 'r1', host='a02'), row(SSH, 'r2')])
+            m = exam.members['alice']
+            closing = asyncio.ensure_future(xp.close_member(exam, m))
+            await until(lambda: list(m.projects) == [DHCP], timeout=3)
+            assert relay.to('a01') == [('DELETE', '/projects/r2', None)] and relay.waiting['a02'] == 1
+            relay.gate.set()
+            await closing
+            assert list(m.projects) == [DHCP]             # not closed: kept for a later close
+        self.bounded(go())
+
+    def test_the_slots_of_a_host(self):
+        """``HostSlots``: *limit* holders per host, the others wait their turn; a host nobody
+        uses is forgotten (a set of slots never outlives the loop that waited on it)."""
+        slots = XP.HostSlots(2)
+
+        async def go():
+            inside, gate = collections.Counter(), asyncio.Event()
+
+            async def use(host):
+                async with slots.of(host):
+                    inside[host] += 1
+                    try:
+                        await gate.wait()
+                    finally:
+                        inside[host] -= 1
+
+            tasks = [asyncio.ensure_future(use(host)) for host in ('a', 'a', 'a', 'b')]
+            await asyncio.sleep(0.02)
+            assert inside == {'a': 2, 'b': 1} and set(slots._slots) == {'a', 'b'}
+            tasks[0].cancel()                             # a holder that leaves gives its slot
+            await asyncio.sleep(0.02)
+            assert inside == {'a': 2, 'b': 1} and tasks[0].cancelled()
+            gate.set()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            assert slots._slots == {} and slots._users == {} and not +inside
+        run(go())
+        run(go())                                         # ... and again in another loop
+
+    def test_through_the_portal(self, tmp_path, monkeypatch):
+        """The real portal between a real agent and a host that never answers about an exam
+        object, where ten students have their exam project: an *End now*, minutes given and
+        the deletion of the exam answer at once, and the real agent is told within a second
+        (the students of the silent host come first in every pass: each request waited 60 s for
+        each of them, then the tick did)."""
+        from test_web_hostile_host import Beside, OddHost, BASE_ROW, GOOD, ODD, LAB_KEY
+        monkeypatch.setattr(XP, 'SYNC_WAIT', 0.3, raising=False)
+        server = FakeExamsServer()
+        alice, prof = P.who('alice', 'Alice A', group='INFO1'), P.who('prof', groups=P.TEACHERS)
+        others = [f'aaron{i}' for i in range(10)]           # before alice in every pass
+
+        class SilentHost(OddHost):
+            """An ``OddHost`` that never answers a call about an exam object."""
+            hanging = 0
+
+            def reply(self, request):
+                if not request.path.endswith('/exam'):
+                    return super().reply(request)
+                return self.hang()
+
+            async def hang(self):
+                self.hanging += 1
+                await asyncio.Event().wait()
+
+        async def timed(h, method, path, who, body=None):
+            started = time.monotonic()
+            async with asyncio.timeout(10):
+                status, data = await api(h, method, path, who, body)
+            return status, data, time.monotonic() - started
+
+        async def go():
+            odd = SilentHost()
+            async with Beside(tmp_path, odd, web_over=web_over(tmp_path), db_connect=(server.connect, (Down,))) as h:
+                spy = Spy(h.portal.relay)
+                status, created = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': [*others, 'alice'], 'labs': [DHCP], 'duration': 90})
+                assert status == 201 and created['status'] == 'running', created
+                xid = created['id']
+                exam = h.portal.exams.get(xid)
+                # the exam projects of the ten others run on the host that does not answer
+                rlns = {login: f'20261224100000@@@sre@dhcp.py@@@{login}' for login in others}
+                odd.answers['/projects'] = [{**BASE_ROW, 'running_lab_name': rlns[login], 'lab_name': LAB_KEY,
+                                             'owner': login, 'exam': {'id': str(xid)}} for login in others]
+                for login in others:
+                    assert h.portal.exams.record_started(exam, login, DHCP, ODD, rlns[login])
+                await until(lambda: odd.hanging >= 1)
+                # alice starts hers meanwhile, on the other host: its agent is told her clock
+                rln = await T.start_project(h, alice, lab=DHCP)
+                assert exam.members['alice'].projects[DHCP]['host'] == GOOD and list(exam.members)[-1] == 'alice'
+                await until(lambda: exam.members['alice'].projects[DHCP]['synced'], timeout=2)
+                # End now: answered at once, the agent of alice told within a second
+                status, data, took = await timed(h, 'POST', f'/api/exams/{xid}/end', prof, {})
+                assert status == 200 and took < 2, (status, data, took)
+                ended = X.iso_utc(exam.ended_at)
+
+                def told():
+                    return [c for c in spy.calls if c[1] == 'PUT' and urllib.parse.unquote(c[2]) == f'/projects/{rln}/exam'
+                            and c[3]['end_at'] == ended and c[4] == 200]
+                await until(told, timeout=1)
+                status, data = await api(h, 'GET', '/api/exam', alice)
+                assert status == 200 and data['exam']['phase'] == 'ended', data
+                # the tick of the exams goes on: minutes given back reach the agent of alice by a pass
+                status, data, took = await timed(h, 'POST', f'/api/exams/{xid}/adjust', prof,
+                                                 {'extra_minutes': 5, 'all': True})
+                assert status == 200 and took < 2, (status, data, took)
+                longer = X.iso_utc(exam.end_at(exam.members['alice']))
+                await until(lambda: [c for c in spy.calls if urllib.parse.unquote(c[2]) == f'/projects/{rln}/exam'
+                                     and c[1] == 'PUT' and c[3]['end_at'] == longer != ended], timeout=1)
+                # the exam deleted: answered at once too, the project of alice a plain one again
+                status, data, took = await timed(h, 'DELETE', f'/api/exams/{xid}', prof)
+                assert status == 200 and took < 2, (status, data, took)
+                await until(lambda: [c for c in spy.calls if c[1] == 'DELETE'
+                                     and urllib.parse.unquote(c[2]) == f'/projects/{rln}/exam'], timeout=2)
+                assert odd.hanging == XP.HOST_CONCURRENCY     # the host was asked nothing more meanwhile
+        run(go())
 
 
 # ---------------------------------------------------------------------------------------------

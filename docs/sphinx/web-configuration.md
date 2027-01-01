@@ -1715,7 +1715,17 @@ final evaluation (`sre --user eval`: the exo-eval scope, like `sre end-exam`; wi
 "ended": true}` on the events socket). The portal updates the object with `PUT
 /v1/projects/{rln}/exam` when the clock starts or the instructor adjusts the student (every 5 s
 until the agent has it), and drops it with `DELETE …/exam` when the exam is deleted or the lab
-is no longer the student's. The answers metadata of an exam project carry the exam fields of the
+is no longer the student's. These calls wait for nobody: the agents are told at the same time,
+eight calls at most in flight to one host, each with a limit of 20 s; the portal starts the
+clocks and tells the phases of every student without waiting for an answer, and a request of
+an instructor (*End now*, minutes given, a deletion) waits 3 s at most for the agents, which go
+on being told afterwards. A host that did not answer is left alone for 15 s, counted from the
+failure, and is asked nothing more meanwhile; an agent that answers an error about one project
+is asked again about that project 15 s later. *Close projects* stops eight projects at a time
+on each host (an agent evaluates a project before it stops it, which may take minutes); once a
+host did not answer a stop, the stops of that close still waiting for it are counted as failed
+without being sent, and their projects stay listed for another close. The answers metadata of
+an exam project carry the exam fields of the
 Qt GUI's exam mode (`exam_mode`, `exam_started_at`, `exam_duration`, `exam_time_remaining`), so
 the archives carry the exam flag and the Archives page filters on it. The exam-only labs of the
 pool are listed by `GET /v1/labs?all=1` (instructors), a privileged `sre list --with-titles

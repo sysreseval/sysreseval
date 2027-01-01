@@ -1397,6 +1397,15 @@ student is never written larger than it is read back
   relayed to a browser (a schema, a report, the events of a start, a terminal) has no limit of
   size; and an answer of the right form is the word of its host, as the other items of this
   list say for the projects, the archives and the reports.
+- A pool host that does not answer holds the exams of nobody else. What the portal tells the
+  agents about the exam projects (the clock of a student, an end, minutes given, the removal of
+  a deleted exam, a stop) goes to every host at the same time, a fixed number of calls at a
+  time per host, each with a time limit; the clocks and the phases of the students wait for no
+  answer, and a request of an instructor waits three seconds at most (the figures are in
+  [Exams](web-configuration.md#exams)). The agents were told one after the other before, each
+  awaited a minute: a host with 25 exam projects that stopped answering held the clocks of
+  every exam for 25 minutes. What stays: the stops of *Close projects* on a host that accepts a
+  connection and then says nothing are waited for up to 15 minutes each, for that host alone.
 - The rows of the Archives page are what the pool hosts report. A host is believed for the
   evaluations it reports, which are stored under its name (`host`), and it may replace those
   with a re-evaluation; it changes the results of an evaluation another host reported only when
