@@ -780,8 +780,10 @@ Docker that is stopped or restarted no longer stops the agent with it; the `sre`
 agent runs fail while Docker is down.
 
 On every pool host: write `/etc/sreweb/agent.toml` (root, mode 0600) with a long random token
-(the example file listens on every interface, `0.0.0.0:8451`: `allowed_clients` and the mutual
-TLS below keep the port to the portal), then `systemctl enable --now sre-agent`.
+(`openssl rand -hex 32`; the agent refuses to start with the token of the example file, which
+everybody can read) and, in `listen`, the address the portal reaches (the example file has the
+loopback, `127.0.0.1:8451`: put the address of a management interface, with `allowed_clients`
+and the mutual TLS below to keep the port to the portal), then `systemctl enable --now sre-agent`.
 The unit starts the agent only when that file exists and `/etc/sreweb/DO_NOT_START_AGENT`
 does not (`ConditionPathExists=`: one image for a whole classroom may ship the unit enabled, the
 hosts without a configuration file, or with the marker, skip it without any failure; checked at
@@ -800,7 +802,9 @@ the tokens, the certificates and the `[[hosts]]` entries from a list of machines
 
 On the portal host: create the `sre-web` system user (`adduser --system --group --no-create-home
 --shell /usr/sbin/nologin sre-web`), write `/etc/sreweb/web.toml` (root:sre-web, mode 0640:
-it holds the cookie secret and the agent tokens; the files it imports likewise), then
+it holds the cookie secret and the agent tokens; the files it imports likewise) with a random
+`secret` and `[admin] token` and your own `[[hosts]]` entries (the portal refuses to start with
+a value of the example files in any of them), then
 `systemctl enable --now sre-web`. The unit makes `/var/lib/sre-web` (the state file of the pool,
 `[admin] state_file` of [`web.toml`](web-configuration.md#webtoml)) and `/var/log/sre-web`, and hides `/home`,
 `/root` and `/tmp` from the portal: the checkout must be elsewhere (*Where the checkout is* in

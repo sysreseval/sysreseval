@@ -10,6 +10,7 @@ import pytest
 
 pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
 
+import shipped_examples  # noqa: E402  (the example files)
 from SRE import agent_state, params  # noqa: E402
 from sreweb.agent import __main__ as agent_main  # noqa: E402
 
@@ -38,6 +39,19 @@ def test_bad_config(tmp_path, capsys):
     assert agent_main.main(['--config', f]) == os.EX_CONFIG
     err = capsys.readouterr().err
     assert err.startswith('sre-agent: ') and 'token must have at least' in err
+
+
+def test_the_example_file_as_it_ships(tmp_path, capsys, monkeypatch):
+    """``sre-agent`` on scripts/etc/agent.toml: its token is public, so it does not start.  One
+    line that names the file and the key and not the value, the status its unit does not
+    restart on, and no agent made."""
+    made = []
+    monkeypatch.setattr(agent_main, 'Agent', lambda *a, **kw: made.append('agent'))
+    f = _config(tmp_path, shipped_examples.shipped('agent.toml'))
+    assert agent_main.main(['--config', f]) == os.EX_CONFIG
+    assert capsys.readouterr().err == (f"sre-agent: {f}: token is the value of the example file, which everybody can "
+                                       "read: put a random one, for instance the output of: openssl rand -hex 32\n")
+    assert made == []
 
 
 @pytest.mark.parametrize('missing', ['tls_cert', 'tls_key', 'tls_ca'])

@@ -8,6 +8,7 @@ import re
 import pytest
 from pathlib import Path
 
+import shipped_examples
 from SRE import sizes
 from sreweb import config
 from sreweb.config import (ConfigError, parse_duration, parse_listen, parse_size, parse_base_path, web_config_from_dict,
@@ -548,9 +549,9 @@ class TestWebConfig:
             with pytest.raises(ConfigError, match='limits.max_host_answer'):
                 limit_of(bad)
         # the example file: the key is there, commented out, and reads as written once it is not
-        example = ROOT / 'scripts' / 'etc' / 'web.toml'
-        text = example.read_text(encoding='utf-8')
-        assert load_web_config(str(example)).limits.max_host_answer == HOST_ANSWER_DEFAULT
+        text = shipped_examples.usable('web.toml')
+        example = shipped_examples.usable_file(tmp_path / 'example', 'web.toml')
+        assert load_web_config(example).limits.max_host_answer == HOST_ANSWER_DEFAULT
         line = '# max_host_answer = "16M"\n'
         section = text.index('\n[limits]\n')
         assert text.count(line) == 1 and section < text.index(line) and '\n[' not in text[section + 1:text.index(line)]
@@ -821,9 +822,9 @@ class TestAgentConfig:
                 cfg(local_logout_delay=bad)
 
     def test_the_example_file_and_its_commented_keys(self, tmp_path):
-        """scripts/etc/agent.toml loads as it ships (the option off), and again with the two
-        keys of the local logout taken out of their comment."""
-        example = (ROOT / 'scripts' / 'etc' / 'agent.toml').read_text()
+        """scripts/etc/agent.toml loads as it ships, its token set (the option off), and again
+        with the two keys of the local logout taken out of their comment."""
+        example = shipped_examples.usable('agent.toml')
         f = tmp_path / 'agent.toml'
         f.write_text(example)
         shipped = load_agent_config(f, sre_exe='/x', state_dir='/y')
@@ -1179,3 +1180,138 @@ class TestLdapConnection:
                                     ).auth.ldap.login_attribute == 'supannAliasLogin'
         assert web_config_from_dict({**self.BASE, 'auth': {'mode': 'ldap', 'ldap': {**template, 'search_filter': '(cn={login})'}}}
                                     ).auth.ldap.login_attribute == 'cn'
+
+
+EXAMPLE_VALUES = ['change-me-to-a-long-random-string', 'change-me-to-another-long-random-string', 'change-me',
+                  'CHANGE-ME-TO-A-LONG-RANDOM-STRING', '  change-me-to-a-long-random-string  ',
+                  'Change-Me-0123456789abcdef0123456789']
+REFUSED = (' is the value of the example file, which everybody can read: put a random one, for instance the output '
+           'of: openssl rand -hex 32')
+AGENT_DEFAULTS = {'sre_exe': '/x', 'state_dir': '/y'}
+
+
+class TestTheExampleSecrets:
+    """The secrets of scripts/etc/web.toml and scripts/etc/agent.toml are public: no reader of a
+    configuration takes one, and says which key to change without writing the value."""
+
+    @pytest.mark.parametrize('value', EXAMPLE_VALUES)
+    def test_the_four_keys(self, value):
+        refused = {
+            'web.toml: secret': lambda: web_config_from_dict({'secret': value, 'hosts': [HOST]}),
+            'web.toml: admin.token': lambda: web_config_from_dict({'secret': SECRET, 'admin': {'token': value}}),
+            'web.toml: hosts[1]: the token of the host b02': lambda: web_config_from_dict(
+                {'secret': SECRET, 'hosts': [HOST, {**HOST, 'name': 'b02', 'token': value}]}),
+            'agent.toml: token': lambda: agent_config_from_dict({'token': value}, **AGENT_DEFAULTS),
+        }
+        for where, load in refused.items():
+            with pytest.raises(ConfigError) as e:
+                load()
+            assert str(e.value) == where + REFUSED      # the file and the key; the value is not in it
+
+    def test_the_message_never_holds_the_value(self):
+        assert 'change' not in REFUSED.lower()
+
+    @pytest.mark.parametrize('value', ['x' * 16 + 'change-me', 'do-not-change-me-0123456789', 'changeme-0123456789abcdef',
+                                       'change_me_0123456789abcdef', 'k4' * 24])
+    def test_a_secret_that_only_resembles_one(self, value):
+        """Only a value that starts with the word of the examples is one of them."""
+        cfg = web_config_from_dict({'secret': value, 'admin': {'token': value}, 'hosts': [{**HOST, 'token': value}]})
+        assert (cfg.secret, cfg.admin.token, cfg.hosts[0].token) == (value, value, value)
+        assert agent_config_from_dict({'token': value}, **AGENT_DEFAULTS).token == value
+
+    def test_no_administration_token_is_no_example(self):
+        assert web_config_from_dict({'secret': SECRET}).admin.token == ''
+
+    def test_the_rule(self):
+        for value in EXAMPLE_VALUES + [config.EXAMPLE_SECRET_PREFIX]:
+            assert config.is_example_secret(value) is True, value
+        for value in ('', 'x', SECRET, ' -change-me', None, 7, True, b'change-me', ['change-me']):
+            assert config.is_example_secret(value) is False, value
+        assert config.EXAMPLE_SECRET_PREFIX == 'change-me'
+        assert config.check_not_example(SECRET, 'f: k') is None and config.check_not_example('', 'f: k') is None
+        with pytest.raises(ConfigError, match='^f: k is the value of the example file'):
+            config.check_not_example('change-me', 'f: k')
+
+    def test_a_value_an_imported_file_gives(self, write):
+        main = write('web.toml', 'import = ["web.d"]\n')
+        write('web.d/10-a01.toml', _host('a01'))
+        write('web.d/secrets.toml', 'secret = "change-me-to-a-long-random-string"\n')
+        with pytest.raises(ConfigError) as e:
+            load_web_config(main)
+        assert str(e.value) == f"{main}: secret" + REFUSED
+        write('web.d/secrets.toml', f'secret = "{SECRET}"\n[admin]\ntoken = "change-me-to-another-long-random-string"\n')
+        with pytest.raises(ConfigError) as e:
+            load_web_config(main)
+        assert str(e.value) == f"{main}: admin.token" + REFUSED
+        write('web.d/secrets.toml', f'secret = "{SECRET}"\n')
+        write('web.d/20-b02.toml', _host('b02').replace('t' * 32, 'change-me-to-a-long-random-string'))
+        with pytest.raises(ConfigError) as e:
+            load_web_config(main)
+        assert str(e.value) == f"{main}: hosts[1]: the token of the host b02" + REFUSED
+        agent = write('agent.toml', 'import = ["agent.d"]\n')
+        write('agent.d/host.toml', 'listen = "10.0.128.1:8451"\ntoken = "change-me-to-a-long-random-string"\n')
+        with pytest.raises(ConfigError) as e:
+            load_agent_config(agent, **AGENT_DEFAULTS)
+        assert str(e.value) == f"{agent}: token" + REFUSED
+
+    def test_the_example_of_the_portal_as_it_ships(self, tmp_path):
+        """scripts/etc/web.toml is refused as it is, and as long as one of its three example
+        values is left: each of them is named; with the three replaced it is read."""
+        text = shipped_examples.shipped('web.toml')
+        lines = {'secret': '\nsecret = "change-me-to-a-long-random-string"\n',
+                 'admin.token': '\ntoken = "change-me-to-another-long-random-string"\n',
+                 'hosts[0]: the token of the host a01': '\ntoken = "change-me-to-a-long-random-string"\n'}
+        assert all(text.count(line) == 1 for line in lines.values())
+        f = tmp_path / 'web.toml'
+
+        def result(left):
+            """What the loader says of the example with only the keys *left* as they ship."""
+            changed = text
+            for key, line in lines.items():
+                if key not in left:
+                    changed = changed.replace(line, line.replace('change-me', 'set-here'))
+            f.write_text(changed, encoding='utf-8')
+            try:
+                return load_web_config(str(f))
+            except ConfigError as e:
+                return str(e)
+
+        for key in lines:
+            assert result([key]) == f"{f}: {key}" + REFUSED
+        assert result(list(lines)).endswith(REFUSED)
+        cfg = result([])
+        assert [host.name for host in cfg.hosts] == ['a01'] and cfg.listen == ('127.0.0.1', 8450)
+        # what the tests read is that file, its example values replaced
+        assert load_web_config(shipped_examples.usable_file(tmp_path / 'usable', 'web.toml')).hosts[0].name == 'a01'
+
+    def test_the_example_of_the_agent_as_it_ships(self, tmp_path):
+        """scripts/etc/agent.toml is refused as it is; its token set, it is read, and it listens
+        on the loopback alone."""
+        text = shipped_examples.shipped('agent.toml')
+        f = tmp_path / 'agent.toml'
+        f.write_text(text, encoding='utf-8')
+        with pytest.raises(ConfigError) as e:
+            load_agent_config(f, **AGENT_DEFAULTS)
+        assert str(e.value) == f"{f}: token" + REFUSED
+        cfg = load_agent_config(shipped_examples.usable_file(tmp_path / 'usable', 'agent.toml'), **AGENT_DEFAULTS)
+        assert cfg.listen == ('127.0.0.1', 8451) and cfg.token == shipped_examples.SECRETS[shipped_examples.COOKIE_AND_AGENT]
+        active = [line for line in text.split('\n') if line.startswith('listen')]
+        assert active == ['listen = "127.0.0.1:8451"']
+
+    def test_the_portal_does_not_start_on_its_example(self, tmp_path, monkeypatch, capsys):
+        """``sre-web`` itself on the example file: one line that names the key, status 1, and
+        neither a portal nor a server is made."""
+        pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
+        pytest.importorskip('aiohttp_jinja2',
+                            reason="aiohttp_jinja2 is not installed: the web front-end needs it: run `make venv`")
+        import logging
+        from sreweb.portal import __main__ as portal_main
+        f = tmp_path / 'web.toml'
+        f.write_text(shipped_examples.shipped('web.toml'), encoding='utf-8')
+        made = []
+        monkeypatch.setattr(portal_main, 'Portal', lambda *a, **kw: made.append('portal'))
+        monkeypatch.setattr(portal_main.web, 'run_app', lambda app, **kw: made.append('served'))
+        monkeypatch.setattr(logging, 'basicConfig', lambda **kw: None)      # the logging of the test run is kept
+        assert portal_main.main(['--config', str(f), '--web-dir', str(tmp_path)]) == 1
+        assert capsys.readouterr().err == f"sre-web: {f}: admin.token" + REFUSED + '\n'
+        assert made == []

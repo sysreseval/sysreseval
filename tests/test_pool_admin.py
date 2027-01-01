@@ -19,6 +19,7 @@ pytest.importorskip('aiohttp_jinja2')
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import shipped_examples   # noqa: E402  (the example files)
 import test_web_portal as P   # noqa: E402  (the Harness: a real agent on the fake sre, a portal in front)
 
 from sreweb.portal.accesslog import parse_line   # noqa: E402
@@ -142,6 +143,12 @@ class TestAdminApi:
                                             headers=auth(ADMIN))).status == 409
                 assert (await h.client.post('/api/pool/hosts', json={'name': 'x'}, headers=auth(ADMIN))).status == 400
                 assert (await h.client.post('/api/pool/hosts', data='nope', headers=auth(ADMIN))).status == 400
+                # the token of the example files is public: no host is added with it
+                resp = await h.client.post('/api/pool/hosts', headers=auth(ADMIN),
+                                           json={**body, 'name': 'c03', 'token': 'change-me-to-a-long-random-string'})
+                assert resp.status == 400 and (await resp.json())['error'] == (
+                    "host: the token of the host c03 is the value of the example file, which everybody can read: "
+                    "put a random one, for instance the output of: openssl rand -hex 32")
                 saved = json.loads(state.read_text())
                 assert [a['name'] for a in saved['added']] == ['b02'] and saved['added'][0]['mac'] == 'aa:bb:cc:dd:ee:ff'
                 assert oct(state.stat().st_mode & 0o777) == '0o600'
@@ -1245,6 +1252,21 @@ class TestCli:
                     env=env, timeout=120))
                 assert r.returncode == 2 and 'sre-web-tool' in r.stderr
         run(go())
+
+    def test_the_tool_on_the_example_file(self, tmp_path, capsys, monkeypatch):
+        """``sre-web-tool`` reads web.toml for the address of the portal and for its token: on
+        the example file as it ships it stops as the portal does, before any request, and never
+        sends the token everybody can read."""
+        from sreweb.portal import poolctl
+        asked = []
+        monkeypatch.setattr(poolctl.urllib.request, 'urlopen', lambda *a, **kw: asked.append(a))
+        f = tmp_path / 'web.toml'
+        f.write_text(shipped_examples.shipped('web.toml'), encoding='utf-8')
+        assert poolctl.main(['--config', str(f), 'list'], 'unused.toml') == 1
+        assert capsys.readouterr().err == (f"sre-web-tool: {f}: admin.token is the value of the example file, which "
+                                           "everybody can read: put a random one, for instance the output of: "
+                                           "openssl rand -hex 32\n")
+        assert asked == []
 
     def test_free_memory_and_memory_full(self, tmp_path, monkeypatch):
         """The MemAvailable the agent sends reaches the FREE MEM column; with project_memory_mb a

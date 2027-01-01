@@ -19,6 +19,9 @@ from typing import NamedTuple
 
 #: Minimum length of the portal secret and of an agent token.
 MIN_SECRET_LENGTH = 16
+#: What every secret of the example files (scripts/etc/web.toml, agent.toml) starts with.  These
+#: values are public: no reader of a configuration takes one (``check_not_example``).
+EXAMPLE_SECRET_PREFIX = 'change-me'
 
 _DURATION_RE = re.compile(r'^\s*(\d+(?:\.\d+)?)\s*([smhd]?)\s*$')
 _MAC_RE = re.compile(r'^([0-9a-f]{2}[:-]){5}[0-9a-f]{2}$', re.I)
@@ -35,6 +38,21 @@ _PUBLIC_URL_SCHEMES = ('http', 'https')
 
 class ConfigError(ValueError):
     """A configuration file cannot be used; the message names the file and the key."""
+
+
+def is_example_secret(value) -> bool:
+    """Whether *value* is a secret as the example files give it: a text that starts with
+    ``EXAMPLE_SECRET_PREFIX``, whatever its case and the blanks around it."""
+    return isinstance(value, str) and value.strip().lower().startswith(EXAMPLE_SECRET_PREFIX)
+
+
+def check_not_example(value, where: str):
+    """Refuses a secret left as the example files give it: anybody can read those files, so a
+    daemon that took one would take everybody for the portal, or for a signed-in user.  *where*
+    names the file and the key; the value itself is never in the message."""
+    if is_example_secret(value):
+        raise ConfigError(f"{where} is the value of the example file, which everybody can read: put a random one, "
+                          "for instance the output of: openssl rand -hex 32")
 
 
 def parse_duration(value, key='duration') -> float:
@@ -1234,6 +1252,7 @@ def host_config_from_dict(h: dict, where: str) -> HostConfig:
         raise ConfigError(f"{where} needs name, url and token")
     if not re.match(r'^[A-Za-z0-9._-]+$', host.name):
         raise ConfigError(f"{where}: bad host name {host.name!r}")
+    check_not_example(host.token, f"{where}: the token of the host {host.name}")
     if host.max_projects < 1:
         raise ConfigError(f"{where}.max_projects must be positive")
     check_usable_capacity(host.total_usable_capacity, f"{where}.total_usable_capacity")
@@ -1393,6 +1412,7 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
             raise ConfigError(f"{path}: pool.{key} must be a positive number")
     admin_data = _section(data, 'admin', path)
     admin = _build(AdminConfig, admin_data, f"{path}: [admin]")
+    check_not_example(admin.token, f"{path}: admin.token")
     if admin.token and len(admin.token) < MIN_SECRET_LENGTH:
         raise ConfigError(f"{path}: admin.token must have at least {MIN_SECRET_LENGTH} characters")
     access_data = _section(data, 'access_log', path)
@@ -1482,6 +1502,7 @@ def web_config_from_dict(data: dict, path: str = 'web.toml') -> WebConfig:
                               "they must be the same")
     if auth.mode == AUTH_PROXY and not cfg.trusted_proxies:
         raise ConfigError(f"{path}: trusted_proxies is required in proxy mode (the address of the reverse proxy)")
+    check_not_example(cfg.secret, f"{path}: secret")
     if len(cfg.secret) < MIN_SECRET_LENGTH:
         raise ConfigError(f"{path}: secret must have at least {MIN_SECRET_LENGTH} characters")
     if bool(cfg.tls_cert) != bool(cfg.tls_key):
@@ -1777,6 +1798,7 @@ def agent_config_from_dict(data: dict, path: str = 'agent.toml', *, sre_exe: str
     cfg = _build(AgentConfig, top, path, timeouts=timeouts, display=display, preload=preload, usage=usage, saves=saves,
                  listen=parse_listen(top.get('listen', '127.0.0.1:8451')),
                  allowed_clients=parse_networks(top.get('allowed_clients', []), f'{path}: allowed_clients'), **converted)
+    check_not_example(cfg.token, f"{path}: token")
     if len(cfg.token) < MIN_SECRET_LENGTH:
         raise ConfigError(f"{path}: token must have at least {MIN_SECRET_LENGTH} characters")
     if not cfg.sre_exe:

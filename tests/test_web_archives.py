@@ -9,12 +9,12 @@ import logging
 import re
 import time
 from datetime import datetime, timezone
-from pathlib import Path
 
 import pytest
 
 pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
 
+import shipped_examples  # noqa: E402  (the example files, their secrets set)
 from fake_host_answers import Body, FakeAnswer, nested  # noqa: E402  (what an agent answers, as the portal reads it)
 from sreweb.config import (ArchivesConfig, ConfigError, HostConfig, load_web_config, web_config_from_dict,  # noqa: E402
                            HOST_ANSWER_DEFAULT)
@@ -1963,9 +1963,9 @@ class TestConfig:
             with pytest.raises(ConfigError, match='archives.update_hosts must be a list of host names'):
                 web_config_from_dict({**self.BASE, 'archives': {'update_hosts': bad}})
         # the example file: the key is there, commented out, and reads as written once it is not
-        example = Path(__file__).resolve().parent.parent / 'scripts' / 'etc' / 'web.toml'
-        text = example.read_text(encoding='utf-8')
-        assert load_web_config(str(example)).archives.update_hosts == []
+        text = shipped_examples.usable('web.toml')
+        example = shipped_examples.usable_file(tmp_path / 'example', 'web.toml')
+        assert load_web_config(example).archives.update_hosts == []
         line = '# update_hosts = ["a01"]\n'
         assert text.count(line) == 1 and text.index('[archives]') < text.index(line) < text.index('[groups]')
         copy = tmp_path / 'web.toml'
@@ -1981,9 +1981,9 @@ class TestConfig:
         for bad in ('a01', ['a01', 3], [''], [['a01']], {'a01': True}, 1, True, [None]):
             with pytest.raises(ConfigError, match='archives.report_hosts must be a list of host names'):
                 web_config_from_dict({**self.BASE, 'archives': {'report_hosts': bad}})
-        example = Path(__file__).resolve().parent.parent / 'scripts' / 'etc' / 'web.toml'
-        text = example.read_text(encoding='utf-8')
-        assert load_web_config(str(example)).archives.report_hosts == []
+        text = shipped_examples.usable('web.toml')
+        example = shipped_examples.usable_file(tmp_path / 'example', 'web.toml')
+        assert load_web_config(example).archives.report_hosts == []
         line = '# report_hosts = ["a01"]\n'
         assert text.count(line) == 1 and text.index('[archives]') < text.index(line) < text.index('[groups]')
         copy = tmp_path / 'web.toml'

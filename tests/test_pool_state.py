@@ -161,6 +161,24 @@ class TestEnabledFlags:
         assert flags(moved)['b02'] is False and 'b02, added by hand, is in the configuration now' in caplog.text
         assert saved(state)['added'] == [] and saved(state)['disabled'] == ['b02']
 
+    def test_an_added_host_with_the_token_of_the_examples(self, tmp_path, caplog):
+        """The token of the example files is public: an entry of the file that holds it is left
+        out when the pool starts, with a line in the log that does not repeat it; the other
+        entries are read."""
+        state = tmp_path / 'pool.json'
+        pool = Pool(hosts(s01=True), None, state_file=str(state))
+        pool.add_host(HostConfig('b02', 'http://b02', TOKEN, 2))
+        pool.add_host(HostConfig('c03', 'http://c03', TOKEN, 2))
+        file = saved(state)
+        assert [h['name'] for h in file['added']] == ['b02', 'c03']
+        file['added'][0]['token'] = 'change-me-to-a-long-random-string'
+        state.write_text(json.dumps(file))
+        with caplog.at_level(logging.ERROR, logger='sreweb.portal'):
+            again = Pool(hosts(s01=True), None, state_file=str(state))
+        assert sorted(again.hosts) == ['c03', 's01'] and again.runtime['c03'].source == 'added'
+        assert f"{state}: added host: the token of the host b02 is the value of the example file" in caplog.text
+        assert 'change-me' not in caplog.text
+
     @pytest.mark.parametrize('content, readable', [
         ('{"removed": [[1]], "added": "x", "enabled": [5, ["a"], null], "disabled": "s01", "drain": 3, '
          '"priority": [1, 2], "clocks": ["x"]}', True),

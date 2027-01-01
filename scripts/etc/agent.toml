@@ -17,12 +17,15 @@
 #   tls_key = "/etc/sreweb/tls/a01.key"
 #   tls_ca = "/etc/sreweb/tls/ca.crt"
 #
-# The address the portal reaches.  0.0.0.0 is every interface of the host, the Docker bridge the
-# containers of the students reach (172.17.0.1) included: set allowed_clients and tls_ca below so
-# that only the portal gets past.  Or the address of a management interface, never one the
-# students reach.
-listen = "0.0.0.0:8451"
+# The address the agent listens on.  As shipped, the loopback: only a portal on this same machine
+# reaches it.  For a pool host the portal reaches over the network, put the address of the
+# interface the portal uses (a management interface, never one the students reach) and set
+# allowed_clients and tls_ca below so that only the portal gets past.  0.0.0.0 is every interface
+# of the host, the Docker bridge the containers of the students reach (172.17.0.1) included.
+listen = "127.0.0.1:8451"
 # Shared secret of this host, repeated in the [[hosts]] entry of the portal's web.toml (32+ characters).
+# The agent refuses to start with the value below, which everybody can read: put a random one
+# (for instance the output of: openssl rand -hex 32).
 token = "change-me-to-a-long-random-string"
 # The sre command (default: the one of this installation).
 # sre_exe = "/opt/sre/sbin/sre"

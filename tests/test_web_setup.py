@@ -319,7 +319,7 @@ class TestMainFiles:
         assert sorted(taken) == ['listen', 'token'] and data['import'] == ['agent.d']
         assert owned_left(text, render.AGENT_OWNED) == []
         assert data['max_idle'] == '24h' and data['display']['enabled'] is False
-        assert '# [in agent.d] listen = "0.0.0.0:8451"' in text.split('\n')
+        assert '# [in agent.d] listen = "127.0.0.1:8451"' in text.split('\n')
 
     def test_a_file_edited_by_hand(self):
         main = '''# my site
@@ -532,6 +532,17 @@ class TestWebConfiguration:
         data = {'secret': 'change-me-to-a-long-random-string', 'admin': {'token': 7},
                 'auth': {'ldap': {'bind_password': '...'}}, 'access_log': 'x'}
         assert render.Secrets.from_config(data) == render.Secrets()
+
+    def test_a_placeholder_is_what_the_loaders_refuse(self):
+        """One rule for a secret of the example files: what this set-up takes for a value
+        nobody set is what the loaders of the daemons refuse."""
+        for value in ('change-me-to-a-long-random-string', 'change-me-to-another-long-random-string', 'change-me',
+                      'Change-Me-now', '  change-me-later  '):
+            assert A.is_placeholder(value) and config.is_example_secret(value), value
+        for value in ('', '...', None, 7):                      # no secret, and no text of the examples
+            assert A.is_placeholder(value) and not config.is_example_secret(value), value
+        for value in (SECRET, 'x-change-me', 'please change-me'):
+            assert not A.is_placeholder(value) and not config.is_example_secret(value), value
 
     def test_a_password_is_only_made_for_a_database_installed_here(self):
         assert render.Secrets().completed(some_answers(db_kind=A.DB_EXISTING)).database_password == ''
@@ -1838,23 +1849,34 @@ class TestFailures:
         system, _, status = set_up(lay, some_answers(local_agent=True), system)
         assert status == 0 and 'another machine' not in system.said
 
-    def test_the_example_files_install_sh_leaves(self, machine):
+    @pytest.mark.parametrize('listen', ['127.0.0.1:8451', '0.0.0.0:8451'])
+    def test_the_example_files_install_sh_leaves(self, machine, listen):
         """scripts/install.sh, its two web questions answered yes, leaves the example files and
-        the two units, then offers this set-up: the agent of the example listens on every
-        address with a token nobody was given, which is no agent of another portal."""
+        the two units, then offers this set-up: the agent of the example has a token nobody was
+        given, which is no agent of another portal, whether it listens on the loopback (the
+        example as it ships) or on every address (as it shipped before).  Neither daemon takes
+        these files; it takes what the set-up makes of them."""
         lay = machine
         system = Recorder()
         system.users.update(('sre', 'sre-web'))
         examples = os.path.join(lay.tree, 'scripts', 'etc')
+        shipped = '\nlisten = "127.0.0.1:8451"\n'
         for name, mode in (('agent.toml', 0o600), ('web.toml', 0o640)):
             with open(os.path.join(examples, name)) as f:
-                write(os.path.join(lay.etc, name), f.read(), mode)
+                text = f.read()
+            if name == 'agent.toml':
+                assert text.count(shipped) == 1
+                text = text.replace(shipped, f'\nlisten = "{listen}"\n')
+            write(os.path.join(lay.etc, name), text, mode)
         units = {}
         for name in ('sre-agent.service', 'sre-web.service'):
             with open(os.path.join(examples, name)) as f:
                 units[name] = f.read().replace('/opt/sre', lay.tree)       # install_templated of install.sh
             write(os.path.join(lay.systemd, name), units[name], 0o644)
-        assert config.read_config(lay.agent_toml)['listen'] == '0.0.0.0:8451'
+        assert config.read_config(lay.agent_toml)['listen'] == listen
+        for load, file in ((config.load_agent_config, lay.agent_toml), (config.load_web_config, lay.web_toml)):
+            with pytest.raises(config.ConfigError, match='is the value of the example file'):
+                load(file)
         assert apply.agent_of_another_portal(system, lay, None) == ''
         system, _, status = set_up(lay, some_answers(local_agent=True), system)
         assert status == 0 and 'another machine' not in system.said

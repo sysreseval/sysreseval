@@ -24,6 +24,7 @@ pytest.importorskip('aiohttp_jinja2', reason="aiohttp_jinja2 is not installed: t
 import test_web_portal as P                                   # noqa: E402  (the harness of the portal)
 import test_web_presentation as T                             # noqa: E402  (a project, a presentation)
 import test_web_focus as F                                    # noqa: E402  (a focus)
+import shipped_examples                                       # noqa: E402  (the example files, their secrets set)
 from sreweb.config import ConfigError, LimitsConfig, load_web_config, web_config_from_dict   # noqa: E402
 from sreweb.identity import Identity                          # noqa: E402
 from sreweb.portal import __main__ as portal_main             # noqa: E402
@@ -476,11 +477,11 @@ class TestThroughThePortal:
 
 
 class TestSettings:
-    def test_the_defaults(self):
+    def test_the_defaults(self, tmp_path):
         cfg = LimitsConfig()
         assert (cfg.max_sockets_per_user, cfg.max_sockets_per_instructor, cfg.max_sockets_per_address) == (100, 0, 0)
         # the example file tells the same numbers
-        example = load_web_config(str(TREE / 'scripts' / 'etc' / 'web.toml')).limits
+        example = load_web_config(shipped_examples.usable_file(tmp_path, 'web.toml')).limits
         assert (example.max_sockets_per_user, example.max_sockets_per_instructor,
                 example.max_sockets_per_address) == (100, 0, 0)
 

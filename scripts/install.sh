@@ -818,7 +818,9 @@ if [[ -f $ETC_DIR/sre-agent.service ]] && command -v systemctl >/dev/null 2>&1; 
         mkdir -p "$web_etc_dir"
         if [[ ! -e $web_etc_dir/agent.toml ]]; then
             install -m 0600 -o root -g root "$ETC_DIR/agent.toml" "$web_etc_dir/agent.toml"
-            echo "Installed the example $web_etc_dir/agent.toml: edit it (token, allowed clients)."
+            echo "Installed the example $web_etc_dir/agent.toml: edit it (token, listen, allowed clients)."
+            echo "The agent refuses to start with the token of the example, which everybody can read, and"
+            echo "listens on the loopback alone until listen names the address the portal reaches."
         fi
         agent_unit_new=1
     fi
@@ -853,6 +855,7 @@ if [[ -f $ETC_DIR/sre-web.service ]] && command -v systemctl >/dev/null 2>&1; th
         if [[ ! -e $web_etc_dir/web.toml ]]; then
             install -m 0600 -o root -g root "$ETC_DIR/web.toml" "$web_etc_dir/web.toml"
             echo "Installed the example $web_etc_dir/web.toml: edit it (secret, authentication, hosts)."
+            echo "The portal refuses to start with the secret and the tokens of the example, which everybody can read."
             web_toml_new=1
         fi
         web_user_new=0

@@ -1237,6 +1237,14 @@ student is never written larger than it is read back
   check, the traffic to the agents is encrypted, and `allowed_clients` refuses every other
   address with 403. Without TLS the token and the terminals cross the network in clear: keep the
   agents on a trusted management network or behind a tunnel (the agent warns at startup).
+- The secrets of the example files are public, and no daemon takes one. A configuration whose
+  `secret`, `[admin] token`, agent `token` or `token` of a `[[hosts]]` entry is left as
+  `scripts/etc/web.toml` and `scripts/etc/agent.toml` give it (a value that starts with
+  `change-me`) is refused when it is read: the portal and the agent do not start, `sre-web-tool`
+  stops, and a host is not added to the pool with such a token; the message names the file and
+  the key, never the value. The example `agent.toml` listens on the loopback alone. A secret that
+  is long but guessable is still taken: use random ones (`openssl rand -hex 32`; the guided
+  set-up and `scripts/make-web-hosts.sh` make theirs).
 - The session cookie is signed (HMAC-SHA256), `HttpOnly`, `SameSite=Strict`, `Secure` behind
   HTTPS (its signature and the administration token are compared as bytes, in constant time: a
   value that is no ASCII text, or no text at all, is a wrong one like another, answered as a

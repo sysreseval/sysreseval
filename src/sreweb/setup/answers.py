@@ -12,6 +12,7 @@ import urllib.parse
 from dataclasses import dataclass, field, fields, is_dataclass
 
 from . import tomlout
+from ..config import is_example_secret
 
 VERSION = 1
 MODE_HOST, MODE_COMPOSE = 'host', 'compose'
@@ -315,7 +316,7 @@ _JOINED_FILTER_RE = re.compile(r'^\(&\(([A-Za-z][A-Za-z0-9;-]*)=\{login\}\)(\(.*
 
 def is_placeholder(value) -> bool:
     """A value of the example files, never a real secret."""
-    return not isinstance(value, str) or not value or value.startswith('change-me') or value == '...'
+    return not isinstance(value, str) or not value or is_example_secret(value) or value == '...'
 
 
 def answers_from_config(data: dict) -> Answers:
