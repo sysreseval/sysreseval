@@ -249,6 +249,10 @@ ENV_PRELOAD_DELAY = 'MOCK_PRELOAD_DELAY'
 # store cannot be listed.  None by default.
 ENV_PRUNE_IMAGES = 'MOCK_PRUNE_IMAGES'
 ENV_PRUNE_DELAY = 'MOCK_PRUNE_DELAY'    # seconds each removal takes
+# A file: no removal ends while it exists.  A test that must see a prune in progress makes the
+# file, looks, then removes it: what it sees does not depend on how fast a program starts.
+ENV_PRUNE_HOLD = 'MOCK_PRUNE_HOLD'
+HOLD_LIMIT = 120.0          # seconds: a file left there does not keep the command for ever
 ENV_FAIL = 'MOCK_FAIL'
 ENV_HOST_FULL = 'MOCK_HOST_FULL'   # the number of projects the host holds: one more start exits 5
 ENV_X11 = 'MOCK_X11'               # set: the open machine of the stub lab is an x11_host
@@ -717,6 +721,13 @@ class Mock:
     def delay(self, name: str) -> float:
         value = self.env.get(name)
         return float(value) if value else 0.0
+
+    def wait_while_held(self, name: str):
+        """Returns once the file the variable *name* gives is gone (at once without one)."""
+        path = self.env.get(name)
+        limit = time.monotonic() + HOLD_LIMIT
+        while path and os.path.exists(path) and time.monotonic() < limit:
+            time.sleep(0.02)
 
     def sleep_between_events(self):
         delay = self.delay(ENV_START_DELAY)
@@ -1686,6 +1697,7 @@ class Mock:
                 continue
             if progress:
                 emit({"phase": "preload", "status": "prune", "image": image})
+            self.wait_while_held(ENV_PRUNE_HOLD)
             if delay > 0:
                 time.sleep(delay)
             if name.startswith(PRUNE_REFUSED_MARK):

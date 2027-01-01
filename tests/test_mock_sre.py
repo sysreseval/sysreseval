@@ -1406,6 +1406,32 @@ class TestPreloadImages:
                              extra_env={'MOCK_PRUNE_IMAGES': json.dumps(['a:1', 'b:2', '+c:3']), 'MOCK_PRUNE_DELAY': '0.3'})
         assert completed.returncode == 0 and time.monotonic() - started >= 0.6
 
+    def test_no_removal_ends_while_the_hold_file_is_there(self, pub, tmp_path):
+        """``MOCK_PRUNE_HOLD``: the removal that began waits for the file to go, however long."""
+        hold = tmp_path / 'hold'
+        hold.touch()
+        env = _env(pub, False, {'MOCK_PRUNE_IMAGES': json.dumps(['a:1', 'b:2']), 'MOCK_PRUNE_HOLD': str(hold)})
+        proc = subprocess.Popen(_argv('preload-images', '--progress', '--prune-only', str(pub), user=False),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
+        try:
+            seen = []
+            while {'phase': 'preload', 'status': 'prune', 'image': 'a:1'} not in seen:
+                line = proc.stderr.readline()
+                assert line, seen                                   # it ended: nothing held it
+                if line.startswith(b'{'):
+                    seen.append(json.loads(line))
+            with pytest.raises(subprocess.TimeoutExpired):          # the first removal began: it waits
+                proc.wait(timeout=0.5)
+            hold.unlink()
+            out, err = proc.communicate(timeout=60)
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.communicate()
+        assert proc.returncode == 0, err
+        assert out.decode().splitlines()[1:] == ['  removed: a:1', '  removed: b:2',
+                                                 '  2 image(s) removed, 2 GiB freed']
+
     def test_each_pull_takes_the_delay(self, pub):
         started = time.monotonic()
         completed = run_mock(pub, 'preload-images', str(pub), user=False,

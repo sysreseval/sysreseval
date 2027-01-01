@@ -1041,14 +1041,19 @@ class TestPruneImagesOfTheTool:
             'sre-web-tool: b: does not answer any more']
 
     def test_the_command_line(self, tmp_path, monkeypatch):
-        """Against a portal and an agent: one host, every host, the wait, the usage."""
+        """Against a portal and an agent: one host, every host, the wait, the usage.
+
+        The first removal is held by a file until the tool has been run twice while it lasts: each
+        run is a new process, and how long it takes to start must not decide what it is told."""
         from SRE import params
         labs = tmp_path / 'labs'
         labs.mkdir()
         monkeypatch.setattr(params, 'lab_dir', str(labs))
         monkeypatch.setattr(params, 'shipped_lab_dir', str(labs))
         over = {'admin': {'token': ADMIN}, 'pool': QUIET_POOL}
-        mock_env = {'MOCK_PRUNE_IMAGES': json.dumps(['old:1', '+used:2', 'older:4']), 'MOCK_PRUNE_DELAY': '0.3'}
+        hold = tmp_path / 'prune-hold'
+        mock_env = {'MOCK_PRUNE_IMAGES': json.dumps(['old:1', '+used:2', 'older:4']), 'MOCK_PRUNE_DELAY': '0.3',
+                    'MOCK_PRUNE_HOLD': str(hold)}
 
         async def go():
             async with P.Harness(tmp_path, web_over=over, mock_env=mock_env) as h:
@@ -1060,11 +1065,13 @@ class TestPruneImagesOfTheTool:
                                           capture_output=True, text=True, env=env, timeout=120)
                 loop = asyncio.get_running_loop()
                 await pool_row(h, lambda row: row['reachable'])
+                hold.touch()                                    # the removal that starts now lasts until it is gone
                 r = await loop.run_in_executor(None, cli, 'prune-images', 'a01')
                 assert r.returncode == 0, r.stderr
                 assert r.stdout.splitlines()[1].split()[:3] == ['a01', 'up', '(pruning)']
                 r = await loop.run_in_executor(None, cli, 'status')
                 assert 'old images: being removed on 1 host(s) (a01), 0 failed' in r.stdout
+                hold.unlink()
                 await pool_row(h, lambda row: row['prune'] == 'done')
                 r = await loop.run_in_executor(None, cli, 'status')
                 assert 'old images' not in r.stdout             # nothing to say
