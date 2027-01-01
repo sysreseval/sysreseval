@@ -1651,6 +1651,29 @@ set-exam`, no `sre del-exam`.
   login of the workstation, as for `follow_local_sessions`, and the agents must report the
   sessions (`occupied_check`). A student outside the audience sitting at a machine is not bound
   on the web site.
+- **Who is believed.** That a student sits at a machine is what the machine says, so the
+  portal takes it only with a second witness: a request of that student to the web site that
+  **comes from that machine** (their browser there). The address of a machine is the one the
+  portal finds itself for the host name of its URL in `web.toml` or in the pool file (an
+  address written there is taken as it is; a name is resolved again every five minutes while
+  an exam lists the machine, and the last answer is kept when the resolver fails), never
+  something the machine sends; the address of the request is the one of the connection log
+  (`trusted_proxies`). Without such a request nothing changes for the student: no project is
+  closed, nothing is refused, their pages say nothing. The members table of the Exams page then
+  says *claimed by z01* beside their phase (and the log of the portal has one line per student
+  and machine), and an instructor decides for the checked students with two buttons:
+  - *At the workstation*: each of them takes the exam at the one machine that reports their
+    session, whatever their clock, and their exam projects of the web site are closed. A student
+    whom no machine reports, or several, is not moved and is named.
+  - *On the web site*: they stay on the web site, and no report nor request from a machine
+    moves them any more (the table says *(kept on the web site)*), until *At the workstation*.
+
+  So a student with the Qt GUI alone, who never opens the web site from their workstation, is
+  shown as *claimed*: nothing is lost for them (their exam is the one of the machine), and one
+  click puts the room *at* its workstations. The same holds at a site whose workstations reach
+  the portal from other addresses than the ones their names give (address translation, a
+  proxy the portal does not trust, temporary IPv6 addresses): there every student waits for
+  that click.
 
 The agent merges what the portal sends into the file: the `pre_start_date`, `started_at` and
 `ended_at` the commands of the GUI recorded are kept, so the machines keep their clocks through
@@ -1761,8 +1784,9 @@ is removed when it says the exam does not run there, left with a warning otherwi
 sent before the exams are read from the database.
 
 Connection log: every change of an exam is an `exam_edit` line (`action` = `create` / `update` /
-`delete` / `end` / `adjust` / `labs` / `close`, `exam`, `count` of students, `hosts`, the number
-of machines, `minutes`), a student dismissing the end banner an `exam_dismiss` line, and the
+`delete` / `end` / `adjust` / `labs` / `close` / `place`, `exam`, `count` of students, `hosts`,
+the number of machines, `minutes`; for `place`, where the students were put, `machine` or `web`,
+and how many were `skipped`), a student dismissing the end banner an `exam_dismiss` line, and the
 `start` lines of the exam projects carry `exam`; the polls of the page and of the student's
 exam are keepalives.
 

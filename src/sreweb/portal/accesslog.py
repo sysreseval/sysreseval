@@ -130,7 +130,7 @@ EVENTS = {
     ('DELETE', '/api/groups/custom/{name}/members'): 'group_edit',
     ('DELETE', '/api/groups/custom/{name}/members/{login}'): 'group_edit',
     # the Exams page: every change of an exam (``action`` = create / update / delete / end /
-    # adjust / labs / close, ``exam``, ``count`` of students, ``minutes``); a student dismissing
+    # adjust / labs / close / place, ``exam``, ``count`` of students, ``minutes``); a student dismissing
     # the end banner of their exam (``exam``); the ``start`` lines of the exam projects carry
     # ``exam`` too
     ('POST', '/api/exams'): 'exam_edit',
@@ -138,6 +138,7 @@ EVENTS = {
     ('DELETE', '/api/exams/{id}'): 'exam_edit',
     ('POST', '/api/exams/{id}/end'): 'exam_edit',
     ('POST', '/api/exams/{id}/adjust'): 'exam_edit',
+    ('POST', '/api/exams/{id}/place'): 'exam_edit',
     ('POST', '/api/exams/{id}/labs'): 'exam_edit',
     ('POST', '/api/exams/{id}/close-projects'): 'exam_edit',
     ('POST', '/api/exam/{id}/dismiss'): 'exam_dismiss',

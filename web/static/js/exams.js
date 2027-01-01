@@ -67,6 +67,8 @@ const buttons = {
   endSelected: document.getElementById('exam-end-selected'),
   labsSelected: document.getElementById('exam-labs-selected'),
   closeProjects: document.getElementById('exam-close-projects'),
+  placeMachine: document.getElementById('exam-place-machine'),
+  placeWeb: document.getElementById('exam-place-web'),
   edit: document.getElementById('exam-edit'),
   delete: document.getElementById('exam-delete'),
   close: document.getElementById('exam-detail-close'),
@@ -613,6 +615,26 @@ function renderMachine(machine) {
     el('td', {}, projects));
 }
 
+// the phase of a member; then what a machine says of them that nothing confirmed (a session at
+// its keyboard while no request of theirs came from it: an instructor decides), or what an
+// instructor said
+function phaseCell(member) {
+  const cell = el('td', {class: `phase ${member.phase || ''}`},
+    member.phase === 'local' && member.local ? format(_('at {host}'), {host: member.local}) : phaseLabel(member.phase));
+  const hosts = (member.claims || []).join(', ');
+  if (member.web) {
+    cell.append(' ', el('span', {class: 'placed-web',
+                                 title: _('An instructor said so: a workstation that reports a session of this member does not move them.')
+                                   + (hosts ? ` ${format(_('Reported now by {hosts}.'), {hosts})}` : '')},
+                        _('(kept on the web site)')));
+  } else if (hosts) {
+    cell.append(' ', el('span', {class: 'claim', dataset: {hosts},
+                                 title: _('This workstation reports a session of this member at its keyboard, and no request of theirs came from it: nothing changed for them. Check, then choose At the workstation or On the web site.')},
+                        format(_('claimed by {hosts}'), {hosts})));
+  }
+  return cell;
+}
+
 function renderMember(member) {
   const box = el('input', {type: 'checkbox', 'aria-label': member.login});
   box.checked = open.selected.has(member.login);
@@ -646,8 +668,7 @@ function renderMember(member) {
     el('td', {hidden: !groupSourcesEnabled}, member.group || ''),
     el('td', {class: 'connected'}, member.connected ? '✓' : ''),
     el('td', {}, member.address || ''),
-    el('td', {class: `phase ${member.phase || ''}`},
-       member.phase === 'local' && member.local ? format(_('at {host}'), {host: member.local}) : phaseLabel(member.phase)),
+    phaseCell(member),
     el('td', {title: dateText(member.started_at)}, timeText(member.started_at)),
     el('td', {title: dateText(member.end_at)}, timeText(member.end_at)),
     el('td', {class: 'num'}, formatDuration(member.allotted)),
@@ -683,12 +704,19 @@ function renderSelection() {
   buttons.labsSelected.disabled = noMember || !(open.data && open.data.status === 'running');
   buttons.labsSelected.title = count === 0 ? _('no member selected')
     : (hosts > 0 ? _('the labs of a machine are those of the exam: unselect the machines') : titles.get(buttons.labsSelected));
+  // where a member takes the exam: only an exam on machines asks the question
+  placeBox.hidden = !(open.data && (open.data.machines || []).length);
+  for (const button of [buttons.placeMachine, buttons.placeWeb]) {
+    button.disabled = count === 0;
+    button.title = count === 0 ? _('no member selected') : titles.get(button);
+  }
   const noGroup = memberGroups(members).length === 0;
   buttons.selectGroup.disabled = noGroup;
   buttons.selectGroup.title = noGroup ? _('no group among the members') : titles.get(buttons.selectGroup);
 }
 
 const titles = new Map(Object.values(buttons).map((button) => [button, button.title]));   // the tooltips of the template
+const placeBox = document.getElementById('exam-place');
 
 function minutes() {
   const n = Math.round(Number(minutesInput.value));
@@ -727,7 +755,12 @@ async function act(button, call) {
     } else if (result && result.id !== undefined) {
       state.exams = state.exams.map((e) => (String(e.id) === String(result.id) ? result : e));
     }
-    if (result && result.closing && result.closing.running) {
+    if (result && Array.isArray(result.placed)) {
+      // where the members take the exam: those nothing was done for are named
+      if (result.skipped && result.skipped.length) {
+        toast(format(_('Not moved (no workstation reports their session, or several do): {logins}'), {logins: result.skipped.join(', ')}), {error: true});
+      }
+    } else if (result && result.closing && result.closing.running) {
       // the stops run in the background: the detail (polled) shows the progress
       toast(format(_('Closing {n} project(s)…'), {n: result.closing.total}));
     } else if (result && Array.isArray(result.machines) && result.machines.length) {
@@ -824,6 +857,15 @@ function setupDetailControls() {
       act(buttons.closeProjects, (exam) => api.post(examUrl(exam.id, '/close-projects'), all ? {all: true} : selection()));
     }
   });
+  const place = (button, where, question) => button.addEventListener('click', () => {
+    if (window.confirm(format(question, {n: open.selected.size}))) {
+      act(button, (exam) => api.post(examUrl(exam.id, '/place'), {logins: [...open.selected].sort(), place: where}));
+    }
+  });
+  place(buttons.placeMachine, 'machine',
+        _('Do {n} member(s) take the exam at the workstation that reports their session? Their exam projects of the web site will be closed.'));
+  place(buttons.placeWeb, 'web',
+        _('Do {n} member(s) take the exam on the web site? A workstation that reports their session will no longer move them.'));
   buttons.edit.addEventListener('click', () => {
     if (open.data) {
       editExam(open.data);

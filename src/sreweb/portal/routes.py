@@ -40,7 +40,8 @@ from .bbb import BbbError, BbbUnavailable
 from .webconf import (Webconfs, Room, RoomGone, Refused, InvitationGone, ROOM_ID_RE, ROLE_NAMES, MAX_REQUEST_TEXT,
                       check_tab)
 from .exams import (Exams, Exam, Member, NotAMember, PHASE_STARTING, START_PHASES, REASON_ADDRESS, lab_of_rln,
-                    normal_lab, parse_exam, parse_labs, parse_selection, parse_extra_minutes, host_conflict)
+                    normal_lab, parse_exam, parse_labs, parse_selection, parse_extra_minutes, host_conflict,
+                    PLACE_MACHINE, PLACE_WEB)
 from .examprojects import ExamProjects, exam_payload, instructor_identity
 from .examhosts import ExamHosts
 from .examsockets import ExamSockets, WATCHED_KEY
@@ -414,6 +415,7 @@ class Routes:
         r.add_delete('/api/exams/{id}', self.api_exam_delete)
         r.add_post('/api/exams/{id}/end', self.api_exam_end)
         r.add_post('/api/exams/{id}/adjust', self.api_exam_adjust)
+        r.add_post('/api/exams/{id}/place', self.api_exam_place)
         r.add_post('/api/exams/{id}/labs', self.api_exam_labs)
         r.add_post('/api/exams/{id}/close-projects', self.api_exam_close_projects)
         r.add_post('/api/projects', self.api_projects_create)
@@ -670,12 +672,13 @@ class Routes:
                 if watch.refused.is_set() and logged is not None:
                     logged['exam_closed'] = 1
 
-    async def _note_local(self, identity: Identity):
+    async def _note_local(self, request, identity: Identity):
         """A student logged in at the keyboard of a machine of an exam of theirs takes it there
-        (``Member.local``): seen here, on their request, before the pass of ``ExamHosts`` (the
-        automatic starts of their Projects page would come first)."""
+        (``Member.local``) when this request of theirs comes from that machine: seen here,
+        before the automatic starts of their Projects page.  A session a machine reports for a
+        student whose requests come from elsewhere changes nothing (``ExamHosts.claims``)."""
         if self.exam_hosts is not None and not identity.is_instructor:
-            await self.exam_hosts.note_request(identity)
+            await self.exam_hosts.note_request(identity, self.access.address(request))
 
     async def _kick_hosts(self):
         """After a change of an exam: its machines told now (``ExamHosts.kick``)."""
@@ -1337,7 +1340,7 @@ class Routes:
         rows = await self.pool.projects_of(identity)
         if identity.is_instructor:
             return web.json_response(rows)
-        await self._note_local(identity)
+        await self._note_local(request, identity)
         binding = self._exam_binding(identity)
         if binding is not None:
             exam, member, phase = binding
@@ -2186,7 +2189,7 @@ class Routes:
         # browsers of the student start the same lab); the agent gets the exam object
         binding = None
         if identity.role != ROLE_INSTRUCTOR:
-            await self._note_local(identity)
+            await self._note_local(request, identity)
             binding = self._exam_binding(identity)
             if binding is not None and logged is not None:
                 logged.update(exam=binding[0].id)      # a refused start names the exam too
@@ -2513,7 +2516,7 @@ class Routes:
         projects are being started, their rows are read here too (the clock starts once every
         lab has one)."""
         identity = self._require_identity(request)
-        await self._note_local(identity)
+        await self._note_local(request, identity)
         binding = self._exam_binding(identity)
         if binding is None:
             return web.json_response({'now': self.exams.clock(), 'exam': None})
@@ -2663,6 +2666,8 @@ class Routes:
         for row in hosts:
             row['sessions'] = [{'login': login, 'fullname': self.memberships.person_row(login).get('fullname', '')}
                                for login in row['sessions']]
+        # the sessions the machines report that nothing confirmed: an instructor decides
+        claims = self.exam_hosts.claims(exam, now) if self.exam_hosts is not None and exam.hosts else {}
         members = []
         for login in sorted(self.exams.members_of(exam)):
             m = exam.members.get(login)
@@ -2681,6 +2686,7 @@ class Routes:
                             'dismissed_at': m.dismissed_at if m is not None else None,
                             'extra_minutes': m.extra_minutes if m is not None else 0,
                             'local': m.local if m is not None else '',
+                            'claims': claims.get(login, []), 'web': bool(m is not None and m.web),
                             'labs': [l.to_dict() for l in exam.labs_of(login)], 'projects': rows.get(login, [])})
         job = self.exam_projects.closing_of(exam) if self.exam_projects is not None else None
         return web.json_response({**self._exam_summary(exam, now), 'members': members, 'now': now,
@@ -2764,6 +2770,32 @@ class Routes:
         self._log_exam(request, action='adjust', exam=exam.id, minutes=minutes,
                        count=len(logins) if logins is not None else 0, hosts=len(hosts) if hosts is not None else 0)
         return web.json_response(self._exam_summary(exam))
+
+    async def api_exam_place(self, request):
+        """Instructors: where the students selected take the exam, when a machine of the exam
+        reports a session of theirs that nothing confirmed (``ExamHosts.claims``).  ``place`` =
+        ``machine``: each of them that exactly one machine claims takes it there, and their web
+        exam projects are closed; ``web``: they take it on the web site, whatever a machine says
+        of them from now on.  The answer names those moved (``placed``) and those left where
+        they were (``skipped``: no machine claims them, or several do); the log names nobody."""
+        self._require_instructor(request)
+        exam = self._exam(request)
+        self._log_exam(request, action='place', exam=exam.id)
+        body = await self._group_body(request)
+        place = body.get('place')
+        if place not in (PLACE_MACHINE, PLACE_WEB):
+            raise PoolError(400, f'place must be "{PLACE_MACHINE}" or "{PLACE_WEB}"')
+        logins, hosts = await self._exam_selection(exam, body)
+        if not logins or hosts:
+            raise PoolError(400, "students are placed: select them by their logins or their groups")
+        if self.exam_hosts is None or not exam.hosts:
+            raise PoolError(400, "this exam is on no machine")
+        if place == PLACE_MACHINE:
+            placed, skipped = await self.exam_hosts.place_at_machine(exam, logins)
+        else:
+            placed, skipped = await self.exam_hosts.place_on_web(exam, logins), []
+        self._log_exam(request, action='place', exam=exam.id, place=place, count=len(placed), skipped=len(skipped))
+        return web.json_response({**self._exam_summary(exam), 'placed': placed, 'skipped': skipped})
 
     async def api_exam_labs(self, request):
         """Instructors: the labs changed for everybody or for the students selected (their

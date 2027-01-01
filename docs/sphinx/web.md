@@ -1415,6 +1415,16 @@ student is never written larger than it is read back
   believed about it. A project made an exam project at an agent behind the portal is no longer
   taken; and a portal updated in the middle of a start does not take the project of that start
   (the student starts again; the stray one is shown to the instructors).
+- A machine of an exam that reports a student at its keyboard is believed only when a request
+  of that student comes from the address the portal itself finds for that machine. Otherwise
+  the report changes nothing for the student, and the instructors, who are told on the Exams
+  page, say where the student takes the exam ([Exams](web-configuration.md#exams), *On the
+  workstations*). Before, the report alone took the student off the web site and closed their
+  exam projects there: one machine could do it to the whole audience of its exam. What stays:
+  a machine and a student who agree (the student opens the site from it) are believed, which
+  is the hybrid exam itself; the names of the hosts are resolved by the resolver of the
+  portal's machine, which is trusted; and the sessions a machine reports still decide whether
+  it is *occupied* and where the projects of `follow_local_sessions` go.
 - The rows of the Archives page are what the pool hosts report. A host is believed for the
   evaluations it reports, which are stored under its name (`host`), and it may replace those
   with a re-evaluation; it changes the results of an evaluation another host reported only when

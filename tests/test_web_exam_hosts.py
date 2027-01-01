@@ -3,11 +3,17 @@ whose agents write ``exam.json`` for the portal (``src/sreweb/portal/exams.py``:
 the lock and release delays, the phase ``local``; ``examhosts.py``: the reconciler;
 ``examstore.py``; the pool and its policy; the routes).  The model and the registry alone, the
 store on the fake database, the reconciler on fake machines behind a real ``Pool``, then the
-whole thing through the portal with a real agent on the fake ``sre``."""
+whole thing through the portal with a real agent on the fake ``sre``.  The sessions a machine
+reports: believed for a student whose own request comes from that machine (the addresses of a
+host as the portal resolves them), told to the instructors otherwise, who decide."""
 import asyncio
+import ipaddress
 import json
+import logging
 import subprocess
+import threading
 import time
+from dataclasses import replace
 from datetime import datetime
 
 import pytest
@@ -22,6 +28,8 @@ from SRE import params                                        # noqa: E402
 from sreweb.config import HostConfig, PoolConfig              # noqa: E402
 from sreweb.portal import exams as X                          # noqa: E402
 from sreweb.portal import examhosts as XH                     # noqa: E402
+from sreweb.portal import examstore as XS                     # noqa: E402
+from sreweb.portal import pool as POOL                        # noqa: E402
 from sreweb.portal.accesslog import parse_line                # noqa: E402
 from sreweb.portal.manager import HostView, poweroff_plan, spare_capacity, awake_count   # noqa: E402
 from sreweb.portal.pool import Pool, PoolError, host_exam_fields, status_from_json     # noqa: E402
@@ -33,6 +41,10 @@ CFG = E.CFG
 DHCP, SSH, EXAM1 = E.DHCP, E.SSH, E.EXAM1
 ORIGIN = 'portal-a'
 START, END = NOW + 3600, NOW + 9000        # a window of 90 minutes, in an hour
+Z01, Z02 = '10.0.0.1', '10.0.0.2'          # what the names of the machines z01 and z02 resolve to
+ELSEWHERE = '10.9.9.9'
+DAVE, ERIN = replace(ALICE, login='dave', fullname='Dave D'), replace(ALICE, login='erin', fullname='Erin E')
+ip = ipaddress.ip_address
 
 
 def spec(**over) -> dict:
@@ -261,6 +273,40 @@ class TestRegistry:
         assert run(reg.set_local(exam, 'carol', 'z01')) is None      # nobody takes it at a closed machine
         assert run(reg.set_local(exam, 'carol', 'z09')) is None
 
+    def test_an_instructor_says_where_a_student_takes_the_exam(self):
+        clock, presence, reg = E.registry(now=START - 300)
+        wa = E.FakeWatcher()
+        presence.add(ALICE, '/projects', wa)
+        exam = run(reg.create(PROF, spec()))
+        m = run(reg.set_local(exam, 'alice', 'z01'))
+        assert (m.local, m.web) == ('z01', False) and wa.sent[-1] == E.pushed(1, 'local')
+        # on the web site: she leaves the machine, her pages are told, and it is kept
+        assert run(reg.set_web(exam, 'alice')) is m
+        assert (m.local, m.web) == ('', True) and wa.sent[-1] == E.pushed(1, 'waiting')
+        assert reg.start_access('alice', 'INFO1', DHCP)[0] is True
+        told = len(wa.sent)
+        assert run(reg.set_web(exam, 'alice')) is None and len(wa.sent) == told       # said already
+        # a machine does not move her any more; an instructor does
+        assert run(reg.set_local(exam, 'alice', 'z01')) is None and (m.local, m.web) == ('', True)
+        assert run(reg.set_local(exam, 'alice', 'z01', decided=True)) is m
+        assert (m.local, m.web) == ('z01', False) and wa.sent[-1] == E.pushed(1, 'local')
+        assert run(reg.set_local(exam, 'alice', 'z01', decided=True)) is None          # she is there
+        # somebody the exam never saw is kept on the web site too
+        kept = run(reg.set_web(exam, 'bob'))
+        assert (kept.login, kept.local, kept.web) == ('bob', '', True)
+        # a clock that runs on the web site: the word of an instructor alone moves them
+        clock.now = START + 10
+        run(E.listed(reg, exam, 'carol', [E.row(DHCP, 'r9', owner='carol')]))
+        c = exam.members['carol']
+        assert c.started_at == START + 10
+        assert run(reg.set_local(exam, 'carol', 'z02')) is None and c.local == ''
+        assert run(reg.set_local(exam, 'carol', 'z02', decided=True)) is c and c.local == 'z02'
+        assert exam.phase(c, clock.now) == 'local'
+        # never at a machine that is not one of the exam, or where it is closed
+        run(reg.close_hosts(exam.id, ['z01']))
+        assert run(reg.set_local(exam, 'bob', 'z01', decided=True)) is None
+        assert run(reg.set_local(exam, 'bob', 'z09', decided=True)) is None and exam.members['bob'].local == ''
+
     def test_another_machine_and_a_machine_unselected(self):
         clock, presence, reg = E.registry(now=START)
         exam = run(reg.create(PROF, spec()))
@@ -294,6 +340,7 @@ class TestStore:
         run(reg.end_now(exam.id, None, {'z02'}, now=NOW + 50))
         run(reg.close_hosts(exam.id, ['z02'], now=NOW + 60))
         run(reg.set_local(exam, 'alice', 'z01'))
+        run(reg.set_web(exam, 'bob'))
         details = json.loads(server.exams[1][8])
         assert details['host_lead'] == 1200 and details['host_release'] == 0
         assert details['hosts'][0] == {'name': 'z01', 'extra_minutes': 7, 'ended_at': None, 'closed_at': None,
@@ -305,6 +352,11 @@ class TestStore:
         assert {n: h.to_dict() for n, h in loaded.hosts.items()} == {n: h.to_dict() for n, h in exam.hosts.items()}
         assert loaded.hosts['z02'].closed_at == NOW + 60 and loaded.hosts['z02'].close_pending is True
         assert loaded.members['alice'].local == 'z01' and loaded.members['alice'].to_dict()['local'] == 'z01'
+        # what an instructor said of bob is kept; a record written before it was has nothing
+        assert loaded.members['bob'].web is True and loaded.members['bob'].to_dict()['web'] is True
+        assert loaded.members['alice'].web is False
+        for details, web in (({}, False), ({'web': True}, True), ({'web': 1}, False), ({'web': 'yes'}, False)):
+            assert XS.member_of_row((1, 'zoe', None, None, None, None, 0, '', json.dumps(details)))[1].web is web
 
     def test_rows_written_before_the_machines(self):
         """An exam stored by an earlier portal: no machine, the delays of the configuration;
@@ -410,14 +462,21 @@ class Room:
 
     def __init__(self, names=('z01', 'z02')):
         self.session = M.FakeSession()
+        #: what the resolver of the portal answers for the name of each machine (10.0.0.1, ...)
+        self.addresses = {n: [f'10.0.0.{i + 1}'] for i, n in enumerate(names)}
+        self.asked = []
         self.pool = Pool([HostConfig(name=n, url=f'http://{n}', token=P.TOKEN, max_projects=5) for n in names],
-                         self.session)
+                         self.session, resolver=self.resolve)
         self.files = {n: None for n in names}
         self.logged_in = {n: [] for n in names}
         self.off: set = set()
         self.old: set = set()               # agents that know no exam of the host
         self.refusals: dict = {}            # name -> (status, body) answered to a PUT or a DELETE
         self.calls = []
+
+    async def resolve(self, hostname):
+        self.asked.append(hostname)
+        return list(self.addresses.get(hostname, ()))
 
     def answer(self, name):
         if name in self.off:
@@ -476,6 +535,7 @@ def setup(now=START - 700, names=('z01', 'z02'), **over):
     projects = FakeProjects()
     hosts = XH.ExamHosts(reg, room.pool, room, origin=ORIGIN, exam_projects=projects, clock=clock)
     run(room.poll())
+    run(room.pool.resolve_addresses(names))     # known long before a student comes: each pass asks for them
     exam = run(reg.create(PROF, spec(**over)))
     return clock, presence, reg, room, hosts, exam, projects
 
@@ -768,8 +828,10 @@ class TestExamHosts:
         run(go())
 
     def test_students_logged_in_at_the_machines(self):
+        """What a machine says of the sessions at its keyboard is believed for a student whose
+        own request comes from that machine, and never by itself."""
         clock, presence, reg, room, hosts, exam, projects = setup(now=START - 100, audience={
-            'logins': ['dave'], 'groups': ['department:INFO1']})
+            'logins': ['dave', 'prof'], 'groups': ['department:INFO1']})     # prof: an instructor the audience names
         presence.add(ALICE, '/projects', E.FakeWatcher())
         presence.add(CAROL, '/projects', E.FakeWatcher())
         presence.add(PROF, '/exams', E.FakeWatcher())
@@ -782,18 +844,205 @@ class TestExamHosts:
             await room.poll()
             await hosts.sync()
             await settle(hosts)
-            assert {m.login: m.local for m in exam.members.values()} == {'alice': 'z01', 'dave': 'z02', 'bob': ''}
+            # the pass believes no machine: nobody takes the exam there, nothing is closed
+            assert {m.login: m.local for m in exam.members.values()} == {'bob': ''} and projects.closed == []
             assert hosts.sessions('z01') == ['alice', 'carol', 'prof']
-            assert hosts.session_host(exam, 'alice') == 'z01' and hosts.session_host(exam, 'zoe') is None
-            # bob is seen by his own request (his group comes with his identity)
-            await hosts.note_request(BOB)
+            # what the machines claim: the students of the audience the portal can name, and no
+            # instructor
+            assert hosts.claims(exam) == {'alice': ['z01'], 'bob': ['z02'], 'dave': ['z02']}
+            # a request of alice from elsewhere, from nowhere, from the other machine: nothing
+            for address in (ELSEWHERE, '', None, 'z01', Z02):
+                assert hosts.session_host(exam, 'alice', address) is None, address
+                await hosts.note_request(ALICE, address)
+            assert 'alice' not in exam.members
+            assert hosts.session_host(exam, 'zoe', Z01) is None      # z01 reports no session of hers
+            # her request from z01 itself: she takes the exam there
+            assert hosts.session_host(exam, 'alice', Z01) == 'z01'
+            await hosts.note_request(ALICE, Z01)
+            assert exam.members['alice'].local == 'z01'
+            # bob from z02 (its IPv4 address as an IPv6 socket tells it): his web project is closed
+            await hosts.note_request(BOB, f'::ffff:{Z02}')
             await settle(hosts)
             assert exam.members['bob'].local == 'z02' and projects.closed == [(1, 'bob', [DHCP])]
-            await hosts.note_request(PROF)
-            await hosts.note_request(CAROL)
+            await hosts.note_request(PROF, Z01)
+            await hosts.note_request(CAROL, Z01)
             assert 'prof' not in exam.members and 'carol' not in exam.members
+            assert hosts.claims(exam) == {'dave': ['z02']}
             rows = {r['name']: r for r in hosts.rows_of(exam, [])}
             assert rows['z02']['sessions'] == ['bob', 'dave', 'erin']
+        run(go())
+
+    def test_a_machine_that_names_every_student_moves_nobody(self, caplog):
+        """One machine of an exam that reports a session of every student took them all off the
+        web site and closed their exam projects (finding A10 of the review of 2026-12-31)."""
+        audience = ['alice', 'bob', 'dave', 'erin']
+        people = dict(zip(audience, (ALICE, BOB, DAVE, ERIN)))
+        clock, presence, reg, room, hosts, exam, projects = setup(now=START - 100, audience={'logins': audience})
+
+        async def go():
+            for n, login in enumerate(audience):        # each pre-started their exam project on the web site
+                await E.listed(reg, exam, login, [E.row(DHCP, f'web{n}', owner=login)], address=f'10.1.0.{n + 1}')
+            room.logged_in['z02'] = audience + ['prof']
+            for again in range(3):
+                await room.poll()
+                clock.now += XH.RECONCILE_INTERVAL
+                await hosts.sync()
+                for n, login in enumerate(audience):    # their pages go on asking, from where they are
+                    await hosts.note_request(people[login], f'10.1.0.{n + 1}')
+            await settle(hosts)
+            assert [(m.login, m.local, len(m.recorded())) for m in exam.members.values()] \
+                == [(login, '', 1) for login in audience]
+            assert projects.closed == []
+            assert {exam.phase(m, clock.now) for m in exam.members.values()} == {X.PHASE_WAITING}    # as before
+            assert hosts.claims(exam) == {login: ['z02'] for login in audience}
+            # a student an instructor keeps on the web site: what a machine says of them is
+            # shown, and written no more
+            assert await hosts.place_on_web(exam, ['erin']) == ['erin']
+            room.logged_in['z01'] = ['erin', 'alice']
+            await room.poll()
+            clock.now += XH.RECONCILE_INTERVAL
+            await hosts.sync()
+            assert hosts.claims(exam)['erin'] == ['z01', 'z02']
+            # the exam deleted: what was said of it is forgotten
+            assert any(key[0] == 'claim' for key in hosts._warned)
+            await hosts.release(exam, False)
+            assert not any(key[0] == 'claim' for key in hosts._warned)
+        with caplog.at_level(logging.INFO, logger='sreweb.portal'):
+            run(go())
+        lines = [r.getMessage() for r in caplog.records if 'reports a session' in r.getMessage()]
+        assert lines == [f"exam 1: the machine z02 reports a session of {login}; no request of theirs came from it "
+                         f"(the machine: 10.0.0.2; their last address: 10.1.0.{n + 1}): nothing changes until an "
+                         "instructor says where they take the exam" for n, login in enumerate(audience)] + [
+            "exam 1: the machine z01 reports a session of alice; no request of theirs came from it (the machine: "
+            "10.0.0.1; their last address: 10.1.0.1): nothing changes until an instructor says where they take "
+            "the exam"]                                             # once each, and none for erin at z01
+
+    def test_an_instructor_says_where_a_student_takes_the_exam(self):
+        clock, presence, reg, room, hosts, exam, projects = setup(now=START - 100, audience={
+            'logins': ['alice', 'bob', 'dave', 'erin', 'zoe']})
+
+        async def go():
+            web1 = [E.row(DHCP, 'web1', owner='alice')]
+            await E.listed(reg, exam, 'alice', web1)
+            room.logged_in['z01'] = ['alice', 'bob', 'dave']
+            room.logged_in['z02'] = ['bob', 'erin']
+            await room.poll()
+            await hosts.sync()
+            await hosts.note_request(DAVE, Z01)                     # the browser of dave is at z01
+            assert exam.members['dave'].local == 'z01'
+            clock.now = START + 10                                  # the clock of alice runs on the web site
+            await E.listed(reg, exam, 'alice', web1)
+            a = exam.members['alice']
+            assert a.started_at == START + 10
+            await hosts.note_request(ALICE, Z01)                    # by itself, that never moves her
+            assert a.local == '' and projects.closed == []
+            assert hosts.claims(exam) == {'alice': ['z01'], 'bob': ['z01', 'z02'], 'erin': ['z02']}
+            # at the machine: the one machine that claims them, whatever their clock; bob has two,
+            # zoe none; dave is at his already
+            assert await hosts.place_at_machine(exam, {'alice', 'bob', 'dave', 'zoe'}) == (['alice'], ['bob', 'zoe'])
+            await settle(hosts)
+            assert (a.local, a.web, exam.phase(a, clock.now)) == ('z01', False, X.PHASE_LOCAL)
+            assert projects.closed == [(1, 'alice', [DHCP])]        # her web exam project is closed
+            assert 'bob' not in exam.members and 'zoe' not in exam.members
+            assert exam.members['dave'].local == 'z01'
+            # on the web site: erin, whom z02 claims, and alice back from z01
+            assert await hosts.place_on_web(exam, ['erin', 'alice']) == ['alice', 'erin']
+            assert await hosts.place_on_web(exam, ['erin']) == []   # said already
+            e = exam.members['erin']
+            assert (a.local, a.web, e.local, e.web) == ('', True, '', True)
+            assert exam.phase(a, clock.now) == X.PHASE_ACTIVE and exam.phase(e, clock.now) == X.PHASE_STARTING
+            # their own requests from the machines no longer move them, and no pass does
+            await hosts.note_request(ERIN, Z02)
+            await hosts.note_request(ALICE, Z01)
+            clock.now += XH.RECONCILE_INTERVAL
+            await hosts.sync()
+            assert (a.local, e.local) == ('', '')
+            assert hosts.claims(exam) == {'alice': ['z01'], 'bob': ['z01', 'z02'], 'erin': ['z02']}     # still told
+            # until an instructor says the machine
+            assert await hosts.place_at_machine(exam, ['erin']) == (['erin'], [])
+            assert (e.local, e.web) == ('z02', False)
+            # a machine the exam is closed on claims nobody
+            await reg.close_hosts(exam.id, ['z02'], now=clock.now)
+            assert hosts.claims(exam) == {'alice': ['z01'], 'bob': ['z01']}
+            assert await hosts.place_at_machine(exam, ['bob']) == (['bob'], [])
+            assert exam.members['bob'].local == 'z01'
+        run(go())
+
+    def test_a_student_at_a_machine_whom_other_machines_claim(self):
+        """An instructor's word moves a student from their machine to the one other machine that
+        claims them; one that two other machines claim stays where they are, and is named."""
+        clock, presence, reg, room, hosts, exam, projects = setup(
+            now=START - 100, names=('z01', 'z02', 'z03'), hosts=['z01', 'z02', 'z03'], audience={'logins': ['dave', 'erin']})
+
+        async def go():
+            room.logged_in['z01'] = ['dave', 'erin']
+            await room.poll()
+            await hosts.sync()
+            await hosts.note_request(DAVE, Z01)
+            await hosts.note_request(ERIN, Z01)
+            assert (exam.members['dave'].local, exam.members['erin'].local) == ('z01', 'z01')
+            # at their machine, claimed by no other: nothing to do, nobody to name
+            assert hosts.claims(exam) == {} and await hosts.place_at_machine(exam, ['dave', 'erin']) == ([], [])
+            room.logged_in['z02'] = ['dave', 'erin']
+            room.logged_in['z03'] = ['dave']
+            await room.poll()
+            assert hosts.claims(exam) == {'dave': ['z02', 'z03'], 'erin': ['z02']}
+            assert await hosts.place_at_machine(exam, ['dave', 'erin']) == (['erin'], ['dave'])
+            assert (exam.members['dave'].local, exam.members['erin'].local) == ('z01', 'z02')
+            assert projects.closed == []                            # they had no project on the web site
+        run(go())
+
+    def test_a_student_who_moved_while_an_instructor_decided(self, monkeypatch):
+        """Between the claims read and the student placed, other requests are served: a student
+        who got to the machine by a request of their own is neither moved nor named; one whose
+        machine was closed meanwhile is named."""
+        clock, presence, reg, room, hosts, exam, projects = setup(now=START - 100, audience={
+            'logins': ['alice', 'bob']})
+        placing = hosts.mark_local
+
+        async def go():
+            room.logged_in['z01'] = ['alice']
+            room.logged_in['z02'] = ['bob']
+            await room.poll()
+            await hosts.sync()
+
+            async def meanwhile(exam, login, host, now=None, *, decided=False):
+                if login == 'alice':
+                    await placing(exam, login, host, now)           # her own request from z01 got there first
+                else:
+                    await reg.close_hosts(exam.id, [host], now=clock.now)
+                return await placing(exam, login, host, now, decided=decided)
+            monkeypatch.setattr(hosts, 'mark_local', meanwhile)
+            assert await hosts.place_at_machine(exam, ['alice', 'bob']) == ([], ['bob'])
+            assert exam.members['alice'].local == 'z01' and 'bob' not in exam.members
+        run(go())
+
+    def test_the_pass_asks_for_the_addresses_of_the_machines(self):
+        """The names of the machines of the exams are resolved beside the passes, and no other."""
+        clock, presence, reg = E.registry(now=START - 700)
+        room = Room(('z01', 'z02', 'z03'))
+        hosts = XH.ExamHosts(reg, room.pool, room, origin=ORIGIN, exam_projects=FakeProjects(), clock=clock)
+
+        async def go():
+            await room.poll()
+            await hosts.sync()
+            assert room.asked == [] and room.pool._resolving is None         # no exam: no name is asked
+            exam = await reg.create(PROF, spec())                            # on z01 and z02
+            assert room.pool.addresses_of('z01') == frozenset() and not room.pool.at_host('z01', Z01)
+            await hosts.sync()
+            await room.pool._resolving
+            assert sorted(room.asked) == ['z01', 'z02']                      # z03 is the machine of no exam
+            assert room.pool.addresses_of('z01') == {ip(Z01)} and room.pool.at_host('z02', Z02)
+            clock.now += XH.RECONCILE_INTERVAL
+            await hosts.sync()
+            assert len(room.asked) == 2                                      # known for five minutes
+            # a machine the exam is closed on is asked no more
+            await reg.close_hosts(exam.id, ['z02'], now=clock.now)
+            room.pool._resolve_at.clear()
+            clock.now += XH.RECONCILE_INTERVAL
+            await hosts.sync()
+            await room.pool._resolving
+            assert room.asked[2:] == ['z01']
         run(go())
 
     def test_no_student_is_local_before_the_lock(self):
@@ -803,8 +1052,8 @@ class TestExamHosts:
             room.logged_in['z01'] = ['alice']
             await room.poll()
             await hosts.sync()
-            await hosts.note_request(ALICE)
-            assert exam.members == {}
+            await hosts.note_request(ALICE, Z01)
+            assert exam.members == {} and hosts.claims(exam) == {}
         run(go())
 
     def test_rows_of_the_machines_table(self):
@@ -834,6 +1083,186 @@ class TestExamHosts:
             gone = hosts.rows_of(exam, [])[0]
             assert gone['name'] == 'gone' and gone['state'] is None and gone['phase'] == 'pending'
         run(go())
+
+
+class TestAddressesOfAHost:
+    """``Pool.addresses_of``: the addresses of a host are those the portal itself finds for the
+    host name of its URL, never what the host says."""
+
+    @staticmethod
+    def pool(answers=None, **urls):
+        asked = []
+
+        async def resolver(hostname):
+            asked.append(hostname)
+            answer = (answers or {}).get(hostname, [])
+            if isinstance(answer, Exception):
+                raise answer
+            return list(answer)
+        return Pool([HostConfig(name=n, url=u, token=P.TOKEN) for n, u in urls.items()], M.FakeSession(),
+                    resolver=resolver), asked
+
+    @staticmethod
+    async def want(pool, names, now):
+        pool.want_addresses(names, now=now)
+        if pool._resolving is not None:
+            await pool._resolving
+
+    def test_the_host_of_a_url(self):
+        for url, host in (('https://z01.example:8451/x', 'z01.example'), ('http://Z01', 'z01'),
+                          ('http://[2001:db8::7]:8451', '2001:db8::7'), ('http://192.0.2.7', '192.0.2.7'),
+                          ('', ''), (None, ''), ('z01', ''), ('http://[bad', '')):
+            assert POOL.url_host(url) == host, url
+        for value, address in (('192.0.2.7', '192.0.2.7'), (' 192.0.2.7 ', '192.0.2.7'), ('::ffff:192.0.2.7', '192.0.2.7'),
+                               ('2001:db8:0:0::7', '2001:db8::7'), ('fe80::1%eth0', 'fe80::1')):
+            assert POOL.as_address(value) == ip(address), value
+        for value in ('', None, 'z01', '192.0.2.7:8451', '192.0.2.300', 7):
+            assert POOL.as_address(value) is None, value
+
+    def test_an_address_written_in_the_url(self):
+        pool, asked = self.pool(a01='https://192.0.2.7:8451', a02='http://[2001:db8::7]:8451',
+                                a03='https://a03.example:8451')
+
+        async def go():
+            assert pool.addresses_of('a01') == {ip('192.0.2.7')} and pool.addresses_of('a02') == {ip('2001:db8::7')}
+            assert pool.addresses_of('a03') == frozenset() and pool.addresses_of('nobody') == frozenset()
+            for address, there in (('192.0.2.7', True), ('::ffff:192.0.2.7', True), ('::ffff:c000:207', True),
+                                   ('192.0.2.8', False), ('2001:db8::7', False), ('', False), (None, False),
+                                   ('a01', False), ('192.0.2.7:8451', False)):
+                assert pool.at_host('a01', address) is there, address
+            assert pool.at_host('a02', '2001:db8:0:0::7') and pool.at_host('a02', '2001:db8::7%eth0')
+            assert not pool.at_host('a02', '192.0.2.7') and not pool.at_host('nobody', '192.0.2.7')
+            await self.want(pool, ['a01', 'a02'], 0.0)
+            await self.want(pool, ['a01', 'a02'], 10 * POOL.ADDRESS_TTL)
+            assert asked == [] and pool._resolving is None          # an address is asked of nobody
+        run(go())
+
+    def test_a_name_is_asked_when_somebody_needs_it(self, caplog):
+        pool, asked = self.pool({'z01.example': ['192.0.2.1', '2001:db8::1', 'nonsense', '::ffff:192.0.2.2']},
+                                z01='https://z01.example:8451', z02='https://z02.example:8451')
+
+        async def go():
+            assert asked == [] and pool.addresses_of('z01') == frozenset() and not pool.at_host('z01', '192.0.2.1')
+            pool.want_addresses(['z01', 'nobody'], now=1000.0)
+            pool.want_addresses(['z01', 'z02'], now=1000.0)         # one round at a time
+            await pool._resolving
+            assert asked == ['z01.example']
+            assert pool.addresses_of('z01') == {ip('192.0.2.1'), ip('2001:db8::1'), ip('192.0.2.2')}
+            assert pool.at_host('z01', '192.0.2.2') and pool.at_host('z01', '2001:db8::1')
+            assert not pool.at_host('z02', '192.0.2.1')
+            await self.want(pool, ['z01'], 1000.0 + POOL.ADDRESS_TTL - 1)
+            assert asked == ['z01.example']                         # known for five minutes
+            await self.want(pool, ['z01'], 1000.0 + POOL.ADDRESS_TTL)
+            assert asked == ['z01.example'] * 2
+        with caplog.at_level(logging.INFO, logger='sreweb.portal'):
+            run(go())
+        # what was found is written when it changes: once here, though the name was asked twice
+        assert [r.getMessage() for r in caplog.records if ' is ' in r.getMessage()] == [
+            'host z01: z01.example is 192.0.2.1, 192.0.2.2, 2001:db8::1']
+
+    def test_two_names_at_a_time(self):
+        """A round asks ``ADDRESS_THREADS`` names at a time: a room of machines whose resolver
+        is slow does not start a call for each of them at once."""
+        names = [f'z{n:02d}' for n in range(1, 8)]
+        pool, _ = self.pool(**{n: f'https://{n}.example' for n in names})
+        at_once, most, calls = 0, 0, []
+
+        async def slow(hostname):
+            nonlocal at_once, most
+            calls.append(hostname)
+            at_once += 1
+            most = max(most, at_once)
+            await asyncio.sleep(0.01)
+            at_once -= 1
+            return ['192.0.2.1']
+        pool.resolver = slow
+
+        async def go():
+            await pool.resolve_addresses(names + names)             # a name given twice is asked once
+            assert most == POOL.ADDRESS_THREADS == 2 and sorted(calls) == [f'{n}.example' for n in names]
+            assert all(pool.at_host(n, '192.0.2.1') for n in names)
+        run(go())
+
+    def test_a_resolver_that_fails_keeps_what_it_knew(self, caplog):
+        answers = {'z01.example': ['192.0.2.1']}
+        pool, asked = self.pool(answers, z01='https://z01.example:8451', z02='https://z02.example')
+        retry, ttl = POOL.ADDRESS_RETRY, POOL.ADDRESS_TTL
+
+        async def go():
+            await pool.resolve_addresses(['z01', 'z02'], now=0.0)   # z02 has no address
+            assert pool.addresses_of('z01') == {ip('192.0.2.1')} and pool.addresses_of('z02') == frozenset()
+            answers['z01.example'] = OSError('the resolver does not answer')
+            counts = []
+            for now in (retry - 1, retry, ttl, ttl + retry - 1, ttl + retry):
+                await self.want(pool, ['z01', 'z02'], now)
+                counts.append((asked.count('z01.example'), asked.count('z02.example')))
+            # a name without address is asked again 30 s later, the others five minutes later
+            assert counts == [(1, 1), (1, 2), (2, 3), (2, 3), (3, 4)]
+            assert pool.addresses_of('z01') == {ip('192.0.2.1')} and pool.at_host('z01', '192.0.2.1')
+            answers['z01.example'] = ['192.0.2.9']
+            await self.want(pool, ['z01'], ttl + 2 * retry)
+            assert pool.addresses_of('z01') == {ip('192.0.2.9')} and not pool.at_host('z01', '192.0.2.1')
+            # a name that answered and fails again later is told again
+            answers['z01.example'] = []
+            await self.want(pool, ['z01'], 2 * ttl + 2 * retry)
+            await self.want(pool, ['z01'], 2 * ttl + 3 * retry)
+            assert pool.addresses_of('z01') == {ip('192.0.2.9')}
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            run(go())
+        assert [r.getMessage() for r in caplog.records if 'gives no address' in r.getMessage()] == [
+            "host z02: the name 'z02.example' of its URL gives no address (no address)",
+            "host z01: the name 'z01.example' of its URL gives no address (the resolver does not answer): "
+            "its addresses of before are kept",
+            "host z01: the name 'z01.example' of its URL gives no address (no address): its addresses of before "
+            "are kept"]                                             # once per failure that lasts
+
+    def test_a_host_registered_again_forgets_its_addresses(self):
+        pool, asked = self.pool({'b02.example': ['192.0.2.2'], 'b02.other': ['192.0.2.3']})
+        pool.add_host(HostConfig(name='b02', url='https://b02.example', token=P.TOKEN))
+
+        async def go():
+            await pool.resolve_addresses(['b02', 'nobody'])
+            assert pool.at_host('b02', '192.0.2.2')
+            pool.add_host(HostConfig(name='b02', url='https://b02.other', token=P.TOKEN))     # the name, another URL
+            assert pool.addresses_of('b02') == frozenset()
+            # a round that ends once the host was replaced says nothing of the new one
+            asking, gate = asyncio.Event(), asyncio.Event()
+
+            async def slow(hostname):
+                asking.set()
+                await gate.wait()
+                return ['192.0.2.99']
+            pool.resolver = slow
+            task = asyncio.ensure_future(pool.resolve_addresses(['b02']))
+            await asking.wait()
+            pool.add_host(HostConfig(name='b02', url='https://192.0.2.50', token=P.TOKEN))
+            gate.set()
+            await task
+            assert pool.addresses_of('b02') == {ip('192.0.2.50')}
+            pool.remove_host('b02')
+            assert pool.addresses_of('b02') == frozenset() and not pool.at_host('b02', '192.0.2.50')
+        run(go())
+
+    def test_the_resolver_of_the_machine(self, monkeypatch):
+        threads = []
+
+        def answers(hostname):
+            threads.append(threading.current_thread().name)
+            return {'z01.example': ['192.0.2.1']}.get(hostname, [])
+        monkeypatch.setattr(POOL, 'system_addresses', answers)
+        pool = Pool([HostConfig(name='z01', url='https://z01.example:8451', token=P.TOKEN)], M.FakeSession())
+
+        async def go():
+            await pool.resolve_addresses(['z01'])
+            assert pool.at_host('z01', '192.0.2.1')
+            # in threads of its own: a resolver that does not answer holds nothing else of the portal
+            assert threads and all(name.startswith('sre-web-resolve') for name in threads)
+            await pool.stop()
+            assert pool._resolve_threads is None
+        run(go())
+        monkeypatch.undo()
+        found = POOL.system_addresses('localhost')                  # the real one, on a name every machine knows
+        assert found and all(POOL.as_address(a).is_loopback for a in found)
 
 
 class TestPool:
@@ -1133,4 +1562,92 @@ class TestThroughThePortal:
                 # the machine closed: her usual pages are back
                 status, _ = await E.api(h, 'POST', f"/api/exams/{exam['id']}/close-projects", PROF_H, {'hosts': ['a01']})
                 assert (await E.api(h, 'GET', '/api/exam', ALICE_H))[1]['exam'] is None
+        run(go())
+
+    def test_a_session_the_machine_reports_for_a_student_elsewhere(self, tmp_path):
+        """The machine says that alice is at its keyboard, and her browser is elsewhere: nothing
+        changes for her, the Exams page is told, and an instructor says where she takes the exam
+        (the requests of the test come from the address of the agent, as those of a browser at
+        the machine do: ``X-Forwarded-For`` of the trusted proxy gives the others theirs)."""
+        elsewhere = {'X-Forwarded-For': ELSEWHERE}
+        server = E.FakeExamsServer()
+
+        async def go():
+            async with E.harness(tmp_path, server, agent_over={'occupied_check': 'sessions'}) as h:
+                h.agent.run_command = local_session('alice')
+                h.agent._occupancy = None
+                status, exam = await E.api(h, 'POST', '/api/exams', PROF_H, body())
+                assert status == 201
+                xid = exam['id']
+                await h.portal.pool.refresh()
+                assert h.portal.pool.status['a01'].occupied_by == ['session:alice']
+                assert h.portal.pool.at_host('a01', '127.0.0.1') and not h.portal.pool.at_host('a01', ELSEWHERE)
+
+                async def member(login) -> dict:
+                    status, detail = await E.api(h, 'GET', f'/api/exams/{xid}', PROF_H)
+                    assert status == 200, detail
+                    return {m['login']: m for m in detail['members']}[login]
+
+                async def place(payload, who=PROF_H, exam_id=None) -> tuple:
+                    return await E.api(h, 'POST', f'/api/exams/{exam_id or xid}/place', who, payload)
+
+                # her pages, from another address: the usual phase, and no refusal that names the machine
+                status, data = await E.api(h, 'GET', '/api/exam', {**ALICE_H, **elsewhere})
+                assert status == 200 and data['exam']['phase'] == 'starting' and data['exam']['local_host'] is None
+                assert (await E.api(h, 'GET', '/api/projects', {**ALICE_H, **elsewhere})) == (200, [])
+                status, answer = await E.api(h, 'POST', '/api/projects', {**ALICE_H, **elsewhere}, {'lab': DHCP})
+                assert status == 503, answer                        # the only host is the machine of the exam
+                assert (await E.api(h, 'GET', '/api/exam', {**BOB_H, **elsewhere}))[0] == 200
+                told = await member('alice')
+                assert (told['phase'], told['local'], told['claims'], told['web'], told['address']) \
+                    == ('starting', '', ['a01'], False, ELSEWHERE)
+                assert (await member('bob'))['claims'] == []
+                # the route: instructors, a place, students named
+                for payload, who, expected in (
+                        ({'place': 'machine', 'logins': ['alice']}, ALICE_H, 403),
+                        ({'logins': ['alice']}, PROF_H, 400), ({'place': 'moon', 'logins': ['alice']}, PROF_H, 400),
+                        ({'place': ['web'], 'logins': ['alice']}, PROF_H, 400),
+                        ({'place': 'web'}, PROF_H, 400), ({'place': 'web', 'all': True}, PROF_H, 400),
+                        ({'place': 'web', 'hosts': ['a01']}, PROF_H, 400),
+                        ({'place': 'web', 'logins': ['alice'], 'hosts': ['a01']}, PROF_H, 400),
+                        ({'place': 'web', 'logins': ['zoe']}, PROF_H, 400)):
+                    status, answer = await place(payload, who)
+                    assert status == expected, (payload, status, answer)
+                assert (await place({'place': 'web', 'logins': ['alice']}, exam_id=999))[0] == 404
+                told = await member('alice')
+                assert (told['web'], told['local']) == (False, '')
+                # on the web site: said and kept; her own request from the machine no longer moves her
+                status, answer = await place({'place': 'web', 'logins': ['alice', 'bob']})
+                assert status == 200 and (answer['placed'], answer['skipped'], answer['id']) == (['alice', 'bob'], [], xid)
+                told = await member('alice')
+                assert (told['web'], told['local'], told['claims'], told['phase']) == (True, '', ['a01'], 'starting')
+                assert json.loads(server.members[(xid, 'alice')][6])['web'] is True
+                status, data = await E.api(h, 'GET', '/api/exam', ALICE_H)      # from the address of the machine
+                assert data['exam']['phase'] == 'starting' and data['exam']['local_host'] is None
+                # at the machine: alice, whom a01 claims; bob, whom no machine claims, stays where he is
+                status, answer = await place({'place': 'machine', 'logins': ['alice', 'bob']})
+                assert status == 200 and (answer['placed'], answer['skipped']) == (['alice'], ['bob'])
+                told = await member('alice')
+                assert (told['phase'], told['local'], told['claims'], told['web']) == ('local', 'a01', [], False)
+                assert (await member('bob'))['web'] is True
+                status, data = await E.api(h, 'GET', '/api/exam', {**ALICE_H, **elsewhere})
+                assert data['exam']['phase'] == 'local' and data['exam']['local_host'] == 'a01'
+                details = json.loads(server.members[(xid, 'alice')][6])
+                assert (details['local'], details['web']) == ('a01', False)
+                # an exam on no machine has nobody to place
+                status, other = await E.api(h, 'POST', '/api/exams', PROF_H, body(hosts=[], audience={'logins': ['zoe']}))
+                assert status == 201, other
+                status, answer = await place({'place': 'web', 'logins': ['zoe']}, exam_id=other['id'])
+                assert status == 400 and answer['error'] == "this exam is on no machine"
+            text = (tmp_path / 'access.log').read_text()
+            places = [l for l in map(parse_line, text.splitlines())
+                      if l.get('event') == 'exam_edit' and l.get('action') == 'place']
+            # every call of an instructor on an exam there is, the refused ones too; what was done;
+            # never the login of a student
+            done = [(l.get('place'), l.get('count'), l.get('skipped')) for l in places if l.get('status') == '200']
+            assert done == [('web', '2', '0'), ('machine', '1', '1')]
+            assert len(places) == 11 and {l.get('login') for l in places} == {'prof'}
+            for line in text.splitlines():
+                if 'action=place' in line:
+                    assert 'alice' not in line and 'bob' not in line and 'zoe' not in line, line
         run(go())

@@ -5,12 +5,18 @@ in a state file
 merged with the ``[[hosts]]`` of the configuration so that a restart of the portal changes
 nothing."""
 import asyncio
+import concurrent.futures
+import contextlib
 import datetime
+import ipaddress
 import json
 import logging
+import math
 import os
 import re
+import socket
 import time
+import urllib.parse
 from dataclasses import dataclass, field, replace
 
 import aiohttp
@@ -40,9 +46,43 @@ from .hostanswers import read_json, read_text, STATUS_ANSWER_LIMIT, HOST_ANSWER_
 log = logging.getLogger('sreweb.portal')
 
 STATUS_TIMEOUT = 5.0
+#: The addresses of a pool host, for the portal, are those the host name of its ``url`` resolves
+#: to (an address written there as it is): never what the host says of itself.  The names of the
+#: hosts somebody needs the addresses of (``Pool.want_addresses``: the machines of the exams) are
+#: asked of the resolver of the portal's machine in the background, then again every
+#: ``ADDRESS_TTL`` seconds (``ADDRESS_RETRY`` after a failure, the last answer kept), by
+#: ``ADDRESS_THREADS`` threads of their own: a resolver that does not answer holds nothing else.
+ADDRESS_TTL = 300.0
+ADDRESS_RETRY = 30.0
+ADDRESS_THREADS = 2
 #: The portal itself asking the hosts something no user is behind (the list of the saved
 #: projects): every host may answer, the reserved ones included.
 _PORTAL = Identity(login='portal', role=ROLE_INSTRUCTOR)
+
+
+def url_host(url) -> str:
+    """The host name, or the address, of the URL of an agent ('' when it has none)."""
+    try:
+        return urllib.parse.urlsplit(str(url or '')).hostname or ''
+    except ValueError:
+        return ''
+
+
+def as_address(value):
+    """*value* as an ``ipaddress`` object, ``None`` when it is no address: a zone id left out,
+    an IPv4 address written in IPv6 (``::ffff:192.0.2.1``) taken as that IPv4 address."""
+    try:
+        address = ipaddress.ip_address(str(value or '').strip().split('%', 1)[0])
+    except ValueError:
+        return None
+    return getattr(address, 'ipv4_mapped', None) or address
+
+
+def system_addresses(hostname: str) -> list:
+    """The addresses *hostname* resolves to on the portal's machine (a blocking call)."""
+    return [info[4][0] for info in socket.getaddrinfo(hostname, None, 0, socket.SOCK_STREAM)]
+
+
 #: Seconds a host is expected to restart within after ``POST /v1/restart`` (``restart_sent``).
 RESTART_HOLD = 120.0
 #: Seconds a host that answered a start with "no room" (the result `full` of its agent: the
@@ -786,11 +826,19 @@ class Pool:
                  labs_hosts=(), report_hosts=(), restart_hold: float = RESTART_HOLD, project_memory_mb: int = 0,
                  memory_reserve_mb: int = 1024, cpu_target: float = 0.7, weight_memory_mb: float = 5.0,
                  weight_cpu: float = 0.001, costs_file: str = '', capacity: str = CAPACITY_PROJECTS,
-                 vm_memory_reserve_mb: int = 1024, host_answer_limit: int = HOST_ANSWER_DEFAULT):
+                 vm_memory_reserve_mb: int = 1024, host_answer_limit: int = HOST_ANSWER_DEFAULT, resolver=None):
         self.hosts: dict[str, HostConfig] = {}
         self.status: dict[str, HostStatus] = {}
         self.runtime: dict[str, HostRuntime] = {}
         self.session = session
+        #: The addresses of the hosts (``addresses_of``).  *resolver*: an ``async`` function that
+        #: gives the addresses of a host name, in place of the resolver of the machine (the tests).
+        self.resolver = resolver
+        self._addresses: dict[str, frozenset] = {}      # host -> the addresses its name resolved to last
+        self._resolve_at: dict[str, float] = {}         # host -> the monotonic time its name is asked again at
+        self._unresolved: set = set()                   # the hosts whose name gave nothing last (said once)
+        self._resolving: asyncio.Task | None = None     # the round in flight
+        self._resolve_threads = None                    # the threads of the resolver of the machine
         #: [limits] max_host_answer: the most that is read of one JSON answer of a host, the
         #: status and the answers to an order apart (``read_answer``); 0 = no limit.
         self.host_answer_limit = host_answer_limit
@@ -882,6 +930,12 @@ class Pool:
         self._reservations[host.name] = []
         self._reported.pop(host.name, None)
         self._forget_projects(host.name)
+        # its addresses: the one written in its URL, else those its name gives once asked
+        self._forget_addresses(host.name)
+        literal = as_address(url_host(host.url))
+        if literal is not None:
+            self._addresses[host.name] = frozenset({literal})
+            self._resolve_at[host.name] = math.inf
 
     def host(self, name: str) -> HostConfig:
         host = self.hosts.get(name)
@@ -1011,6 +1065,77 @@ class Pool:
                      ', '.join(entry.id for entry in removed))
         return removed
 
+    # -- the addresses of the hosts -------------------------------------------------------------
+
+    def _forget_addresses(self, name: str):
+        self._addresses.pop(name, None)
+        self._resolve_at.pop(name, None)
+        self._unresolved.discard(name)
+
+    def addresses_of(self, name: str) -> frozenset:
+        """The addresses of a host as the portal knows them (``ipaddress`` objects): the one
+        written in its URL, or what the host name of that URL resolved to last; none while its
+        name was not resolved (``want_addresses``).  Never what the host says."""
+        return self._addresses.get(name, frozenset())
+
+    def at_host(self, name: str, address) -> bool:
+        """Whether *address* (of a browser: ``AccessLog.address``) is one of the host's."""
+        parsed = as_address(address)
+        return parsed is not None and parsed in self.addresses_of(name)
+
+    def want_addresses(self, names, now: float | None = None):
+        """The addresses of these hosts are needed: the names that are due (never asked, or too
+        long ago) are resolved in the background, one round at a time.  Said again and again by
+        who needs them (each pass of ``ExamHosts``): nothing is resolved for the other hosts."""
+        if self._resolving is not None and not self._resolving.done():
+            return
+        at = time.monotonic() if now is None else now
+        due = [name for name in names if name in self.hosts and self._resolve_at.get(name, -math.inf) <= at]
+        if due:
+            self._resolving = asyncio.ensure_future(self.resolve_addresses(due, now))
+
+    async def _system_resolver(self, hostname: str) -> list:
+        if self._resolve_threads is None:
+            self._resolve_threads = concurrent.futures.ThreadPoolExecutor(max_workers=ADDRESS_THREADS,
+                                                                          thread_name_prefix='sre-web-resolve')
+        return await asyncio.get_running_loop().run_in_executor(self._resolve_threads, system_addresses, hostname)
+
+    async def resolve_addresses(self, names, now: float | None = None):
+        """One round: the names of these hosts asked of the resolver, ``ADDRESS_THREADS`` at a
+        time.  A name that gives no address (or a resolver that fails) leaves what was known and
+        is asked again ``ADDRESS_RETRY`` seconds later; the others ``ADDRESS_TTL`` later."""
+        slots = asyncio.Semaphore(ADDRESS_THREADS)
+
+        async def one(name: str):
+            host = self.hosts.get(name)
+            if host is None:
+                return
+            hostname, found, error = url_host(host.url), frozenset(), 'no address'
+            async with slots:
+                try:
+                    answer = await (self.resolver or self._system_resolver)(hostname) if hostname else ()
+                    found = frozenset(a for a in map(as_address, answer or ()) if a is not None)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    error = str(e) or type(e).__name__
+            if self.hosts.get(name) is not host:
+                return                      # removed, or registered again, meanwhile
+            at = time.monotonic() if now is None else now
+            if found:
+                if found != self._addresses.get(name):
+                    log.info("host %s: %s is %s", name, hostname, ', '.join(sorted(str(a) for a in found)))
+                self._addresses[name] = found
+                self._resolve_at[name] = at + ADDRESS_TTL
+                self._unresolved.discard(name)
+                return
+            self._resolve_at[name] = at + ADDRESS_RETRY
+            if name not in self._unresolved:
+                self._unresolved.add(name)
+                log.warning("host %s: the name %r of its URL gives no address (%s)%s", name, hostname, error,
+                            ": its addresses of before are kept" if name in self._addresses else "")
+        await asyncio.gather(*(one(name) for name in dict.fromkeys(names)))
+
     # -- the state file -------------------------------------------------------------------------
 
     def _forget(self, name: str):
@@ -1018,6 +1143,7 @@ class Pool:
             table.pop(name, None)
         self._reported.pop(name, None)
         self._forget_projects(name)
+        self._forget_addresses(name)
 
     def _settings(self) -> dict:
         """What was set by hand, as the state file keeps it: the membership, the ``enabled``
@@ -1510,6 +1636,13 @@ class Pool:
                 await self._task
             except asyncio.CancelledError:
                 pass
+        if self._resolving is not None:
+            self._resolving.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._resolving
+        if self._resolve_threads is not None:
+            self._resolve_threads.shutdown(wait=False, cancel_futures=True)
+            self._resolve_threads = None
 
     # -- states -----------------------------------------------------------------------------------
 

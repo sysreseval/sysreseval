@@ -94,7 +94,7 @@ def exam_details(exam: Exam) -> str:
 def member_details(m: Member) -> str:
     return json.dumps({'labs': None if m.labs is None else [l.to_dict() for l in m.labs],
                        'projects': m.projects, 'extras': m.extras, 'orphans': m.orphans, 'local': m.local,
-                       'asked': m.asked},
+                       'asked': m.asked, 'web': m.web},
                       separators=(',', ':'))
 
 
@@ -176,7 +176,8 @@ def member_of_row(row) -> tuple:
                orphans=[dict(o) for o in orphans if isinstance(o, dict)],
                asked=[{'lab': a['lab'], 'host': a['host']} for a in asked if isinstance(a, dict)
                       and isinstance(a.get('lab'), str) and isinstance(a.get('host'), str)],
-               local=details['local'] if isinstance(details.get('local'), str) else '')
+               local=details['local'] if isinstance(details.get('local'), str) else '',
+               web=details.get('web') is True)
     return int(row[0]), m
 
 

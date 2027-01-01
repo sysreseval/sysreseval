@@ -21,6 +21,17 @@ hold now, and compares it with the ``exam`` its agent told in its last status
 Nothing is done before the exams are read from the database: every machine would look like it
 held the exam of nobody.  The files of another portal (``origin``) and those set by hand are
 never touched.  The calls carry the identity of the instructor who created the exam.
+
+**The students at the machines.**  A machine tells the sessions at its keyboard
+(``session:<login>`` in its status), and a student of the audience logged in at a machine of
+the exam takes it there (``Exams.set_local``: no exam project on the web site, those their
+browser pre-started closed).  What a machine says of its sessions is not believed by itself: a
+machine that named every student of the audience would take them all off the web site.  It is
+believed for a student whose own request comes from that machine (``note_request``: the address
+of the request is one of those the portal itself resolved the name of the machine to,
+``Pool.at_host``).  Any other session a machine reports is a claim (``claims``): nothing changes
+for the student, the Exams page shows it, and an instructor says where they take the exam
+(``place_at_machine``, ``place_on_web``).
 """
 import asyncio
 import contextlib
@@ -151,44 +162,110 @@ class ExamHosts:
             return []
         return sorted(entry[len(SESSION_PREFIX):] for entry in status.occupied_by if entry.startswith(SESSION_PREFIX))
 
-    def session_host(self, exam: Exam, login: str, now: float | None = None) -> str | None:
-        """The machine of the exam, locked now, *login* has a local session at."""
+    def session_host(self, exam: Exam, login: str, address, now: float | None = None) -> str | None:
+        """The machine of the exam, locked now, that reports a local session of *login* **and**
+        that a request from *address* comes from (``Pool.at_host``: the addresses the portal
+        itself resolved the machine to)."""
         now = self.clock() if now is None else now
         for host in exam.hosts.values():
-            if exam.host_wanted(host, now) and login in self.sessions(host.name):
+            if exam.host_wanted(host, now) and login in self.sessions(host.name) \
+                    and self.pool.at_host(host.name, address):
                 return host.name
         return None
 
     # -- the students at the machines -----------------------------------------------------------
 
-    async def mark_local(self, exam: Exam, login: str, host: str, now: float | None = None):
+    async def mark_local(self, exam: Exam, login: str, host: str, now: float | None = None, *,
+                         decided: bool = False):
         """A student of the audience sits at a machine of the exam: they take it there; the web
         exam projects their browser pre-started are closed (their clock never started: no agent
-        would reap them)."""
-        member = await self.exams.set_local(exam, login, host, now)
+        would reap them).  *decided*: an instructor said so (``Exams.set_local``).  The member
+        when that changed, else ``None``."""
+        member = await self.exams.set_local(exam, login, host, now, decided=decided)
         if member is not None and member.recorded() and self.exam_projects is not None:
             self._background(self.exam_projects.close_member(exam, member))
+        return member
 
-    async def note_request(self, identity, now: float | None = None):
-        """A request of a student: when they are logged in at a locked machine of an exam of
-        theirs, they take it there (before the 5 s pass sees their session)."""
+    async def note_request(self, identity, address='', now: float | None = None):
+        """A request of a student, from *address*: when a locked machine of an exam of theirs
+        reports their session and the request comes from that machine, they take the exam there
+        (before the automatic starts of their Projects page).  Never on the word of the machine
+        alone, and never against what an instructor said (``Member.web``: ``Exams.set_local``
+        refuses)."""
         if not self.ready() or identity.is_instructor:
             return
         for exam in self.exams.exams_of(identity.login, identity.group):
-            host = self.session_host(exam, identity.login, now)
+            host = self.session_host(exam, identity.login, address, now)
             if host is not None:
                 await self.mark_local(exam, identity.login, host, now)
 
-    async def _mark_sessions(self, wanted: dict, now: float):
-        for name, (exam, _) in wanted.items():
-            if not exam.logins and not exam.groups:
+    def _is_instructor(self, login: str) -> bool:
+        identity = self.exams.presence.identity_of(login)
+        return identity is not None and identity.is_instructor
+
+    def claims(self, exam: Exam, now: float | None = None) -> dict:
+        """``{login: [machines]}``: the machines of the exam, locked now, that report a session
+        of a student of the audience who does not take the exam there.  What the machines say,
+        read in their last statuses and never stored: nothing changes for these students until
+        a request of theirs comes from the machine (``note_request``) or an instructor says
+        where they take the exam."""
+        now = self.clock() if now is None else now
+        audience = None
+        found: dict[str, list] = {}
+        for host in exam.hosts.values():
+            if not exam.host_wanted(host, now):
                 continue
-            for login in self.sessions(name):
-                identity = self.exams.presence.identity_of(login)
-                if identity is not None and identity.is_instructor:
+            for login in self.sessions(host.name):
+                if audience is None:
+                    audience = self.exams.members_of(exam)
+                member = exam.members.get(login)
+                if login in audience and not self._is_instructor(login) \
+                        and (member is None or member.local != host.name):
+                    found.setdefault(login, []).append(host.name)
+        return {login: sorted(names) for login, names in found.items()}
+
+    async def place_at_machine(self, exam: Exam, logins, now: float | None = None) -> tuple:
+        """An instructor's word for the students given: each one that exactly one machine claims
+        (``claims``) takes the exam there, whatever their clock on the web site, and their web
+        exam projects are closed.  ``(placed, skipped)``: the logins moved, and those left on
+        the web site because no machine claims them or several do (a student who is at their
+        machine already, or got there meanwhile by a request of their own, is in neither)."""
+        claims = self.claims(exam, now)
+        placed, skipped = [], []
+        for login in sorted(logins):
+            machines = claims.get(login, [])
+            if len(machines) == 1 and await self.mark_local(exam, login, machines[0], now, decided=True) is not None:
+                placed.append(login)
+            elif len(machines) > 1 or exam.local_host(exam.members.get(login)) is None:
+                skipped.append(login)
+        return placed, skipped
+
+    async def place_on_web(self, exam: Exam, logins) -> list:
+        """An instructor's word for the students given: they take the exam on the web site,
+        whatever a machine says of them from now on (``Exams.set_web``).  The logins that
+        changed."""
+        return [login for login in sorted(logins) if await self.exams.set_web(exam, login) is not None]
+
+    def _note_claims(self, now: float):
+        """Each pass: the names of the machines resolved for ``session_host`` (in the
+        background, ``Pool.want_addresses``), and each claim said once in the log."""
+        self.pool.want_addresses(sorted({host.name for exam in self.exams.listing()
+                                         for host in exam.hosts.values() if host.closed_at is None}))
+        for exam in self.exams.listing():
+            for login, machines in self.claims(exam, now).items():
+                member = exam.members.get(login)
+                if member is not None and member.web:
                     continue
-                if exam.includes(login, identity.group if identity is not None else ''):
-                    await self.mark_local(exam, login, name, now)
+                for name in machines:
+                    key = ('claim', exam.id, name, login)
+                    if key in self._warned:
+                        continue
+                    self._warned.add(key)
+                    known = ', '.join(sorted(str(a) for a in self.pool.addresses_of(name))) or 'not known yet'
+                    seen = member.address if member is not None and member.address else 'never seen'
+                    log.info("exam %d: the machine %s reports a session of %s; no request of theirs came from it "
+                             "(the machine: %s; their last address: %s): nothing changes until an instructor "
+                             "says where they take the exam", exam.id, name, login, known, seen)
 
     # -- the calls to the agents ----------------------------------------------------------------
 
@@ -367,7 +444,7 @@ class ExamHosts:
                         await self.exams.host_closed(exam, name)
             if calls:
                 await asyncio.gather(*calls, return_exceptions=True)
-            await self._mark_sessions(wanted, now)
+            self._note_claims(now)
 
     def _release_call(self, reported: dict, name: str, now: float):
         """What to do with the file of an exam that does not want the machine now: the
@@ -396,6 +473,7 @@ class ExamHosts:
         """An exam deleted: its file taken off the machines that hold it, in the background
         (with *close*: their exam projects stopped).  A machine away now is cleaned by a later
         pass (the file of an exam the portal no longer knows)."""
+        self._warned = {key for key in self._warned if key[:2] != ('claim', exam.id)}
         for name in list(exam.hosts):
             self.errors.pop((exam.id, name), None)
             self._retry_at.pop((exam.id, name), None)

@@ -2647,6 +2647,18 @@ msgstr "Terminer l'examen maintenant pour les membres et les machines sélection
 msgid "Close the exam projects of the selected members and the exam on the selected machines (all of them when nothing is selected)"
 msgstr "Fermer les projets d'examen des membres sélectionnés et l'examen sur les machines sélectionnées (tous quand rien n'est sélectionné)"
 
+msgid "At the workstation"
+msgstr "Sur le poste"
+
+msgid "The selected members take the exam at the workstation that reports their session (their exam projects of the web site are closed)"
+msgstr "Les membres sélectionnés passent l'examen sur le poste qui signale leur session (leurs projets d'examen du site web sont fermés)"
+
+msgid "On the web site"
+msgstr "Sur le site web"
+
+msgid "The selected members take the exam on the web site, whatever a workstation reports"
+msgstr "Les membres sélectionnés passent l'examen sur le site web, quoi que signale un poste"
+
 msgid "The pool has no machine."
 msgstr "Le pool n'a aucune machine."
 
@@ -2673,6 +2685,30 @@ msgstr "(non démarré par le portail)"
 
 msgid "{host} lists this project as one of the exam; the portal started none there: it is not taken as an exam project."
 msgstr "{host} annonce ce projet comme un projet de l'examen ; le portail n'en a démarré aucun là : il n'est pas pris comme projet d'examen."
+
+msgid "claimed by {hosts}"
+msgstr "signalé par {hosts}"
+
+msgid "This workstation reports a session of this member at its keyboard, and no request of theirs came from it: nothing changed for them. Check, then choose At the workstation or On the web site."
+msgstr "Ce poste signale une session de ce membre à son clavier, et aucune requête du membre n'en est venue : rien n'a changé pour ce membre. Vérifiez, puis choisissez « Sur le poste » ou « Sur le site web »."
+
+msgid "(kept on the web site)"
+msgstr "(gardé sur le site web)"
+
+msgid "An instructor said so: a workstation that reports a session of this member does not move them."
+msgstr "Un enseignant l'a décidé : un poste qui signale une session de ce membre ne le déplace pas."
+
+msgid "Reported now by {hosts}."
+msgstr "Signalé en ce moment par {hosts}."
+
+msgid "Do {n} member(s) take the exam at the workstation that reports their session? Their exam projects of the web site will be closed."
+msgstr "{n} membre(s) passent-ils l'examen sur le poste qui signale leur session ? Leurs projets d'examen du site web seront fermés."
+
+msgid "Do {n} member(s) take the exam on the web site? A workstation that reports their session will no longer move them."
+msgstr "{n} membre(s) passent-ils l'examen sur le site web ? Un poste qui signale leur session ne les déplacera plus."
+
+msgid "Not moved (no workstation reports their session, or several do): {logins}"
+msgstr "Non déplacés (aucun poste ne signale leur session, ou plusieurs) : {logins}"
 
 msgid "not locked yet"
 msgstr "pas encore verrouillée"

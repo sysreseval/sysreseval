@@ -42,9 +42,13 @@ is taken at the keyboard with the Qt GUI: ``examhosts.py`` has the agent of each
 ``release_at()`` (``host_release`` after its end-before time: until then the students keep the
 end screen of the GUI and extra minutes may still be granted); that file is what the GUI
 computes its own phases with.  An exam is thus for the web site, for machines, or for both; a
-student of the audience seen logged in at one of its machines takes it there
+student of the audience who is logged in at one of its machines takes it there
 (``Member.local``, the phase ``local``): the web site starts them no exam project and keeps
-their other projects hidden until the exam left that machine.
+their other projects hidden until the exam left that machine.  That a student is logged in at a
+machine is what the machine says: it is believed for a student whose own request comes from
+that machine (``ExamHosts.note_request``), and otherwise an instructor says where they take the
+exam (at that machine: ``set_local(decided=True)``; on the web site: ``set_web()``,
+``Member.web``).
 """
 import asyncio
 import contextlib
@@ -73,6 +77,9 @@ PHASE_DONE = 'done'
 PHASE_PAST = 'past'
 #: The exam is taken at a machine of the pool (``Member.local``): the web site only binds.
 PHASE_LOCAL = 'local'
+#: Where an instructor says a student takes the exam (``POST /api/exams/{id}/place``).
+PLACE_MACHINE = 'machine'
+PLACE_WEB = 'web'
 #: The phases in which an exam binds a student (only its projects, the countdowns, the banner).
 BINDING_PHASES = frozenset({PHASE_WAITING, PHASE_STARTING, PHASE_ACTIVE, PHASE_ENDED, PHASE_LOCAL})
 #: The phases in which a student may open their exam projects.
@@ -194,13 +201,16 @@ class Member:
     #: for the student; a project a host lists with the exam is theirs from one of these only
     asked: list = field(default_factory=list)
     address: str = ''                           # the last address seen (for the instructors)
-    local: str = ''                             # the machine of the exam they were seen logged in at
+    local: str = ''                             # the machine of the exam they take it at
+    #: An instructor said that they take the exam on the web site: no machine that reports a
+    #: session of theirs moves them (``Exams.set_web``); ended by ``set_local(decided=True)``
+    web: bool = False
 
     def to_dict(self) -> dict:
         return {'login': self.login, 'first_seen': self.first_seen, 'started_at': self.started_at,
                 'ended_at': self.ended_at, 'extra_minutes': self.extra_minutes,
                 'labs': None if self.labs is None else [l.to_dict() for l in self.labs],
-                'dismissed_at': self.dismissed_at, 'address': self.address, 'local': self.local,
+                'dismissed_at': self.dismissed_at, 'address': self.address, 'local': self.local, 'web': self.web,
                 'projects': {lab: dict(p) for lab, p in self.projects.items()},
                 'extras': [dict(p) for p in self.extras], 'orphans': [dict(o) for o in self.orphans],
                 'asked': [dict(a) for a in self.asked]}
@@ -1196,21 +1206,40 @@ class Exams:
             host.close_pending = False
             await self._persist_exam(exam)
 
-    async def set_local(self, exam: Exam, login: str, host: str, now: float | None = None) -> Member | None:
+    async def set_local(self, exam: Exam, login: str, host: str, now: float | None = None, *,
+                        decided: bool = False) -> Member | None:
         """A student of the audience is logged in at the machine *host* of the exam: they take
-        it there (``Member.local``), unless their clock already runs on the web site.  The
-        member when that changed (their pages are told), else ``None``."""
+        it there (``Member.local``), unless their clock already runs on the web site or an
+        instructor keeps them there (``Member.web``).  *decided*: an instructor says so,
+        whatever their clock, and no longer keeps them on the web site.  The member when that
+        changed (their pages are told), else ``None``."""
         now = self._at(now)
         record = exam.hosts.get(host)
         if record is None or record.closed_at is not None:
             return None
         m = exam.member(login, create=True)
-        if m.started_at is not None or m.local == host:
+        if m.local == host:
             return None
-        m.local = host
+        if not decided and (m.web or m.started_at is not None):
+            return None
+        m.local, m.web = host, False
         if m.first_seen is None:
             m.first_seen = now
-        log.info("exam %d: %s takes it on the machine %s", exam.id, login, host)
+        log.info("exam %d: %s takes it on the machine %s%s", exam.id, login, host,
+                 " (an instructor said so)" if decided else "")
+        await self._persist_member(exam, m)
+        await self.resync({login})
+        return m
+
+    async def set_web(self, exam: Exam, login: str) -> Member | None:
+        """An instructor says that a student takes the exam on the web site: they leave the
+        machine they were taken at, and no machine that reports a session of theirs moves them
+        from now on (``Member.web``).  The member when that changed, else ``None``."""
+        m = exam.member(login, create=True)
+        if m.web and not m.local:
+            return None
+        m.local, m.web = '', True
+        log.info("exam %d: %s takes it on the web site (an instructor said so)", exam.id, login)
         await self._persist_member(exam, m)
         await self.resync({login})
         return m

@@ -47,6 +47,10 @@
     </span>
     <button type="button" id="exam-labs-selected" title="{{ _("Change the labs of the selected members (their missing labs are started by their browsers)") }}">{{ _("Change labs…") }}</button>
     <button type="button" id="exam-close-projects" class="danger" title="{{ _("Close the exam projects of the selected members and the exam on the selected machines (all of them when nothing is selected)") }}">{{ _("Close projects…") }}</button>
+    <span id="exam-place" class="exam-place" hidden>
+      <button type="button" id="exam-place-machine" title="{{ _("The selected members take the exam at the workstation that reports their session (their exam projects of the web site are closed)") }}">{{ _("At the workstation") }}</button>
+      <button type="button" id="exam-place-web" title="{{ _("The selected members take the exam on the web site, whatever a workstation reports") }}">{{ _("On the web site") }}</button>
+    </span>
     <span class="spacer"></span>
     <button type="button" id="exam-edit">{{ _("Edit") }}</button>
     <button type="button" id="exam-delete" class="danger">{{ _("Delete") }}</button>

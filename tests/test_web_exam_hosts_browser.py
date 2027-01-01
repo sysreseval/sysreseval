@@ -2,12 +2,14 @@
 without Google Chrome / Chromium): the Exams page of an instructor — the Machines fieldset of
 the form (the checkboxes grouped by room, the two delays), the machines table of the detail,
 minutes and Close for a checked machine, the projects of a student in the members table (the
-one a host lists though the portal did not start it there) — and the pages of a student logged
+one a host lists though the portal did not start it there), a session a machine claims and the
+two buttons that say where the student takes the exam — and the pages of a student logged
 in at the keyboard of a machine of their exam (the bar naming the workstation, no automatic
 start).  The real pages of ``web/`` served by the portal of test_web_portal.py, a real agent on
 the fake ``sre`` behind: ``exam.json`` in its pub directory is what the Qt GUI would read."""
 import contextlib
 import json
+import time
 
 import pytest
 
@@ -43,6 +45,27 @@ MEMBER_PROJECTS = """Object.fromEntries([...document.querySelectorAll('#exam-mem
             why: a.parentElement.classList.contains('untaken') ? a.parentElement.title : '',
             color: getComputedStyle(a.parentElement).color}))}];
 }))"""
+
+
+#: The phase cell of each row of the members table: its text, what a machine claims of the
+#: student and what an instructor said, each with the explanation under the mouse.
+MEMBER_PLACES = """Object.fromEntries([...document.querySelectorAll('#exam-members tbody tr[data-login]')].map((tr) => {
+    const cell = tr.querySelector('td.phase');
+    const claim = cell.querySelector('.claim'), web = cell.querySelector('.placed-web');
+    return [tr.dataset.login, {
+        text: cell.textContent.replace(/\\s+/g, ' ').trim(),
+        claim: claim ? claim.textContent : '', why: claim ? claim.title : '',
+        web: web ? web.textContent : '', said: web ? web.title : '',
+        colors: [getComputedStyle(cell).color, claim ? getComputedStyle(claim).color : '']}];
+}))"""
+#: The two buttons: shown or not, usable or not, the explanation of the first.
+PLACE = """(() => {
+    const box = document.getElementById('exam-place');
+    const machine = document.getElementById('exam-place-machine'), web = document.getElementById('exam-place-web');
+    return {shown: getComputedStyle(box).display !== 'none', machine: !machine.disabled, web: !web.disabled,
+            labels: [machine.textContent, web.textContent], title: machine.title};
+})()"""
+TOASTS = "[...document.querySelectorAll('#toasts .toast')].map((t) => [t.textContent, t.classList.contains('error')])"
 
 
 @contextlib.asynccontextmanager
@@ -187,6 +210,78 @@ class TestInstructor:
                 assert by_host['a02']['untaken'] and by_host['a02']['color'] != by_host['a01']['color']
                 assert seen['text'].count('(not started by the portal)') == 1
                 await page.wait_for(f"({MEMBER_PROJECTS}).alice.phase === 'active'", 15, what="her clock")
+                assert page.errors == []
+        run(go())
+
+
+    def test_a_session_a_machine_claims_and_where_the_student_takes_the_exam(self, tmp_path):
+        """The machine a01 reports a session of alice, and no request of hers ever came from
+        it: the members table says *claimed by a01* beside her phase and nothing changed for
+        her.  *On the web site* keeps her there; *At the workstation* puts her at a01 and names
+        bob, whom no machine claims.  An exam on no machine shows neither button."""
+        async def go():
+            async with browsing(tmp_path, PROF, agent_over={'occupied_check': 'sessions'}) as (h, browser, url):
+                h.agent.run_command = H.local_session('alice')
+                h.agent._occupancy = None
+                status, exam = await api(h, 'POST', '/api/exams', PROF, {
+                    'title': 'Partiel', 'audience': {'logins': ['alice', 'bob']}, 'labs': [X.DHCP], 'duration': 60,
+                    'end_before': time.time() + 7200, 'hosts': ['a01']})
+                assert status == 201, exam
+                xid = exam['id']
+                status, other = await api(h, 'POST', '/api/exams', PROF, {
+                    'title': 'Rattrapage', 'audience': {'logins': ['zoe']}, 'labs': [X.DHCP], 'duration': 60})
+                assert status == 201, other
+                await h.portal.pool.refresh()
+                page = await browser.page(url + '/exams')
+                await page.evaluate("(window.asked = [], window.confirm = (question) => window.asked.push(question) > 0, true)")
+                await page.wait_for(f"{EXAM_ROWS}.length === 2", what="the exams in the list")
+                await page.click(f'#exams tbody tr[data-id="{xid}"]')
+                seen = await page.wait_for(f"(({MEMBER_PLACES}).alice || {{}}).claim ? {MEMBER_PLACES} : null", 15,
+                                           what="what a01 claims of alice")
+                assert seen['alice']['claim'] == 'claimed by a01' and seen['alice']['text'].endswith(' claimed by a01')
+                assert seen['alice']['why'] == (
+                    'This workstation reports a session of this member at its keyboard, and no request of theirs came '
+                    'from it: nothing changed for them. Check, then choose At the workstation or On the web site.')
+                assert seen['alice']['colors'][0] != seen['alice']['colors'][1]         # told apart from the phase
+                assert (seen['bob']['claim'], seen['bob']['web']) == ('', '')
+                assert h.portal.exams.get(xid).members.get('alice') is None             # nothing changed for her
+                # the two buttons: for the checked members
+                place = await page.evaluate(PLACE)
+                assert place == {'shown': True, 'machine': False, 'web': False, 'title': 'no member selected',
+                                 'labels': ['At the workstation', 'On the web site']}
+                await page.click('#exam-members tbody tr[data-login="alice"] input[type=checkbox]')
+                place = await page.wait_for(f"({PLACE}).web ? {PLACE} : null", what="the buttons for a checked member")
+                assert place['machine'] and place['title'].startswith('The selected members take the exam at the workstation')
+                # on the web site
+                await page.click('#exam-place-web')
+                seen = await page.wait_for(f"(({MEMBER_PLACES}).alice || {{}}).web ? {MEMBER_PLACES} : null", 15,
+                                           what="alice kept on the web site")
+                assert (seen['alice']['web'], seen['alice']['claim']) == ('(kept on the web site)', '')
+                assert seen['alice']['said'] == ('An instructor said so: a workstation that reports a session of this '
+                                                 'member does not move them. Reported now by a01.')
+                member = h.portal.exams.get(xid).members['alice']
+                assert (member.web, member.local) == (True, '')
+                # at the workstation, for alice and bob: she is put at a01, he is named
+                await page.click('#exam-members tbody tr[data-login="bob"] input[type=checkbox]')
+                await page.click('#exam-place-machine')
+                seen = await page.wait_for(f"(({MEMBER_PLACES}).alice || {{}}).text === 'at a01' ? {MEMBER_PLACES} : null",
+                                           15, what="alice at a01")
+                assert (seen['alice']['claim'], seen['alice']['web']) == ('', '')
+                assert 'a01' not in seen['bob']['text'] and (seen['bob']['claim'], seen['bob']['web']) == ('', '')
+                assert (member.web, member.local) == (False, 'a01')
+                assert await page.evaluate(TOASTS) == [
+                    ['Not moved (no workstation reports their session, or several do): bob', True]]
+                assert await page.evaluate("window.asked") == [
+                    'Do 1 member(s) take the exam on the web site? A workstation that reports their session will no '
+                    'longer move them.',
+                    'Do 2 member(s) take the exam at the workstation that reports their session? Their exam projects '
+                    'of the web site will be closed.']
+                # an exam on no machine: nobody to place
+                await page.click('#exam-detail-close')
+                await page.click(f'#exams tbody tr[data-id="{other["id"]}"]')
+                await page.wait_for("document.querySelector(\"#exam-members tbody tr[data-login='zoe']\") !== null",
+                                    what="the members of the other exam")
+                assert (await page.evaluate(PLACE))['shown'] is False
                 assert page.errors == []
         run(go())
 

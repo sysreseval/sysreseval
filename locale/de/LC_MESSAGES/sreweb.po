@@ -2808,6 +2808,18 @@ msgstr ""
 "Die Prüfungsprojekte der ausgewählten Mitglieder und die Prüfung auf den "
 "ausgewählten Arbeitsplätzen schließen (alle, wenn nichts ausgewählt ist)"
 
+msgid "At the workstation"
+msgstr "Am Arbeitsplatz"
+
+msgid "The selected members take the exam at the workstation that reports their session (their exam projects of the web site are closed)"
+msgstr "Die ausgewählten Mitglieder legen die Prüfung an dem Arbeitsplatz ab, der ihre Sitzung meldet (ihre Prüfungsprojekte der Website werden geschlossen)"
+
+msgid "On the web site"
+msgstr "Auf der Website"
+
+msgid "The selected members take the exam on the web site, whatever a workstation reports"
+msgstr "Die ausgewählten Mitglieder legen die Prüfung auf der Website ab, was auch immer ein Arbeitsplatz meldet"
+
 msgid "The pool has no machine."
 msgstr "Der Pool hat keinen Arbeitsplatz."
 
@@ -2834,6 +2846,30 @@ msgstr "(nicht vom Portal gestartet)"
 
 msgid "{host} lists this project as one of the exam; the portal started none there: it is not taken as an exam project."
 msgstr "{host} meldet dieses Projekt als Projekt der Prüfung; das Portal hat dort keines gestartet: Es gilt nicht als Prüfungsprojekt."
+
+msgid "claimed by {hosts}"
+msgstr "gemeldet von {hosts}"
+
+msgid "This workstation reports a session of this member at its keyboard, and no request of theirs came from it: nothing changed for them. Check, then choose At the workstation or On the web site."
+msgstr "Dieser Arbeitsplatz meldet eine Sitzung dieses Mitglieds an seiner Tastatur, und keine Anfrage des Mitglieds kam von dort: Für das Mitglied hat sich nichts geändert. Prüfen Sie es und wählen Sie dann „Am Arbeitsplatz“ oder „Auf der Website“."
+
+msgid "(kept on the web site)"
+msgstr "(bleibt auf der Website)"
+
+msgid "An instructor said so: a workstation that reports a session of this member does not move them."
+msgstr "Von einer Lehrkraft festgelegt: Ein Arbeitsplatz, der eine Sitzung dieses Mitglieds meldet, verschiebt es nicht."
+
+msgid "Reported now by {hosts}."
+msgstr "Derzeit gemeldet von {hosts}."
+
+msgid "Do {n} member(s) take the exam at the workstation that reports their session? Their exam projects of the web site will be closed."
+msgstr "Legen {n} Mitglied(er) die Prüfung an dem Arbeitsplatz ab, der ihre Sitzung meldet? Ihre Prüfungsprojekte der Website werden geschlossen."
+
+msgid "Do {n} member(s) take the exam on the web site? A workstation that reports their session will no longer move them."
+msgstr "Legen {n} Mitglied(er) die Prüfung auf der Website ab? Ein Arbeitsplatz, der ihre Sitzung meldet, verschiebt sie nicht mehr."
+
+msgid "Not moved (no workstation reports their session, or several do): {logins}"
+msgstr "Nicht verschoben (kein Arbeitsplatz meldet ihre Sitzung, oder mehrere): {logins}"
 
 msgid "not locked yet"
 msgstr "noch nicht gesperrt"
