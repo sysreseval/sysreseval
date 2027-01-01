@@ -1251,6 +1251,8 @@ table.grid.exams td.labs, table.grid.members td.labs { max-width: 220px; overflo
 table.grid.members td.phase.active { color: var(--status-ok-text); font-weight: bold; }
 table.grid.members td.phase.ended, table.grid.members td.phase.done { color: var(--muted); }
 table.grid.members td.connected { text-align: center; }
+/* a project a host lists with the exam though the portal started none there: not an exam project */
+table.grid.members .projects .untaken { color: var(--danger); }
 /* the machines of an exam (the Qt GUI there): the table under the members */
 .exam-detail h3 { margin: 14px 0 6px; font-size: 14px; }
 table.grid.machines td.phase.closed, table.grid.machines td.phase.scheduled { color: var(--muted); }

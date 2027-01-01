@@ -1,11 +1,13 @@
 """The machines of an exam in the browsers (a headless Chrome, ``web_browser.py``; skipped
 without Google Chrome / Chromium): the Exams page of an instructor — the Machines fieldset of
 the form (the checkboxes grouped by room, the two delays), the machines table of the detail,
-minutes and Close for a checked machine — and the pages of a student logged in at the keyboard
-of a machine of their exam (the bar naming the workstation, no automatic start).  The real
-pages of ``web/`` served by the portal of test_web_portal.py, a real agent on the fake ``sre``
-behind: ``exam.json`` in its pub directory is what the Qt GUI would read."""
+minutes and Close for a checked machine, the projects of a student in the members table (the
+one a host lists though the portal did not start it there) — and the pages of a student logged
+in at the keyboard of a machine of their exam (the bar naming the workstation, no automatic
+start).  The real pages of ``web/`` served by the portal of test_web_portal.py, a real agent on
+the fake ``sre`` behind: ``exam.json`` in its pub directory is what the Qt GUI would read."""
 import contextlib
+import json
 
 import pytest
 
@@ -28,6 +30,19 @@ MACHINE_ROWS = """[...document.querySelectorAll('#exam-machines tbody tr')].map(
     cells: [...tr.cells].map((td) => td.textContent.trim()),
     checkbox: tr.querySelector('input[type=checkbox]').disabled ? 'disabled' : 'enabled'}))"""
 EXAM_ROWS = "[...document.querySelectorAll('#exams tbody tr[data-id]')].map((tr) => [...tr.cells].map((td) => td.textContent.trim()))"
+#: The projects cell of each row of the members table: its text, and for each project its
+#: link, whether it is told as not started by the portal, and the explanation under the mouse.
+MEMBER_PROJECTS = """Object.fromEntries([...document.querySelectorAll('#exam-members tbody tr[data-login]')].map((tr) => {
+    const cell = tr.querySelector('.projects');
+    return [tr.dataset.login, {
+        phase: (tr.className.match(/phase-(\\w+)/) || [])[1] || '',
+        text: cell.textContent.replace(/\\s+/g, ' ').trim(),
+        projects: [...cell.querySelectorAll('a')].map((a) => ({
+            href: decodeURIComponent(new URL(a.href).pathname), title: a.title, text: a.textContent,
+            untaken: a.parentElement.classList.contains('untaken'),
+            why: a.parentElement.classList.contains('untaken') ? a.parentElement.title : '',
+            color: getComputedStyle(a.parentElement).color}))}];
+}))"""
 
 
 @contextlib.asynccontextmanager
@@ -128,6 +143,50 @@ class TestInstructor:
                 await page.wait_for(f"{MACHINE_ROWS}[0].phase === 'closed' && {MACHINE_ROWS}[0].checkbox === 'disabled'",
                                     15, what="the machine closed")
                 assert await page.evaluate("document.getElementById('exam-extend-selected').disabled")
+                assert page.errors == []
+        run(go())
+
+
+    def test_a_project_the_portal_did_not_start_is_told(self, tmp_path):
+        """A host lists a project of a student with the exam, which the portal did not start
+        there (here: made at the second agent directly).  It is no exam project — her clock
+        waits for her own —, and the members table says so beside its link; the project the
+        portal starts for her is a plain link."""
+        async def go():
+            async with browsing(tmp_path, PROF, second={}) as (h, browser, url):
+                status, exam = await api(h, 'POST', '/api/exams', PROF, {
+                    'title': 'Partiel', 'audience': {'logins': ['alice']}, 'labs': [X.DHCP], 'duration': 90})
+                assert status == 201, exam
+                xid = exam['id']
+                async with aiohttp.ClientSession() as session:
+                    body = {'lab': X.DHCP, 'exam': {'id': str(xid), 'title': 'Partiel', 'started_at': None,
+                                                    'end_at': None, 'eval_interval': 60}}
+                    resp = await session.post(f'http://127.0.0.1:{h.second_server.port}/v1/projects', json=body,
+                                              headers=X.A.headers(X.A.ALICE))
+                    assert resp.status == 200, await resp.text()
+                    stray = json.loads((await resp.text()).splitlines()[-1])['running_lab_name']
+                page = await browser.page(url + '/exams')
+                await page.wait_for(f"{EXAM_ROWS}.length === 1", what="the exam in the list")
+                await page.click('#exams tbody tr[data-id]')
+                seen = await page.wait_for(f"(({MEMBER_PROJECTS}).alice || {{projects: []}}).projects.length === 1 "
+                                           f"? ({MEMBER_PROJECTS}).alice : null", 15, what="the project a02 lists")
+                assert seen['phase'] == 'starting'                      # no clock from it
+                assert seen['text'] == f'{X.DHCP} (not started by the portal)'
+                told = seen['projects'][0]
+                assert told['untaken'] and told['href'] == f'/projects/a02/{stray}' and told['title'] == stray
+                assert told['why'] == ('a02 lists this project as one of the exam; the portal started none there: '
+                                       'it is not taken as an exam project.')
+                member = h.portal.exams.get(xid).members.get('alice')
+                assert member is None or (member.recorded() == [] and member.started_at is None)
+                # her own start, by the portal: a plain link beside, and her clock
+                mine = await X.T.start_project(h, ALICE, lab=X.DHCP)
+                seen = await page.wait_for(f"(({MEMBER_PROJECTS}).alice || {{projects: []}}).projects.length === 2 "
+                                           f"? ({MEMBER_PROJECTS}).alice : null", 15, what="her exam project")
+                by_host = {p['href'].split('/')[2]: p for p in seen['projects']}
+                assert by_host['a01']['href'] == f'/projects/a01/{mine}' and not by_host['a01']['untaken']
+                assert by_host['a02']['untaken'] and by_host['a02']['color'] != by_host['a01']['color']
+                assert seen['text'].count('(not started by the portal)') == 1
+                await page.wait_for(f"({MEMBER_PROJECTS}).alice.phase === 'active'", 15, what="her clock")
                 assert page.errors == []
         run(go())
 

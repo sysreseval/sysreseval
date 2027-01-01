@@ -245,13 +245,13 @@ class TestRegistry:
         assert view['local_host'] == 'z01' and view['phase'] == 'local' and view['dismissable'] is False
         # no web clock for them, whatever projects their browser had started
         clock.now = START + 10
-        assert run(reg.observe(exam, 'alice', [E.row(DHCP, 'r1')])) is True and m.started_at is None
+        assert run(E.listed(reg, exam, 'alice', [E.row(DHCP, 'r1')])) is True and m.started_at is None
         run(reg.tick())
         assert m.started_at is None and reg.for_login('alice', 'INFO1')[2] == 'local'
         # the phase before the lead: not bound yet, as anybody
         assert exam.phase(m, START - 601) == 'scheduled'
         # bob, on the web: the usual phases, his clock starts
-        run(reg.observe(exam, 'bob', [E.row(DHCP, 'r9', owner='bob')]))
+        run(E.listed(reg, exam, 'bob', [E.row(DHCP, 'r9', owner='bob')]))
         assert exam.members['bob'].started_at == START + 10
         assert run(reg.set_local(exam, 'bob', 'z02')) is None and exam.members['bob'].local == ''
         # the machine closed: the exam is over for her on the web site too, the usual pages are back
@@ -276,10 +276,10 @@ class TestRegistry:
         clock, presence, reg = E.registry(now=START + 5)
         exam = run(reg.create(PROF, spec()))
         rows = [E.row(DHCP, 'local1', host='z01'), E.row(DHCP, 'web1', host='a01')]
-        run(reg.observe(exam, 'alice', rows[:1]))
+        run(E.listed(reg, exam, 'alice', rows[:1]))
         m = exam.members['alice']
         assert m.projects == {} and m.started_at is None
-        run(reg.observe(exam, 'alice', rows))
+        run(E.listed(reg, exam, 'alice', rows))
         assert m.projects == {DHCP: {'host': 'a01', 'rln': 'web1', 'synced': None}} and m.started_at == START + 5
         assert [r['running_lab_name'] for r in reg.visible_rows('alice', 'INFO1', rows)] == ['web1']
 
@@ -776,7 +776,7 @@ class TestExamHosts:
 
         async def go():
             # bob pre-started a web exam project, then sat down at z02
-            await reg.observe(exam, 'bob', [E.row(DHCP, 'web1', owner='bob')])
+            await E.listed(reg, exam, 'bob', [E.row(DHCP, 'web1', owner='bob')])
             room.logged_in['z01'] = ['alice', 'carol', 'prof']       # INFO1, INFO2, an instructor
             room.logged_in['z02'] = ['dave', 'bob', 'erin']          # a login of the audience, INFO1 not connected, unknown
             await room.poll()

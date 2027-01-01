@@ -2288,10 +2288,14 @@ class Routes:
             def pick(but: tuple):
                 return self.pool.pick(identity, wanted, lab=body['lab'], engine=engine, but=but, groups=groups)
 
-            def on_host(host, reservation):
+            async def on_host(host, reservation):
                 asked.append(host)
                 if logged is not None:
                     logged.update(host=host.name, placement=reservation.placement)
+                if exam_member is not None:
+                    # kept before the start leaves: a project it makes there is the student's
+                    # exam project even when its result never reaches the portal
+                    await self.exams.note_asked(exam_member[0], identity.login, body['lab'], host.name)
 
             # a host that has no room for the project says so before it starts anything: the
             # next one is asked in the same answer, unless the instructor named the host
@@ -2301,6 +2305,8 @@ class Routes:
                 failover=wanted is None)
             if refused and logged is not None:
                 logged.update(no_room=','.join(refused))
+            if refused and exam_member is not None:      # they started nothing
+                await self.exams.forget_asked(exam_member[0], identity.login, body['lab'], refused)
             if request.get(LEFT_KEY) and logged is not None:
                 logged.update(left=1)       # the page left before the end: why nobody is on the project
             return response

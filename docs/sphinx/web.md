@@ -1406,6 +1406,15 @@ student is never written larger than it is read back
   awaited a minute: a host with 25 exam projects that stopped answering held the clocks of
   every exam for 25 minutes. What stays: the stops of *Close projects* on a host that accepts a
   connection and then says nothing are waited for up to 15 minutes each, for that host alone.
+- An exam project is one the portal started. A host that lists a project with the id of an
+  exam is believed only for a student and a lab whose start the portal itself sent to that
+  host, which it writes down before the start leaves; from any other host such a row records
+  nothing, starts no clock and refuses no start, and the instructors are told (the log, the
+  Exams page: [Exams](web-configuration.md#exams), *Which project is an exam project*). What
+  stays: the host the portal chose for a student's project is the host that runs it, and is
+  believed about it. A project made an exam project at an agent behind the portal is no longer
+  taken; and a portal updated in the middle of a start does not take the project of that start
+  (the student starts again; the stray one is shown to the instructors).
 - The rows of the Archives page are what the pool hosts report. A host is believed for the
   evaluations it reports, which are stored under its name (`host`), and it may replace those
   with a re-evaluation; it changes the results of an evaluation another host reported only when

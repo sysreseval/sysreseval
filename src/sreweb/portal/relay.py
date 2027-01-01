@@ -16,6 +16,7 @@ nested deeper than it allows, no redirect followed (the opening of a WebSocket i
 encoded body.  A file and the events of a creation are passed on as they come, not kept."""
 import asyncio
 import contextlib
+import inspect
 import json
 import logging
 import re
@@ -235,7 +236,8 @@ class Relay:
         cut in the middle of a creation.  Only a host that had no room is not followed by
         another one then: nothing was started, and nobody waits.
 
-        *on_host(host, reservation)*: called for each host asked (the connection log);
+        *on_host(host, reservation)*: called for each host asked, before it is (the connection
+        log; awaited when it is a coroutine function: what must be kept before a start leaves);
         *on_result(result)*: called once, with the result line the page is given."""
         response = None
         refused: list[str] = []
@@ -250,7 +252,9 @@ class Relay:
                 break
             try:
                 if on_host is not None:
-                    on_host(host, reservation)
+                    noted = on_host(host, reservation)
+                    if inspect.isawaitable(noted):
+                        await noted
                 response, held, failure = await self._relay_creation(request, host, identity, path, data, headers,
                                                                      response, on_result)
             finally:

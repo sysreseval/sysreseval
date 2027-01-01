@@ -23,13 +23,18 @@ from ``prestart_at``), ``starting`` (the start passed, their projects not all cr
 ``active``, ``ended`` (the banner, until they dismiss it), ``done`` (dismissed: unbound again,
 their exam projects hidden until closed) and ``past`` (never started, the exam over: unbound).
 
-The **exam projects** of a student are the projects started for the exam, which ``Member``
-records: the starts the portal relayed (``record_started``) and the rows of their listings that
-the agent of their host marks with the exam (``exam_rows``, ``observe``); one per lab
-(``Member.projects``), and any other of that lab beside it (``Member.extras``: the refusals of
-a second start leave few ways to get one, and each is then an exam project like the first).  A
-project of a lab of the exam that is neither, e.g. one the student started before the exam, is
-a plain project: hidden and refused during the exam like their projects of the other labs.
+The **exam projects** of a student are the projects the portal started for the exam, which
+``Member`` records: the starts it relayed and read the result of (``record_started``), and the
+rows of their listings that carry the exam **on a host the portal sent that start to**
+(``Member.asked``, written by ``note_asked`` before the start leaves; ``exam_rows``,
+``observe``): a start whose result the portal never read, cut or made while it was restarted.
+One per lab (``Member.projects``), and any other of that lab beside it (``Member.extras``: the
+refusals of a second start leave few ways to get one, and each is then an exam project like the
+first).  A project of a lab of the exam that is neither, e.g. one the student started before
+the exam, is a plain project: hidden and refused during the exam like their projects of the
+other labs.  So is a project that carries the exam on a host the portal asked nothing of: what
+a host lists is its word, and the word of one host starts no clock and takes the place of no
+project (``untaken`` tells the instructors).
 
 An exam may also list **machines** of the pool (``Exam.hosts``, an ``ExamHost`` each), where it
 is taken at the keyboard with the Qt GUI: ``examhosts.py`` has the agent of each machine write
@@ -185,6 +190,9 @@ class Member:
     #: [{'host', 'rln'}]: exam projects of labs no longer theirs; ``'told': True`` once the agent
     #: dropped the exam object (kept: the lab put back takes its project again)
     orphans: list = field(default_factory=list)
+    #: [{'lab', 'host'}]: the hosts the portal sent the start of an exam project of that lab to
+    #: for the student; a project a host lists with the exam is theirs from one of these only
+    asked: list = field(default_factory=list)
     address: str = ''                           # the last address seen (for the instructors)
     local: str = ''                             # the machine of the exam they were seen logged in at
 
@@ -194,7 +202,8 @@ class Member:
                 'labs': None if self.labs is None else [l.to_dict() for l in self.labs],
                 'dismissed_at': self.dismissed_at, 'address': self.address, 'local': self.local,
                 'projects': {lab: dict(p) for lab, p in self.projects.items()},
-                'extras': [dict(p) for p in self.extras], 'orphans': [dict(o) for o in self.orphans]}
+                'extras': [dict(p) for p in self.extras], 'orphans': [dict(o) for o in self.orphans],
+                'asked': [dict(a) for a in self.asked]}
 
     # -- the exam projects recorded for the student ---------------------------------------------
 
@@ -253,6 +262,10 @@ class Member:
         the student (``orphans`` keeps the ones released)."""
         return self.record_of(rln, host) is not None \
             or any((o.get('host'), o.get('rln')) == (host, rln) for o in self.orphans)
+
+    def was_asked(self, lab, host) -> bool:
+        """Whether the portal sent *host* the start of an exam project of *lab* for the student."""
+        return any((a.get('lab'), a.get('host')) == (lab, host) for a in self.asked)
 
 
 def exam_id_of_row(row: dict) -> str:
@@ -773,6 +786,7 @@ class Exams:
         self.loaded = store is None
         self._dirty: set = set()            # (exam id, login or None): a write the database refused
         self._warned: set = set()
+        self._untaken: set = set()          # (exam id, host, login): told once in the log
         self._next_id = 1                   # the ids without a store
         self._last_refresh = 0.0
         self._last_retry = 0.0
@@ -834,12 +848,24 @@ class Exams:
     @staticmethod
     def is_exam_project(exam: Exam, member: Member | None, row: dict) -> bool:
         """Whether a project row of a student is an exam project of *exam*: one recorded for
-        them (or released when its lab left the exam), or one whose agent says it carries this
-        exam (it was started for it).  A project of a lab of the exam that is neither is a
-        plain project, e.g. one the student started before the exam: never taken as theirs."""
-        if exam_id_of_row(row) == str(exam.id):
+        them (or released when its lab left the exam), or one that carries this exam on a host
+        the portal sent the start of that lab to for them (the result of that start did not
+        reach the portal).  A project of a lab of the exam that is neither is never taken as
+        theirs: a plain project, e.g. one the student started before the exam, or one a host
+        lists with the exam though the portal asked it nothing (``untaken``)."""
+        if member is None:
+            return False
+        host = row.get('host')
+        if member.was_recorded(row.get('running_lab_name'), host):
             return True
-        return member is not None and member.was_recorded(row.get('running_lab_name'), row.get('host'))
+        return exam_id_of_row(row) == str(exam.id) and member.was_asked(normal_lab(row.get('lab_name')), host)
+
+    @staticmethod
+    def untaken(exam: Exam, member: Member | None, row: dict) -> bool:
+        """Whether a project row of a student carries *exam* without being an exam project of
+        theirs: the portal sent no such start to its host.  Nothing is done with it but telling
+        the instructors."""
+        return exam_id_of_row(row) == str(exam.id) and not Exams.is_exam_project(exam, member, row)
 
     def exam_rows(self, exam: Exam, login: str, rows: list) -> list:
         """Among the project rows of a student, their exam projects of *exam*: of a lab of
@@ -855,6 +881,11 @@ class Exams:
                 continue
             if self.is_exam_project(exam, member, row):
                 kept.append(row)
+            elif self.untaken(exam, member, row) and (exam.id, host, login) not in self._untaken:
+                # once per student and host: a host may give another name at each listing
+                self._untaken.add((exam.id, host, login))
+                log.warning("exam %d: the host %s lists %s as an exam project of %s; the portal sent no such start "
+                            "there: not taken", exam.id, host, rln, login)
         return kept
 
     def project_access(self, login: str, department: str, rln: str, now: float | None = None) -> tuple:
@@ -1041,6 +1072,7 @@ class Exams:
         affected = self.members_of(exam) | {login for login, shown in self.shown.items() if shown[0] == exam.id}
         del self._exams[exam.id]
         self._dirty = {d for d in self._dirty if d[0] != exam.id}
+        self._untaken = {u for u in self._untaken if u[0] != exam.id}
         if self.store is not None:
             try:
                 await asyncio.to_thread(self.store.delete_exam, exam.id)
@@ -1329,6 +1361,33 @@ class Exams:
         m.started_at = now
         log.info("exam %d: the clock of %s starts (ends %s)", exam.id, m.login,
                  iso_utc(exam.end_at(m)) if exam.end_at(m) else '-')
+        return True
+
+    async def note_asked(self, exam: Exam, login: str, lab: str, host: str) -> bool:
+        """The portal is about to send *host* the start of the exam project of *lab* for
+        *login*: noted in their record (at once: nothing is awaited before) and kept, so that
+        a project this start makes is theirs even when its result never reaches the portal (a
+        stream cut, the portal restarted meanwhile).  ``False`` when there is nothing to note
+        (a lab that is no longer theirs, a machine of the exam, a host asked already)."""
+        if lab not in exam.lab_names(login) or host in exam.hosts:
+            return False
+        m = exam.member(login, create=True)
+        if m.was_asked(lab, host):
+            return False
+        m.asked.append({'lab': lab, 'host': host})
+        await self._persist_member(exam, m)
+        return True
+
+    async def forget_asked(self, exam: Exam, login: str, lab: str, hosts: Iterable[str]) -> bool:
+        """The *hosts* answered that start that they had no room: they started nothing, and
+        nothing they list later is taken from that start."""
+        m = exam.members.get(login)
+        hosts = set(hosts)
+        kept = [a for a in m.asked if not (a.get('lab') == lab and a.get('host') in hosts)] if m is not None else []
+        if m is None or len(kept) == len(m.asked):
+            return False
+        m.asked = kept
+        await self._persist_member(exam, m)
         return True
 
     def record_started(self, exam: Exam, login: str, lab: str, host: str, rln: str) -> bool:

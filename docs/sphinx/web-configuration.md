@@ -1478,11 +1478,22 @@ over the flavor of the directory, so the portal passes none. A student who sends
 the start of an exam project (by hand: the pages send the lab alone) gets the project every
 other student gets, and the `start` line of the connection log says `flavor_ignored=1`.
 
-**Which project is an exam project.** The exam project of a lab is a project that was started
-for the exam: the one whose start the portal relayed, which the agent of its host marks with
-the exam in its listings. A project of the lab that the student started themself **before** the
+**Which project is an exam project.** The exam project of a lab is a project that the portal
+started for the exam: the one whose start it relayed and read the result of, or, when that
+result never reached it (the page left, the portal was restarted meanwhile), a project that the
+host **it sent that start to** lists with the exam for that student. The portal writes down the
+host before the start leaves, with the record of the student; a host that answered that it had
+no room is struck out again. What a host lists is its word: a project that carries the exam on
+a host the portal sent no such start to is **not** an exam project. It starts no clock, takes
+the place of no project, is not shown to the student and does not refuse their own start; the
+log of the portal names it once per student and host (`exam 3: the host a02 lists … as an exam
+project of alice; the portal sent no such start there: not taken`), and the Exams page shows it
+under the student in red, with the words *(not started by the portal)*: an instructor looks at
+it and closes it on the Watch page. (Before, any project listed with the id of the exam was one:
+one host could start the clock of a student who had started nothing, and have their own start
+refused.) A project of the lab that the student started themself **before** the
 exam (a lab that is not exam-only: with the values they chose in its form, and their work in
-it) is never taken as their exam project. During the exam it is hidden and refused like their
+it) is never taken as their exam project either. During the exam it is hidden and refused like their
 projects of the other labs (`exam in progress: only the exam projects are available`), it goes
 on running on its host, and it is back on their pages after *Continue*; the exam starts a
 project of its own beside it. There is one exam project per lab and student. A second start of
@@ -1491,9 +1502,10 @@ started`: a host lists a project once its start is over, and at a pre-start wher
 starts at once that takes longer than the start slot of a user), and once the project runs (409,
 `a project of this lab is already running`); the Projects page takes both answers as "another
 page started it" and shows the project when it is listed. If two exam projects of one lab run
-all the same (the host of the first did not answer when the second was started; the portal was
-restarted while the first was being deployed and the second went to another host; a portal or
-an agent of an older version), each of them is an exam project: both follow the clock of the
+all the same, each on a host the portal sent a start of that lab to (the host of the first did
+not answer when the second was started; the portal was restarted while the first was being
+deployed and the second went to another host; an agent of an older version), each of them is an
+exam project: both follow the clock of the
 student and its changes, are evaluated and ended at their end, are hidden and refused
 afterwards and are closed by *Close projects*; the Exams page lists both under the student, and
 the log of the portal says so (`… has 2 projects of … running`).
@@ -1539,7 +1551,9 @@ members of the groups it knows, those it has seen), connected or not, with their
 phase, their clock (its start and its end, the time allotted to them — *Duration*: the duration
 of the exam and their extra minutes, cut by the end-before time or an *End now* — and the time
 they have spent, *Elapsed*), their extra minutes and their running exam projects (a link to each: the
-instructor's view of the student's project, the Evaluation tab included), and can, for a
+instructor's view of the student's project, the Evaluation tab included; in red with *(not
+started by the portal)*, a project a host lists with the exam that is none: *Which project is
+an exam project* above), and can, for a
 selection (the checked rows; the box of the header checks every row, *Select group…* the
 members of the groups chosen in its dialog — the departments, the directory groups and the
 custom groups the students of the exam belong to — in place of the rows checked before): add or
@@ -1691,7 +1705,9 @@ GRANT SELECT, INSERT, DELETE ON sre.exams_members TO 'sre_web'@'%';
 `duration` is in seconds; `details` holds the audience, the labs, the delays, the networks, the
 interval, whether the terminals are recorded and the machines with their adjustments (JSON: an
 exam stored before the machines existed has none; one stored before the recordings is recorded),
-the members' `details` their labs, their exam projects and the machine they take the exam at.
+the members' `details` their labs, their exam projects, the hosts the portal sent their starts
+to (`asked`: a record written before they were kept has none, and its projects are the recorded ones) and
+the machine they take the exam at.
 The times are UTC, truncated to the millisecond like the rows of the connection log. The past
 exams are kept `keep` days (`0` = forever), their members with them.
 

@@ -22,6 +22,7 @@ import test_web_portal as P                                   # noqa: E402  (the
 import test_agent_api as A                                    # noqa: E402  (the calls of the fake sre)
 import test_web_presentation as T                             # noqa: E402  (the fakes and the identities)
 from test_web_accessdb import FakeServer, Down, Broken, config as db_config   # noqa: E402
+from sreweb.agent.runner import RESULT_FULL                   # noqa: E402
 from sreweb.config import ExamsConfig                         # noqa: E402
 from sreweb.identity import Identity                          # noqa: E402
 from sreweb.portal import exams as X                          # noqa: E402
@@ -92,6 +93,17 @@ def row(lab, rln, host='a01', owner='alice', exam=1) -> dict:
     the first exam of a registry is 1), or with ``exam=None`` a plain project."""
     return {'lab_name': lab.replace('/', '@'), 'running_lab_name': rln, 'host': host, 'owner': owner,
             'started_at': '20261104100000', 'exam': None if exam is None else {'id': str(exam), 'title': 'Partiel'}}
+
+
+async def listed(reg, exam, login, rows, **kw) -> bool:
+    """``Exams.observe()`` of a listing whose exam projects the portal started: the host of each
+    row of *login* that carries the exam was sent the start of its lab for them first
+    (``Exams.note_asked``, what the start route does before a start leaves).  The tests about a
+    host that was asked nothing call ``observe()`` itself."""
+    for r in rows:
+        if r.get('owner', login) == login and X.exam_id_of_row(r) == str(exam.id):
+            await reg.note_asked(exam, login, X.normal_lab(r.get('lab_name')), r.get('host'))
+    return await reg.observe(exam, login, rows, **kw)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -400,7 +412,7 @@ class TestRegistry:
         clock.now = start - 300                                                           # the pre-start
         assert reg.start_access('alice', 'INFO1', DHCP) == (True, '')
         assert reg.project_access('alice', 'INFO1', rln_dhcp) == (False, X.REASON_OTHER_PROJECT)
-        assert run(reg.observe(exam, 'alice', [row(DHCP, rln_dhcp)]))                      # recorded, clock not started
+        assert run(listed(reg, exam, 'alice', [row(DHCP, rln_dhcp)]))                      # recorded, clock not started
         m = exam.members['alice']
         assert m.projects == {DHCP: {'host': 'a01', 'rln': rln_dhcp, 'synced': None}} and m.started_at is None
         assert m.extras == [] and reg.project_access('alice', 'INFO1', rln_dhcp) == (False, X.REASON_NOT_STARTED)
@@ -435,9 +447,11 @@ class TestRegistry:
         rows = [row(SSH, rln_ssh, exam=None), row(DHCP, rln_dhcp)]
         assert reg.visible_rows('alice', 'INFO1', rows) == rows
         exam = run(reg.create(PROF, spec()))
+        assert reg.visible_rows('alice', 'INFO1', rows) == []       # the portal sent a01 no start of hers
+        assert run(reg.note_asked(exam, 'alice', DHCP, 'a01'))
         assert reg.visible_rows('alice', 'INFO1', rows) == [dict(rows[1], exam={'id': 1, 'title': 'Partiel'})]
         assert reg.visible_rows('carol', 'INFO2', rows) == rows
-        run(reg.observe(exam, 'alice', rows))
+        run(listed(reg, exam, 'alice', rows))
         m = exam.members['alice']
         assert m.started_at == NOW and set(m.projects) == {DHCP}
         run(reg.end_now(exam.id, None))
@@ -453,17 +467,17 @@ class TestRegistry:
         presence.add(ALICE, '/projects', wa)
         exam = run(reg.create(PROF, spec(labs=[DHCP, SSH])))
         assert wa.sent == [pushed(1, 'starting')]
-        assert run(reg.observe(exam, 'alice', [row(DHCP, 'r1')], address='10.0.0.5'))
+        assert run(listed(reg, exam, 'alice', [row(DHCP, 'r1')], address='10.0.0.5'))
         m = exam.members['alice']
         assert (m.first_seen, m.started_at, m.address) == (NOW, None, '10.0.0.5')
-        assert not run(reg.observe(exam, 'alice', [row(DHCP, 'r1')]))                      # nothing new
+        assert not run(listed(reg, exam, 'alice', [row(DHCP, 'r1')]))                      # nothing new
         clock.now = NOW + 40
-        assert run(reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2'), row(DHCP, 'r9', owner='bob')]))
+        assert run(listed(reg, exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2'), row(DHCP, 'r9', owner='bob')]))
         assert m.started_at == NOW + 40 and set(m.projects) == {DHCP, SSH}
         assert wa.sent == [pushed(1, 'starting'), pushed(1, 'active')]
         # a project replaced (closed by an instructor, started again): the new one recorded as
         # the project of its lab; the former one is kept beside it until its agent says it is gone
-        assert run(reg.observe(exam, 'alice', [row(DHCP, 'r3'), row(SSH, 'r2')]))
+        assert run(listed(reg, exam, 'alice', [row(DHCP, 'r3'), row(SSH, 'r2')]))
         assert m.projects[DHCP] == {'host': 'a01', 'rln': 'r3', 'synced': None}
         assert m.extras == [{'host': 'a01', 'rln': 'r1', 'lab': DHCP, 'synced': None}]
 
@@ -474,26 +488,31 @@ class TestRegistry:
         clock, presence, reg = registry()
         older, mine = '20261104090000@@@sre@dhcp.py@@@alice', '20261104100000@@@sre@dhcp.py@@@alice'
         exam = run(reg.create(PROF, spec()))
-        assert run(reg.observe(exam, 'alice', []))                                         # seen: her record
+        assert run(listed(reg, exam, 'alice', []))                                         # seen: her record
         m = exam.members['alice']
         plain = row(DHCP, older, exam=None)
         others = [plain, row(DHCP, older, exam=2), dict(plain, exam='1'), dict(plain, exam={'id': ''}),
                   dict(plain, exam={'id': None}), dict(plain, exam={'title': 'Partiel'}), dict(plain, exam=1),
                   {k: v for k, v in plain.items() if k != 'exam'}]
         for other in others:
-            assert not run(reg.observe(exam, 'alice', [other])), other
+            assert not run(listed(reg, exam, 'alice', [other])), other
             assert m.projects == {} and m.extras == [] and m.started_at is None, other
             assert reg.exam_rows(exam, 'alice', [other]) == [] and reg.visible_rows('alice', 'INFO1', [other]) == []
             assert not reg.is_exam_project(exam, m, other) and not reg.is_exam_project(exam, None, other)
         assert reg.project_access('alice', 'INFO1', older) == (False, X.REASON_OTHER_PROJECT)
-        # the id as an agent writes it, and as a number
+        # the id as an agent writes it, and as a number: on a host the portal sent that start to
         for marker in ({'id': '1'}, {'id': 1}):
-            assert reg.is_exam_project(exam, None, dict(plain, exam=marker)), marker
+            assert not reg.is_exam_project(exam, m, dict(plain, exam=marker)), marker
+        assert run(reg.note_asked(exam, 'alice', DHCP, 'a01'))
+        for marker in ({'id': '1'}, {'id': 1}):
+            assert reg.is_exam_project(exam, m, dict(plain, exam=marker)), marker
+            assert not reg.is_exam_project(exam, None, dict(plain, exam=marker)), marker
+            assert not reg.is_exam_project(exam, m, dict(plain, exam=marker, host='a02')), marker
         assert [X.exam_id_of_row(r) for r in (plain, row(DHCP, 'r', exam=7), {'exam': {'id': 3}}, {}, None)] \
             == ['', '7', '3', '', '']
         # the project started for the exam is the exam project, the older one stays out
         marked = row(DHCP, mine)
-        assert run(reg.observe(exam, 'alice', [plain, marked]))
+        assert run(listed(reg, exam, 'alice', [plain, marked]))
         assert m.projects == {DHCP: {'host': 'a01', 'rln': mine, 'synced': None}} and m.extras == []
         assert m.started_at == NOW
         assert reg.visible_rows('alice', 'INFO1', [plain, marked]) == [dict(marked, exam={'id': 1, 'title': 'Partiel'})]
@@ -516,10 +535,10 @@ class TestRegistry:
         first, second = '20261104100000@@@sre@dhcp.py@@@alice', '20261104100031@@@sre@dhcp.py@@@alice'
         rows = [row(DHCP, second, host='a02'), row(DHCP, first)]
         with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
-            assert run(reg.observe(exam, 'bob', [row(DHCP, 'b1', owner='bob')]))      # one project: nothing to tell
+            assert run(listed(reg, exam, 'bob', [row(DHCP, 'b1', owner='bob')]))      # one project: nothing to tell
             assert [r for r in caplog.records if 'projects of' in r.getMessage()] == []
-            assert run(reg.observe(exam, 'alice', rows))
-            assert not run(reg.observe(exam, 'alice', rows))
+            assert run(listed(reg, exam, 'alice', rows))
+            assert not run(listed(reg, exam, 'alice', rows))
         told = [r.getMessage() for r in caplog.records if 'projects of' in r.getMessage()]
         assert told == [f"exam 1: alice has 2 projects of {DHCP} running ({first} on a01, {second} on a02): "
                         "each is an exam project"]
@@ -531,17 +550,17 @@ class TestRegistry:
         assert m.lab_of(m.projects[DHCP]) == DHCP == m.lab_of(m.extras[0])
         assert reg.exam_project('alice', first) == (exam, m) == reg.exam_project('alice', second)
         assert m.started_at is None                        # an extra is no project of the other lab
-        assert not run(reg.observe(exam, 'alice', rows)) and not run(reg.observe(exam, 'alice', rows[::-1]))
+        assert not run(listed(reg, exam, 'alice', rows)) and not run(listed(reg, exam, 'alice', rows[::-1]))
         shown = reg.visible_rows('alice', 'INFO1', rows)
         assert [r['running_lab_name'] for r in shown] == [second, first] and all(r['exam']['id'] == 1 for r in shown)
         # two starts in one second on two hosts have one name: two projects all the same
         twin = row(DHCP, first, host='a02')
-        assert run(reg.observe(exam, 'alice', rows + [twin]))
+        assert run(listed(reg, exam, 'alice', rows + [twin]))
         assert [(p['host'], p['rln']) for p in m.extras] == [('a02', second), ('a02', first)]
         assert m.record_of(first, 'a02') is m.extras[1] and m.record_of(first, 'a01') is m.projects[DHCP]
         assert m.record_of(first, 'zz') is None and m.record_of('other') is None
         # the clock starts with the project of the other lab; both are usable, then both closed to her
-        assert run(reg.observe(exam, 'alice', rows + [row(SSH, 'r2')])) and m.started_at == NOW
+        assert run(listed(reg, exam, 'alice', rows + [row(SSH, 'r2')])) and m.started_at == NOW
         assert reg.project_access('alice', 'INFO1', first) == (True, '') == reg.project_access('alice', 'INFO1', second)
         run(reg.end_now(exam.id, None))
         run(reg.dismiss(exam.id, 'alice'))
@@ -556,19 +575,19 @@ class TestRegistry:
         clock, presence, reg = registry()
         exam = run(reg.create(PROF, spec()))
         first, second = '20261104100000@@@sre@dhcp.py@@@alice', '20261104100500@@@sre@dhcp.py@@@alice'
-        run(reg.observe(exam, 'alice', [row(DHCP, first)]))
+        run(listed(reg, exam, 'alice', [row(DHCP, first)]))
         m = exam.members['alice']
         entry = m.projects[DHCP]
         entry['synced'] = ['told']
-        assert not run(reg.observe(exam, 'alice', []))                                     # nothing listed: nothing forgotten
+        assert not run(listed(reg, exam, 'alice', []))                                     # nothing listed: nothing forgotten
         assert m.projects == {DHCP: entry} and m.extras == []
-        assert run(reg.observe(exam, 'alice', [row(DHCP, second, host='a02')]))
+        assert run(listed(reg, exam, 'alice', [row(DHCP, second, host='a02')]))
         assert m.projects == {DHCP: {'host': 'a02', 'rln': second, 'synced': None}}
         assert m.extras == [{'host': 'a01', 'rln': first, 'lab': DHCP, 'synced': None}] and m.extras[0] is entry
-        assert not run(reg.observe(exam, 'alice', [row(DHCP, second, host='a02'), row(DHCP, first)]))   # both known
+        assert not run(listed(reg, exam, 'alice', [row(DHCP, second, host='a02'), row(DHCP, first)]))   # both known
         taken = m.projects[DHCP]
         taken['synced'] = ['told']
-        assert run(reg.observe(exam, 'alice', [row(DHCP, first)]))                         # the other way round
+        assert run(listed(reg, exam, 'alice', [row(DHCP, first)]))                         # the other way round
         assert m.projects == {DHCP: entry} and m.extras == [taken]
         assert taken == {'host': 'a02', 'rln': second, 'lab': DHCP, 'synced': None}
         # an entry forgotten: the oldest extra of its lab takes the place of the project of a lab
@@ -610,7 +629,7 @@ class TestRegistry:
         relay = FakeRelay()
         xp = XP.ExamProjects(reg, FakePool(hosts=('a01', 'a02')), relay, clock=clock)
         exam = run(reg.create(PROF, spec(labs=[DHCP, SSH])))
-        run(reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2'), row(SSH, 'r3', host='a02')]))
+        run(listed(reg, exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2'), row(SSH, 'r3', host='a02')]))
         m = exam.members['alice']
         assert [p['rln'] for p in m.recorded()] == ['r1', 'r2', 'r3']
         run(reg.set_labs(exam.id, None, [X.ExamLab(DHCP)]))
@@ -618,7 +637,7 @@ class TestRegistry:
         assert m.orphans == [{'host': 'a02', 'rln': 'r3'}, {'host': 'a01', 'rln': 'r2'}]
         # put back before the agents were told: recorded again, no longer orphans (never told to drop)
         run(reg.set_labs(exam.id, None, [X.ExamLab(DHCP), X.ExamLab(SSH)]))
-        assert run(reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2'), row(SSH, 'r3', host='a02')]))
+        assert run(listed(reg, exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2'), row(SSH, 'r3', host='a02')]))
         assert [p['rln'] for p in m.recorded()] == ['r1', 'r2', 'r3'] and m.orphans == []
         run(xp.sync_member(exam, m))
         assert [c[3] for c in relay.calls] == ['PUT', 'PUT', 'PUT']
@@ -635,7 +654,7 @@ class TestRegistry:
         run(reg.set_labs(exam.id, None, [X.ExamLab(DHCP), X.ExamLab(SSH)]))
         assert reg.exam_rows(exam, 'alice', plain) == plain
         assert reg.exam_rows(exam, 'alice', [row(SSH, 'r9', exam=None)]) == []             # another one is not
-        assert run(reg.observe(exam, 'alice', [row(DHCP, 'r1')] + plain))
+        assert run(listed(reg, exam, 'alice', [row(DHCP, 'r1')] + plain))
         assert m.projects[SSH] == {'host': 'a01', 'rln': 'r2', 'synced': None} and m.orphans == []
         assert m.extras == [{'host': 'a02', 'rln': 'r3', 'lab': SSH, 'synced': None}]
         run(xp.sync_member(exam, m))
@@ -661,7 +680,7 @@ class TestRegistry:
         presence.add(BOB, '/projects', wb)
         exam = run(reg.create(PROF, spec(audience={'groups': ['custom:tp1']}, end_before=NOW + 7200)))
         for login, rln in (('alice', 'ra'), ('bob', 'rb')):
-            run(reg.observe(exam, login, [row(DHCP, rln, owner=login)]))
+            run(listed(reg, exam, login, [row(DHCP, rln, owner=login)]))
         a, b = exam.members['alice'], exam.members['bob']
         assert exam.end_at(a) == exam.end_at(b) == NOW + 5400
         assert wa.sent[-1] == wb.sent[-1] == pushed(1, 'active')
@@ -747,7 +766,7 @@ class TestRegistry:
         server = FakeExamsServer()
         clock, presence, reg = registry(store=make_store(server))
         exam = run(reg.create(PROF, spec(end_before=NOW + 7200)))
-        run(reg.observe(exam, 'alice', [row(DHCP, rln_of(DHCP))]))
+        run(listed(reg, exam, 'alice', [row(DHCP, rln_of(DHCP))]))
         assert set(exam.members) == {'alice'} and set(server.members) == {(exam.id, 'alice')}
         for when in (NOW + 60, NOW + 5400, NOW + 7200, NOW + 86400):  # while it runs, at her end, at its end, a day later
             clock.now = when
@@ -779,7 +798,7 @@ class TestRegistry:
         exam = run(reg.create(PROF, spec(start_after=start)))
         clock.now = start - 300                                      # the pre-start: their projects are ready
         for login in ('alice', 'bob'):
-            run(reg.observe(exam, login, [row(DHCP, rln_of(DHCP, login), owner=login)]))
+            run(listed(reg, exam, login, [row(DHCP, rln_of(DHCP, login), owner=login)]))
         written, late, write = [], iter(range(1, 99)), reg._persist_member
 
         async def persist(exam, m):
@@ -838,6 +857,292 @@ class TestRegistry:
 # ---------------------------------------------------------------------------------------------
 # the open sockets
 # ---------------------------------------------------------------------------------------------
+
+class TestAnExamProjectIsOneThePortalStarted:
+    """Which project is an exam project (security review of 2026-12-31, finding A9): a row that
+    carried the id of the exam was one, and a row is the word of its host.  A host that listed
+    a project with that id for a student who had started nothing started their clock, and their
+    own start was refused ("a project of this lab is already running")."""
+
+    OLDER, REAL = '20261104095959@@@sre@dhcp.py@@@alice', '20261104100000@@@sre@dhcp.py@@@alice'
+
+    def test_a_project_listed_by_a_host_that_was_asked_nothing(self, caplog):
+        """The scene of the review: the portal started nothing on ``bad``, which lists an exam
+        project of alice.  No record, no clock (at the listing, at the tick, at a later
+        listing), nothing shown to her, her start not refused; the instructors are told."""
+        clock, presence, reg = registry()
+        exam = run(reg.create(PROF, spec(duration=60)))
+        forged = row(DHCP, self.OLDER, host='bad')
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            for again in range(3):
+                run(reg.observe(exam, 'alice', [forged]))
+                clock.now += 5
+                run(reg.tick())
+        m = exam.members['alice']
+        assert m.recorded() == [] and m.orphans == [] and m.asked == [] and m.started_at is None
+        assert exam.phase(m, clock.now) == X.PHASE_STARTING
+        assert reg.exam_rows(exam, 'alice', [forged]) == []           # what refuses a second start of the lab
+        assert reg.visible_rows('alice', 'INFO1', [forged]) == []
+        assert reg.start_access('alice', 'INFO1', DHCP) == (True, '')
+        assert reg.project_access('alice', 'INFO1', self.OLDER) == (False, X.REASON_OTHER_PROJECT)
+        assert reg.exam_project('alice', self.OLDER) is None
+        assert reg.untaken(exam, m, forged) and not reg.is_exam_project(exam, m, forged)
+        # told once for the student and the host, whatever the name the host gives next
+        renamed = row(DHCP, '20261104095958@@@sre@dhcp.py@@@alice', host='bad')
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            run(reg.observe(exam, 'alice', [renamed]))
+            reg.visible_rows('alice', 'INFO1', [forged, renamed])
+        told = [r.getMessage() for r in caplog.records if 'not taken' in r.getMessage()]
+        assert told == [f"exam 1: the host bad lists {self.OLDER} as an exam project of alice; the portal sent no "
+                        "such start there: not taken"]
+        # her own start, on the host the portal chose: recorded, and the clock starts with it
+        assert run(reg.note_asked(exam, 'alice', DHCP, 'a01'))
+        assert reg.record_started(exam, 'alice', DHCP, 'a01', self.REAL)
+        run(reg.started(exam, 'alice'))
+        real = row(DHCP, self.REAL)
+        assert m.started_at == clock.now and m.projects == {DHCP: {'host': 'a01', 'rln': self.REAL, 'synced': None}}
+        # listed together, the older forged one first: it takes no place, not even beside hers
+        assert not run(reg.observe(exam, 'alice', [forged, real]))
+        assert m.projects[DHCP]['host'] == 'a01' and m.extras == []
+        assert reg.visible_rows('alice', 'INFO1', [forged, real]) == [dict(real, exam={'id': 1, 'title': 'Partiel'})]
+        # the same name from the other host is another project: not hers either
+        twin = row(DHCP, self.REAL, host='bad')
+        assert not run(reg.observe(exam, 'alice', [twin, real])) and m.extras == []
+        assert reg.untaken(exam, m, twin) and not reg.untaken(exam, m, real)
+
+    def test_the_rule(self):
+        """Recorded, or carrying the exam on a host that was sent that start: nothing else."""
+        clock, presence, reg = registry()
+        exam = run(reg.create(PROF, spec(labs=[DHCP, SSH])))
+        assert run(reg.note_asked(exam, 'alice', DHCP, 'a01'))
+        m = exam.members['alice']
+        assert m.asked == [{'lab': DHCP, 'host': 'a01'}] and m.was_asked(DHCP, 'a01')
+        assert not m.was_asked(DHCP, 'a02') and not m.was_asked(SSH, 'a01') and not m.was_asked(None, None)
+        taken = row(DHCP, 'r1')
+        for other in (row(DHCP, 'r1', host='a02'),              # another host
+                      row(SSH, 'r2'),                           # another lab, on the host asked
+                      row(DHCP, 'r1', exam=None),               # no exam
+                      row(DHCP, 'r1', exam=2),                  # another exam
+                      dict(taken, host=None), dict(taken, lab_name=None)):
+            assert not reg.is_exam_project(exam, m, other), other
+        assert reg.is_exam_project(exam, m, taken) and not reg.untaken(exam, m, taken)
+        assert not reg.is_exam_project(exam, None, taken) and reg.untaken(exam, None, taken)
+        assert not reg.untaken(exam, m, row(DHCP, 'r1', exam=None)) and not reg.untaken(exam, m, row(DHCP, 'r1', exam=2))
+        # the host asked for bob is not asked for alice
+        assert run(reg.note_asked(exam, 'bob', DHCP, 'a02'))
+        assert not reg.is_exam_project(exam, m, row(DHCP, 'r1', host='a02'))
+        assert reg.is_exam_project(exam, exam.members['bob'], row(DHCP, 'b1', host='a02', owner='bob'))
+        # a project recorded is hers whatever its row says now, and once its lab left the exam
+        assert reg.record_started(exam, 'alice', SSH, 'a03', 'r3')
+        assert reg.is_exam_project(exam, m, row(SSH, 'r3', host='a03', exam=None))
+        m.orphans.append({'host': 'a04', 'rln': 'r4'})
+        assert reg.is_exam_project(exam, m, row(SSH, 'r4', host='a04', exam=None))
+
+    def test_what_is_noted(self):
+        """``note_asked``: the rules of ``record_started`` (a lab of theirs, no machine of the
+        exam), once per lab and host, written before it returns; ``forget_asked`` for the hosts
+        that had no room."""
+        server = FakeExamsServer()
+        clock, presence, reg = registry(store=make_store(server))
+        exam = run(reg.create(PROF, spec(labs=[DHCP, SSH], hosts=['z01'], end_before=NOW + 9000)))
+
+        def stored() -> list:
+            return json.loads(server.members[(1, 'alice')][6]).get('asked')
+
+        assert not run(reg.note_asked(exam, 'alice', EXAM1, 'a01'))       # no lab of hers
+        assert not run(reg.note_asked(exam, 'alice', DHCP, 'z01'))        # a machine of the exam
+        assert 'alice' not in exam.members and (1, 'alice') not in server.members
+        assert run(reg.note_asked(exam, 'alice', DHCP, 'a01'))
+        assert stored() == [{'lab': DHCP, 'host': 'a01'}]                 # in the database when it returns
+        written = server.members[(1, 'alice')]
+        assert not run(reg.note_asked(exam, 'alice', DHCP, 'a01'))        # once: nothing is written again
+        assert server.members[(1, 'alice')] is written
+        assert run(reg.note_asked(exam, 'alice', DHCP, 'a02')) and run(reg.note_asked(exam, 'alice', SSH, 'a02'))
+        m = exam.members['alice']
+        assert m.asked == stored() == [{'lab': DHCP, 'host': 'a01'}, {'lab': DHCP, 'host': 'a02'},
+                                       {'lab': SSH, 'host': 'a02'}]
+        assert m.first_seen is None and m.started_at is None              # noting is not seeing her
+        # a02 had no room for the DHCP project: nothing it lists of that lab is hers
+        assert run(reg.forget_asked(exam, 'alice', DHCP, ['a02', 'a09']))
+        assert m.asked == stored() == [{'lab': DHCP, 'host': 'a01'}, {'lab': SSH, 'host': 'a02'}]
+        assert not run(reg.forget_asked(exam, 'alice', DHCP, ['a02']))
+        assert not run(reg.forget_asked(exam, 'bob', DHCP, ['a01'])) and 'bob' not in exam.members
+        assert not reg.is_exam_project(exam, m, row(DHCP, 'r1', host='a02'))
+        assert reg.is_exam_project(exam, m, row(SSH, 'r2', host='a02'))
+        # noted before it is written: a listing read during the write finds the host asked
+        seen = []
+
+        async def persist(of_exam, member):
+            seen.append([dict(a) for a in member.asked])
+        reg._persist_member = persist
+        assert run(reg.note_asked(exam, 'alice', SSH, 'a05')) and run(reg.forget_asked(exam, 'alice', SSH, ['a02']))
+        assert seen == [[{'lab': DHCP, 'host': 'a01'}, {'lab': SSH, 'host': 'a02'}, {'lab': SSH, 'host': 'a05'}],
+                        [{'lab': DHCP, 'host': 'a01'}, {'lab': SSH, 'host': 'a05'}]]
+
+    def test_a_start_whose_result_the_portal_never_read(self):
+        """The portal sent the start to a01 and was restarted before the result: the registry
+        read from the database takes the project a01 lists (and the one of another lab it
+        was asked too), and starts the clock; the same row from a host it asked nothing is
+        not taken there either."""
+        server = FakeExamsServer()
+        clock, presence, reg = registry(store=make_store(server))
+        exam = run(reg.create(PROF, spec(labs=[DHCP, SSH])))
+        assert run(reg.note_asked(exam, 'alice', DHCP, 'a01')) and run(reg.note_asked(exam, 'alice', SSH, 'a02'))
+        # ... the portal stops here
+        clock2, presence2, again = registry(store=make_store(server))
+        assert run(again.load()) == 1
+        loaded = again.get(1)
+        m = loaded.members['alice']
+        assert m.asked == [{'lab': DHCP, 'host': 'a01'}, {'lab': SSH, 'host': 'a02'}] and m.recorded() == []
+        rows = [row(DHCP, 'r1'), row(SSH, 'r2', host='bad'), row(DHCP, 'r0', host='bad')]
+        assert run(again.observe(loaded, 'alice', rows))
+        assert m.projects == {DHCP: {'host': 'a01', 'rln': 'r1', 'synced': None}} and m.started_at is None
+        assert run(again.observe(loaded, 'alice', rows + [row(SSH, 'r3', host='a02')]))
+        assert set(m.projects) == {DHCP, SSH} and m.projects[SSH]['rln'] == 'r3' and m.extras == []
+        assert m.started_at == NOW
+
+    def test_the_exam_deleted_forgets_what_it_told(self, caplog):
+        """The line of the log is told once per exam, student and host: another exam tells it
+        again, and a deleted exam leaves nothing behind."""
+        clock, presence, reg = registry()
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            for number in (1, 2):
+                exam = run(reg.create(PROF, spec()))
+                forged = row(DHCP, 'r1', host='bad', exam=exam.id)
+                run(reg.observe(exam, 'alice', [forged]))
+                run(reg.observe(exam, 'alice', [forged]))
+                assert reg._untaken == {(exam.id, 'bad', 'alice')}
+                run(reg.delete(exam.id))
+                assert reg._untaken == set()
+        assert [r.getMessage()[:7] for r in caplog.records if 'not taken' in r.getMessage()] == ['exam 1:', 'exam 2:']
+
+
+    def test_through_the_portal(self, tmp_path, caplog):
+        """The real portal with a real agent (a01) and a scripted host (a02).  a02 lists an
+        exam project of alice, who started nothing: her clock does not start, she sees no
+        project, her own start is accepted and goes to a01, and the instructors read which
+        project the portal did not start.  The portal sends bob's start to a02, which cuts the
+        stream before the result: the project a02 then lists is his.  a02 answers dave's start
+        that it has no room: what it lists for him afterwards is not his."""
+        from test_web_hostile_host import Beside, OddHost, BASE_ROW, GOOD, ODD, LAB_KEY
+        server = FakeExamsServer()
+        prof = P.who('prof', groups=P.TEACHERS)
+        alice, bob, dave = (P.who(login, group='INFO1') for login in ('alice', 'bob', 'dave'))
+        forged, cut, late = (f'2026122410000{i}@@@sre@dhcp.py@@@{login}' for i, login in enumerate(('alice', 'bob', 'dave')))
+        progress = json.dumps({'phase': 'deploy', 'status': 'start', 'current': 0, 'total': 2}).encode() + b'\n'
+        full = json.dumps({'phase': 'result', 'status': RESULT_FULL, 'message': 'no room'}).encode() + b'\n'
+
+        class Scripted(OddHost):
+            """An ``OddHost`` that answers a start with the next stream of ``starts``; ``stored``:
+            what the database said it was asked, for each student, when each start reached it."""
+            starts: list = []
+            stored: list = []
+
+            def reply(self, request):
+                if request.method == 'POST' and request.path == '/v1/projects':
+                    self.stored.append({login: json.loads(row[6]).get('asked')
+                                        for (_, login), row in server.members.items()})
+                    return web.Response(body=self.starts.pop(0), content_type='application/x-ndjson')
+                return super().reply(request)
+
+        def listed_by(odd, xid, **rlns):
+            odd.answers['/projects'] = [{**BASE_ROW, 'running_lab_name': rln, 'lab_name': LAB_KEY, 'owner': login,
+                                         'exam': {'id': str(xid)}} for login, rln in rlns.items()]
+
+        async def projects_of(h, who) -> list:
+            status, rows = await api(h, 'GET', '/api/projects', who)
+            assert status == 200, rows
+            return sorted((r['host'], r['running_lab_name']) for r in rows)
+
+        async def members(h, xid) -> dict:
+            status, detail = await api(h, 'GET', f'/api/exams/{xid}', prof)
+            assert status == 200, detail
+            return {m['login']: m for m in detail['members']}
+
+        async def go():
+            odd = Scripted()
+            async with Beside(tmp_path, odd, web_over=web_over(tmp_path), db_connect=(server.connect, (Down,))) as h:
+                status, created = await api(h, 'POST', '/api/exams', prof, {
+                    'title': 'Partiel', 'audience': ['alice', 'bob', 'dave'], 'labs': [DHCP], 'duration': 90})
+                assert status == 201 and created['status'] == 'running', created
+                xid = created['id']
+                exam = h.portal.exams.get(xid)
+                # -- a02 lists an exam project of alice, who started nothing
+                listed_by(odd, xid, alice=forged)
+                for again in range(3):                      # her page asks, the tick passes
+                    assert await projects_of(h, alice) == []
+                    await asyncio.sleep(0.5)
+                m = exam.members['alice']
+                assert m.recorded() == [] and m.started_at is None
+                status, data = await api(h, 'GET', '/api/exam', alice)
+                assert status == 200 and data['exam']['phase'] == 'starting', data
+                told = (await members(h, xid))['alice']
+                assert [(p['host'], p['rln'], p.get('taken')) for p in told['projects']] == [(ODD, forged, False)]
+                assert told['started_at'] is None and told['phase'] == 'starting'
+                # the project is not hers to open either
+                status, data = await api(h, 'GET', f'/api/projects/{ODD}/{urllib.parse.quote(forged)}', alice)
+                assert status == 403, (status, data)
+                # her own start is accepted (it was refused: "a project of this lab is already running")
+                status, result = await ask_start(h, alice)
+                assert status == 200 and result.get('status') == 'created' and result.get('host') == GOOD, result
+                real = result['running_lab_name']
+                await until(lambda: m.started_at is not None)
+                assert m.projects == {DHCP: {'host': GOOD, 'rln': real, 'synced': m.projects[DHCP]['synced']}}
+                assert m.extras == [] and m.asked == [{'lab': DHCP, 'host': GOOD}]
+                assert await projects_of(h, alice) == [(GOOD, real)]
+                told = (await members(h, xid))['alice']
+                assert sorted((p['host'], p['rln'], p.get('taken')) for p in told['projects']) \
+                    == [(GOOD, real, None), (ODD, forged, False)]
+                assert await ask_start(h, alice) == (409, 'a project of this lab is already running')
+                # -- the start of bob goes to a02 (a01 takes no new project), which cuts the stream
+                status, data = await api(h, 'POST', f'/api/pool/hosts/{GOOD}/disable', prof)
+                assert status == 200, data
+                odd.starts = [progress]
+                write = h.portal.exams._persist_member
+
+                async def slow_write(exam_, member):           # the database takes its time for bob
+                    if member.login == 'bob':
+                        await asyncio.sleep(0.3)
+                    await write(exam_, member)
+                h.portal.exams._persist_member = slow_write
+                status, last = await ask_start(h, bob)
+                assert status == 200 and last == json.loads(progress), last       # no result line
+                # the start left once his record said that a02 was asked: a portal stopped right
+                # after it would still take the project
+                assert odd.stored[-1].get('bob') == [{'lab': DHCP, 'host': ODD}], odd.stored
+                b = exam.members['bob']
+                assert b.asked == [{'lab': DHCP, 'host': ODD}] and b.recorded() == [] and b.started_at is None
+                assert json.loads(server.members[(xid, 'bob')][6])['asked'] == b.asked      # kept
+                assert await projects_of(h, bob) == []
+                listed_by(odd, xid, alice=forged, bob=cut)                         # the project it made
+                assert await projects_of(h, bob) == [(ODD, cut)]                   # his page lists it: his
+                assert (b.projects[DHCP]['host'], b.projects[DHCP]['rln']) == (ODD, cut) and b.extras == []
+                assert b.started_at is not None
+                told = (await members(h, xid))['bob']
+                assert [(p['host'], p['rln'], p.get('taken')) for p in told['projects']] == [(ODD, cut, None)]
+                # -- the start of dave: a02 has no room, and no other host takes it
+                odd.starts = [full]
+                status, last = await ask_start(h, dave)
+                assert status == 200 and last['status'] == RESULT_FULL, last
+                d = exam.members['dave']
+                # (written once the page has its answer: the host is forgotten a moment later)
+                await until(lambda: d.asked == [] and json.loads(server.members[(xid, 'dave')][6])['asked'] == [])
+                listed_by(odd, xid, alice=forged, bob=cut, dave=late)
+                for again in range(3):
+                    assert await projects_of(h, dave) == []
+                    await asyncio.sleep(0.5)
+                assert d.recorded() == [] and d.started_at is None
+                told = (await members(h, xid))['dave']
+                assert [(p['host'], p['rln'], p.get('taken')) for p in told['projects']] == [(ODD, late, False)]
+                assert odd.starts == []
+        with caplog.at_level(logging.WARNING, logger='sreweb.portal'):
+            run(go())
+        lines = [r.getMessage() for r in caplog.records if 'not taken' in r.getMessage()]
+        assert lines == [f"exam 1: the host a02 lists {forged} as an exam project of alice; the portal sent no such "
+                         "start there: not taken",
+                         f"exam 1: the host a02 lists {late} as an exam project of dave; the portal sent no such "
+                         "start there: not taken"]
+
 
 def rln_of(lab, owner='alice', at='20261104100000') -> str:
     """The running lab name of a project of *lab* that *owner* started at *at*."""
@@ -925,7 +1230,7 @@ class TestExamSockets:
         clock, reg, sockets = self.sockets()
         exam = run(reg.create(PROF, spec(end_before=NOW + 7200)))
         for login in ('alice', 'bob'):
-            run(reg.observe(exam, login, [row(DHCP, rln_of(DHCP, login), owner=login)]))
+            run(listed(reg, exam, login, [row(DHCP, rln_of(DHCP, login), owner=login)]))
         with contextlib.ExitStack() as stack:
             opened = self.opener(stack, sockets)
             alices, bobs = opened('alice', rln_of(DHCP)), opened('bob', rln_of(DHCP, 'bob'))
@@ -953,7 +1258,7 @@ class TestExamSockets:
         clock, reg, sockets = self.sockets()
         exam = run(reg.create(PROF, spec(labs=[DHCP, SSH])))
         for login in ('alice', 'bob'):
-            run(reg.observe(exam, login, [row(DHCP, rln_of(DHCP, login), owner=login),
+            run(listed(reg, exam, login, [row(DHCP, rln_of(DHCP, login), owner=login),
                                           row(SSH, rln_of(SSH, login), owner=login)]))
         with contextlib.ExitStack() as stack:
             opened = self.opener(stack, sockets)
@@ -969,7 +1274,7 @@ class TestExamSockets:
     def test_the_networks_of_the_exam_are_edited(self):
         clock, reg, sockets = self.sockets()
         exam = run(reg.create(PROF, spec()))
-        run(reg.observe(exam, 'alice', [row(DHCP, rln_of(DHCP))]))
+        run(listed(reg, exam, 'alice', [row(DHCP, rln_of(DHCP))]))
         with contextlib.ExitStack() as stack:
             opened = self.opener(stack, sockets)
             inside = opened('alice', rln_of(DHCP), address='10.0.0.5')
@@ -1184,7 +1489,7 @@ class TestStore:
                                          end_before=NOW + 9000, labs=[{'lab': EXAM1, 'flavor': 'hard'}, SSH],
                                          networks=['10.0.0.0/8'], lead=12, eval_interval=30, record_sessions=False)))
         assert exam.id == 1 and server.created == 2 and store.connected
-        run(reg.observe(exam, 'alice', [row(EXAM1, 'r1'), row(EXAM1, 'r1b', host='a02')], address='10.0.0.5'))
+        run(listed(reg, exam, 'alice', [row(EXAM1, 'r1'), row(EXAM1, 'r1b', host='a02')], address='10.0.0.5'))
         # a project of a lab she no longer has, whose agent was told
         exam.members['alice'].orphans.append({'host': 'a01', 'rln': 'r0', 'told': True})
         run(reg.adjust(exam.id, {'alice'}, 5))
@@ -1206,6 +1511,9 @@ class TestStore:
         assert a.orphans == [{'host': 'a01', 'rln': 'r0', 'told': True}]
         assert a.to_dict() == exam.members['alice'].to_dict()
         assert a.to_dict()['extras'] == a.extras and a.to_dict()['extras'][0] is not a.extras[0]
+        # the hosts the portal sent her starts to, as they were
+        assert a.asked == [{'lab': EXAM1, 'host': 'a01'}, {'lab': EXAM1, 'host': 'a02'}]
+        assert a.to_dict()['asked'] == a.asked and a.to_dict()['asked'][0] is not a.asked[0]
         # a record written before the extras were kept: none; an entry that names no lab is not one
         stored = server.members[(1, 'alice')]
         details = json.loads(stored[6])
@@ -1218,6 +1526,15 @@ class TestStore:
         assert read(details).extras == [{'host': 'a02', 'rln': 'r1b', 'lab': EXAM1}]
         del details['extras']
         assert read(details).extras == [] and read(details).projects == a.projects
+        # a record written before the hosts asked were kept: none; what is no such entry is not one
+        assert details['asked'] == a.asked
+        details['asked'] = [{'lab': EXAM1}, 'a01', {'lab': EXAM1, 'host': 7}, {'lab': EXAM1, 'host': 'a02', 'x': 1}]
+        assert read(details).asked == [{'lab': EXAM1, 'host': 'a02'}]
+        for nothing in ({}, 'a01', None):
+            details['asked'] = nothing
+            assert read(details).asked == []
+        del details['asked']
+        assert read(details).asked == [] and read(details).projects == a.projects
         assert b.labs == [X.ExamLab(SSH)] and b.extra_minutes == 0
         # a row written before the recordings: recorded
         details = json.loads(server.exams[1][8])
@@ -1241,7 +1558,7 @@ class TestStore:
         with pytest.raises(HistoryError):
             run(reg.create(PROF, spec(title='Second')))
         assert len(reg.listing()) == 1                     # a refused creation is not kept
-        run(reg.observe(exam, 'alice', [row(DHCP, 'r1')]))   # kept in memory, written later
+        run(listed(reg, exam, 'alice', [row(DHCP, 'r1')]))   # kept in memory, written later
         assert reg._dirty == {(1, 'alice')} and exam.members['alice'].started_at == NOW
         assert (1, 'alice') not in server.members
         clock.now = NOW + X.DIRTY_RETRY
@@ -1392,7 +1709,7 @@ class TestExamProjects:
         async def go():
             for i in range(20):
                 login = f'user{i:02d}'
-                await reg.observe(exam, login, [row(DHCP, f'd{i}', owner=login), row(SSH, f's{i}', owner=login)])
+                await listed(reg, exam, login, [row(DHCP, f'd{i}', owner=login), row(SSH, f's{i}', owner=login)])
             # nothing to close: a job finished at once, no task
             empty = await xp.close(exam, {'nobody'})
             assert empty.total == 0 and not empty.running and empty.task is None
@@ -1415,7 +1732,7 @@ class TestExamProjects:
             clock.now += XP.CLOSE_KEEP + 1
             assert xp.closing_of(exam) is None
             # a failed stop keeps the project
-            await reg.observe(exam, 'user00', [row(DHCP, 'd0b', owner='user00')])
+            await listed(reg, exam, 'user00', [row(DHCP, 'd0b', owner='user00')])
             relay.answers[('DELETE', '')] = 500
             job = await xp.close(exam, {'user00'})
             await job.task
@@ -1438,7 +1755,7 @@ class TestExamProjects:
         xp = XP.ExamProjects(reg, pool, relay, clock=clock)
         exam = run(reg.create(PROF, spec()))
         for login, rln in (('alice', 'ra'), ('bob', 'rb')):
-            run(reg.observe(exam, login, [row(DHCP, rln, owner=login)]))
+            run(listed(reg, exam, login, [row(DHCP, rln, owner=login)]))
         answer = relay.json
 
         async def json(*args, **kwargs):
@@ -1455,7 +1772,7 @@ class TestExamProjects:
         relay, pool = FakeRelay(), FakePool()
         xp = XP.ExamProjects(reg, pool, relay, clock=clock)
         exam = run(reg.create(PROF, spec(labs=[DHCP, SSH])))
-        run(reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2')]))
+        run(listed(reg, exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2')]))
         m = exam.members['alice']
         run(passed(xp))
         assert [c[3:5] for c in relay.calls] == [('PUT', '/projects/r1/exam'), ('PUT', '/projects/r2/exam')]
@@ -1502,15 +1819,15 @@ class TestExamProjects:
         job = run(close_alice())
         assert (job.total, job.closed, job.failed, job.running) == (1, 1, 0, False) and m.projects == {}
         assert relay.calls[-1][3:5] == ('DELETE', '/projects/r2')
-        run(reg.observe(exam, 'alice', [row(SSH, 'r5')]))
+        run(listed(reg, exam, 'alice', [row(SSH, 'r5')]))
         # an unknown host: logged, no call; the project of before, not listed, is asked again
-        run(reg.observe(exam, 'alice', [row(SSH, 'r6', host='zz')]))
+        run(listed(reg, exam, 'alice', [row(SSH, 'r6', host='zz')]))
         before = len(relay.calls)
         run(xp.sync_member(exam, m))
         assert [c[0:1] + c[3:5] for c in relay.calls[before:]] == [('a01', 'PUT', '/projects/r5/exam')]
         assert m.projects[SSH]['synced'] is None and m.extras == []            # an older agent's 404: gone
         # release: the projects recorded; the orphan that was told is not told again, the unknown host not called
-        run(reg.observe(exam, 'alice', [row(SSH, 'r7')]))
+        run(listed(reg, exam, 'alice', [row(SSH, 'r7')]))
         before = len(relay.calls)
         run(xp.release(exam))
         assert [c[3:5] for c in relay.calls[before:]] == [('DELETE', '/projects/r7/exam')]
@@ -1529,7 +1846,7 @@ class TestExamProjects:
         relay, pool = FakeRelay(), FakePool(hosts=('a01', 'a02'))
         xp = XP.ExamProjects(reg, pool, relay, clock=clock)
         exam = run(reg.create(PROF, spec()))
-        run(reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(DHCP, 'r2', host='a02')]))
+        run(listed(reg, exam, 'alice', [row(DHCP, 'r1'), row(DHCP, 'r2', host='a02')]))
         m = exam.members['alice']
         run(passed(xp))
         assert [(c[0], c[3], c[4]) for c in relay.calls] == [('a01', 'PUT', '/projects/r1/exam'),
@@ -1556,7 +1873,7 @@ class TestExamProjects:
         assert m.projects[DHCP]['synced'][1] == X.iso_utc(NOW + 5760)
         del relay.answers[('PUT', 'exam')]
         # one close job for both, each forgotten once closed; a second project that fails stays
-        run(reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(DHCP, 'r3', host='a02')]))
+        run(listed(reg, exam, 'alice', [row(DHCP, 'r1'), row(DHCP, 'r3', host='a02')]))
         assert [p['rln'] for p in m.recorded()] == ['r1', 'r3']
 
         async def close(expected):
@@ -1571,13 +1888,13 @@ class TestExamProjects:
         assert sorted((c[0], c[3], c[4]) for c in relay.calls[calls:]) == [('a01', 'DELETE', '/projects/r1'),
                                                                            ('a02', 'DELETE', '/projects/r3')]
         # the project of the lab closed alone: the other one takes its place, and stays recorded
-        run(reg.observe(exam, 'alice', [row(DHCP, 'r4'), row(DHCP, 'r5', host='zz')]))
+        run(listed(reg, exam, 'alice', [row(DHCP, 'r4'), row(DHCP, 'r5', host='zz')]))
         clock.now += XP.CLOSE_KEEP + 1
         job = run(close(2))                                                    # the host zz is unknown: failed
         assert (job.closed, job.failed) == (1, 1)
         assert m.projects == {DHCP: {'host': 'zz', 'rln': 'r5', 'lab': DHCP, 'synced': None}} and m.extras == []
         # a student at a machine of the exam: every project closed; an exam deleted: every one released
-        run(reg.observe(exam, 'alice', [row(DHCP, 'r6'), row(DHCP, 'r7', host='a02')]))
+        run(listed(reg, exam, 'alice', [row(DHCP, 'r6'), row(DHCP, 'r7', host='a02')]))
         assert [p['rln'] for p in m.recorded()] == ['r6', 'r5', 'r7']          # r5 is not listed: beside them
         calls = len(relay.calls)
         run(xp.release(exam))
@@ -1593,7 +1910,7 @@ class TestExamProjects:
         relay = FakeRelay()
         xp = XP.ExamProjects(reg, FakePool(), relay, clock=clock)
         exam = run(reg.create(PROF, spec()))
-        run(reg.observe(exam, 'alice', [row(DHCP, 'r1')]))
+        run(listed(reg, exam, 'alice', [row(DHCP, 'r1')]))
         run(passed(xp))
         assert [c[5]['record_sessions'] for c in relay.calls] == [True]
         run(reg.update(exam.id, X.parse_exam({'record_sessions': False}, cfg=CFG, now=NOW, current=exam)))
@@ -1606,30 +1923,43 @@ class TestExamProjects:
         rows = [row(DHCP, 'r1'), row(DHCP, 'r2', owner='carol'), row(SSH, 'r3'),
                 dict(row(DHCP, 'r4', owner='bob'), exam={'id': '9'}),
                 row(DHCP, 'r5', exam=None), row(DHCP, 'r6', host='a02'), row(DHCP, 'r7', owner='dave', exam=None),
-                {k: v for k, v in row(DHCP, 'r8', owner='erin').items() if k != 'owner'}]
+                {k: v for k, v in row(DHCP, 'r8', owner='erin').items() if k != 'owner'},
+                row(DHCP, 'r9', host='a03'), row(DHCP, 'r10', host='a03', owner='frank'), row(SSH, 'r11', host='a03')]
         xp = XP.ExamProjects(reg, FakePool(rows=rows), FakeRelay(), clock=clock)
         exam = run(reg.create(PROF, spec()))
         # dave's project is recorded for him (an agent that tells no exam object: by the record)
         assert reg.record_started(exam, 'dave', DHCP, 'a01', 'r7')
+        # the portal sent alice's start to a01 and to a02, carol's to a01; it asked a03 nothing
+        for login, host in (('alice', 'a01'), ('alice', 'a02'), ('carol', 'a01')):
+            assert run(reg.note_asked(exam, login, DHCP, host))
         found = run(xp.rows_of(exam, PROF))
         # bob's row belongs to another exam; the project of the lab alice started before the exam
-        # (r5: no exam object) is none of its projects; both projects started for it are
-        assert set(found) == {'alice', 'carol', 'dave'}
+        # (r5: no exam object) is none of its projects; both projects started for it are; the
+        # ones a03 lists with the exam are told as not taken (of a lab of the exam only)
+        assert set(found) == {'alice', 'carol', 'dave', 'frank'}
         marker = {'id': '1', 'title': 'Partiel'}
         assert found['alice'] == [{'host': 'a01', 'rln': 'r1', 'lab': DHCP, 'started_at': '20261104100000',
                                    'managed': None, 'exam': marker},
                                   {'host': 'a02', 'rln': 'r6', 'lab': DHCP, 'started_at': '20261104100000',
-                                   'managed': None, 'exam': marker}]
+                                   'managed': None, 'exam': marker},
+                                  {'host': 'a03', 'rln': 'r9', 'lab': DHCP, 'started_at': '20261104100000',
+                                   'managed': None, 'exam': marker, 'taken': False}]
+        assert [(p['rln'], p.get('taken')) for p in found['frank']] == [('r10', False)]
         assert [p['rln'] for p in found['dave']] == ['r7'] and found['dave'][0]['exam'] is None
+        assert all('taken' not in p for login in ('carol', 'dave') for p in found[login])
+        assert exam.members['alice'].recorded() == [] and 'frank' not in exam.members     # the table records nothing
         # on a machine of the exam: the project of the Qt GUI there, which no agent marks and the
         # portal never records, is listed as before; one that carries another exam is not
         run(reg.update(exam.id, X.parse_exam({'hosts': ['z01'], 'end_before': NOW + 9000}, cfg=CFG, now=clock.now,
                                              current=exam)))
         rows += [row(DHCP, 'g1', host='z01', exam=None), dict(row(DHCP, 'g2', host='z01', owner='carol'), exam={'id': '9'}),
                  row(SSH, 'g3', host='z01', exam=None)]
+        rows += [dict(row(DHCP, 'g4', host='z01', owner='frank'))]     # ... nor told as not taken: the GUI's
         found = run(xp.rows_of(exam, PROF))
-        assert [p['rln'] for p in found['alice']] == ['r1', 'r6', 'g1']
+        assert [(p['rln'], p.get('taken')) for p in found['alice']] == [('r1', None), ('r6', None), ('r9', False),
+                                                                       ('g1', None)]
         assert [p['rln'] for p in found['carol']] == ['r2']
+        assert [(p['rln'], p.get('taken')) for p in found['frank']] == [('r10', False), ('g4', None)]
 
 
 class TestNoAgentHoldsThePortal:
@@ -1674,8 +2004,8 @@ class TestNoAgentHoldsThePortal:
             clock.now = start - 300                       # the pre-start: the projects of everybody are there
             for i in range(25):
                 login = f'user{i:02d}'
-                assert await reg.observe(exam, login, [row(DHCP, f's{i}', host='a02', owner=login)])
-            assert await reg.observe(exam, 'zoe', [row(DHCP, 'z1', owner='zoe')])
+                assert await listed(reg, exam, login, [row(DHCP, f's{i}', host='a02', owner=login)])
+            assert await listed(reg, exam, 'zoe', [row(DHCP, 'z1', owner='zoe')])
             await tick()
             await until(lambda: relay.to('a01') and relay.waiting['a02'] == XP.HOST_CONCURRENCY)
             assert [(c[0], c[2]['started_at']) for c in relay.to('a01')] == [('PUT', None)]
@@ -1706,7 +2036,7 @@ class TestNoAgentHoldsThePortal:
 
         async def go():
             relay.gate = asyncio.Event()
-            await reg.observe(exam, 'alice', [row(DHCP, 'r1', host='a02')])
+            await listed(reg, exam, 'alice', [row(DHCP, 'r1', host='a02')])
             m = exam.members['alice']
             await xp.reconcile()
             await until(lambda: relay.waiting['a02'] == 1)
@@ -1714,7 +2044,7 @@ class TestNoAgentHoldsThePortal:
             relay.gate.set()
             await xp.idle()
             failed = clock.now
-            await reg.observe(exam, 'alice', [row(DHCP, 'r1', host='a02'), row(SSH, 'r2', host='a02')])
+            await listed(reg, exam, 'alice', [row(DHCP, 'r1', host='a02'), row(SSH, 'r2', host='a02')])
             for later, calls in ((0, 1), (XP.RETRY_DELAY - 1, 1), (XP.RETRY_DELAY, 2), (XP.RETRY_DELAY + 1, 2)):
                 clock.now = failed + later
                 await xp.sync_member(exam, m)
@@ -1728,13 +2058,13 @@ class TestNoAgentHoldsThePortal:
         clock, reg, relay, xp, exam = self.rig(silent=(), labs=[DHCP, SSH])
 
         async def go():
-            await reg.observe(exam, 'alice', [row(DHCP, 'r1')])
+            await listed(reg, exam, 'alice', [row(DHCP, 'r1')])
             m = exam.members['alice']
             relay.answers[('PUT', 'exam')] = 503
             await xp.sync_member(exam, m)
             assert [c[1] for c in relay.to('a01')] == ['/projects/r1/exam'] and m.projects[DHCP]['synced'] is None
             del relay.answers[('PUT', 'exam')]
-            await reg.observe(exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2')])
+            await listed(reg, exam, 'alice', [row(DHCP, 'r1'), row(SSH, 'r2')])
             await xp.sync_member(exam, m)
             assert [c[1] for c in relay.to('a01')] == ['/projects/r1/exam', '/projects/r2/exam']
             assert m.projects[DHCP]['synced'] is None and m.projects[SSH]['synced'] is not None
@@ -1752,7 +2082,7 @@ class TestNoAgentHoldsThePortal:
 
         async def go():
             relay.gate = asyncio.Event()
-            await reg.observe(exam, 'alice', [row(DHCP, 'r1')])
+            await listed(reg, exam, 'alice', [row(DHCP, 'r1')])
             m = exam.members['alice']
             first = asyncio.ensure_future(xp.sync_member(exam, m))
             await until(lambda: relay.in_flight == 1)
@@ -1779,8 +2109,8 @@ class TestNoAgentHoldsThePortal:
 
         async def go():
             relay.gate = asyncio.Event()
-            await reg.observe(exam, 'alice', [row(DHCP, 'r1', host='a02'), row(SSH, 'r2')])
-            await reg.observe(exam, 'bob', [row(DHCP, 'r3', host='a02', owner='bob'), row(SSH, 'r4', owner='bob')])
+            await listed(reg, exam, 'alice', [row(DHCP, 'r1', host='a02'), row(SSH, 'r2')])
+            await listed(reg, exam, 'bob', [row(DHCP, 'r3', host='a02', owner='bob'), row(SSH, 'r4', owner='bob')])
             alice, bob = exam.members['alice'], exam.members['bob']
             started = time.monotonic()
             await xp.sync_member(exam, alice)
@@ -1801,7 +2131,7 @@ class TestNoAgentHoldsThePortal:
         clock, reg, relay, xp, exam = self.rig(silent=())
 
         async def go():
-            await reg.observe(exam, 'alice', [row(DHCP, 'r1')])
+            await listed(reg, exam, 'alice', [row(DHCP, 'r1')])
             m = exam.members['alice']
             writing, holds = asyncio.Event(), [asyncio.Event()]
 
@@ -1832,7 +2162,7 @@ class TestNoAgentHoldsThePortal:
             relay.gate = asyncio.Event()
             logins = [f'user{i}' for i in range(XP.HOST_CONCURRENCY + 1)]
             for login in logins:
-                await reg.observe(exam, login, [row(DHCP, f'p-{login}', owner=login)])
+                await listed(reg, exam, login, [row(DHCP, f'p-{login}', owner=login)])
             await xp.reconcile()
             await until(lambda: relay.in_flight == XP.HOST_CONCURRENCY)
             last = exam.members[logins[-1]]
@@ -1851,7 +2181,7 @@ class TestNoAgentHoldsThePortal:
 
         async def go():
             relay.gate = asyncio.Event()
-            await reg.observe(exam, 'alice', [row(DHCP, 'r1')])
+            await listed(reg, exam, 'alice', [row(DHCP, 'r1')])
             m = exam.members['alice']
             await xp.sync_member(exam, m)                 # returns: the agent has not answered yet
             assert relay.in_flight == 1
@@ -1878,8 +2208,8 @@ class TestNoAgentHoldsThePortal:
             relay.gate = asyncio.Event()
             for i in range(12):
                 login = f'user{i:02d}'
-                await reg.observe(exam, login, [row(DHCP, f's{i}', host='a02', owner=login)])
-            await reg.observe(exam, 'zoe', [row(DHCP, 'z1', owner='zoe')])
+                await listed(reg, exam, login, [row(DHCP, f's{i}', host='a02', owner=login)])
+            await listed(reg, exam, 'zoe', [row(DHCP, 'z1', owner='zoe')])
             for m in exam.members.values():               # every agent has the object of the exam
                 told = XP.exam_payload(exam, m, clock.now)
                 m.projects[DHCP]['synced'] = [told['started_at'], told['end_at'], told['eval_interval'], exam.title,
@@ -1903,7 +2233,7 @@ class TestNoAgentHoldsThePortal:
             relay.gate = asyncio.Event()
             for i in range(20):
                 login = f'user{i:02d}'
-                await reg.observe(exam, login, [row(DHCP, f'p{i}', host='a02' if i < 10 else 'a01', owner=login)])
+                await listed(reg, exam, login, [row(DHCP, f'p{i}', host='a02' if i < 10 else 'a01', owner=login)])
             job = await xp.close(exam, set(exam.members))
             await until(lambda: job.closed == 10, timeout=3)
             assert (job.done, job.failed, job.running) == (10, 0, True)
@@ -1923,7 +2253,7 @@ class TestNoAgentHoldsThePortal:
 
         async def go():
             relay.gate = asyncio.Event()
-            await reg.observe(exam, 'alice', [row(DHCP, 'r1', host='a02'), row(SSH, 'r2')])
+            await listed(reg, exam, 'alice', [row(DHCP, 'r1', host='a02'), row(SSH, 'r2')])
             m = exam.members['alice']
             closing = asyncio.ensure_future(xp.close_member(exam, m))
             await until(lambda: list(m.projects) == [DHCP], timeout=3)
@@ -2722,10 +3052,11 @@ class TestThroughThePortal:
         run(go())
 
     def test_two_exam_projects_of_one_lab_are_both_ended_hidden_and_closed(self, tmp_path):
-        """A second exam project of a lab that no refusal stopped (here: started on the other
-        host behind the back of the portal).  The exam recorded one project per lab, the last
-        it saw: the other one was told no clock and no end by its agent, stayed usable after
-        the exam and was not closed with the others."""
+        """A second exam project of a lab that no refusal stopped (here: a start the portal
+        sent to the other host too, whose result it never read; the project is made at that
+        agent directly).  The exam recorded one project per lab, the last it saw: the other
+        one was told no clock and no end by its agent, stayed usable after the exam and was
+        not closed with the others."""
         async def go():
             alice, prof = P.who('alice', group='INFO1'), P.who('prof', groups=P.TEACHERS)
             async with harness(tmp_path, FakeExamsServer(), host_over={'max_projects': 6}, second={}) as h:
@@ -2738,6 +3069,7 @@ class TestThroughThePortal:
                 first = await T.start_project(h, alice, lab=DHCP)
                 assert first in h.agent.registry.projects
                 await asyncio.sleep(1.1)                  # two names
+                assert await h.portal.exams.note_asked(h.portal.exams.get(xid), 'alice', DHCP, 'a02')
                 async with aiohttp.ClientSession() as session:
                     body = {'lab': DHCP, 'exam': {'id': str(xid), 'title': 'Partiel', 'started_at': None,
                                                   'end_at': None, 'eval_interval': 30}}

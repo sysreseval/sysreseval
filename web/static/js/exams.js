@@ -626,7 +626,17 @@ function renderMember(member) {
   });
   const projects = el('span', {class: 'projects'});
   for (const project of member.projects || []) {
-    projects.append(el('a', {href: projectUrl(project.host, project.rln), title: project.rln}, project.lab || project.rln), ' ');
+    const link = el('a', {href: projectUrl(project.host, project.rln), title: project.rln}, project.lab || project.rln);
+    if (project.taken === false) {
+      // listed by its host with the exam, which the portal did not start there: no exam
+      // project (no clock, no place of the lab); an instructor closes it on the Watch page
+      projects.append(el('span', {class: 'untaken', dataset: {rln: project.rln},
+                                  title: format(_('{host} lists this project as one of the exam; the portal started none there: it is not taken as an exam project.'),
+                                                {host: project.host || ''})},
+                         link, ' ', _('(not started by the portal)')), ' ');
+    } else {
+      projects.append(link, ' ');
+    }
   }
   const extra = member.extra_minutes || 0;
   return el('tr', {dataset: {login: member.login}, class: `phase-${member.phase || ''}`},

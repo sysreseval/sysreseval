@@ -446,8 +446,9 @@ class ExamProjects:
     @staticmethod
     def is_exam_row(exam: Exam, row: dict) -> bool:
         """Whether a project row of the pool is an exam project of *exam* for its owner: of a
-        lab of theirs, and started for this exam or recorded for them (``Exams.is_exam_project``;
-        a plain project of the lab, e.g. one started before the exam, is none).  On a machine
+        lab of theirs, and recorded for them or started for this exam on a host the portal sent
+        that start to (``Exams.is_exam_project``; a plain project of the lab, e.g. one started
+        before the exam, is none, nor is one a host lists by itself).  On a machine
         of the exam it is the project of the Qt GUI there, which is never recorded: listed as
         before, unless it carries another exam."""
         owner = row.get('owner')
@@ -457,16 +458,30 @@ class ExamProjects:
             return exam_id_of_row(row) in ('', str(exam.id))
         return Exams.is_exam_project(exam, exam.members.get(owner), row)
 
+    @staticmethod
+    def is_untaken_row(exam: Exam, row: dict) -> bool:
+        """Whether a project row of the pool that is no exam project of *exam* (``is_exam_row``)
+        carries it all the same for its owner, with a lab of theirs: its host was not sent that
+        start by the portal (``Exams.untaken``)."""
+        owner = row.get('owner')
+        if not isinstance(owner, str) or normal_lab(row.get('lab_name')) not in exam.lab_names(owner):
+            return False
+        return Exams.untaken(exam, exam.members.get(owner), row)
+
     async def rows_of(self, exam: Exam, instructor: Identity, rows: list | None = None) -> dict:
         """The running exam projects of the students, by login, from one listing of the pool
-        (*rows*: that listing, when the caller already has it)."""
+        (*rows*: that listing, when the caller already has it); and, with ``'taken': False``,
+        the projects a host lists with the exam though the portal started none there: shown to
+        the instructors, who close them on the Watch page, and nothing else."""
         if rows is None:
             rows = await self.pool.projects_of(instructor, all_projects=True)
         found: dict[str, list] = {}
         for row in rows:
-            if self.is_exam_row(exam, row):
+            taken = self.is_exam_row(exam, row)
+            if taken or self.is_untaken_row(exam, row):
                 found.setdefault(row['owner'], []).append(
                     {'host': row.get('host'), 'rln': row.get('running_lab_name'), 'lab': normal_lab(row.get('lab_name')),
                      'started_at': row.get('started_at'), 'managed': row.get('managed'),
-                     'exam': row.get('exam') if isinstance(row.get('exam'), dict) else None})
+                     'exam': row.get('exam') if isinstance(row.get('exam'), dict) else None,
+                     **({} if taken else {'taken': False})})
         return found

@@ -2668,6 +2668,12 @@ msgstr "sur une machine"
 msgid "at {host}"
 msgstr "sur {host}"
 
+msgid "(not started by the portal)"
+msgstr "(non démarré par le portail)"
+
+msgid "{host} lists this project as one of the exam; the portal started none there: it is not taken as an exam project."
+msgstr "{host} annonce ce projet comme un projet de l'examen ; le portail n'en a démarré aucun là : il n'est pas pris comme projet d'examen."
+
 msgid "not locked yet"
 msgstr "pas encore verrouillée"
 

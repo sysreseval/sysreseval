@@ -2829,6 +2829,12 @@ msgstr "an einem Arbeitsplatz"
 msgid "at {host}"
 msgstr "an {host}"
 
+msgid "(not started by the portal)"
+msgstr "(nicht vom Portal gestartet)"
+
+msgid "{host} lists this project as one of the exam; the portal started none there: it is not taken as an exam project."
+msgstr "{host} meldet dieses Projekt als Projekt der Prüfung; das Portal hat dort keines gestartet: Es gilt nicht als Prüfungsprojekt."
+
 msgid "not locked yet"
 msgstr "noch nicht gesperrt"
 
