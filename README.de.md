@@ -9,6 +9,7 @@
 <h1 align="center">SysResEval (SRE)</h1>
 
 <p align="center">
+  <a href="https://sysreseval.github.io">Startseite</a> ·
   <a href="https://sysreseval.github.io/sysreseval/html/main/index.html">Hauptdokumentation (HTML)</a> ·
   <a href="https://sysreseval.github.io/sysreseval/html/api/index.html">API-Referenz</a> ·
   <a href="docs/documentation.pdf">PDF-Handbuch</a>
