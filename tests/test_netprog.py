@@ -64,6 +64,19 @@ def _judged(lab, plan, directory, changed=None, only=None):
     return {name for name in MEASURED if getattr(report, name)()}, facts
 
 
+def _unexpected(programs, got):
+    """``{(program, case): (lost, expected)}``: the programs of a round that do not lose what their case says, *got*
+    being the verdicts that hold.  An element that this system leaves to the moment the program reads
+    (``socket_programs.EITHER_WAY_ON_MACOS``) may be lost or kept."""
+    wrong = {}
+    for name, (label, _, lost) in programs.items():
+        either = socket_programs.EITHER_WAY_ON_MACOS.get((name, label), set())
+        lost_now, expected = DECIDED[name] & MEASURED - got, lost & MEASURED
+        if lost_now - either != expected - either:
+            wrong[name, label] = sorted(lost_now), sorted(expected)
+    return wrong
+
+
 # ---------------------------------------------------------------------------
 # the plan
 # ---------------------------------------------------------------------------
@@ -427,9 +440,7 @@ class TestPrograms:
             for again in ('', '-again'):            # a loaded machine: a second and last try
                 got, facts = _judged(lab, plan, tmp_path / f'{number}{again}',
                                      {name: text for name, (_, text, _) in programs.items()}, only)
-                wrong = {(name, label): (sorted(DECIDED[name] & MEASURED - got), sorted(lost & MEASURED))
-                         for name, (label, _, lost) in programs.items()
-                         if DECIDED[name] & MEASURED - got != lost & MEASURED}
+                wrong = _unexpected(programs, got)
                 if not wrong:
                     break
             return wrong
@@ -440,9 +451,39 @@ class TestPrograms:
         assert not wrong, "(program, case): (lost, expected)"
 
     def test_every_element_is_lost_by_a_mistake(self, lab):
-        """Nothing in the grading that no mistake shows."""
-        lost = set().union(*(case[3] for case in socket_programs.cases(lab)))
+        """Nothing in the grading that no mistake shows, whatever the moment its program reads."""
+        lost = set().union(*(case[3] - socket_programs.EITHER_WAY_ON_MACOS.get((case[0], case[1]), set())
+                             for case in socket_programs.cases(lab)))
         assert lost >= MEASURED - {'calc_next', 'digest_one', 'stock_answers', 'ask_answer', 'tls_server'}
+
+    ONE_RECV = {'digest.py': ('one recv', '', {'digest_cut', 'digest_left', 'digest_sizes'})}
+    SIZES_BY_THE_MOMENT = {('digest.py', 'one recv'): {'digest_sizes'}}
+
+    @pytest.mark.parametrize('either, kept, also_lost, wrong', [
+        (SIZES_BY_THE_MOMENT, set(), set(), False),
+        (SIZES_BY_THE_MOMENT, {'digest_sizes'}, set(), False),              # the large message came whole
+        (SIZES_BY_THE_MOMENT, {'digest_left'}, set(), True),                # the other elements of the case are lost...
+        (SIZES_BY_THE_MOMENT, {'digest_cut', 'digest_sizes'}, set(), True),
+        (SIZES_BY_THE_MOMENT, set(), {'digest_one'}, True),                 # ... and no other one of the program
+        (SIZES_BY_THE_MOMENT, {'digest_sizes'}, {'digest_limit'}, True),
+        ({}, set(), set(), False),
+        ({}, {'digest_sizes'}, set(), True),                                # where the moment decides nothing
+        ({('digest.py', 'no limit'): {'digest_sizes'}}, {'digest_sizes'}, set(), True),     # another case
+        ({('calc.py', 'one recv'): {'digest_sizes'}}, {'digest_sizes'}, set(), True),       # another program
+    ])
+    def test_an_element_left_to_the_moment(self, monkeypatch, either, kept, also_lost, wrong):
+        """Such an element may be lost or kept, for its case alone; whatever else the case says is still required."""
+        monkeypatch.setattr(socket_programs, 'EITHER_WAY_ON_MACOS', either)
+        lost = self.ONE_RECV['digest.py'][2] - kept | also_lost
+        expected = {('digest.py', 'one recv'): (sorted(lost), ['digest_cut', 'digest_left', 'digest_sizes'])}
+        assert _unexpected(self.ONE_RECV, MEASURED - lost) == (expected if wrong else {})
+
+    def test_what_is_left_to_the_moment_on_this_system(self, lab):
+        """On macOS alone, for cases that exist, and each of them still loses an element whatever the moment."""
+        either = socket_programs.EITHER_WAY_ON_MACOS
+        assert set(either) == ({('digest.py', 'one recv')} if sys.platform == 'darwin' else set())
+        lost = {(name, label): lost for name, label, _, lost in socket_programs.cases(lab)}
+        assert all(either[case] and either[case] < lost[case] for case in either)
 
 
 # ---------------------------------------------------------------------------

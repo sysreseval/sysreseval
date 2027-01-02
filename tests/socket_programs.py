@@ -26,6 +26,12 @@ CHECKS = {                                      # {program: the beginnings of it
 # macOS ignores MSG_DONTWAIT when it sends, and has no second address of the machine itself: not measured there
 NOT_ON_MACOS = {'room_stuck'} if sys.platform == 'darwin' else set()
 NOT_ON_MACOS_LABELS = {'this machine only', 'local'} if sys.platform == 'darwin' else set()
+# {(program, mistake): the elements it loses or keeps there, by the moment the program reads}.  On Linux a connection
+# that nobody reads yet keeps 127 069 bytes, however late the reader is (measured, kernel 6.12, tcp_rmem as it comes):
+# the large message of digest_sizes, 199 900 bytes at least, never comes in one recv().  macOS lets the buffer grow
+# with what arrives: a server that reads 2 ms late finds that message whole, and a busy machine makes it late (the
+# mistake kept the element 16 times of 25 beside 28 busy processes, never on an idle machine).
+EITHER_WAY_ON_MACOS = {('digest.py', 'one recv'): {'digest_sizes'}} if sys.platform == 'darwin' else {}
 
 # {program: {mistake: (the elements it loses, (right text, wrong text)...)}}
 MISTAKES = {
@@ -169,7 +175,7 @@ MISTAKES = {
     },
     'digest.py': {
         'one recv': (
-            {'digest_cut', 'digest_left', 'digest_sizes'},
+            {'digest_cut', 'digest_left', 'digest_sizes'},          # digest_sizes: see EITHER_WAY_ON_MACOS
             ('    while len(data) < size:\n'
              '        piece = client.recv(size - len(data))\n'
              '        if not piece:\n'
