@@ -41,7 +41,7 @@ from .webconf import Webconfs
 from .relay import Relay
 from .routes import Routes, json_error
 from .socketlimits import SocketLimits, TOO_MANY_TEXT, WS_TOO_MANY
-from ..identity import IDENTITY_KEY, IdentityError, ROLE_INSTRUCTOR, ROLE_STUDENT
+from ..identity import IDENTITY_KEY, IdentityError, ROLE_INSTRUCTOR, ROLE_STUDENT, request_key
 from ..config import WebConfig, AUTH_PROXY, client_allowed
 
 log = logging.getLogger('sreweb.portal')
@@ -53,6 +53,10 @@ AGENT_CONNECTION_LIMIT = 0        # 0 = unlimited: a relayed WebSocket holds a c
 SHOWN_SOCKETS = frozenset({'terminal', 'display'})
 
 PORTAL_KEY = web.AppKey('portal', object)
+#: Set on the request when the headers of an answer to it are about to leave (``_security_headers``,
+#: run for every answer): the answer that has begun.  Nothing else is answered to that request
+#: from then on (``Portal._cut``).
+BEGUN_KEY = request_key('begun')
 #: Proxy mode: how many distinct peers / bad logins are warned about once (then every time).
 PROXY_WARNINGS_MAX = 100
 
@@ -346,11 +350,13 @@ class Portal:
         handler began itself (what the relay streams from a host: the drawing of the schema, its
         PDF, a report, the events of a start) and never happens for one that is raised (a
         redirect, a refusal, the 404 of the router).  A handler that set one keeps it (the
-        policy of the Archives page, of a framed page, of a relayed answer)."""
+        policy of the Archives page, of a framed page, of a relayed answer).  It is also where
+        the answer of a request is known to have begun (``BEGUN_KEY``)."""
         response.headers.setdefault('Content-Security-Policy', self.routes.csp)
         response.headers.setdefault('X-Content-Type-Options', 'nosniff')
         response.headers.setdefault('Referrer-Policy', 'same-origin')
         response.headers.setdefault('X-Frame-Options', 'DENY')
+        request[BEGUN_KEY] = response
 
     # -- middlewares ----------------------------------------------------------------------------
 
@@ -479,17 +485,55 @@ class Portal:
 
     @web.middleware
     async def error_middleware(self, request, handler):
+        """The errors of a handler made an answer.  Unless the handler had begun one itself (a
+        file or the events of a start relayed from a host that then failed, a socket): that
+        answer is then ended where it is (``_cut``), for each of the three cases."""
         try:
             return await handler(request)
         except PoolError as e:
+            begun = self._cut(request, e.message)
+            if begun is not None:
+                return begun
             if self._path(request).startswith('/api/'):
                 extra = {'retry_after': e.retry_after} if e.retry_after else {}
                 return json_error(e.status, e.message, **extra)
             return web.Response(status=e.status, text=e.message)
-        except web.HTTPException:
+        except web.HTTPException as e:
+            begun = self._cut(request, f"{e.status} {e.reason}")
+            if begun is not None:
+                return begun
             raise
         except Exception:
             log.exception("unhandled error on %s %s", request.method, request.path)
+            begun = self._cut(request, "internal error")
+            if begun is not None:
+                return begun
             if self._path(request).startswith('/api/'):
                 return json_error(500, "internal error")
             raise
+
+    def _cut(self, request, why: str):
+        """What a failure becomes once the answer of *request* has begun: that answer, with its
+        connection closed, or ``None`` when nothing was sent yet (the failure is then answered
+        as an error).  A second answer cannot follow the first: its status line and headers
+        would be written after the headers, or in the middle of the body, of the one that
+        began, and whoever keeps the connection (a front server) would take what follows for
+        the next answer.  With the connection closed aiohttp writes nothing more (neither the
+        end of a chunked body: the file that was cut is not given as a whole one), and the
+        reader sees an answer that did not end.  The line of the connection log says ``cut=1``,
+        or ``left=1`` when the browser had gone first, which is what made the write fail."""
+        begun = request.get(BEGUN_KEY)
+        if begun is None:
+            return None
+        logged = request.get(ACCESS_KEY)
+        transport = request.transport
+        if transport is None or transport.is_closing():
+            log.info("%s %s: the page left before the end of the answer", request.method, request.path)
+            if logged is not None:
+                logged['left'] = 1
+        else:
+            log.warning("%s %s: the answer had begun, its connection is closed: %s", request.method, request.path, why)
+            transport.close()
+            if logged is not None:
+                logged['cut'] = 1
+        return begun

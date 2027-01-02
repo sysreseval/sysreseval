@@ -129,6 +129,57 @@ class PoolClient:
         return json.loads(text) if text else None
 
 
+# -- what the terminal is given -------------------------------------------------------------------
+#
+# Much of what this tool prints was said by somebody else: the reason an agent gives for what it
+# cannot do, the error of a host, a login, a lab name, the name of a group.  A terminal obeys
+# what it is sent (colours, the cursor moved over a line already printed, its title, a text
+# written right to left), so none of it is printed as it is: everything goes through say(),
+# which nothing of this file goes around (no print() but the two below).
+
+def shown(text) -> str:
+    """*text* as the terminal is given it: every character that is not printable (the control
+    characters, ESC and the 8-bit controls among them, the line breaks, the marks that change
+    the direction of the writing, a space that is not the space) written as its escape
+    (``\\x1b``, ``\\n``, ``\\u202e``).  A printable text is returned as it is, and so is a text
+    that went through here already."""
+    text = str(text)
+    if text.isprintable():
+        return text
+    return ''.join(c if c.isprintable() else c.encode('unicode_escape').decode('ascii') for c in text)
+
+
+def say(*lines, file=None):
+    """Print each of *lines* as one line of the terminal (``shown``): a line break inside one
+    makes no other line.  *file*: ``sys.stderr`` for a failure."""
+    for line in lines:
+        print(shown(line), file=file)
+
+
+def json_text(document) -> str:
+    """*document* as the JSON of ``--json``: ASCII alone, ``json.dumps`` writing every other
+    character and every control character as an escape."""
+    return json.dumps(document, indent=2)
+
+
+def say_json(document):
+    print(json_text(document))
+
+
+def say_table(rows: list, columns=COLUMNS):
+    """Print the table of *rows* (``table``, whose cells hold no line break)."""
+    say(*table(rows, columns).split('\n'))
+
+
+def say_hosts(answer, as_json: bool):
+    """Print the rows of hosts of an answer (one row, or a list of them): its JSON, or the
+    table of `list`."""
+    if as_json:
+        say_json(answer)
+    else:
+        say_table(answer if isinstance(answer, list) else [answer])
+
+
 def saves_unusable(row: dict) -> bool:
     """The host is meant to save and restore projects (``[saves] dir`` of its agent.toml) and
     cannot: its volume is not mounted, the marker of the store was never created…  The reason
@@ -353,13 +404,13 @@ def remove_group_priorities(client: PoolClient, *, everything: bool, ids: list, 
                     continue
                 failures.append(f"{id_}: {e}")
     if as_json:
-        print(json.dumps({ANSWER_REMOVED: removed}, indent=2))
+        say_json({ANSWER_REMOVED: removed})
     elif removed:
-        print(f"{len(removed)} group {'priority' if len(removed) == 1 else 'priorities'} removed: {', '.join(removed)}")
+        say(f"{len(removed)} group {'priority' if len(removed) == 1 else 'priorities'} removed: {', '.join(removed)}")
     elif not failures:
-        print("no group priority to remove")
+        say("no group priority to remove")
     for failure in failures:
-        print(f"{PROG}: {failure}", file=sys.stderr)
+        say(f"{PROG}: {failure}", file=sys.stderr)
     return 1 if failures else 0
 
 
@@ -398,10 +449,10 @@ def forget_hints(client: PoolClient, *, everything: bool, logins: list, labs: li
     body = {HS.KEY_ALL: True} if everything else {HS.KEY_LOGINS: logins, HS.KEY_LABS: labs}
     answer = client.call('DELETE', HS.HINTS_PATH, body) or {}
     if as_json:
-        print(json.dumps(answer, indent=2))
+        say_json(answer)
     else:
         forgotten = answer.get(HS.ANSWER_FORGOTTEN) or 0
-        print(f"{forgotten} hint level(s) forgotten" if forgotten else "no hint to forget")
+        say(f"{forgotten} hint level(s) forgotten" if forgotten else "no hint to forget")
     return 0
 
 
@@ -448,18 +499,18 @@ def close_inactive(client: PoolClient, *, inactive: float, instructors: bool, ex
     job = answer.get(CI.ANSWER_JOB)
     if not as_json:
         if selected:
-            print(f"{'would close' if dry_run else 'closing'} {len(selected)} project(s) inactive for "
-                  f"{duration_text(inactive)} or more:")
-            print(table(inactive_rows(selected), INACTIVE_COLUMNS))
+            say(f"{'would close' if dry_run else 'closing'} {len(selected)} project(s) inactive for "
+                f"{duration_text(inactive)} or more:")
+            say_table(inactive_rows(selected), INACTIVE_COLUMNS)
         else:
-            print(f"nothing to close (no project inactive for {duration_text(inactive)} or more"
-                  f"{' that is not kept' if kept else ''})")
+            say(f"nothing to close (no project inactive for {duration_text(inactive)} or more"
+                f"{' that is not kept' if kept else ''})")
         if kept:
-            print(kept_line(kept))
+            say(kept_line(kept))
             if dry_run:
-                print(table(inactive_rows(kept), KEPT_COLUMNS))
+                say_table(inactive_rows(kept), KEPT_COLUMNS)
         if dry_run and answer.get(CI.ANSWER_UNREACHABLE):
-            print(f"not asked (unreachable): {', '.join(map(str, answer[CI.ANSWER_UNREACHABLE]))}")
+            say(f"not asked (unreachable): {', '.join(map(str, answer[CI.ANSWER_UNREACHABLE]))}")
     failures = []
     if isinstance(job, dict) and job.get('running'):
         deadline = time.monotonic() + timeout
@@ -479,16 +530,18 @@ def close_inactive(client: PoolClient, *, inactive: float, instructors: bool, ex
         if job.get('failed', 0) > len(job.get('errors') or []):
             failures.append(f"{job['failed'] - len(job.get('errors') or [])} more close(s) failed")
     if as_json:
-        print(json.dumps({**answer, CI.ANSWER_JOB: job}, indent=2))
+        say_json({**answer, CI.ANSWER_JOB: job})
     elif isinstance(job, dict) and not job.get('running'):
-        print(f"{job.get('closed', 0)} closed, {job.get('failed', 0)} failed")
+        say(f"{job.get('closed', 0)} closed, {job.get('failed', 0)} failed")
     for failure in failures:
-        print(f"{PROG}: {failure}", file=sys.stderr)
+        say(f"{PROG}: {failure}", file=sys.stderr)
     return 1 if failures else 0
 
 
 def table(rows: list, columns=COLUMNS) -> str:
-    cells = [[_cell(row, key) for key, _ in columns] for row in rows]
+    """The lines of a table, joined: the titles, then a line per row.  Each cell is what the
+    terminal may be given (``shown``): a value with a line break stays in its cell."""
+    cells = [[shown(_cell(row, key)) for key, _ in columns] for row in rows]
     widths = [max(len(title), *(len(c[i]) for c in cells)) if cells else len(title) for i, (_, title) in enumerate(columns)]
     lines = ['  '.join(title.ljust(widths[i]) for i, (_, title) in enumerate(columns)).rstrip()]
     for c in cells:
@@ -516,7 +569,7 @@ def restart_hosts(client: PoolClient, names: list | None, *, wait: bool, timeout
     if names is None:
         names = [row['name'] for row in client.call('GET', '/api/pool') if row.get('reachable')]
         if not names:
-            print(f"{PROG}: no reachable host in the pool", file=sys.stderr)
+            say(f"{PROG}: no reachable host in the pool", file=sys.stderr)
             return 1
     rows, sent, failures = _post_each(client, names, 'restart')
     if wait and sent:
@@ -540,9 +593,9 @@ def _post_each(client: PoolClient, names: list, action: str) -> tuple:
 def _report(rows: list, failures: list, as_json: bool) -> int:
     """The rows on stdout, the failures on stderr; 1 when any failed."""
     if rows:
-        print(json.dumps(rows, indent=2) if as_json else table(rows))
+        say_hosts(rows, as_json)
     for failure in failures:
-        print(f"{PROG}: {failure}", file=sys.stderr)
+        say(f"{PROG}: {failure}", file=sys.stderr)
     return 1 if failures else 0
 
 
@@ -557,9 +610,9 @@ def preload_hosts(client: PoolClient, names: list | None, *, failed_only: bool, 
         names = [row['name'] for row in rows if not failed_only or row['preload'] == PRELOAD_FAILED]
         if not names:
             if failed_only:
-                print("no host whose preload failed")
+                say("no host whose preload failed")
                 return 0
-            print(f"{PROG}: no reachable host whose agent knows the preload", file=sys.stderr)
+            say(f"{PROG}: no reachable host whose agent knows the preload", file=sys.stderr)
             return 1
     rows, _, failures = _post_each(client, names, 'preload')
     return _report(rows, failures, as_json)
@@ -591,7 +644,7 @@ def prune_hosts(client: PoolClient, names: list | None, *, wait: bool, timeout: 
     if names is None:
         names = [row['name'] for row in client.call('GET', '/api/pool') if row.get('reachable') and row.get('prune')]
         if not names:
-            print(f"{PROG}: no reachable host whose agent knows the removal of the old images", file=sys.stderr)
+            say(f"{PROG}: no reachable host whose agent knows the removal of the old images", file=sys.stderr)
             return 1
     rows, sent, failures = _post_each(client, names, 'prune-images')
     if not (wait and sent):
@@ -601,7 +654,7 @@ def prune_hosts(client: PoolClient, names: list | None, *, wait: bool, timeout: 
         return _report(rows, failures, as_json)
     for row in rows:
         if row.get('prune') == PRUNE_DONE:
-            print(prune_result(row))
+            say(prune_result(row))
     return _report([], failures, as_json)
 
 
@@ -862,89 +915,89 @@ def main(argv, default_config: str) -> int:
         try:
             cfg = load_web_config(args.config)
         except ConfigError as e:
-            print(f"{PROG}: {e}", file=sys.stderr)
+            say(f"{PROG}: {e}", file=sys.stderr)
             return 1
         if url is None:
             url, cafile = _portal_url(cfg), cfg.tls_cert
         token = token or cfg.admin.token
     if not token:
-        print(f"{PROG}: no administration token ([admin] token in web.toml, or --token)", file=sys.stderr)
+        say(f"{PROG}: no administration token ([admin] token in web.toml, or --token)", file=sys.stderr)
         return 1
     client = PoolClient(url, token, cafile)
     try:
         return _dispatch(client, args)
     except CallError as e:
-        print(f"{PROG}: {e}", file=sys.stderr)
+        say(f"{PROG}: {e}", file=sys.stderr)
         return 1
 
 
 def _dispatch(client: PoolClient, args) -> int:
     if args.command == 'list':
         rows = client.call('GET', '/api/pool')
-        print(json.dumps(rows, indent=2) if args.json else table(rows))
+        say_hosts(rows, args.json)
     elif args.command == 'status':
         status = client.call('GET', '/api/pool/status')
         if args.json:
-            print(json.dumps(status, indent=2))
+            say_json(status)
         else:
-            print(f"spare capacity: {status['spare_projects']} project slot(s) (wanted: {status['wanted_spare']})")
-            print(f"hosts awake: {status['awake']} (floor: {status['min_hosts_up']} during {status['active_hours']}, "
-                  f"{'active' if status['active_now'] else 'inactive'} now)")
-            print(f"waking: {', '.join(status['waking']) or 'none'}")
-            print(f"idle host timeout: {status['idle_host_timeout'] or 'never (the nightly cron)'}")
+            say(f"spare capacity: {status['spare_projects']} project slot(s) (wanted: {status['wanted_spare']})")
+            say(f"hosts awake: {status['awake']} (floor: {status['min_hosts_up']} during {status['active_hours']}, "
+                f"{'active' if status['active_now'] else 'inactive'} now)")
+            say(f"waking: {', '.join(status['waking']) or 'none'}")
+            say(f"idle host timeout: {status['idle_host_timeout'] or 'never (the nightly cron)'}")
             if 'project_memory_mb' in status:   # an older portal says nothing
                 memory = status.get('project_memory_mb') or 0
                 if memory:
                     full = ', '.join(status.get('memory_full') or []) or 'none'
-                    print(f"memory per project: {memory} MiB (memory full: {full})")
+                    say(f"memory per project: {memory} MiB (memory full: {full})")
                 else:
-                    print("memory per project: not checked")
+                    say("memory per project: not checked")
             if status.get('capacity') == 'resources':   # the hosts hold what their memory and processors hold
                 reference = status.get('reference') or {}
                 full = ', '.join(status.get('cpu_full') or []) or 'none'
                 memory_full = ', '.join(status.get('memory_full') or []) or 'none'
-                print(f"capacity: resources (a slot: {_figure(reference.get('mem_mb'), '{:g}')} MiB, "
-                      f"{_figure(reference.get('cpu'), '{:g}')} core; memory full: {memory_full}; cpu full: {full})")
+                say(f"capacity: resources (a slot: {_figure(reference.get('mem_mb'), '{:g}')} MiB, "
+                    f"{_figure(reference.get('cpu'), '{:g}')} core; memory full: {memory_full}; cpu full: {full})")
                 if status.get('vm_full'):       # the hosts whose virtual machine (kathara-kvm) holds no more project
-                    print(f"virtual machines: {_figure(status.get('vm_memory_reserve_mb'), '{:g}')} MiB of each for "
-                          f"its guest; vm full: {', '.join(status['vm_full'])}")
+                    say(f"virtual machines: {_figure(status.get('vm_memory_reserve_mb'), '{:g}')} MiB of each for "
+                        f"its guest; vm full: {', '.join(status['vm_full'])}")
             elif 'capacity' in status:
-                print("capacity: projects (the number of projects of a host)")
+                say("capacity: projects (the number of projects of a host)")
             if 'cpu_target' in status:          # the load of a host in memory and processors (an older portal says nothing)
                 unit = status.get('weight_unit') or {}
                 share = status['cpu_target'] * 100 if isinstance(status['cpu_target'], (int, float)) else None
-                print(f"load of a host: {_figure(status.get('memory_reserve_mb'), '{:g}')} MiB of memory kept free, "
-                      f"{_figure(share, '{:.0f}')} % of its processors for the projects; "
-                      f"one unit of weight: {_figure(unit.get('mem_mb'), '{:g}')} MiB, "
-                      f"{_figure(unit.get('cpu'), '{:g}')} core")
+                say(f"load of a host: {_figure(status.get('memory_reserve_mb'), '{:g}')} MiB of memory kept free, "
+                    f"{_figure(share, '{:.0f}')} % of its processors for the projects; "
+                    f"one unit of weight: {_figure(unit.get('mem_mb'), '{:g}')} MiB, "
+                    f"{_figure(unit.get('cpu'), '{:g}')} core")
             if 'max_preloads' in status:        # the preloads of the Docker images (an older portal says nothing)
                 running = status.get('preloading') or []
                 names = f" ({', '.join(running)})" if running else ''
-                print(f"image preloads: {len(running)} running{names}, {status.get('preload_queued', 0)} queued, "
-                      f"{status.get('preload_failed', 0)} failed (at most {status['max_preloads']} at a time)")
+                say(f"image preloads: {len(running)} running{names}, {status.get('preload_queued', 0)} queued, "
+                    f"{status.get('preload_failed', 0)} failed (at most {status['max_preloads']} at a time)")
             # the removal of the images no lab uses, when there is something to say
             if status.get('pruning') or status.get('prune_failed'):
                 pruning = status.get('pruning') or []
                 names = f" ({', '.join(pruning)})" if pruning else ''
-                print(f"old images: being removed on {len(pruning)} host(s){names}, "
-                      f"{status.get('prune_failed', 0)} failed")
+                say(f"old images: being removed on {len(pruning)} host(s){names}, "
+                    f"{status.get('prune_failed', 0)} failed")
             # the hints the students took, passed on to their other projects of the same lab (an
             # older portal says nothing); the state of the pool stays the last line
             if hints_line(status.get(HS.STATUS_KEY)):
-                print(hints_line(status.get(HS.STATUS_KEY)))
+                say(hints_line(status.get(HS.STATUS_KEY)))
             # what is changed by hand, kept across the restarts of the portal (an older portal says nothing)
             if status.get('state_error'):
-                print(f"pool state: NOT SAVED in {status.get('state_file') or '?'}: {status['state_error']}")
+                say(f"pool state: NOT SAVED in {status.get('state_file') or '?'}: {status['state_error']}")
             elif 'state_file' in status:
-                print(f"pool state: {status['state_file'] or 'not kept (no state file)'}")
+                say(f"pool state: {status['state_file'] or 'not kept (no state file)'}")
     elif args.command == 'costs':
         costs = client.call('GET', '/api/pool/costs')
         if args.json:
-            print(json.dumps(costs, indent=2))
+            say_json(costs)
         else:
-            print('\n'.join(cost_lines(costs)))
+            say(*cost_lines(costs))
             rows = cost_rows(costs.get('labs') or [])
-            print(table(rows, cost_columns(rows)))
+            say_table(rows, cost_columns(rows))
     elif args.command == 'add':
         body = {'name': args.name, 'url': args.host_url, 'token': args.host_token, 'max_projects': args.max_projects,
                 'mac': args.mac, 'wake_command': args.wake_command, 'power': args.power,
@@ -954,33 +1007,36 @@ def _dispatch(client: PoolClient, args) -> int:
         if args.total_usable_capacity is not None:      # the same
             body[USABLE_CAPACITY_KEY] = args.total_usable_capacity
         row = client.call('POST', '/api/pool/hosts', body)
-        print(json.dumps(row, indent=2) if args.json else table([row]))
+        say_hosts(row, args.json)
     elif args.command == 'priority':
         row = client.call('POST', f"/api/pool/hosts/{args.name}/priority", {'priority': args.value})
-        print(json.dumps(row, indent=2) if args.json else table([row]))
+        say_hosts(row, args.json)
     elif args.command == 'usable-capacity':
         row = client.call('POST', f"/api/pool/hosts/{args.name}/usable-capacity",
                           {USABLE_CAPACITY_KEY: args.value})
-        print(json.dumps(row, indent=2) if args.json else table([row]))
+        say_hosts(row, args.json)
     elif args.command == 'reset-settings':
         answer = client.call('POST', '/api/pool/reset-settings')
         names = (answer or {}).get('reset') or []
         if args.json:
-            print(json.dumps(answer, indent=2))
+            say_json(answer)
         else:
-            print(f"settings reset on {len(names)} host(s): {', '.join(names)}" if names else "nothing to reset")
+            say(f"settings reset on {len(names)} host(s): {', '.join(names)}" if names else "nothing to reset")
     elif args.command == 'group-priorities':
         entries = group_priorities(client)
         if args.json:
-            print(json.dumps(entries, indent=2))
+            say_json(entries)
         else:
-            print(table(group_priority_rows(entries), GROUP_PRIORITY_COLUMNS) if entries else "no group priority")
+            if entries:
+                say_table(group_priority_rows(entries), GROUP_PRIORITY_COLUMNS)
+            else:
+                say("no group priority")
     elif args.command == 'remove-group-priorities':
         return remove_group_priorities(client, everything=args.all, ids=args.ids, groups=args.groups,
                                        as_json=args.json)
     elif args.command == 'remove':
         client.call('DELETE', f"/api/pool/hosts/{args.name}" + ('?force=1' if args.force else ''))
-        print(f"{args.name} removed")
+        say(f"{args.name} removed")
     elif args.command == 'restart':
         return restart_hosts(client, None if args.all else [args.name], wait=args.wait, timeout=args.timeout,
                              as_json=args.json)
@@ -996,5 +1052,5 @@ def _dispatch(client: PoolClient, args) -> int:
         return forget_hints(client, everything=args.all, logins=args.logins, labs=args.labs, as_json=args.json)
     else:
         row = client.call('POST', f"/api/pool/hosts/{args.name}/{args.command}")
-        print(json.dumps(row, indent=2) if args.json else table([row]))
+        say_hosts(row, args.json)
     return 0

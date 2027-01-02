@@ -1245,6 +1245,22 @@ class TestAccessLog:
             [('bob', '0', '1', '403'), ('prof', '0', '1', '200')]
         assert starts[-1]['result'] == 'created' and '@@@sre@dhcp.py@@@prof' in starts[-1]['rln']
 
+    def test_a_browser_name_that_is_no_text(self, tmp_path, capsys):
+        """A ``User-Agent`` of bytes that are no UTF-8, which a client may send: the session it
+        opens is in the log, with that name as the portal read it.  The file could not write
+        the line, and the opening of the session was missing (the security review of
+        2026-12-24, finding E3)."""
+        async def go():
+            async with Harness(tmp_path, auth_mode='proxy', web_over={**PROXY_OVER, **self.over(tmp_path)}) as h:
+                head = b'GET /api/me HTTP/1.1\nHost: site\nX-Remote-User: bob\nUser-Agent: Mozilla/5.0 \xff\xfe'
+                status, _, answer = await by_hand(h, head)
+                assert status == 200 and json.loads(answer)['identity']['login'] == 'bob'
+        run(go())
+        lines = self.lines(tmp_path)
+        assert [(l['login'], l['ua']) for l in lines if l['event'] == 'session_open'] == [('bob', 'Mozilla/5.0 \udcff\udcfe')]
+        assert [l['event'] for l in lines] == ['session_open', 'session_close']
+        assert 'Logging error' not in capsys.readouterr().err
+
     def test_full_flow(self, tmp_path):
         async def go():
             async with Harness(tmp_path, web_over=self.over(tmp_path)) as h:

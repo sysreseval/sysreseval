@@ -1,8 +1,9 @@
 """``python3 -m sreweb.agent [--config FILE] [--listen HOST:PORT]``: run the agent of a pool host.
 
 Exit status: ``os.EX_CONFIG`` (78) on a configuration error (no configuration file, a bad
-key, a missing certificate...), which the systemd unit does not restart
-(``RestartPreventExitStatus=78``); anything else that fails exits 1 and is restarted."""
+key, a token in a file the other users of the host can read, a missing certificate...), which
+the systemd unit does not restart (``RestartPreventExitStatus=78``); anything else that fails
+exits 1 and is restarted."""
 import argparse
 import logging
 import os
@@ -67,7 +68,10 @@ def main(argv=None) -> int:
     logging.basicConfig(level=logging.DEBUG if args.debug else logging.INFO,
                         format='%(asctime)s %(levelname)s %(name)s: %(message)s')
     try:
-        cfg = load_agent_config(args.config, sre_exe=params.sre_exe)    # state_dir: decided below
+        # state_dir: decided below.  The agent of a host does not start with its token in a
+        # file the other users of the host can read; one given its own directory (--pub-dir:
+        # development, the tests) is not the agent of the machine and is not asked
+        cfg = load_agent_config(args.config, sre_exe=params.sre_exe, closed_token=not args.pub_dir)
         if args.listen:
             cfg.listen = parse_listen(args.listen)
     except ConfigError as e:

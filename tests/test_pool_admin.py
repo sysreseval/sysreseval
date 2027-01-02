@@ -2100,3 +2100,235 @@ class TestCloseInactiveLabs:
                                  ('202', '1', '1', '0', '0', '0')]
             assert not any(l['event'] == 'admin' and l['method'] == 'GET' for l in lines)
         run(go())
+
+
+# -- what the terminal of the administrator is given ---------------------------------------------
+#
+# Much of what ``sre-web-tool`` prints was said by somebody else: the reason an agent gives for
+# what it cannot do, the error of a host, a login, the name of a lab.  None of it reaches the
+# terminal as it is (the security review of 2026-12-24, finding A15): every character that is
+# not printable is written as its escape, so that a host neither clears the screen, nor writes
+# over a line, nor adds one.
+
+#: What a text may hold: a screen erased, the title of the window set, a bell, an 8-bit control
+#: sequence, a line written over, line breaks of three kinds, a text turned right to left, DEL, NUL.
+POISON = '\x1b[2J\x1b]0;owned\x07\x9b31m\rroot: ok\n\x85\u2028\u202e\x7f\x00'
+#: The texts the tool decides on (which lines it prints, which host a row is): they are the
+#: portal's own, and changing them would change what is printed, not how.
+DECIDING = ('name', 'state', 'prune', 'preload', 'capacity')
+GROUP_ID = '0123abcd'
+
+
+def poisoned(document, but=()):
+    """*document* with ``POISON`` at the end of each of its texts (the names of the hosts that
+    are the keys of ``trimmed`` too), but those of the keys *but*."""
+    if isinstance(document, str):
+        return document + POISON
+    if isinstance(document, list):
+        return [poisoned(item, but) for item in document]
+    if isinstance(document, dict):
+        out = {}
+        for key, value in document.items():
+            if key == 'trimmed' and isinstance(value, dict):
+                out[key] = {name + POISON: count for name, count in value.items()}
+            else:
+                out[key] = value if key in but else poisoned(value, but)
+        return out
+    return document
+
+
+def tool_answers() -> dict:
+    """What a portal answers the tool, with something for every line and every cell it prints:
+    ``{(method, end of the path): answer}``, the first that matches."""
+    from sreweb.portal import closeinactive as CI, hintstore as HS
+    rows = [{'name': 'a01', 'state': 'up', 'reachable': True, 'projects': 2, 'max_projects': 10, 'load1': 0.5,
+             'mem_available_mb': 2048, 'cpu_used': 1.0, 'cpu_capacity': 4.0, 'terminals': 3,
+             'occupied_by': ['session:alice', 'bob'], 'uptime': 3700, 'agent_uptime': 100000, 'source': 'config',
+             'saves_configured': True, 'saves': False, 'saves_error': 'the volume is not mounted',
+             'display_configured': True, 'display': False, 'display_error': 'no account for the desktops',
+             'priority': '1:2', 'preload': 'failed', 'prune': 'done', 'prune_removed': 3, 'prune_freed_mb': 2048,
+             'prune_not_removed': 1, 'prune_error': ''},
+            {'name': 'b02', 'state': 'up', 'reachable': True, 'projects': 0, 'max_projects': 10, 'terminals': 0,
+             'agent_uptime': 100000, 'source': 'added', 'preload': 'failed', 'prune': 'failed',
+             'prune_error': 'the store is locked'},
+            {'name': 'c03', 'state': 'up', 'reachable': True, 'projects': 0, 'max_projects': 10, 'terminals': 0,
+             'agent_uptime': 100000, 'source': 'added', 'preload': 'failed', 'prune': 'running'},
+            {'name': 'd04', 'state': 'off', 'reachable': False, 'max_projects': 10, 'source': 'config',
+             'occupied_by': ['carol'], 'error': 'Cannot connect to host d04', 'preload': '', 'prune': ''}]
+    status = {'spare_projects': 12, 'wanted_spare': 10, 'awake': 3, 'min_hosts_up': 1, 'active_hours': '08:00-19:00',
+              'active_now': True, 'waking': ['d04'], 'idle_host_timeout': '30m', 'project_memory_mb': 600,
+              'memory_full': ['a01'], 'capacity': 'resources', 'reference': {'mem_mb': 600, 'cpu': 0.25},
+              'cpu_full': ['a01'], 'vm_full': ['c03'], 'vm_memory_reserve_mb': 1024, 'cpu_target': 0.8,
+              'weight_unit': {'mem_mb': 300, 'cpu': 0.1}, 'memory_reserve_mb': 2048, 'max_preloads': 2,
+              'preloading': ['a01'], 'preload_queued': 1, 'preload_failed': 0, 'pruning': ['c03'], 'prune_failed': 1,
+              HS.STATUS_KEY: {HS.STATUS_TRANSFER: True, HS.STATUS_DIRECTORY: '/var/lib/sre-web/hints',
+                              HS.STATUS_ERROR: 'No space left on device', HS.STATUS_KEEP: 3600,
+                              HS.STATUS_SILENT: ['b02'], HS.STATUS_TRIMMED: {'a01': 12}, HS.STATUS_CUT: ['a01'],
+                              HS.STATUS_LEVELS: 5, HS.STATUS_STUDENTS: 2, HS.STATUS_GIVEN: 1},
+              'state_error': 'Permission denied', 'state_file': '/var/lib/sre-web/pool.json'}
+    pair = {'mem_mb': 600, 'cpu': 0.25}
+    costs = {'default': pair, 'weight_unit': pair, 'measured_unit': pair, 'error': 'Read-only file system',
+             'file': '/var/lib/sre-web/costs.json',
+             'labs': [{'lab': 'sre/dhcp.py', 'engine': '', 'weight': 1, 'containers': 4, 'mem_mb': 512, 'cpu': 0.125,
+                       'samples': 12, 'source': 'measured'},
+                      {'lab': 'sre/dhcp.py', 'engine': 'podman', 'weight': 1, 'containers': 4, 'mem_mb': 400,
+                       'cpu': 0.1, 'samples': 3, 'source': 'measured'}]}
+    groups = {'group_priorities': [{'id': GROUP_ID, 'groups': ['custom:tp1'], 'logins': ['alice'], 'hosts': ['a01'],
+                                    'restricted': True, 'created_by': 'prof', 'created_at': 1800000000}]}
+    entry = {CI.KEY_HOST: 'a01', CI.KEY_OWNER: 'bob', CI.KEY_LAB: 'sre/dhcp.py', CI.KEY_INACTIVE: 90000}
+    kept = [{**entry, CI.KEY_REASON: CI.REASON_INSTRUCTOR}, {**entry, CI.KEY_REASON: 'a reason of tomorrow'}]
+    job = {'running': False, 'closed': 1, 'failed': 2, 'total': 3, 'done': 3,
+           'errors': [{'host': 'a01', 'rln': '20261224100000@@@sre@dhcp.py@@@bob', 'error': 'sre stop: status 1'}]}
+
+    def closing(method, path, body):
+        return {CI.ANSWER_SELECTED: [entry], CI.ANSWER_KEPT: kept, CI.ANSWER_UNREACHABLE: ['d04'],
+                CI.ANSWER_JOB: None if body[CI.BODY_DRY_RUN] else job}
+
+    def row(method, path, body):
+        """The row of the host a request names: the one added, else the one of the path."""
+        name = body['name'] if path.endswith('/hosts') else path.split('/')[-2]
+        return next((r for r in rows if r['name'].startswith(name)), {**rows[1], 'name': name})
+    return {('GET', '/api/pool'): rows, ('GET', '/status'): status, ('GET', '/costs'): costs,
+            ('POST', '/reset-settings'): {'reset': ['a01', 'b02']},
+            ('GET', '/group-priorities'): groups, ('DELETE', '/group-priorities'): {'removed': [GROUP_ID]},
+            ('DELETE', '/hints'): {'forgotten': 4}, ('POST', '/close-inactive'): closing,
+            ('DELETE', ''): None, ('POST', ''): row}
+
+
+class ScriptedPortal:
+    """In place of the client of the tool: the answers of ``tool_answers()``, as they are or
+    changed by *change*; a request of *refused* (the ends of paths) is, with *message*."""
+
+    def __init__(self, change=lambda document: document, refused=(), message='refused'):
+        self.answers, self.change, self.refused, self.message = tool_answers(), change, refused, message
+
+    def call(self, method, path, body=None):
+        from sreweb.portal.poolctl import CallError
+        path = path.partition('?')[0]
+        if path.endswith(tuple(self.refused)):
+            raise CallError(self.message, 409)
+        for (verb, end), answer in self.answers.items():
+            if verb == method and path.endswith(end):
+                return self.change(answer(method, path, body) if callable(answer) else answer)
+        raise AssertionError(f"a request the tool was not expected to send: {method} {path}")
+
+
+#: Every command of the tool, with the options that make it print the most.
+TOOL_COMMANDS = [
+    ['list'], ['status'], ['costs'], ['add', 'e05', '--url', 'http://e05:8451', '--token', TOKEN], ['remove', 'b02'],
+    ['enable', 'a01'], ['disable', 'a01'], ['wake', 'd04'], ['poweroff', 'a01'], ['drain', 'a01'],
+    ['allow-local-drain', 'a01'], ['forbid-local-drain', 'a01'], ['priority', 'a01', '1:2'],
+    ['usable-capacity', 'a01', '50'], ['reset-settings'], ['group-priorities'], ['remove-group-priorities', '--all'],
+    ['remove-group-priorities', GROUP_ID], ['remove-group-priorities', '--group', 'custom:tp1'],
+    ['restart', 'a01'], ['restart', '--all', '--wait', '--timeout', '0.05'], ['preload', 'a01'], ['preload', '--all'],
+    ['preload', '--failed'], ['prune-images', 'a01'], ['prune-images', '--all', '--wait', '--timeout', '0.05'],
+    ['close-inactive-labs', '-n', '1d'], ['close-inactive-labs', '1d'], ['forget-hints', '--all'],
+    ['forget-hints', '--user', 'bob', '--lab', 'sre/dhcp.py']]
+#: Those that print nothing of an answer: what the command line named, or a count.
+SAY_NOTHING_OF_AN_ANSWER = [['remove', 'b02'], ['remove-group-priorities', GROUP_ID],
+                            ['remove-group-priorities', '--group', 'custom:tp1'], ['forget-hints', '--all'],
+                            ['forget-hints', '--user', 'bob', '--lab', 'sre/dhcp.py']]
+#: The commands whose every request is refused: what the portal says is printed too.
+REFUSED_COMMANDS = [['list'], ['restart', '--all'], ['prune-images', 'a01', '--wait'], ['preload', 'a01'],
+                    ['remove-group-priorities', GROUP_ID], ['close-inactive-labs', '1d'], ['forget-hints', '--all']]
+
+
+class TestWhatTheTerminalIsGiven:
+    @pytest.fixture(autouse=True)
+    def no_wait(self, monkeypatch):
+        from sreweb.portal import poolctl
+        monkeypatch.setattr(poolctl, 'RESTART_POLL', 0.01)
+        monkeypatch.setattr(poolctl, 'CLOSE_POLL', 0.01)
+
+    @staticmethod
+    def tool(monkeypatch, capsys, command: list, portal: ScriptedPortal, *more) -> tuple:
+        """``sre-web-tool`` run on *portal*: its status, its lines on stdout, those on stderr."""
+        from sreweb.portal import poolctl
+        monkeypatch.setattr(poolctl, 'PoolClient', lambda url, token, cafile='': portal)
+        capsys.readouterr()
+        status = poolctl.main(['--url', 'http://portal', '--token', ADMIN, *command, *more], '/nowhere/web.toml')
+        said = capsys.readouterr()
+        return status, said.out.split('\n')[:-1], said.err.split('\n')[:-1]
+
+    def test_shown(self):
+        from sreweb.portal.poolctl import shown
+        assert shown('a01 up (drain) 2/10 Émile 12.3G 日本 …') == 'a01 up (drain) 2/10 Émile 12.3G 日本 …'
+        assert shown(POISON) == r'\x1b[2J\x1b]0;owned\x07\x9b31m\rroot: ok\n\x85\u2028\u202e\x7f\x00'
+        assert shown('a\tb\x0b\x0c\x1c\xa0c\u200b\u2066\ufeff\ud800\U000e0001') == \
+            r'a\tb\x0b\x0c\x1c\xa0c\u200b\u2066\ufeff\ud800\U000e0001'
+        assert shown(12) == '12' and shown(None) == 'None' and shown('') == ''
+        for text in (POISON, 'plain', r'a\nb', 'a\\\nb'):      # said twice: said once
+            assert shown(shown(text)) == shown(text) and shown(text).isprintable()
+
+    def test_say_and_the_tables(self, capsys):
+        from sreweb.portal.poolctl import say, say_table, table, json_text
+        say('one\ntwo', 'three\r', file=sys.stderr)
+        say()
+        assert capsys.readouterr() == ('', 'one\\ntwo\nthree\\r\n')
+        rows = [{'name': 'a01\nb02  up', 'state': 'up', 'reachable': False, 'error': 'down\x1b[1A\x1b[2K', 'source': 'c'}]
+        lines = table(rows).split('\n')
+        assert len(lines) == 2 and lines[1].startswith('a01\\nb02  up  up ') and '\\x1b[1A\\x1b[2K' in lines[1]
+        # the columns are as wide as what is printed
+        state = lines[0].index('STATE')
+        assert state == len('a01\\nb02  up') + 2 and lines[1][state:state + 3] == 'up '
+        say_table(rows)
+        assert capsys.readouterr().out.split('\n')[:-1] == lines
+        # --json: ASCII alone, and the same document
+        document = {'error': POISON, 'names': ['Émile', '\x7f']}
+        assert json_text(document).isascii() and json.loads(json_text(document)) == document
+        assert all(line.isprintable() for line in json_text(document).split('\n'))
+
+    def test_nothing_of_the_tool_goes_around_it(self):
+        """Every line the tool prints is one of ``say()`` or the JSON of ``say_json()``: the module
+        calls ``print`` there and nowhere else, and writes to no stream by itself."""
+        import ast
+        source = (SRC / 'sreweb' / 'portal' / 'poolctl.py').read_text(encoding='utf-8')
+        where = []
+        for function in ast.walk(ast.parse(source)):
+            if isinstance(function, ast.FunctionDef):
+                where += [function.name for node in ast.walk(function)
+                          if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'print']
+        assert sorted(where) == ['say', 'say_json']
+        calls = [node for node in ast.walk(ast.parse(source))
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == 'print']
+        assert len(calls) == 2          # none outside a function either
+        assert not re.search(r'std(out|err)\.(write|buffer)|os\.write', source)
+
+    @pytest.mark.parametrize('command', TOOL_COMMANDS, ids=' '.join)
+    def test_each_command(self, monkeypatch, capsys, command):
+        """The texts of the answers with everything a terminal obeys: the same lines as without,
+        in number, none with a character that is not printable, and what was sent is there to
+        read.  Then the same with the texts the tool decides on."""
+        status, out, err = self.tool(monkeypatch, capsys, command, ScriptedPortal())
+        assert out + err and all(line.isprintable() for line in out + err), (out, err)
+        portal = ScriptedPortal(lambda document: poisoned(document, DECIDING))
+        odd_status, odd_out, odd_err = self.tool(monkeypatch, capsys, command, portal)
+        assert (odd_status, len(odd_out), len(odd_err)) == (status, len(out), len(err)), (odd_out, odd_err)
+        assert all(line.isprintable() for line in odd_out + odd_err), (odd_out, odd_err)
+        if command not in SAY_NOTHING_OF_AN_ANSWER:
+            assert '\\x1b[2J' in ''.join(odd_out + odd_err) and '\\u202e' in ''.join(odd_out + odd_err)
+        _, all_out, all_err = self.tool(monkeypatch, capsys, command, ScriptedPortal(poisoned))
+        assert all(line.isprintable() for line in all_out + all_err), (all_out, all_err)
+
+    @pytest.mark.parametrize('command', [c for c in TOOL_COMMANDS if c[0] != 'remove'], ids=' '.join)
+    def test_each_command_as_json(self, monkeypatch, capsys, command):
+        """``--json``: a document in ASCII, which says what the portal answered as it did."""
+        _, out, _ = self.tool(monkeypatch, capsys, command, ScriptedPortal(), '--json')
+        plain = json.loads('\n'.join(out))
+        _, out, err = self.tool(monkeypatch, capsys, command, ScriptedPortal(lambda d: poisoned(d, DECIDING)), '--json')
+        assert all(line.isprintable() and line.isascii() for line in out + err), (out, err)
+        if command[0] == 'remove-group-priorities' and '--all' not in command:
+            json.loads('\n'.join(out))      # the ids of the command line, not an answer
+        else:
+            assert json.loads('\n'.join(out)) == poisoned(plain, DECIDING)
+
+    @pytest.mark.parametrize('command', REFUSED_COMMANDS, ids=' '.join)
+    def test_what_the_portal_refuses_with(self, monkeypatch, capsys, command):
+        """The message of a refusal often holds what a host answered."""
+        refused = ('/api/pool', '/restart', '/prune-images', '/preload', GROUP_ID, '/close-inactive', '/hints')
+        status, out, err = self.tool(monkeypatch, capsys, command, ScriptedPortal(refused=refused))
+        assert status == 1 and err and all(line.startswith('sre-web-tool: ') for line in err)
+        portal = ScriptedPortal(refused=refused, message='a01 answered: ' + POISON)
+        odd = self.tool(monkeypatch, capsys, command, portal)
+        assert (odd[0], len(odd[1]), len(odd[2])) == (1, len(out), len(err))
+        assert all(line.isprintable() for line in odd[1] + odd[2]) and '\\x1b[2J' in ''.join(odd[2])

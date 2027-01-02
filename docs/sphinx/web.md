@@ -1247,6 +1247,17 @@ student is never written larger than it is read back
   the key, never the value. The example `agent.toml` listens on the loopback alone. A secret that
   is long but guessable is still taken: use random ones (`openssl rand -hex 32`; the guided
   set-up and `scripts/make-web-hosts.sh` make theirs).
+- The token of an agent is read by root alone. Whoever reads it on a pool host speaks to the
+  agent of that host, a root process, as the portal does (where `allowed_clients` and the
+  mutual TLS let them reach it: from the host itself when neither is set). The agent of a host
+  looks at the file that gives its `token`, `agent.toml` or the file it imports, when it
+  starts: a file the other users of the host can read or write (mode 644, 604, 602…) is
+  refused, the agent does not start (exit status 78, which the unit does not restart) and the
+  message names the file and its mode, never the token: `chmod 600`, and a new token in it and
+  in the `[[hosts]]` entry of the portal if somebody may have read the old one. A file that
+  holds no token (the one every host of a room shares, which imports the file of each host)
+  may stay readable. Not checked: the group and the owner of the file, the key of `tls_key`,
+  the `web.toml` of the portal (mode 640, group `sre-web`, in the installation guide).
 - The session cookie is signed (HMAC-SHA256), `HttpOnly`, `SameSite=Strict`, `Secure` behind
   HTTPS (its signature and the administration token are compared as bytes, in constant time: a
   value that is no ASCII text, or no text at all, is a wrong one like another, answered as a
@@ -1307,6 +1318,15 @@ student is never written larger than it is read back
   name. What this does not cover: the content of these files is still the host's (a PDF, a
   spreadsheet a user opens) and their size is not bounded. The drawing the Schema tab shows
   and the texts of a lab are the next point.
+- **One request, one answer, whatever a host does.** What the portal writes on a connection
+  is read by the front server that keeps it, which sends the next request of anybody on it.
+  A `HEAD` request on the drawing of a schema or on its PDF gets the headers of the file and
+  nothing after them (the file of the host is not read). A host that stops in the middle of
+  a file, of a report or of the events of a start cannot be answered for twice: the portal
+  writes nothing after what it had sent and closes the connection of that answer, so the
+  browser sees a download or a start that was cut, never an error message in the middle of
+  a file. The line of the connection log has `cut=1` (`left=1` when it is the browser that
+  went away), and the log of the portal says which host stopped.
 - **The texts and the drawing of a host are built again by the page, never inserted.** The
   agent of a host renders the markdown of its labs into HTML (the README of a directory of
   the lab tree, the course, the questions and the texts of their forms, the hints, what a lab

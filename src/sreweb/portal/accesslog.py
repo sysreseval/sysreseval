@@ -221,7 +221,14 @@ ALL_EVENTS = tuple(sorted({*(e for e in EVENTS.values() if e not in WS_EVENTS),
 #: first request of a user opens the session), so the History page leaves them out there.
 LOGIN_EVENTS = frozenset({'login', 'login_failed'})
 
-_BARE_RE = re.compile(r'^[A-Za-z0-9@_.:/+=,-]+$')
+#: A value written as it is: these characters and nothing else (``fullmatch``: with ``match`` a
+#: ``$`` also matches before a last newline, and a value that ended with one cut its line in two).
+_BARE_RE = re.compile(r'[A-Za-z0-9@_.:/+=,-]+')
+#: What the file is told of a character it cannot write as UTF-8 (a lone surrogate: a header of
+#: the browser that is no UTF-8 is read with one for each such byte, and a login or a lab name
+#: of a JSON body may hold one): its escape, which ``parse_line`` reads back as the same
+#: character inside the quotes of its value.  Without it the line was not written at all.
+FILE_ERRORS = 'backslashreplace'
 _TOKEN_RE = re.compile(r'([A-Za-z_][A-Za-z0-9_]*)=("(?:[^"\\]|\\.)*"|[^\s"]*)')
 
 
@@ -260,7 +267,7 @@ def format_value(value) -> str:
     if isinstance(value, (set, frozenset)):
         return format_value(sorted(value))
     text = str(value)
-    return text if _BARE_RE.match(text) else json.dumps(text, ensure_ascii=False)
+    return text if _BARE_RE.fullmatch(text) else json.dumps(text, ensure_ascii=False)
 
 
 def format_line(fields: dict) -> str:
@@ -422,9 +429,10 @@ class AccessLog:
             try:
                 if self.cfg.keep:
                     handler = logging.handlers.TimedRotatingFileHandler(self.cfg.file, when='midnight',
-                                                                        backupCount=self.cfg.keep, encoding='utf-8')
+                                                                        backupCount=self.cfg.keep, encoding='utf-8',
+                                                                        errors=FILE_ERRORS)
                 else:
-                    handler = logging.handlers.WatchedFileHandler(self.cfg.file, encoding='utf-8')
+                    handler = logging.handlers.WatchedFileHandler(self.cfg.file, encoding='utf-8', errors=FILE_ERRORS)
             except OSError as e:
                 raise ConfigError(f"access_log.file: cannot open {self.cfg.file}: {e.strerror or e}") from None
             handler.setFormatter(logging.Formatter('%(asctime)s %(message)s', datefmt=TIME_FORMAT))

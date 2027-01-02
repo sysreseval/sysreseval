@@ -11,6 +11,7 @@ import math
 import mimetypes
 import os
 import re
+import stat
 import tomllib
 import urllib.parse
 from dataclasses import dataclass, field
@@ -1834,8 +1835,35 @@ def agent_config_from_dict(data: dict, path: str = 'agent.toml', *, sre_exe: str
     return cfg
 
 
-def load_agent_config(path, *, sre_exe: str = '', state_dir: str = '') -> AgentConfig:
-    return agent_config_from_dict(read_config(path), str(path), sre_exe=sre_exe, state_dir=state_dir)
+def load_agent_config(path, *, sre_exe: str = '', state_dir: str = '', closed_token: bool = False) -> AgentConfig:
+    """The configuration of an agent from the file *path* and those it imports.  With
+    *closed_token* (the agent of a host asks for it at its start) the file that gives ``token``
+    must be one the other users of the host can neither read nor write (``open_to_others``):
+    whoever reads the token speaks to the agent, a root process, as the portal does.  Only that
+    file is looked at: a file shared by a whole room, which holds no token, may be read by
+    everybody.  The check comes after those of the content: a file that is wrong is told first."""
+    origins = {}
+    cfg = agent_config_from_dict(read_config(path, origins), str(path), sre_exe=sre_exe, state_dir=state_dir)
+    if closed_token:
+        file = origins.get('token', str(path))
+        mode = open_to_others(file)
+        if mode is not None:
+            can = 'read' if mode & stat.S_IROTH else 'change'
+            raise ConfigError(f"{file}: the token is in a file that other users of this host can {can} "
+                              f"(mode {mode:03o}): chmod 600 {file}, and put a new token if somebody may have "
+                              f"read it")
+    return cfg
+
+
+def open_to_others(file) -> int | None:
+    """The permission bits of *file* when the other users of the host (neither its owner nor its
+    group) can read or write it, else ``None``; a link is followed: the file that is read is the
+    one that counts.  ``ConfigError`` when it cannot be looked at."""
+    try:
+        mode = stat.S_IMODE(os.stat(file).st_mode)
+    except OSError as e:
+        raise ConfigError(f"{file}: {e.strerror or e}") from None
+    return mode if mode & (stat.S_IROTH | stat.S_IWOTH) else None
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1892,11 +1920,13 @@ def import_paths(entries: list, base_dir: str) -> list:
     return paths
 
 
-def read_config(path) -> dict:
+def read_config(path, origins: dict | None = None) -> dict:
     """The data of the TOML file *path* with the files its ``import`` key names merged in
     (``merge_config``) and the key removed: what ``web_config_from_dict`` /
     ``agent_config_from_dict`` validate.  ``import`` is a path or a list of paths relative to the
-    directory of *path* (``import_paths``); an imported file cannot ``import``."""
+    directory of *path* (``import_paths``); an imported file cannot ``import``.  *origins*, a
+    dict, is filled with the file each key comes from (dotted key → *path* as it was given, or
+    the path of an imported file)."""
     main = _read_toml(path)
     entries = main.pop('import', [])
     if isinstance(entries, str):
@@ -1904,7 +1934,8 @@ def read_config(path) -> dict:
     if not isinstance(entries, list) or not all(isinstance(e, str) and e for e in entries):
         raise ConfigError(f"{path}: import must be a path or a list of paths")
     here = os.path.abspath(path)
-    origins = {}
+    if origins is None:
+        origins = {}
     data = merge_config({}, main, origins, str(path))
     for file in import_paths(entries, os.path.dirname(here)):
         if file == here:

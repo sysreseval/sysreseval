@@ -69,7 +69,9 @@ files it may import) and
 `systemctl enable --now sysreseval-web` / `sysreseval-agent`.  Neither daemon starts with a
 secret or a token left as the examples give it (values everybody can read: put random ones,
 e.g. `openssl rand -hex 32`), and the example agent listens on the loopback alone until its
-`listen` names the address the portal reaches.  The agent's unit starts the
+`listen` names the address the portal reaches.  The agent does not start either while the file
+that holds its token can be read or written by the other users of the host (chmod 600).  The
+agent's unit starts the
 agent only when /etc/sysreseval/agent.toml exists and /etc/sysreseval/DO_NOT_START_AGENT does
 not (one image for a whole classroom may ship it enabled), and does not restart it after a
 configuration error (exit status 78: fix the file, then `systemctl restart`).  An upgrade of

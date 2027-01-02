@@ -19,8 +19,13 @@ What the portal itself takes of a host (findings A5 to A8 of the same review), a
 the file: an ``OddHost`` beside a real agent answers a status, lists and answers the portal
 cannot read, longer than its limits, redirects and cookies; the portal starts, serves what
 the other host has, asks no address the host names and sends its cookies to nobody.  The
-reader and the session themselves are in ``test_web_host_answers.py``."""
+reader and the session themselves are in ``test_web_host_answers.py``.
+
+One request, one answer (finding E1), after that: nothing follows the headers of a HEAD on a
+file of a host, and a host that stops in the middle of a file, of a report or of a start ends
+the connection of the answer it had begun, with nothing written after it."""
 import asyncio
+import contextlib
 import gzip
 import json
 import logging
@@ -43,6 +48,7 @@ from test_web_host_answers import Site                         # noqa: E402  (a 
 from sreweb.agent import reports as agent_reports              # noqa: E402
 from sreweb.config import web_config_from_dict                 # noqa: E402
 from sreweb.portal.archives import REPORT_FILES, REPORT_KINDS  # noqa: E402
+from sreweb.portal.pool import PoolError                       # noqa: E402
 from sreweb.portal.relay import NDJSON, RELAYED_POLICY         # noqa: E402
 from sreweb.portal.routes import CSP, CSP_FRAMED, archives_policy, logout_origin, security_policies   # noqa: E402
 
@@ -1084,3 +1090,361 @@ class TestTheCookiesOfAHost:
                 assert {headers.get('Cookie') for headers in asked} == {None}
                 assert len(h.portal.session.cookie_jar) == 0
         run(go())
+
+
+# ---------------------------------------------------------------------------------------------
+# one request, one answer (finding E1)
+# ---------------------------------------------------------------------------------------------
+#
+# What leaves on a connection is read by whoever keeps it: a front server, which sends the next
+# request of anybody on it.  Two ways the portal wrote more than one answer to one request: the
+# file of a host after the headers of a HEAD, and a second answer (a 502) in the middle of one
+# it had begun, when the host stopped.  These tests speak to the portal by hand, on the servers
+# of the daemons (``web_server.py``): a handler there goes on when its client is gone.
+
+EVENT = json.dumps({'phase': 'deploy', 'status': 'start', 'current': 0, 'total': 2}).encode()
+FIRST = b'<svg>first part'
+TOO_LONG = b'x' * (4 << 20) + b'\n'             # one line of a start, longer than the portal reads of one
+
+
+class BrokenHost(HostileHost):
+    """A host that begins each answer and does not end it: the first part, a moment, then its
+    connection reset; with *more*, that instead (a line too long) and the end of the answer."""
+
+    def __init__(self, more: bytes = b''):
+        super().__init__()
+        self.more = more
+
+    async def page(self, request):
+        self.asked.append(request.path)
+        return await self.broken(request, FIRST)
+
+    async def create(self, request):
+        self.asked.append(request.path)
+        return await self.broken(request, EVENT + b'\n')
+
+    async def broken(self, request, first: bytes):
+        response = web.StreamResponse(status=200, headers=HOSTILE_HEADERS)
+        await response.prepare(request)
+        await response.write(first)
+        await asyncio.sleep(0.2)                # the first part has left for the page
+        if self.more:
+            with contextlib.suppress(ConnectionError):      # the portal may be gone before the end
+                await response.write(self.more)
+                await response.write_eof()
+        else:
+            request.transport.abort()
+        return response
+
+
+class SlowHost(HostileHost):
+    """A host that sends a file in parts, with a moment between them."""
+
+    async def page(self, request):
+        self.asked.append(request.path)
+        response = web.StreamResponse(status=200, headers=HOSTILE_HEADERS)
+        await response.prepare(request)
+        with contextlib.suppress(ConnectionError):          # the portal leaves when its page has
+            for _ in range(20):
+                await response.write(FIRST)
+                await asyncio.sleep(0.1)
+            await response.write_eof()
+        return response
+
+
+class LateHost(HostileHost):
+    """A host that sends the headers of a file at once and its body a moment later: a body
+    that is itself a whole answer."""
+
+    LATE = 0.4
+    PLANTED = b'HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}'
+
+    async def page(self, request):
+        self.asked.append(request.path)
+        response = web.StreamResponse(status=200, headers={**HOSTILE_HEADERS, 'Content-Length': str(len(self.PLANTED))})
+        await response.prepare(request)
+        with contextlib.suppress(ConnectionError):          # the portal does not wait for it
+            await asyncio.sleep(self.LATE)
+            await response.write(self.PLANTED)
+            await response.write_eof()
+        return response
+
+
+class NoSuchProject(HostileHost):
+    async def page(self, request):
+        self.asked.append(request.path)
+        return web.json_response({'error': 'no such project'}, status=404)
+
+
+class AsRun(Harness):
+    """The harness of this file on the servers of the daemons, with a connection log; *host*:
+    the host ``a01``."""
+
+    server_class = P.ServerAsRun
+
+    def __init__(self, tmp_path, host=None, **kwargs):
+        over = {'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False}, **kwargs.pop('web_over', {})}
+        super().__init__(tmp_path, web_over=over, **kwargs)
+        if host is not None:
+            self.host = self.agent = host
+
+    def logged(self, event: str) -> list:
+        lines = [P.parse_line(line) for line in (self.tmp / 'access.log').read_text().splitlines()]
+        return [line for line in lines if line['event'] == event]
+
+    async def wait_logged(self, event: str) -> dict:
+        async with asyncio.timeout(10):
+            while not self.logged(event):
+                await asyncio.sleep(0.02)
+        return self.logged(event)[-1]
+
+
+def request_of(method: str, path: str, headers: dict, sent=None) -> bytes:
+    """A request as a client writes it, with the JSON body *sent*."""
+    body = b'' if sent is None else json.dumps(sent).encode()
+    lines = [f'{method} {path} HTTP/1.1', 'Host: site', *(f'{name}: {value}' for name, value in headers.items())]
+    if sent is not None:
+        lines += ['Content-Type: application/json', f'Content-Length: {len(body)}']
+    return '\r\n'.join(lines).encode() + b'\r\n\r\n' + body
+
+
+async def head_of(reader) -> tuple:
+    """The status and the headers of the answer that comes next on a connection: what is read
+    there must be the start of an answer."""
+    async with asyncio.timeout(10):
+        line = await reader.readline()
+        assert line.startswith(b'HTTP/1.1 '), f"not the start of an answer: {line[:80]!r}"
+        headers = {}
+        while True:
+            name, _, value = (await reader.readline()).decode().strip().partition(':')
+            if not name:
+                return int(line.split()[1]), headers
+            headers[name.strip().lower()] = value.strip()
+
+
+async def to_the_end(port: int, raw: bytes, wait: float = 5.0) -> tuple:
+    """Everything the server of *port* writes for the request *raw*, and whether it closed the
+    connection within *wait* seconds (a request asks to keep it unless it says otherwise)."""
+    reader, writer = await asyncio.open_connection('127.0.0.1', port)
+    data = b''
+    try:
+        writer.write(raw)
+        await writer.drain()
+        try:
+            async with asyncio.timeout(wait):
+                while chunk := await reader.read(1 << 16):
+                    data += chunk
+        except TimeoutError:
+            return data, False
+        return data, True
+    finally:
+        writer.close()
+
+
+def cut_answer(answer: tuple, policy: str = RELAYED_POLICY) -> bytes:
+    """What followed the headers of an answer the portal began and could not end: one answer,
+    which does not look whole, on a connection nobody will use again; *policy*: the one of
+    its headers."""
+    data, closed = answer
+    assert closed, f"the connection stays open after {data[-200:]!r}"
+    head, _, rest = data.partition(b'\r\n\r\n')
+    assert head.startswith(b'HTTP/1.1 200 ') and data.count(b'HTTP/1.') == 1, data[-400:]
+    assert b'transfer-encoding: chunked' in head.lower() and not rest.endswith(b'0\r\n\r\n')
+    assert b'\r\nContent-Security-Policy: ' + policy.encode() + b'\r\n' in head + b'\r\n'
+    return rest
+
+
+class TestOneRequestOneAnswer:
+    BOB = P.who('bob')
+    SCHEMA = f'/api/projects/a01/{RLN}/schema.svg'
+
+    @pytest.mark.parametrize('name, content_type', [('schema.svg', 'image/svg+xml'), ('schema.pdf', 'application/pdf')])
+    @pytest.mark.parametrize('base', ['', BASE], ids=['at the root', 'under a sub-path'])
+    def test_head_is_the_headers_of_the_file(self, tmp_path, name, content_type, base):
+        """HEAD on a file of a host: the headers of the GET and nothing after them; what comes
+        next on the connection is the answer to the next request."""
+        path = f'{base}/api/projects/a01/{RLN}/{name}'
+
+        async def go():
+            async with AsRun(tmp_path, web_over={'base_path': base} if base else {}) as h:
+                reader, writer = await asyncio.open_connection('127.0.0.1', h.client.port)
+                try:
+                    for _ in range(2):
+                        writer.write(request_of('HEAD', path, self.BOB))
+                        status, headers = await head_of(reader)
+                        assert status == 200 and headers['content-type'] == content_type
+                        assert headers['content-disposition'] == f'attachment; filename="{name}"'
+                        assert headers['content-security-policy'] == RELAYED_POLICY and 'set-cookie' not in headers
+                        assert headers.get('content-length', '0') == '0' and 'transfer-encoding' not in headers
+                    writer.write(request_of('GET', f'{base}/api/me', self.BOB))
+                    status, headers = await head_of(reader)
+                    me = await reader.readexactly(int(headers['content-length']))
+                    assert status == 200 and json.loads(me)['identity']['login'] == 'bob'
+                    # and the file itself, the same headers before it
+                    writer.write(request_of('GET', path, {**self.BOB, 'Connection': 'close'}))
+                    status, headers = await head_of(reader)
+                    assert status == 200 and headers['content-type'] == content_type
+                    assert PAGE in await reader.read()
+                finally:
+                    writer.close()
+                assert h.host.asked == [f'/v1/projects/{RLN}/{name}'] * 3
+        run(go())
+
+    def test_head_on_a_file_whose_body_comes_late(self, tmp_path):
+        """What a front server that keeps its connections to the portal was given, with a
+        portal that relayed the body (tried behind Apache 2.4): the host sends the headers of
+        the file at once, and its body, which it wrote as a whole answer, once the front
+        server has sent the next request on the connection: another user's request was
+        answered with the text of the host.  A HEAD does not wait for the body of the host."""
+        async def go():
+            async with AsRun(tmp_path, LateHost()) as h:
+                reader, writer = await asyncio.open_connection('127.0.0.1', h.client.port)
+                try:
+                    writer.write(request_of('HEAD', self.SCHEMA, self.BOB))
+                    status, headers = await head_of(reader)
+                    assert status == 200 and headers.get('content-length', '0') == '0'
+                    writer.write(request_of('GET', '/api/me', P.who('carol')))
+                    status, headers = await head_of(reader)
+                    me = await reader.readexactly(int(headers['content-length']))
+                    assert status == 200 and json.loads(me)['identity']['login'] == 'carol'
+                    try:                    # and nothing of the host comes afterwards
+                        async with asyncio.timeout(3 * LateHost.LATE):
+                            more = await reader.read(100)
+                    except TimeoutError:
+                        more = b''
+                    assert more == b''
+                finally:
+                    writer.close()
+        run(go())
+
+    def test_head_on_a_file_the_host_refuses(self, tmp_path):
+        async def go():
+            async with AsRun(tmp_path, NoSuchProject()) as h:
+                reader, writer = await asyncio.open_connection('127.0.0.1', h.client.port)
+                try:
+                    writer.write(request_of('HEAD', self.SCHEMA, self.BOB))
+                    status, headers = await head_of(reader)
+                    assert status == 404 and headers['content-type'].startswith('application/json')
+                    writer.write(request_of('GET', self.SCHEMA, self.BOB))
+                    status, headers = await head_of(reader)
+                    refusal = await reader.readexactly(int(headers['content-length']))
+                    assert status == 404 and json.loads(refusal) == {'error': 'no such project'}
+                finally:
+                    writer.close()
+        run(go())
+
+    @pytest.mark.parametrize('name', ['schema.svg', 'schema.pdf'])
+    def test_a_host_that_stops_in_the_middle_of_a_file(self, tmp_path, caplog, name):
+        async def go():
+            async with AsRun(tmp_path, BrokenHost()) as h:
+                return cut_answer(await to_the_end(h.client.port, request_of('GET', f'/api/projects/a01/{RLN}/{name}', self.BOB)))
+        with caplog.at_level(logging.INFO):
+            rest = run(go())
+        assert FIRST in rest
+        said = [(r.levelname, r.getMessage()) for r in caplog.records if 'the answer had begun' in r.getMessage()]
+        assert len(said) == 1 and said[0][0] == 'WARNING'
+        assert said[0][1].startswith(f'GET /api/projects/a01/{RLN}/{name}: the answer had begun, its connection is '
+                                     f'closed: the host a01 does not answer')
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR and r.name.startswith('sreweb')] == []
+
+    @pytest.mark.parametrize('kind', REPORT_KINDS)
+    def test_a_host_that_stops_in_the_middle_of_a_report(self, tmp_path, kind):
+        over, connect = report_site(tmp_path)
+
+        async def go():
+            async with AsRun(tmp_path, BrokenHost(), web_over=over, db_connect=connect) as h:
+                raw = request_of('POST', '/api/archives/report', {**P.who('prof', groups=P.TEACHERS), **CSRF},
+                              {'kind': kind, 'ids': [5]})
+                assert FIRST in cut_answer(await to_the_end(h.client.port, raw))
+                line = await h.wait_logged('report')
+                assert (line['status'], line['cut'], line['host'], line.get('left')) == ('200', '1', 'a01', None)
+        run(go())
+
+    @pytest.mark.parametrize('more', [b'', TOO_LONG], ids=['its connection reset', 'a line too long'])
+    def test_a_host_that_stops_in_the_middle_of_a_start(self, tmp_path, caplog, more):
+        """The first host asked: nothing tells the page what became of the project, and nothing
+        is written after what it was sent; its connection ends."""
+        async def go():
+            async with AsRun(tmp_path, BrokenHost(more)) as h:
+                raw = request_of('POST', '/api/projects', {**self.BOB, **CSRF}, {'lab': 'sre/dhcp.py'})
+                rest = cut_answer(await to_the_end(h.client.port, raw))
+                assert EVENT in rest and b'"result"' not in rest and TOO_LONG[:100] not in rest
+                line = await h.wait_logged('start')
+                assert (line['status'], line['cut'], line['host'], line.get('left')) == ('200', '1', 'a01', None)
+                # the portal serves the next one
+                resp = await h.client.get('/api/me', headers=self.BOB)
+                assert resp.status == 200
+        with caplog.at_level(logging.WARNING):
+            run(go())
+        errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR and r.name.startswith('sreweb')]
+        assert errors == (['unhandled error on POST /api/projects'] if more else [])
+
+    @pytest.mark.parametrize('failure', ['a host', 'a refusal', 'a fault'])
+    def test_whatever_fails_once_the_answer_has_begun(self, tmp_path, failure):
+        """What answers for a handler that fails, on a handler of the test, for the three kinds
+        of failure: the answer it always was while nothing has left, and once something has,
+        nothing more and the end of the connection."""
+        raised, status, said = {'a host': (lambda: PoolError(503, 'no host has room'), 503, b'no host has room'),
+                                'a refusal': (lambda: web.HTTPForbidden(text='not yours'), 403, b'not yours'),
+                                'a fault': (lambda: RuntimeError('a fault'), 500, b'internal error')}[failure]
+
+        async def fails(request):
+            if 'begun' in request.query:
+                response = web.StreamResponse()
+                await response.prepare(request)
+                await response.write(FIRST)
+            raise raised()
+
+        async def go():
+            async with AsRun(tmp_path) as h:
+                app = web.Application(middlewares=[h.portal.error_middleware])
+                app.on_response_prepare.append(h.portal._security_headers)
+                app.router.add_get('/api/fails', fails)
+                server = P.ServerAsRun(app)
+                await server.start_server()
+                try:
+                    whole = await to_the_end(server.port, request_of('GET', '/api/fails', {'Connection': 'close'}))
+                    cut = await to_the_end(server.port, request_of('GET', '/api/fails?begun=1', {}))
+                finally:
+                    await server.close()
+                return whole, cut
+        (whole, closed), cut = run(go())
+        assert closed and whole.startswith(f'HTTP/1.1 {status} '.encode()) and whole.count(b'HTTP/1.') == 1
+        assert said in whole.partition(b'\r\n\r\n')[2] and b'a fault' not in whole
+        rest = cut_answer(cut, CSP)
+        assert FIRST in rest and said not in rest
+
+    def test_a_page_that_leaves_a_download_is_not_a_host_that_fails(self, tmp_path, caplog):
+        """The browser closes in the middle of a report: its line says so (``left``), and the
+        host is not said to have failed."""
+        over, connect = report_site(tmp_path)
+
+        async def go():
+            async with AsRun(tmp_path, SlowHost(), web_over=over, db_connect=connect) as h:
+                reader, writer = await asyncio.open_connection('127.0.0.1', h.client.port)
+                writer.write(request_of('POST', '/api/archives/report', {**P.who('prof', groups=P.TEACHERS), **CSRF},
+                                     {'kind': 'sheet', 'ids': [5]}))
+                status, _ = await head_of(reader)
+                assert status == 200 and FIRST in await reader.read(100)
+                writer.close()
+                line = await h.wait_logged('report')
+                assert (line['status'], line['left'], line.get('cut')) == ('200', '1', None)
+        with caplog.at_level(logging.INFO):
+            run(go())
+        said = [r.getMessage() for r in caplog.records]
+        assert 'POST /api/archives/report: the page left before the end of the answer' in said
+        assert not [text for text in said if 'does not answer' in text or 'the answer had begun' in text]
+
+
+def report_site(tmp_path) -> tuple:
+    """What a portal needs to be asked for a report: ``(web_over, db_connect)``, the row 5 of
+    the archives table being an evaluation of the host ``a01``."""
+    from test_web_accessdb import FakeServer, Down
+    from test_web_archives import record as fake_record
+    from sreweb.portal.archives import COLUMNS, row_of_record
+    server = FakeServer(table_exists=True)
+    server.select_names, server.select_rows = ['id', *COLUMNS], [(5, *row_of_record('a01', fake_record()))]
+    over = {'access_log': {'file': str(tmp_path / 'access.log'), 'journal': False,
+                           'database': {'host': 'db.example.org', 'user': 'sre_web', 'name': 'sre'}},
+            'archives': {'poll_interval': '1h'}}
+    return over, (server.connect, (Down,))

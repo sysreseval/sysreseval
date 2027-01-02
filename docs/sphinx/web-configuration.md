@@ -15,7 +15,7 @@ agents are, and what the users see, is in [Web portal](web.md).
 | Key | Default | Meaning |
 |---|---|---|
 | `listen` | `127.0.0.1:8451` | the address the agent listens on; the example file has the loopback too (a portal on the same machine). For a pool host the portal reaches over the network: the address of a management interface the students do not reach, with `allowed_clients` and `tls_ca`; `0.0.0.0:8451` is every interface, the Docker bridge the students' containers reach included |
-| `token` | required | the shared secret of this host, repeated in the portal's `[[hosts]]` entry (32+ characters). The value of the example file (`change-me-…`), which everybody can read, is refused: the agent does not start (exit status 78) and says which key to change |
+| `token` | required | the shared secret of this host, repeated in the portal's `[[hosts]]` entry (32+ characters). The value of the example file (`change-me-…`), which everybody can read, is refused: the agent does not start (exit status 78) and says which key to change. The file that gives it (`agent.toml`, or the one it imports) must be closed to the other users of the host (mode 600 or 640): whoever reads the token speaks to the agent, a root process, as the portal does. The agent of a host does not start while others can read or write that file (exit status 78; the message names the file and its mode); a file without the token may stay readable |
 | `sre_exe` | the installation's `sre` | the command run for the users |
 | `poll_interval` | `1` | seconds between two scans of the projects directory (the Qt GUI polls every second too) |
 | `max_idle` | `24h` | default idle timeout of a project (the portal gives its own per user); `0` = never |
@@ -335,8 +335,10 @@ The rules that keep this safe:
 
 `[access_log]` of `web.toml` makes the portal keep a log of its use: who connected from where
 and for how long, which projects were opened, started, evaluated, closed. One `key=value` line
-per event (a value with spaces or quotes is JSON-quoted, so a user agent or a display name
-cannot forge a line), in the file named by `file` (rotated at midnight, `keep` days of
+per event (a value with anything but letters, digits and `@_.:/+=,-` is JSON-quoted, a line
+break in it written `\n`, so a user agent or a display name cannot forge a line; the file is
+in UTF-8, and a byte of a header that is not, which a client may send, is written as its
+escape `\udcXX`, the line kept), in the file named by `file` (rotated at midnight, `keep` days of
 `access.log.YYYY-MM-DD` files kept; `keep = 0` leaves the rotation to logrotate, the file is
 reopened when it moves) and, with `journal = true` (the default, and the whole log when no
 file is set), in the portal's own log on stderr: the journal under systemd, `docker logs` in a
@@ -382,7 +384,10 @@ session and the request following a logout opens another one. The other events:
   answered they had no room before the one of `host` was asked (`no_room=a01,a03`: the project
   started on a third host, or on none when `result=full`); `left=1` when the page left before
   the end of the start (the browser was closed: the project is started all the same, *A page
-  that leaves while its project starts* in *A pool of workstations*); `flavor_ignored=1` when
+  that leaves while its project starts* in *A pool of workstations*); `cut=1` when the first
+  host asked stopped in the middle of its answer (the connection of the page is closed, with
+  nothing written after what it had got; the same field on a `report` line whose host stopped
+  in the middle of the file, where `left=1` is the browser that went away); `flavor_ignored=1` when
   a student bound by an exam sent a flavor with the request, which an exam project never takes
   (*The flavor of an exam project* in *Exams*: no page of the site sends one);
 - `project_open` / `project_close`: the project page, open as long as its events WebSocket is
@@ -2477,7 +2482,11 @@ sre-web-tool forget-hints --all | [--user LOGIN]… [--lab LAB]…   # forget th
 ```
 
 `list` shows `config` or `added` per host; a config host removed by hand comes back, enabled,
-with `enable`. `--json` gives the raw rows. The instructors have the same actions on the
+with `enable`. `--json` gives the raw rows. What the tool prints comes in part from the hosts
+(the reason an agent gives, an error, a login, the name of a lab): a character that is not
+printable (a control character, an escape sequence of the terminal, a line break, a mark that
+changes the direction of the text) is shown as its escape, `\x1b`, `\n`, `\u202e`, and never
+sent to the terminal; the JSON of `--json` is in ASCII. The instructors have the same actions on the
 **Pool** page of the portal (`/pool`, see [Instructors](web.md#instructors)), except `add` and `remove`, which
 stay with the token. The tool does not make the associations of *Group priority* (the dialog of
 the Pool page does): it lists and removes them. `remove-group-priorities` takes exactly one of

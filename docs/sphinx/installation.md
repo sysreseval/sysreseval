@@ -811,7 +811,10 @@ agent runs fail while Docker is down.
 
 On every pool host: write `/etc/sreweb/agent.toml` (root, mode 0600) with a long random token
 (`openssl rand -hex 32`; the agent refuses to start with the token of the example file, which
-everybody can read) and, in `listen`, the address the portal reaches (the example file has the
+everybody can read, and while the file that holds its token can be read or written by the
+other users of the host: `chmod 600`, and a new token if somebody may have read it; when the
+token is in a file that `agent.toml` imports, that file is the one to close and `agent.toml`
+itself may stay readable) and, in `listen`, the address the portal reaches (the example file has the
 loopback, `127.0.0.1:8451`: put the address of a management interface, with `allowed_clients`
 and the mutual TLS below to keep the port to the portal), then `systemctl enable --now sre-agent`.
 The unit starts the agent only when that file exists and `/etc/sreweb/DO_NOT_START_AGENT`

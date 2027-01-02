@@ -17,9 +17,11 @@ from sreweb.agent import __main__ as agent_main  # noqa: E402
 TOKEN = 't' * 32
 
 
-def _config(tmp_path, text):
+def _config(tmp_path, text, mode=0o600):
+    """The configuration file of an agent, as a host has it: nobody else reads it."""
     f = tmp_path / 'agent.toml'
     f.write_text(text)
+    f.chmod(mode)
     return str(f)
 
 
@@ -255,3 +257,95 @@ def test_a_development_agent_reads_the_archives_of_its_own_directory(tmp_path, m
     pub = tmp_path / 'pub'
     assert agent_main.main(['--config', f, '--pub-dir', str(pub)]) == 0
     assert no_agent[0][1]['archive_dirs'] == [d.format(pub=pub) for d in given]
+
+
+# -- the file of the token -----------------------------------------------------------------------
+#
+# Whoever reads the token of an agent speaks to it, a root process, as the portal does.  The
+# agent of a host does not start while the file that gives its token can be read, or written, by
+# the other users of the host (the security review of 2026-12-31, finding D13): that file, which
+# may be an imported one, and no other.
+
+def refusal(file, mode: int, can: str = 'read') -> str:
+    return (f"sre-agent: {file}: the token is in a file that other users of this host can {can} (mode {mode:03o}): "
+            f"chmod 600 {file}, and put a new token if somebody may have read it\n")
+
+
+@pytest.fixture
+def a_host(monkeypatch, no_agent):
+    """The agent of a host (no --pub-dir) that starts nothing: what it made is the fixture."""
+    monkeypatch.setattr(agent_main, 'state_directory', lambda configured, log: '/decided')
+    return no_agent
+
+
+class TestTheFileOfTheToken:
+    TEXT = f'token = "{TOKEN}"\nlisten = "127.0.0.1:8451"\n'
+
+    @pytest.mark.parametrize('mode, can', [(0o644, 'read'), (0o604, 'read'), (0o606, 'read'), (0o666, 'read'),
+                                           (0o664, 'read'), (0o444, 'read'), (0o602, 'change'), (0o642, 'change')])
+    def test_a_file_the_other_users_reach(self, tmp_path, capsys, a_host, mode, can):
+        f = _config(tmp_path, self.TEXT, mode)
+        assert agent_main.main(['--config', f]) == os.EX_CONFIG
+        err = capsys.readouterr().err
+        assert err == refusal(f, mode, can) and TOKEN not in err
+        assert a_host == []
+
+    @pytest.mark.parametrize('mode', [0o600, 0o640, 0o400, 0o660, 0o700, 0o610])
+    def test_a_file_they_do_not_reach(self, tmp_path, capsys, a_host, mode):
+        f = _config(tmp_path, self.TEXT, mode)
+        assert agent_main.main(['--config', f]) == 0
+        assert capsys.readouterr().err == '' and len(a_host) == 1 and a_host[0][0].token == TOKEN
+
+    def test_the_file_of_a_room_and_the_file_of_the_host(self, tmp_path, capsys, a_host):
+        """What the generator of the hosts of a site writes: a file every host has, without
+        token, which everybody may read, and the file of the host it imports, with the token."""
+        shared = _config(tmp_path, 'import = ["agent.d"]\nlisten = "127.0.0.1:8451"\n', 0o644)
+        (tmp_path / 'agent.d').mkdir(mode=0o755)
+        own = tmp_path / 'agent.d' / 'agent-a01.toml'
+        own.write_text(f'# the host a01\ntoken = "{TOKEN}"\n')
+        own.chmod(0o600)
+        assert agent_main.main(['--config', shared]) == 0
+        assert capsys.readouterr().err == '' and a_host[0][0].token == TOKEN
+        # the file that is named is the one to close
+        own.chmod(0o644)
+        assert agent_main.main(['--config', shared]) == os.EX_CONFIG
+        assert capsys.readouterr().err == refusal(own, 0o644) and len(a_host) == 1
+
+    def test_the_token_in_the_main_file_and_an_open_file_beside(self, tmp_path, capsys, a_host):
+        main = _config(tmp_path, f'import = "more.toml"\ntoken = "{TOKEN}"\n', 0o600)
+        more = tmp_path / 'more.toml'
+        more.write_text('listen = "127.0.0.1:8451"\n')
+        more.chmod(0o666)
+        assert agent_main.main(['--config', main]) == 0 and len(a_host) == 1
+        os.chmod(main, 0o604)
+        assert agent_main.main(['--config', main]) == os.EX_CONFIG
+        assert capsys.readouterr().err == refusal(main, 0o604) and len(a_host) == 1
+
+    def test_a_link_is_the_file_it_names(self, tmp_path, capsys, a_host):
+        real = tmp_path / 'real.toml'
+        real.write_text(self.TEXT)
+        real.chmod(0o644)
+        link = tmp_path / 'agent.toml'
+        link.symlink_to(real)
+        assert agent_main.main(['--config', str(link)]) == os.EX_CONFIG
+        assert capsys.readouterr().err == refusal(link, 0o644)
+        real.chmod(0o600)
+        assert agent_main.main(['--config', str(link)]) == 0 and len(a_host) == 1
+
+    def test_what_is_wrong_in_the_file_is_told_first(self, tmp_path, capsys, a_host):
+        """A file that is open and wrong: the fault of its content, as before; an open file with
+        the token of the example is told of that token, which everybody knows anyway."""
+        f = _config(tmp_path, 'token = "short"\n', 0o644)
+        assert agent_main.main(['--config', f]) == os.EX_CONFIG
+        assert 'token must have at least' in capsys.readouterr().err
+        f = _config(tmp_path, shipped_examples.shipped('agent.toml'), 0o644)
+        assert agent_main.main(['--config', f]) == os.EX_CONFIG
+        assert 'token is the value of the example file' in capsys.readouterr().err
+        assert a_host == []
+
+    def test_an_agent_given_its_own_directory_is_not_asked(self, tmp_path, capsys, monkeypatch, no_agent):
+        """--pub-dir: a development agent, every test harness; not the agent of the machine."""
+        monkeypatch.setattr(agent_main, 'state_directory', lambda configured, log: pytest.fail("the directory of the host"))
+        f = _config(tmp_path, self.TEXT, 0o666)
+        assert agent_main.main(['--config', f, '--pub-dir', str(tmp_path / 'pub')]) == 0
+        assert capsys.readouterr().err == '' and len(no_agent) == 1

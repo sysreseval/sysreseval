@@ -78,6 +78,21 @@ class TestFormat:
         assert '\n' not in line and line == 'event=login name="x\\nevent=admin login=root"'
         assert A.parse_line(line) == {'event': 'login', 'name': 'x\nevent=admin login=root'}
 
+    @pytest.mark.parametrize('value', ['alice\n', 'sre/dhcp.py\n', '10.0.1.7\n', '1761466323@@@dhcp@@@alice\n',
+                                       'a\r', 'a\n\n', '\n', 'a\nb'])
+    def test_a_value_with_a_line_break_is_quoted(self, value):
+        """The characters of a bare value and nothing else.  ``$`` also matches before a last
+        newline: a value made of these characters and one newline was written as it is, and
+        cut its line in two (the security review of 2026-12-31)."""
+        assert A.format_value(value).startswith('"')
+        line = A.format_line({'event': 'login_failed', 'login': value, 'reason': 'unknown'})
+        assert '\n' not in line and '\r' not in line and line.endswith(' reason=unknown')
+        assert A.parse_line(line) == {'event': 'login_failed', 'login': value, 'reason': 'unknown'}
+
+    def test_a_line_is_one_line_whatever_the_values(self):
+        fields = {'event': 'start', 'lab': 'sre/dhcp.py\n', 'login': 'bob', 'next': 'x\n'}
+        assert A.format_line(fields) == 'event=start lab="sre/dhcp.py\\n" login=bob next="x\\n"'
+
 
 class TestEventFor:
     @pytest.mark.parametrize('method, canonical, event', [
@@ -315,6 +330,30 @@ class TestAccessLogFile:
         # handlers to the loggers that do not propagate
         assert not [h for h in access.logger.handlers if getattr(h, 'sreweb_access', False)]
         assert "rotated daily, 400 days" in access.describe()
+
+    @pytest.mark.parametrize('keep', [400, 0], ids=['rotated', 'not rotated'])
+    def test_a_value_that_is_no_utf8_is_written(self, tmp_path, keep, capsys):
+        """A header of a browser that is no UTF-8 is read with a lone surrogate in place of each
+        such byte, and a login or a lab name of a JSON request may hold one.  The file could not
+        write such a line: it was lost, the opening of the session among them, with a traceback
+        of ``logging`` on stderr (the security review of 2026-12-24, finding E3).  It is written
+        with the escape of that character, which reads back as the same value."""
+        agent = 'Mozilla/5.0 \udcff\udcfe (X11)'        # what aiohttp reads of b'Mozilla/5.0 \xff\xfe (X11)'
+        access = self._log(tmp_path, keep=keep)
+        access.open()
+        try:
+            access.record('session_open', login='alice', addr='10.0.1.7', ua=agent)
+            access.record('login_failed', login='bo\ud800b', reason='unknown')
+            access.record('start', login='alice', lab='sre/\udfffdhcp.py', name='Émile')
+        finally:
+            access.close()
+        text = (tmp_path / 'access.log').read_bytes().decode('utf-8')        # still a file in UTF-8
+        lines = [A.parse_line(line) for line in text.splitlines()]
+        assert [line['event'] for line in lines] == ['session_open', 'login_failed', 'start']
+        assert lines[0]['ua'] == agent and lines[1]['login'] == 'bo\ud800b'
+        assert lines[2]['lab'] == 'sre/\udfffdhcp.py' and lines[2]['name'] == 'Émile'
+        assert '"Émile"' in text and r'\udcff\udcfe' in text
+        assert 'Logging error' not in capsys.readouterr().err
 
     def test_no_rotation_and_no_file(self, tmp_path):
         access = self._log(tmp_path, keep=0)

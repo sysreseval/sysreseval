@@ -1315,3 +1315,72 @@ class TestTheExampleSecrets:
         assert portal_main.main(['--config', str(f), '--web-dir', str(tmp_path)]) == 1
         assert capsys.readouterr().err == f"sre-web: {f}: admin.token" + REFUSED + '\n'
         assert made == []
+
+
+class TestTheFileOfTheAgentToken:
+    """What the agent of a host asks of its configuration at its start (the security review of
+    2026-12-31, finding D13): the file that gives ``token`` is one the other users of the host
+    neither read nor write.  The agent's own tests are in test_agent_main.py."""
+
+    def test_the_file_each_key_comes_from(self, write):
+        main = _tree(write)
+        origins = {}
+        assert read_config(main, origins) == read_config(main)
+        directory = main.parent / 'web.d'
+        assert origins['secret'] == str(main) and origins['pool.poll_interval'] == str(main)
+        assert origins['admin.token'] == str(directory / 'secrets.toml')
+        assert origins['pool.spare_projects'] == str(directory / '20-h01.toml')
+        assert origins['hosts'] == str(directory / '10-a01.toml') and 'import' not in origins
+
+    @pytest.mark.parametrize('mode, open_', [(0o600, False), (0o640, False), (0o660, False), (0o400, False),
+                                             (0o601, False), (0o750, False), (0o644, True), (0o604, True),
+                                             (0o602, True), (0o606, True), (0o666, True), (0o777, True)])
+    def test_open_to_others(self, tmp_path, mode, open_):
+        f = tmp_path / 'agent.toml'
+        f.write_text('')
+        f.chmod(mode)
+        assert config.open_to_others(f) == (mode if open_ else None)
+        link = tmp_path / 'link.toml'       # a link: the file it names
+        link.symlink_to(f)
+        assert config.open_to_others(str(link)) == (mode if open_ else None)
+
+    def test_a_file_that_cannot_be_looked_at(self, tmp_path):
+        with pytest.raises(ConfigError) as e:
+            config.open_to_others(tmp_path / 'nothing.toml')
+        assert str(e.value).startswith(f"{tmp_path / 'nothing.toml'}: ")
+
+    def test_the_loader_asks_only_when_told(self, write):
+        main = write('agent.toml', f'token = "{"t" * 32}"\n')
+        main.chmod(0o644)
+        # the tools, the guided set-up and the generator of the hosts read a file as before
+        assert load_agent_config(main, **AGENT_DEFAULTS).token == 't' * 32
+        with pytest.raises(ConfigError) as e:
+            load_agent_config(main, **AGENT_DEFAULTS, closed_token=True)
+        assert str(e.value) == (f"{main}: the token is in a file that other users of this host can read (mode 644): "
+                                f"chmod 600 {main}, and put a new token if somebody may have read it")
+        assert 't' * 32 not in str(e.value)
+        main.chmod(0o602)
+        with pytest.raises(ConfigError, match=r'can change \(mode 602\): chmod 600 '):
+            load_agent_config(main, **AGENT_DEFAULTS, closed_token=True)
+        main.chmod(0o640)
+        assert load_agent_config(main, **AGENT_DEFAULTS, closed_token=True).token == 't' * 32
+
+    def test_the_file_that_gives_the_token_and_no_other(self, write):
+        main = write('agent.toml', 'import = ["agent.d"]\n')
+        write('agent.d/10-timeouts.toml', '[timeouts]\nstart = "20m"\n')
+        own = write('agent.d/20-token.toml', f'token = "{"t" * 32}"\n')
+        main.chmod(0o644)
+        (main.parent / 'agent.d' / '10-timeouts.toml').chmod(0o666)
+        own.chmod(0o600)
+        cfg = load_agent_config(main, **AGENT_DEFAULTS, closed_token=True)
+        assert cfg.token == 't' * 32 and cfg.timeouts['start'] == 1200
+        own.chmod(0o644)
+        with pytest.raises(ConfigError) as e:
+            load_agent_config(main, **AGENT_DEFAULTS, closed_token=True)
+        assert str(e.value).startswith(f"{own}: the token is in a file that other users of this host can read (mode 644)")
+
+    def test_the_content_is_told_before_the_mode(self, write):
+        main = write('agent.toml', 'token = "short"\n')
+        main.chmod(0o644)
+        with pytest.raises(ConfigError, match='token must have at least'):
+            load_agent_config(main, **AGENT_DEFAULTS, closed_token=True)

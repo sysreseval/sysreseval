@@ -206,6 +206,13 @@ GEN
         else
             command -v docker >/dev/null || die "neither gpg nor docker is available to generate the key"
             echo "gpg is not installed: generating the key in a debian container, kept in $KEY_FILE"
+            # the private key: its file is made by the redirection below, and with the usual mask
+            # everybody could read it until the chmod at the end (the container takes minutes).
+            # Under this mask the file and its directory are closed from the moment they exist;
+            # a file left by a run that was interrupted keeps the mode it has, so it goes first
+            rm -f "$KEY_FILE.tmp"
+            (
+            umask 077
             mkdir -p "$(dirname "$KEY_FILE")"
             docker run --rm -i -e NAME="$KEY_UID_NAME" -e EMAIL="$email" debian:trixie bash -s > "$KEY_FILE.tmp" <<'GEN'
 set -e
@@ -224,6 +231,7 @@ Expire-Date: 0
 EOF2
 gpg --batch --armor --export-secret-keys
 GEN
+            )
             grep -q 'BEGIN PGP PRIVATE KEY BLOCK' "$KEY_FILE.tmp" || { rm -f "$KEY_FILE.tmp"; die "the key was not generated"; }
             mv "$KEY_FILE.tmp" "$KEY_FILE"
             chmod 600 "$KEY_FILE"

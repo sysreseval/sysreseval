@@ -186,7 +186,13 @@ class Relay:
         route itself tells of the answer).  *headers* are sent with
         the identity headers (the content type of a body).  An answer that is not 200 is the
         error the portal writes of it (``_refusal``).  A connection failure raises ``PoolError``
-        before anything reached the browser; ``RELAYED_KEY`` tells when the answer began."""
+        before anything reached the browser; ``RELAYED_KEY`` tells when the answer began (a
+        failure after that ends the connection: ``Portal.error_middleware``).
+
+        A ``HEAD`` request (every ``GET`` route takes one) gets the status and the headers of
+        the ``GET`` and no body: nothing of the file of the host is read.  What is written to
+        a stream is sent whatever the method, and a body after the headers of a ``HEAD`` is
+        read, by whoever keeps the connection, as the start of the next answer."""
         sent = dict(self.pool.headers(host, identity))
         if headers:
             sent.update(headers)
@@ -199,8 +205,9 @@ class Relay:
                 response = web.StreamResponse(status=200, headers=relayed_headers(content_type, name, extra))
                 request[RELAYED_KEY] = True
                 await response.prepare(request)
-                async for chunk in upstream.content.iter_any():
-                    await response.write(chunk)
+                if request.method != 'HEAD':
+                    async for chunk in upstream.content.iter_any():
+                        await response.write(chunk)
                 await response.write_eof()
                 return response
         except (aiohttp.ClientError, asyncio.TimeoutError) as e:

@@ -1,7 +1,9 @@
 # /etc/sreweb/agent.toml (checkout) or /etc/sysreseval/agent.toml (Debian package): the agent of
-# a pool host of the SRE web site (sre-agent).  Owned by root, mode 0600: it holds the token.
-# The systemd unit starts the agent only when this file exists and the marker file
-# /etc/sreweb/DO_NOT_START_AGENT does not; a configuration error (exit status 78) is not retried.
+# a pool host of the SRE web site (sre-agent).  Owned by root, mode 0600: it holds the token,
+# and the agent does not start while the file that holds its token can be read or written by the
+# other users of the host.  The systemd unit starts the agent only when this file exists and the
+# marker file /etc/sreweb/DO_NOT_START_AGENT does not; a configuration error (exit status 78) is
+# not retried.
 #
 # Other files merged into this one before it is checked, each path relative to this directory: a
 # directory (its *.toml files, by name), a glob (possibly matching nothing) or a file (it must

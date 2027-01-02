@@ -2464,3 +2464,102 @@ class TestRelease:
     def test_makefile_calls_the_script(self):
         text = (ROOT / 'Makefile').read_text()
         assert 'scripts/network-plugin.sh' in text and 'scripts/build-deb.sh' in text
+
+    # -- --setup on a machine without gpg: the private key of the apt repository ------------------
+
+    #: What the stand-in of docker does: it tells the mode of the file its output goes to, and of
+    #: its directory, at the moment the container runs, then prints a key.
+    DOCKER = '''import json, os, sys
+script = sys.stdin.read()
+out, there = os.fstat(1), os.stat(os.environ['KEY_TMP'])
+told = {'argv': sys.argv[1:], 'script': script, 'mode': out.st_mode & 0o777,
+        'is the key file': (out.st_dev, out.st_ino) == (there.st_dev, there.st_ino),
+        'directory': os.stat(os.path.dirname(os.environ['KEY_TMP'])).st_mode & 0o777}
+with open(os.environ['DOCKER_TOLD'], 'w') as f:
+    json.dump(told, f)
+sys.stdout.write(os.environ['KEY_TEXT'])
+'''
+    GH = '''#!/bin/sh
+echo "$*" >> "$GH_LOG"
+case "$1 $2" in
+    "secret set") cat > "$GH_SECRET";;
+    "api repos/owner/name/pages") [ "$3" != --jq ] || echo https://owner.github.io/name/;;
+esac
+exit 0
+'''
+    GIT = '''#!/bin/sh
+case "$*" in
+    *rev-parse*) echo github/main;;
+    *get-url*) echo git@github.com:owner/name.git;;
+esac
+'''
+    #: The programs --setup runs besides git, gh and docker: the PATH of the test has these and
+    #: no gpg, whatever the machine has.
+    TOOLS = ('sed', 'head', 'grep', 'dirname', 'mkdir', 'rm', 'mv', 'chmod', 'cat')
+    KEY_TEXT = '-----BEGIN PGP ' + 'PRIVATE KEY BLOCK-----\nnot a key\n-----END PGP ' + 'PRIVATE KEY BLOCK-----\n'
+
+    def _setup(self, tmp_path, left=None, printed=KEY_TEXT):
+        """``release.sh --setup`` without gpg, under the usual mask of a session: a copy of the
+        script in a tree of its own (it makes ``build/`` beside itself), a home of its own and
+        stand-ins for git, gh and docker, whose container prints *printed*.  *left*: the text
+        of a key file a run that was interrupted left, readable by everybody.  The result, what
+        docker told, the file of the key."""
+        bash = shutil.which('bash')
+        if bash is None or not all(shutil.which(tool) for tool in self.TOOLS):
+            pytest.skip("bash and the usual tools are needed")
+        tree, home, programs = tmp_path / 'tree', tmp_path / 'home', tmp_path / 'bin'
+        for directory in (tree / 'scripts', tree / 'debian', home, programs):
+            directory.mkdir(parents=True)
+        shutil.copy(self.SCRIPT, tree / 'scripts' / 'release.sh')
+        (tree / 'debian' / 'changelog').write_text('sysreseval (0.1-1) unstable; urgency=medium\n\n  * A release.\n\n'
+                                                   ' -- A Maintainer <maintainer@example.org>  '
+                                                   'Mon, 04 Jan 2027 10:00:00 +0100\n')
+        for tool in self.TOOLS:
+            (programs / tool).symlink_to(shutil.which(tool))
+        (programs / 'docker.py').write_text(self.DOCKER)
+        for name, text in (('git', self.GIT), ('gh', self.GH),
+                           ('docker', f'#!/bin/sh\nexec "{sys.executable}" "{programs / "docker.py"}" "$@"\n')):
+            (programs / name).write_text(text)
+            (programs / name).chmod(0o755)
+        key = home / '.config' / 'sysreseval' / 'apt-signing-key.asc'
+        if left is not None:
+            key.parent.mkdir(parents=True, mode=0o755)
+            key.with_name(key.name + '.tmp').write_text(left)
+            key.with_name(key.name + '.tmp').chmod(0o644)
+        environment = {'HOME': str(home), 'PATH': str(programs), 'KEY_TMP': str(key) + '.tmp', 'KEY_TEXT': printed,
+                       'DOCKER_TOLD': str(tmp_path / 'docker.json'), 'GH_LOG': str(tmp_path / 'gh.log'),
+                       'GH_SECRET': str(tmp_path / 'gh.secret')}
+        mask = os.umask(0o022)
+        try:
+            result = subprocess.run([bash, str(tree / 'scripts' / 'release.sh'), '--setup'], env=environment,
+                                    capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        finally:
+            os.umask(mask)
+        told = json.loads((tmp_path / 'docker.json').read_text()) if (tmp_path / 'docker.json').exists() else None
+        return result, told, key
+
+    @pytest.mark.parametrize('left', [None, 'half a key\n'], ids=['a first run', 'after a run that was interrupted'])
+    def test_the_private_key_is_never_readable_by_others(self, tmp_path, left):
+        """The key is written by a redirection, and its container takes minutes: with the mask
+        of a session (022) the file was readable by everybody until the ``chmod`` that follows
+        (the security review of 2026-12-24, finding D12).  It is closed from the moment it
+        exists, and a file left by an interrupted run is not written again as it is."""
+        result, told, key = self._setup(tmp_path, left)
+        assert result.returncode == 0, result.stderr
+        assert f'gpg is not installed: generating the key in a debian container, kept in {key}' in result.stdout
+        assert told['is the key file'] and told['mode'] == 0o600, oct(told['mode'])
+        assert told['argv'][:3] == ['run', '--rm', '-i'] and 'gpg --batch --armor --export-secret-keys' in told['script']
+        if left is None:
+            assert told['directory'] == 0o700       # made for the key: nobody else lists it
+        assert key.read_text() == self.KEY_TEXT and key.stat().st_mode & 0o777 == 0o600
+        assert not key.with_name(key.name + '.tmp').exists()
+        # the key went to the secret of the repository, and nowhere else
+        assert (tmp_path / 'gh.secret').read_text() == self.KEY_TEXT
+        assert 'secret set APT_SIGNING_KEY --repo owner/name' in (tmp_path / 'gh.log').read_text().splitlines()
+        assert 'PRIVATE KEY' not in result.stdout + result.stderr
+
+    def test_a_key_that_was_not_generated_leaves_no_file(self, tmp_path):
+        result, told, key = self._setup(tmp_path, printed='apt-get: no network\n')
+        assert result.returncode == 1 and result.stderr.strip() == 'release: the key was not generated'
+        assert told['mode'] == 0o600 and not key.exists() and not key.with_name(key.name + '.tmp').exists()
+        assert not (tmp_path / 'gh.secret').exists()
