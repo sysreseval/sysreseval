@@ -1003,7 +1003,7 @@ class TestNetwork:
 
     def test_what_the_cables_need_on_a_host(self, tmp_path, short_dir):
         from fake_docker import FakeDocker, FakeVirtualMachine
-        from fake_plugins import first_check_over, plugin_entry
+        from fake_plugins import OLD_DOCKER, docker_version, first_check_over, plugin_entry
         from SRE import params
         from SRE.engine.network_plugin import plugin_name
         name, v = plugin_name(), params.network_plugin_version
@@ -1041,6 +1041,14 @@ class TestNetwork:
                     f'kathara: network plugin {v}, the build the sre of the host installs',
                     '  modes: hub, switch, managed, cable',
                     '  installed from docker.io/sysreseval/katharanp_vde@sha256:' + 'c8' * 32]
+                # a Docker too old for the cable of the plugin
+                docker.version = OLD_DOCKER
+                await poll(h)
+                await page.wait_for(f"{NETWORK}.textContent.includes('kathara: no cable')", what="the cell of an old Docker")
+                assert (await page.evaluate(NETWORK_PIECES))[2] == ['kathara: no cable', 'net hubs']
+                assert ('kathara: Docker 26.1.5+dfsg1 is too old for the cable of the network plugin: the cables of a lab '
+                        'are hubs') in (await page.evaluate(f"{NETWORK}.title")).split('\n')
+                docker.version = docker_version()
                 # a build without a version number on the host, no plugin in the machine, no cable program
                 docker.plugins = [plugin_entry(name, reference='docker.io/sysreseval/katharanp_vde:amd64')]
                 vm.plugins = []

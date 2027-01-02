@@ -81,11 +81,14 @@ version against the one the scripts of this tree install, and the cable program 
     network plugin (kathara-kvm): not known while the virtual machine does not run
     network plugin (kathara): no version, older than the build of this sre (3): Install it with ...
     network plugin (kathara): no cable (hub, switch, managed): the cables of a lab are hubs. Install it with ...
+    network plugin (kathara): 3 (hub, switch, managed, cable), but Docker 26.1.5 is too old for a cable (28 or later is needed): ...
     cable program (podman): /opt/sre/bin/sre-cable
 
 and the document of ``--json`` has ``network``: ``{engine: {"verdict": "current", "version": 3,
 "expected": 3, "modes": [...], "reference": "...", "enabled": true}}`` (``params.network_check_*``;
-``{"verdict": "cable", "path": ...}`` for Podman), ``null`` when the engine parameters are wrong.
+``{"verdict": "cable", "path": ...}`` for Podman; ``"docker": "26.1.5"`` more, and the verdict
+``no_cable``, where the Docker daemon is too old for the cables of the plugin), ``null`` when the
+engine parameters are wrong.
 
 After these lines, one tells where this host writes the archives of its evaluations
 (:func:`host_archives`: ``params.archive_dirs``, which is already the value of this host, and the
@@ -411,20 +414,28 @@ def network_line(engine: str, entry: dict) -> str:
             return f"cable program ({engine}): {path}"
         return f"cable program ({engine}): missing ({path}): the cables of a lab are hubs; {params.cable_hint}"
     head = f"network plugin ({engine})"
-    hint = params.network_plugin_hint if engine == params.container_engine_kathara \
-        else f"{params.kvm_setup_hint[:1].upper()}{params.kvm_setup_hint[1:]}."
+    kathara = engine == params.container_engine_kathara
+    kvm_hint = f"{params.kvm_setup_hint[:1].upper()}{params.kvm_setup_hint[1:]}."
+    hint = params.network_plugin_hint if kathara else kvm_hint
+    docker = entry.get(params.network_check_docker_keyword)
+    too_old = f"Docker {docker} is too old for a cable ({params.cable_docker_version} or later is needed)"
+    also = f" {too_old}." if docker else ''     # said after what the plugin lacks: another plugin is not enough
     if verdict == params.network_check_unknown:
         return f"{head}: not known while the virtual machine does not run"
     if verdict == params.network_check_error:
         return f"{head}: not read ({entry.get(params.network_check_error_keyword) or '?'})"
     if verdict == params.network_check_no_plugin:
-        return f"{head}: none: the cables of a lab are hubs, and a lab with switches is refused. {hint}"
+        return f"{head}: none: the cables of a lab are hubs, and a lab with switches is refused. {hint}{also}"
     version = entry.get(params.network_check_version_keyword)
     expected = entry.get(params.network_check_expected_keyword)
     modes = ', '.join(entry.get(params.network_check_modes_keyword) or ())
     shown = 'no version' if version is None else str(version)
     if verdict == params.network_check_no_cable:
-        return f"{head}: no cable ({modes}): the cables of a lab are hubs. {hint}"
+        if docker and params.network_mode_cable in (entry.get(params.network_check_modes_keyword) or ()):
+            build = '' if version == expected else f", not the build of this sre ({expected})"
+            return (f"{head}: {shown}{build} ({modes}), but {too_old}: the cables of a lab are hubs. "
+                    f"{params.cable_docker_hint if kathara else kvm_hint}")
+        return f"{head}: no cable ({modes}): the cables of a lab are hubs. {hint}{also}"
     if verdict == params.network_check_current:
         return f"{head}: {shown}, the build of this sre ({modes})"
     if verdict == params.network_check_newer:

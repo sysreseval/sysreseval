@@ -26,7 +26,8 @@ def test_the_words_of_the_cables_are_those_of_sre():
     from SRE import params
     assert ident.STATUS_NETWORK == params.status_network_keyword
     assert ident.NETWORK_VERDICTS == params.network_check_verdicts
-    for name in ('verdict', 'version', 'expected', 'modes', 'reference', 'enabled', 'error', 'seen_at', 'path'):
+    for name in ('verdict', 'version', 'expected', 'modes', 'reference', 'enabled', 'error', 'seen_at', 'path',
+                 'docker'):
         assert getattr(ident, f'NETWORK_{name.upper()}') == getattr(params, f'network_check_{name}_keyword')
     for name in ('current', 'newer', 'older', 'unversioned', 'no_cable', 'no_plugin', 'cable', 'unknown'):
         assert getattr(ident, f'NETWORK_{name.upper()}') == getattr(params, f'network_check_{name}')

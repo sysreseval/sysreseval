@@ -292,14 +292,18 @@ function networkState(entry) {
 
 // the lines of the tooltip about an engine
 function networkLines(entry) {
-  const values = {engine: entry.engine, version: entry.version, expected: entry.expected, path: entry.path || ''};
+  const values = {engine: entry.engine, version: entry.version, expected: entry.expected, path: entry.path || '',
+                  docker: entry.docker || ''};
+  // the plugin has the cable and the Docker daemon of the host is too old for it
+  const oldDocker = entry.docker && Array.isArray(entry.modes) && entry.modes.includes('cable');
   const head = {
     current: _('{engine}: network plugin {version}, the build the sre of the host installs'),
     newer: _('{engine}: network plugin {version}, newer than the build {expected} the sre of the host installs'),
     older: _('{engine}: network plugin {version}, older than the build {expected} the sre of the host installs'),
     unversioned: _('{engine}: network plugin without a version number (built before plugins had one), older than the build {expected} the sre of the host installs'),
     no_cable: entry.engine === PODMAN ? _('{engine}: no cable program ({path}): the cables of a lab are hubs')
-      : _('{engine}: network plugin without the cable: the cables of a lab are hubs'),
+      : oldDocker ? _('{engine}: Docker {docker} is too old for the cable of the network plugin: the cables of a lab are hubs')
+        : _('{engine}: network plugin without the cable: the cables of a lab are hubs'),
     no_plugin: _('{engine}: no network plugin of Kathara: the cables of a lab are hubs'),
     cable: _('{engine}: cable program {path}'),
     unknown: _('{engine}: not known until the virtual machine of the host runs'),

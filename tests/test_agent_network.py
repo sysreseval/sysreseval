@@ -11,7 +11,7 @@ import pytest
 
 pytest.importorskip('aiohttp', reason="aiohttp is not installed: the web front-end needs it: run `make venv`")
 
-from fake_plugins import PluginDaemon, plugin_entry  # noqa: E402
+from fake_plugins import OLD_DOCKER, PluginDaemon, plugin_entry  # noqa: E402
 from SRE import agent_state, params  # noqa: E402
 from SRE.engine import network_plugin  # noqa: E402
 from sreweb.agent import network as N  # noqa: E402
@@ -82,6 +82,11 @@ class TestTheDaemonOfTheHost:
             'verdict': 'current', 'expected': V, 'enabled': True, 'version': V,
             'modes': ['hub', 'switch', 'managed', 'cable'],
             'reference': 'docker.io/sysreseval/katharanp_vde@sha256:' + 'c8' * 32}}
+
+    def test_a_docker_too_old_for_the_cables(self, daemons):
+        d = daemons([plugin_entry(NAME, version=str(V))], version=OLD_DOCKER)
+        entry = NetworkCheck((KATHARA,), docker_socket=d.path).check()[KATHARA]
+        assert entry['verdict'] == 'no_cable' and entry['docker'] == '26.1.5+dfsg1' and entry['version'] == V
 
     def test_a_daemon_down_is_said_once(self, daemons, caplog):
         d = daemons([plugin_entry(NAME)])

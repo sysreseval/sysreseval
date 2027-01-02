@@ -898,7 +898,7 @@ class TestCable:
     def test_each_end_sees_the_other_one(self, labs_dir, projects):
         running_lab_name, lab_hash = _start(projects, labs_dir / 'cables.py')
         assert _switches(lab_hash) == {'wan': 'cable'}
-        assert [network['name'] for network in _info(running_lab_name)['switches']] == ['lan1']
+        assert [network['name'] for network in _info(running_lab_name)['switches']] == ['wan', 'back', 'lan1']
         ends = (('r1', 'eth1'), ('r2', 'eth0'), ('r1', 'eth2'))     # wan, wan, back
         assert self._carriers(running_lab_name, *ends, expected=[True, True, True]) == [True, True, True]
         r = _sre('eval', running_lab_name)

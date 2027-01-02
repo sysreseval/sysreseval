@@ -95,6 +95,7 @@ NETWORK_ENABLED = 'enabled'
 NETWORK_ERROR = 'error'             # why the daemon was not read
 NETWORK_SEEN_AT = 'seen_at'         # the virtual machine does not run: when its answer was read (epoch)
 NETWORK_PATH = 'path'               # the cable program of Podman
+NETWORK_DOCKER = 'docker'           # the version of the Docker daemon, when it is too old for a cable
 NETWORK_CURRENT, NETWORK_NEWER, NETWORK_OLDER, NETWORK_UNVERSIONED = 'current', 'newer', 'older', 'unversioned'
 NETWORK_NO_CABLE, NETWORK_NO_PLUGIN, NETWORK_CABLE = 'no_cable', 'no_plugin', 'cable'
 NETWORK_UNKNOWN, NETWORK_ERROR_VERDICT = 'unknown', 'error'

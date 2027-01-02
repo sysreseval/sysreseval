@@ -250,13 +250,14 @@ class TestNetworkPlugin:
     VERSION = re.search(r'^PLUGIN_VERSION=([0-9]+)$', SCRIPT.read_text(), re.M).group(1)
 
     def _run(self, tmp_path, machine, **environment):
-        """The script on a *machine*, with a Docker that accepts everything: its result and what it
-        asked Docker."""
+        """The script on a *machine*, with a Docker that accepts everything (and whose ``version``
+        prints DOCKER, the version of its API and its own): its result and what it asked Docker."""
         programs = tmp_path / 'bin'
         programs.mkdir()
         log = tmp_path / 'docker.log'
         for name, text in (('uname', f'echo {machine}'),
                            ('docker', f'echo "$*" >> {shlex.quote(str(log))}\n'
+                                      '[ "$1" != version ] || { [ -n "$DOCKER" ] && echo "$DOCKER"; exit; }\n'
                                       '[ "$1 $2" != "plugin inspect" ] || '
                                       'echo "[KATHARA_SWITCH_MODES=$MODES${VERSION:+ KATHARA_PLUGIN_VERSION=$VERSION}]"')):
             (programs / name).write_text(f'#!/bin/sh\n{text}\n')
@@ -264,7 +265,8 @@ class TestNetworkPlugin:
         kept = {name: value for name, value in os.environ.items() if not name.startswith('NETWORK_PLUGIN_')}
         result = subprocess.run(['bash', str(self.SCRIPT)], capture_output=True, text=True,
                                 env={**kept, 'PATH': f"{programs}:{os.environ['PATH']}", 'FORCE': '1', 'BUILD': '',
-                                     'MODES': 'hub,switch,managed,cable', 'VERSION': self.VERSION, **environment})
+                                     'MODES': 'hub,switch,managed,cable', 'VERSION': self.VERSION,
+                                     'DOCKER': '1.57 29.10.2', **environment})
         return result, log.read_text()
 
     def _installed(self, tmp_path, machine, **environment):
@@ -350,6 +352,56 @@ class TestNetworkPlugin:
         assert result.returncode == 0, result.stderr
         assert 'plugin rm -f' in log.read_text() and installed.exists()
         assert result.stdout.endswith(f'(build {self.VERSION}): hub, switch, managed switch and cable\n')
+
+    @pytest.mark.parametrize('force', ['1', ''], ids=['installed', 'already there'])
+    @pytest.mark.parametrize('docker, old', [
+        ('1.45 26.1.5+dfsg1', '26.1.5+dfsg1'), ('1.47 27.5.1', '27.5.1'), ('1.48 28.0.0', None), ('1.100 60.0', None),
+        ('2.0 70.0', None), ('', None), ('unknown', None), ('1.x 26.1.5', None)])
+    def test_a_docker_too_old_for_the_cables_is_told(self, tmp_path, force, docker, old):
+        """The plugin is installed all the same: the switches work with any Docker."""
+        result, asked = self._run(tmp_path, 'x86_64', FORCE=force, DOCKER=docker)
+        assert result.returncode == 0 and ('plugin install' in asked) is bool(force)
+        assert 'hub, switch, managed switch and cable' in result.stdout or 'is already the build' in result.stdout
+        if old is None:
+            assert result.stderr == ''
+        else:
+            assert result.stderr.startswith(f"WARNING: Docker {old} is too old for the cables of this plugin, which need "
+                                            "Docker 28 or later.\n")
+            assert 'each cable is a hub' in result.stderr and 'docker-ce' in result.stderr and 'Podman' in result.stderr
+
+    def test_a_docker_too_old_is_told_after_a_build_too(self, tmp_path):
+        """The published plugin cannot be had: the one built from the sources has the same limit."""
+        programs, built = tmp_path / 'bin', tmp_path / 'built'
+        programs.mkdir()
+        for name, text in (('uname', 'echo x86_64'), ('git', 'for last; do :; done; mkdir -p "$last"'),
+                           ('make', f'touch {shlex.quote(str(built))}'), ('script', f'touch {shlex.quote(str(built))}'),
+                           ('docker', '[ "$1" != version ] || { echo "1.45 26.1.5+dfsg1"; exit; }\n'
+                                      '[ "$1 $2" != "plugin install" ] || exit 1\n'
+                                      f'[ "$1 $2" != "plugin inspect" ] || [ ! -e {shlex.quote(str(built))} ] || '
+                                      f'echo "[KATHARA_SWITCH_MODES=hub,cable KATHARA_PLUGIN_VERSION={self.VERSION}]"')):
+            (programs / name).write_text(f'#!/bin/sh\n{text}\n')
+            (programs / name).chmod(0o755)
+        kept = {name: value for name, value in os.environ.items() if not name.startswith('NETWORK_PLUGIN_')}
+        result = subprocess.run(['bash', str(self.SCRIPT)], capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                env={**kept, 'PATH': f"{programs}:{os.environ['PATH']}", 'FORCE': '', 'BUILD': '',
+                                     'NETWORK_PLUGIN_DIR': str(tmp_path / 'sources')})
+        assert result.returncode == 0, result.stderr
+        assert f'built and installed (build {self.VERSION})' in result.stdout
+        assert result.stderr.startswith("WARNING: Docker 26.1.5+dfsg1 is too old for the cables of this plugin")
+
+    def test_the_first_docker_that_makes_cables_is_the_one_of_sre(self):
+        text, install = self.SCRIPT.read_text(), (ROOT / 'scripts' / 'install.sh').read_text()
+        assert re.findall(r'^CABLE_DOCKER=(\S+)$', text, re.M) == re.findall(r'^CABLE_DOCKER=(\S+)$', install, re.M) \
+            == [params.cable_docker_version]
+        assert params.cable_docker_api == (1, int(re.search(r'^CABLE_DOCKER_API=([0-9]+)$', text, re.M).group(1)))
+
+    def test_the_section_the_warnings_name_is_in_the_guide(self):
+        title = f"Docker {params.cable_docker_version} or later for the cables"
+        guide = (ROOT / 'docs' / 'sphinx' / 'installation.md').read_text()
+        assert re.search(rf'^#+ {title}$', guide, re.M)
+        for script in (self.SCRIPT, ROOT / 'scripts' / 'install.sh'):
+            said = re.sub(r'"\n *echo "  ', ' ', script.read_text().replace('" >&2\n', '"\n'))
+            assert title.replace(params.cable_docker_version, '$CABLE_DOCKER') in said, script.name
 
     def test_each_architecture_has_its_own_digest(self):
         assert len(set(self.DIGESTS.values())) == 2
@@ -2118,6 +2170,88 @@ class TestTheInstallerAsksForTheEngines:
         closing = self.INSTALL.split('Next steps (manual):', 1)[1]
         with_kathara, without = closing.split('if has_engine kathara; then\n', 1)[1].split('\nfi\n', 1)[0].split('\nelse\n', 1)
         assert 'docker ps' in with_kathara and 'docker ps' not in without and 'sre status' in without
+
+
+class TestTheInstallerAndAnOldDocker:
+    """scripts/install.sh says that the cables of the labs are hubs with a Docker before 28: before it
+    installs the docker.io of a distribution that has such a one, then for the Docker that runs."""
+    INSTALL = (ROOT / 'scripts' / 'install.sh').read_text()
+    OFFERED = 'Install them now via apt-get?'
+
+    def _run(self, tmp_path, script: str, *, running: str = '', offered: str | None = None):
+        """*script* after the functions of the installer that look at Docker, with a daemon that is
+        *running* this version ('' : none) and a distribution that has *offered* as docker.io."""
+        functions = self.INSTALL[self.INSTALL.index('CABLE_DOCKER='):self.INSTALL.index('\ncheck_executables() {')]
+        programs = tmp_path / 'bin'
+        programs.mkdir()
+        policy = '' if offered is None else (f"docker.io:\n  Installed: (none)\n  Candidate: {offered}\n  Version table:\n"
+                                             f"     {offered} 500\n")
+        for name, text in (('docker', f'[ -n "{running}" ] || exit 1; echo "{running}"'),
+                           ('apt-cache', f"[ \"$1 $2\" = 'policy docker.io' ] && [ -n {shlex.quote(policy)} ] "
+                                         f"&& printf '%s' {shlex.quote(policy)}")):
+            (programs / name).write_text(f'#!/bin/sh\n{text}\n')
+            (programs / name).chmod(0o755)
+        warn = re.search(r'^warn\(\) \{.*\}$', self.INSTALL, re.M).group(0)
+        return subprocess.run(['bash', '-c', f'set -euo pipefail\n{warn}\n{functions}\n{script}'], capture_output=True,
+                              text=True, env={**os.environ, 'PATH': f"{programs}:{os.environ['PATH']}"})
+
+    @pytest.mark.parametrize('version, old', [('26.1.5+dfsg1-9+deb13u1+b1', True), ('27.5.1', True), ('28.0.0', False),
+                                              ('28.5.2+dfsg4-5', False), ('29.10.2', False), ('08.1', True), ('', False),
+                                              ('(none)', False), ('dev', False)])
+    def test_which_versions_are_too_old(self, tmp_path, version, old):
+        result = self._run(tmp_path, f'docker_before_cables {shlex.quote(version)} && echo old || echo fine')
+        assert (result.stdout, result.stderr) == ('old\n' if old else 'fine\n', '')
+
+    @pytest.mark.parametrize('candidate, version', [('26.1.5+dfsg1-9+deb13u1', '26.1.5+dfsg1-9+deb13u1'),
+                                                    ('5:29.10.2-1~debian.13~trixie', '29.10.2-1~debian.13~trixie'),
+                                                    ('(none)', ''), (None, '')])
+    def test_the_docker_the_distribution_has(self, tmp_path, candidate, version):
+        result = self._run(tmp_path, 'docker_offered', offered=candidate)
+        assert (result.returncode, result.stdout.strip()) == (0, version)
+
+    def test_the_docker_that_runs(self, tmp_path):
+        assert self._run(tmp_path, 'docker_running', running='26.1.5+dfsg1').stdout == '26.1.5+dfsg1\n'
+
+    def test_no_daemon_ends_nothing(self, tmp_path):
+        result = self._run(tmp_path, 'v=$(docker_running); echo "<$v>"')
+        assert (result.returncode, result.stdout, result.stderr) == (0, '<>\n', '')
+
+    def _packages(self, listed: str) -> str:
+        """What is said between the list of the packages and the question, as the script has it."""
+        block = self.INSTALL.split("printf '    %s\\n' \"${pkgs[@]}\"\n", 1)[1].split(f'if confirm "{self.OFFERED}"', 1)[0]
+        return f'f() {{ local listed="{listed}"\n{block}\necho asked; }}; f'
+
+    def test_told_before_the_package_is_installed(self, tmp_path):
+        result = self._run(tmp_path, self._packages(' make docker.io '), offered='26.1.5+dfsg1-9+deb13u1')
+        assert result.returncode == 0 and result.stdout == 'asked\n'
+        assert result.stderr.startswith("WARNING: The package docker.io of this distribution, Docker 26.1.5+dfsg1-9+deb13u1, "
+                                        "is too old for the cables of the network plugin, which need Docker 28 or later.\n")
+        assert 'Answer no to install docker-ce first' in result.stderr
+
+    @pytest.mark.parametrize('listed, offered', [(' make docker.io ', '28.5.2+dfsg4-5'), (' make podman ', '26.1.5')])
+    def test_nothing_with_a_later_one_or_without_docker(self, tmp_path, listed, offered):
+        result = self._run(tmp_path, self._packages(listed), offered=offered)
+        assert (result.returncode, result.stdout, result.stderr) == (0, 'asked\n', '')
+
+    def test_a_host_without_package_lists(self, tmp_path):
+        """The version is not known yet: what is at stake is told."""
+        result = self._run(tmp_path, self._packages(' docker.io '))
+        said, asked = result.stdout.splitlines()
+        assert asked == 'asked' and 'older than Docker 28' in said and 'the cables of the labs are hubs' in said
+
+    @pytest.mark.parametrize('running, told', [('26.1.5+dfsg1', True), ('29.10.2', False), ('', False)])
+    def test_told_for_the_docker_that_runs(self, tmp_path, running, told):
+        """At the step of the network plugin, and at the end among the steps left."""
+        step = self.INSTALL.split('Run \'make network-plugin\' later otherwise."\n', 1)[1].split('    if confirm ', 1)[0]
+        last = self.INSTALL.split("'sudo -u sre docker ps'.\"\n", 1)[1].split('\nelse\n', 1)[0]
+        (tmp_path / 'step').mkdir()
+        (tmp_path / 'last').mkdir()
+        result = self._run(tmp_path / 'step', step + '\necho goes on', running=running)
+        assert result.returncode == 0 and result.stdout == 'goes on\n'
+        assert result.stderr.startswith(f"WARNING: Docker {running}, which runs on this host, is too old ") is told
+        result = self._run(tmp_path / 'last', last + '\necho goes on', running=running)
+        assert result.returncode == 0 and result.stderr == ''
+        assert (f"Docker {running} is older than 28: the cables of the labs are hubs" in result.stdout) is told
 
 
 class TestTheInstallerOffersTheDisplayPackages:

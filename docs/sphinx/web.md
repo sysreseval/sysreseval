@@ -669,7 +669,9 @@ What an instructor gets:
   `sre` of the host installs and for the cable program there, orange for another build that has
   the cable (`no version`: built before plugins had a version number), red where the cables of a lab
   would be hubs (`no cable`, `no plugin`, `no sre-cable`); the tooltip gives the modes of the plugin,
-  what it was installed by and the error of a daemon that did not answer; the agent asks every
+  what it was installed by, the version of a Docker too old for the cables
+  ([Docker 28 or later for the cables](installation.md#docker-28-or-later-for-the-cables)) and the
+  error of a daemon that did not answer; the agent asks every
   minute; `sre-web-tool list` says `no cable` and `plugin outdated` in its STATE cell), and its last error
   (for a host with *saves unusable* or unusable desktops, what its agent found), the line
   of `sre-web-tool status` above the table (in red, with the reason, when the state file of the

@@ -3753,6 +3753,9 @@ msgstr "{engine} : pas de programme de câble ({path}) : les câbles d'un TP son
 msgid "{engine}: network plugin without the cable: the cables of a lab are hubs"
 msgstr "{engine} : plugin réseau sans le câble : les câbles d'un TP sont des hubs"
 
+msgid "{engine}: Docker {docker} is too old for the cable of the network plugin: the cables of a lab are hubs"
+msgstr "{engine} : Docker {docker} est trop ancien pour le câble du plugin réseau : les câbles d'un TP sont des hubs"
+
 msgid "{engine}: no network plugin of Kathara: the cables of a lab are hubs"
 msgstr "{engine} : pas de plugin réseau de Kathara : les câbles d'un TP sont des hubs"
 

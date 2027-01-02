@@ -6,7 +6,10 @@ themselves: `test_engine.py`, `test_podman_engine.py`, `test_kathara_kvm_engine.
 `test_docker_lifecycle.py`, `test_podman_lifecycle.py`."""
 import json
 import os
+import sys
+import types
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import pytest
@@ -21,6 +24,7 @@ from SRE.command.start import do_action_start
 from SRE.engine import EngineError
 from SRE.engine.kathara_engine import KatharaEngine
 from SRE.lib_sre import Network
+from fake_plugins import OLD_DOCKER
 from test_functional import functional_env, instructor_env, save_restore_env  # noqa: F401  (fixtures)
 from test_switch_modes import CABLE_MACHINES, _scheme_with
 
@@ -171,6 +175,35 @@ class TestAHostThatMakesCables:
                 do_action_restore(source)
         asked = [call for call in host.calls if call[0] != 'connect_machine']
         assert asked == ['why_no_cable', ('set_network_mode', 'wan', 'cable'), 'restore']
+
+
+class TestADockerTooOld:
+    """The plugin has the cable and the Docker of the host is before 28: the engine itself answers."""
+
+    @pytest.fixture(autouse=True)
+    def old_docker(self, host, monkeypatch):
+        plugin = SimpleNamespace(supported_link_modes=lambda: {'hub', 'switch', 'managed', 'cable'},
+                                 client=SimpleNamespace(version=lambda: OLD_DOCKER))
+        kathara_types = types.ModuleType('Kathara.types')
+        kathara_types.LinkMode = [SimpleNamespace(value=mode) for mode in ('hub', 'switch', 'managed', 'cable')]
+        monkeypatch.setitem(sys.modules, 'Kathara.types', kathara_types)
+        monkeypatch.setattr(sys.modules['Kathara'], 'types', kathara_types, raising=False)
+        monkeypatch.setattr(host, '_network_plugin', lambda: plugin, raising=False)
+        monkeypatch.setattr(host, 'why_no_cable', lambda: KatharaEngine.why_no_cable(host))
+
+    def test_the_lab_starts_with_a_hub(self, host, capsys):
+        assert len(_start()) == 1
+        assert 'deploy' in host.calls and not [call for call in host.calls if call[0] == 'set_network_mode']
+        events, (line,) = _split(capsys.readouterr().err)
+        assert events == [CABLES_AS_HUBS]
+        assert line.startswith("This host makes no cable: wan is a hub, where ")
+        assert line.endswith(f" Docker 26.1.5+dfsg1 is too old for the cables of the network plugin, which need Docker "
+                             f"28 or later. {params.cable_docker_hint}")
+
+    def test_a_lab_that_needs_its_cables_is_not_started(self, host, tmp_path, monkeypatch):
+        with pytest.raises(EngineError, match=r"^this lab needs cables, .* Docker 26\.1\.5\+dfsg1 is too old "):
+            _start(_lab(tmp_path, monkeypatch, 'cables_required = True'))
+        assert 'deploy' not in host.calls and _projects() == []
 
 
 class TestAHostThatMakesNone:

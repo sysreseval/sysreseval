@@ -149,7 +149,7 @@ def x11_unusable(row: dict) -> bool:
 def network_problems(row: dict) -> list:
     """What `list` says of the cables of a reachable host (the Network column of the Pool page):
     ``no cable`` when the cables of a lab would be hubs with one of its engines (no network plugin
-    of Kathara with the cable on its daemon, no cable program of Podman), ``plugin outdated`` when
+    of Kathara with the cable on its daemon, a Docker too old for it, no cable program of Podman), ``plugin outdated`` when
     a plugin that has the cable is not the build the sre of the host installs.  Nothing for an
     unreachable host, an agent or a portal older than the key, a daemon that was not read."""
     network = row.get('network')

@@ -344,6 +344,31 @@ py_venv_ok() {
         && python3.13 -c 'import ensurepip' >/dev/null 2>&1
 }
 
+# The network plugin of Kathara makes a cable on Docker 28 and later only (cable_docker_version of
+# params.py): with an earlier one, the docker.io of Debian 13 for instance, a cable is a hub.
+CABLE_DOCKER=28
+# docker_before_cables VERSION: whether this version of Docker (26.1.5+dfsg1) is earlier; no when it
+# does not read.
+docker_before_cables() {
+    local major="${1%%.*}"
+    [[ $major =~ ^[0-9]+$ ]] && (( 10#$major < CABLE_DOCKER ))
+}
+warn_old_docker() {  # warn_old_docker WHAT: WHAT is the Docker in question
+    warn "$1 is too old for the cables of the network plugin, which need Docker $CABLE_DOCKER or later."
+    echo "  The labs run with it, but each cable between two machines is a hub: a machine does not see" >&2
+    echo "  the interface at the other end go down.  For real cables, install the packages docker-ce and" >&2
+    echo "  docker-ce-cli of docker.com, or answer \"podman\" for the engine: see \"Docker $CABLE_DOCKER or later for" >&2
+    echo "  the cables\" in the installation guide." >&2
+}
+# The version of the Docker daemon of this host, empty when it does not answer.
+docker_running() {
+    docker version --format '{{.Server.Version}}' 2>/dev/null || true
+}
+# The version of the package docker.io this host would install, empty without one.
+docker_offered() {
+    { LC_ALL=C apt-cache policy docker.io 2>/dev/null || true; } | sed -n 's/^  Candidate: \([0-9]*:\)\{0,1\}\([0-9].*\)$/\2/p'
+}
+
 check_executables() {
     local missing=() pkgs=() tool listed=" "
     for tool in "${!APT_PKG[@]}"; do
@@ -382,6 +407,16 @@ check_executables() {
     if is_debian_like && command -v apt-get >/dev/null 2>&1; then
         echo "Detected Debian/Ubuntu — the following packages would provide them:"
         printf '    %s\n' "${pkgs[@]}"
+        if [[ $listed == *" docker.io "* ]]; then
+            local offered
+            offered="$(docker_offered)"
+            if docker_before_cables "$offered"; then
+                warn_old_docker "The package docker.io of this distribution, Docker $offered,"
+                echo "  Answer no to install docker-ce first, then run this script again." >&2
+            elif [[ -z $offered ]]; then     # no package list on this host yet
+                echo "With a docker.io older than Docker $CABLE_DOCKER (Debian 13 has 26.1.5), the cables of the labs are hubs: see \"Docker $CABLE_DOCKER or later for the cables\" in the installation guide."
+            fi
+        fi
         if confirm "Install them now via apt-get?" "Y"; then
             apt-get update || warn "apt-get update failed; continuing anyway."
             DEBIAN_FRONTEND=noninteractive apt-get install -y "${pkgs[@]}" || \
@@ -934,6 +969,8 @@ if has_engine kathara; then
     echo "replaces the stock kathara/katharanp_vde plugin.  It is"
     echo "downloaded from Docker Hub, or built here (a few minutes) when it is not"
     echo "published.  Run 'make network-plugin' later otherwise."
+    docker_version=$(docker_running)
+    ! docker_before_cables "$docker_version" || warn_old_docker "Docker $docker_version, which runs on this host,"
     if confirm "Build and install it now?" "Y"; then
         make network-plugin || warn "the network plugin was not installed — run 'make network-plugin' in $REPO_DIR once fixed."
     fi
@@ -1016,6 +1053,9 @@ Next steps (manual):
 EOF
 if has_engine kathara; then
     echo "  - Verify Docker access for the sre user: 'sudo -u sre docker ps'."
+    docker_version=$(docker_running)
+    ! docker_before_cables "$docker_version" \
+        || echo "  - Docker $docker_version is older than $CABLE_DOCKER: the cables of the labs are hubs (see \"Docker $CABLE_DOCKER or later for the cables\" in the installation guide)."
 else
     echo "  - See what this host runs, and whether the sre user reaches a Docker daemon left on it: 'sudo $main_sre_dir/sbin/sre status'."
 fi

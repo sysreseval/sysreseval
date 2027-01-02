@@ -36,7 +36,8 @@ from ..identity import (Identity, is_valid_login, running_lab_name_owner, ROLE_I
                         ENGINE_KATHARA_KVM, STATUS_VM_MEM, STATUS_VM_USED, STATUS_VM_CACHE, STATUS_DISPLAY,
                         STATUS_DISPLAY_CONFIGURED, STATUS_DISPLAY_ERROR, STATUS_DISPLAYS, STATUS_NETWORK,
                         NETWORK_VERDICT, NETWORK_VERSION, NETWORK_EXPECTED, NETWORK_MODES, NETWORK_REFERENCE,
-                        NETWORK_ENABLED, NETWORK_ERROR, NETWORK_SEEN_AT, NETWORK_PATH, NETWORK_VERDICTS)
+                        NETWORK_ENABLED, NETWORK_ERROR, NETWORK_SEEN_AT, NETWORK_PATH, NETWORK_DOCKER,
+                        NETWORK_VERDICTS)
 from ..savestore import STATUS_SAVES, STATUS_SAVES_CONFIGURED, STATUS_SAVES_ERROR
 from .costs import (Cost, CostBook, HostLoad, Usage, host_capacity, host_load, vm_hold, vm_free, lab_key, figure,
                     DEFAULT_MEMORY_MB, DEFAULT_CPU, MAX_NAME)
@@ -508,7 +509,7 @@ def network_fields(value) -> dict | None:
         if isinstance(modes, list):
             kept[NETWORK_MODES] = list(dict.fromkeys(
                 mode for mode in modes if isinstance(mode, str) and _NETWORK_MODE.match(mode)))[:MAX_NETWORK_MODES]
-        for key in (NETWORK_REFERENCE, NETWORK_ERROR, NETWORK_PATH):
+        for key in (NETWORK_REFERENCE, NETWORK_ERROR, NETWORK_PATH, NETWORK_DOCKER):
             if isinstance(entry.get(key), str):
                 kept[key] = _text(entry[key])
         if isinstance(entry.get(NETWORK_ENABLED), bool):

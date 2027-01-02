@@ -340,9 +340,16 @@ class TestTheCablesOfTheHost:
         try:
             monkeypatch.setattr(params, 'kvm_observe_socket', machine.path)
             assert status.network_checks()['kathara-kvm']['verdict'] == 'older'
-            assert len(machine.requests) == 1
+            assert [request.split()[1] for request in machine.requests] == ['/plugins', '/version']
         finally:
             machine.close()
+
+    def test_a_docker_too_old_for_the_cables(self, host):
+        from fake_plugins import OLD_DOCKER
+        host.version = OLD_DOCKER
+        entry = status.network_checks()['kathara']
+        assert entry['verdict'] == 'no_cable' and entry['docker'] == '26.1.5+dfsg1'
+        assert 'but Docker 26.1.5+dfsg1 is too old for a cable' in status.network_line('kathara', entry)
 
     def test_an_engine_not_set_up_is_left_to_the_line_of_the_engines(self, host, tmp_path):
         (tmp_path / 'podman').rmdir()
@@ -375,6 +382,21 @@ class TestTheCablesOfTheHost:
         assert line(verdict='no_plugin') == (
             "network plugin (kathara): none: the cables of a lab are hubs, and a lab with switches is refused. "
             "Install it with `make network-plugin`.")
+        old = {'docker': '26.1.5+dfsg1'}        # a Docker too old for a cable, whatever the plugin
+        too_old = "Docker 26.1.5+dfsg1 is too old for a cable (28 or later is needed)"
+        monkeypatch.setattr(params, 'cable_docker_hint', 'Install a later Docker.')
+        assert line(verdict='no_cable', version=3, modes=modes, **old) == (
+            f"network plugin (kathara): 3 (hub, switch, managed, cable), but {too_old}: the cables of a lab are hubs. "
+            "Install a later Docker.")
+        assert line(verdict='no_cable', version=None, modes=modes, **old) == (
+            "network plugin (kathara): no version, not the build of this sre (3) (hub, switch, managed, cable), but "
+            f"{too_old}: the cables of a lab are hubs. Install a later Docker.")
+        assert line('kathara-kvm', verdict='no_cable', version=3, modes=modes, **old).endswith(
+            f", but {too_old}: the cables of a lab are hubs. Run make kvm-image.")
+        assert line(verdict='no_cable', version=None, modes=['hub'], **old) == (
+            "network plugin (kathara): no cable (hub): the cables of a lab are hubs. Install it with `make network-plugin`. "
+            f"{too_old}.")
+        assert line(verdict='no_plugin', **old).endswith(f" Install it with `make network-plugin`. {too_old}.")
         assert line(verdict='error', error='[Errno 111] Connection refused') == (
             "network plugin (kathara): not read ([Errno 111] Connection refused)")
         assert status.network_line('podman', {'verdict': 'no_cable', 'path': '/opt/sre/bin/sre-cable'}) == (

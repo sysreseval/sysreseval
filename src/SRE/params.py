@@ -72,6 +72,7 @@ kathara_missing_hint = None  # None: what to do on a host whose engine is Kathar
 podman_setup_hint = None     # None: how to prepare a host for the Podman engine, by layout
 vde_switch_hint = None       # None: how to get the switch program of the Podman engine, by layout
 cable_hint = None            # None: how to get the cable program of the Podman engine, by layout
+cable_docker_hint = None     # None: what to do on a host whose Docker is too old for the cables of the network plugin
 kvm_setup_hint = None        # None: how to prepare a host for the kathara-kvm engine, by layout
 container_engine = None      # the default engine, what runs the machines of a project when nothing else is asked: "podman" (rootless Podman under sre_user, on a host prepared by `make podman-setup` or by the package sysreseval-podman), "kathara" (Docker through Kathara) or "kathara-kvm" (Kathara and Docker in a virtual machine of the host, prepared by `make kvm-setup`).  None: Podman, except on a host that has Docker and was never prepared for Podman, which goes on with Kathara (default_container_engine() below); "podman" never falls back on Docker
 container_engine_by_host = {}  # host name -> default engine, for the hosts that differ from container_engine: {"s17": "podman"}
@@ -451,6 +452,9 @@ if vde_switch_hint is None:
 if cable_hint is None:
     cable_hint = ("install the package sysreseval-podman" if _fhs
                   else f"build it with `make sre-cable` in {main_sre_dir}")
+if cable_docker_hint is None:
+    cable_docker_hint = ("Install a later Docker (the packages `docker-ce` and `docker-ce-cli` of docker.com), or use the "
+                         "Podman engine (see the installation guide).")
 if kvm_setup_hint is None:
     kvm_setup_hint = ("the kathara-kvm engine is not in the packages yet: prepare this host from a checkout of SRE "
                       "(`make kvm-setup` then `make kvm-image`, as root)" if _fhs
@@ -854,6 +858,13 @@ default_network_mode = network_mode_hub
 # raised at each published build (the builds before 3 carry none); this one is the build the
 # scripts of this tree install (`scripts/network-plugin.sh`, the image of the kathara-kvm engine)
 network_plugin_version = 3
+# That plugin makes a cable from the network namespace of the machine, which Docker gives it when it
+# asks it to join the network.  Until 27 Docker asks before it creates that namespace: no machine
+# with a cable starts there, so a cable is a hub on such a host (`engine/network_plugin.py`,
+# docker_too_old()).  The version of the API of Docker 28.0, and that version as the messages say it
+# (`scripts/network-plugin.sh` has the same two)
+cable_docker_api = (1, 48)
+cable_docker_version = "28"
 status_network_keyword = "network"                  # {engine: the entry below}, for the engines of the host
 network_check_verdict_keyword = "verdict"           # one of network_check_verdicts
 network_check_version_keyword = "version"           # the version of the plugin (null: a build before the number)
@@ -863,12 +874,13 @@ network_check_reference_keyword = "reference"       # what the plugin was instal
 network_check_enabled_keyword = "enabled"           # the plugin is enabled (Kathara enables it at its first deploy)
 network_check_error_keyword = "error"               # why the daemon was not read
 network_check_seen_at_keyword = "seen_at"           # the virtual machine: when its answer was read (epoch), when it does not run now
+network_check_docker_keyword = "docker"             # the version of the Docker daemon, when it is too old for a cable (cable_docker_api)
 network_check_path_keyword = "path"                 # the cable program of Podman
 network_check_current = "current"                   # the build this tree installs
 network_check_newer = "newer"                       # a later build than the one this tree installs
 network_check_older = "older"                       # an earlier build that has the cable
 network_check_unversioned = "unversioned"           # a build before the version number that has the cable
-network_check_no_cable = "no_cable"                 # the cables of a lab would be hubs (a plugin without the mode, no cable program)
+network_check_no_cable = "no_cable"                 # the cables of a lab would be hubs (a plugin without the mode, a Docker too old, no cable program)
 network_check_no_plugin = "no_plugin"               # no network plugin of Kathara on that daemon
 network_check_cable = "cable"                       # Podman: the cable program is there
 network_check_unknown = "unknown"                   # the virtual machine does not run and nothing was seen of its image

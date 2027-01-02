@@ -23,6 +23,7 @@ from Kathara.model.Lab import Lab
 
 from .. import params
 from .base import Engine, EngineError, LinkReader, MachineIds, StoredImage, SwitchModesUnsupported, cgroup_of
+from .network_plugin import docker_too_old
 
 # Kathara's exception when its network plugin cannot do what a lab asks, recognised by its name
 _NETWORK_PLUGIN_ERROR = 'DockerPluginError'
@@ -206,13 +207,22 @@ class KatharaEngine(Engine):
         """How to get a network plugin that has every mode."""
         return params.network_plugin_hint
 
+    def _docker_hint(self) -> str:
+        """How to get a Docker recent enough for the cables of the network plugin."""
+        return params.cable_docker_hint
+
     def why_no_cable(self):
         from Kathara import types
 
         if params.network_mode_cable not in {mode.value for mode in getattr(types, 'LinkMode', ())}:
             return f"This Kathara has no cable ({params.kathara_hint})."
-        if params.network_mode_cable not in self._network_plugin().supported_link_modes():
+        plugin = self._network_plugin()
+        if params.network_mode_cable not in plugin.supported_link_modes():
             return f"The network plugin of Kathara has no cable. {self._network_plugin_hint()}"
+        old_docker = docker_too_old(plugin.client.version())
+        if old_docker:
+            return (f"Docker {old_docker} is too old for the cables of the network plugin, which need Docker "
+                    f"{params.cable_docker_version} or later. {self._docker_hint()}")
         return None
 
     def deploy(self, lab):

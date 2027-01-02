@@ -10,6 +10,12 @@ which neither starts it nor keeps it running).  Its environment says what it can
 ``KATHARA_PLUGIN_VERSION`` (an integer raised at each published build; the builds before 3 carry
 none).  ``params.network_plugin_version`` is the build the scripts of this tree install.
 
+The plugin is not all: a Docker before 28 asks it to join a network before the network namespace of
+the machine exists, and the plugin makes a cable from that namespace, so that no machine with a
+cable starts there.  The daemon is therefore asked its version too (``GET /version``), and a
+host whose Docker is too old makes no cable whatever its plugin (:func:`docker_too_old`, which the
+engine asks before a project starts).  Hubs and switches work with any Docker.
+
 An entry is a dict with the keys ``params.network_check_*_keyword``; its verdict
 (``params.network_check_verdicts``) is decided here alone, for the command and for the agent: the
 portal and the Pool page only show it.
@@ -20,6 +26,7 @@ import http.client
 import json
 import os
 import platform
+import re
 import socket
 
 from .. import params
@@ -71,14 +78,14 @@ class _UnixConnection(http.client.HTTPConnection):
         self.sock = sock
 
 
-def ask_plugins(socket_path: str, timeout: float = TIMEOUT) -> list:
-    """The plugins of the Docker daemon of *socket_path*, as ``GET /plugins`` gives them.
-    ``OSError`` when the daemon is not reached or does not answer 200, ``ValueError`` when its
-    answer is not a JSON list (or is larger than ``ANSWER_LIMIT``)."""
+def _ask(socket_path: str, path: str, kind: type, timeout: float):
+    """The JSON answer of the Docker daemon of *socket_path* to ``GET`` *path*.  ``OSError`` when the
+    daemon is not reached or does not answer 200, ``ValueError`` when its answer is not a JSON
+    value of this *kind* (or is larger than ``ANSWER_LIMIT``)."""
     connection = _UnixConnection(socket_path, timeout)
     try:
         try:
-            connection.request('GET', '/plugins', headers={'Host': 'docker', 'Connection': 'close'})
+            connection.request('GET', path, headers={'Host': 'docker', 'Connection': 'close'})
             response = connection.getresponse()
             body = response.read(ANSWER_LIMIT + 1)
         except http.client.HTTPException as e:
@@ -90,12 +97,38 @@ def ask_plugins(socket_path: str, timeout: float = TIMEOUT) -> list:
     if len(body) > ANSWER_LIMIT:
         raise ValueError("the answer of the daemon is too large")
     try:
-        plugins = json.loads(body.decode('utf-8'))
+        answer = json.loads(body.decode('utf-8'))
     except (UnicodeDecodeError, RecursionError) as e:
         raise ValueError(f"the answer of the daemon is not JSON ({type(e).__name__})") from None
-    if not isinstance(plugins, list):
-        raise ValueError("the answer of the daemon is not a list")
-    return plugins
+    if not isinstance(answer, kind):
+        raise ValueError(f"the answer of the daemon is not {'a list' if kind is list else 'an object'}")
+    return answer
+
+
+def ask_plugins(socket_path: str, timeout: float = TIMEOUT) -> list:
+    """The plugins of the Docker daemon of *socket_path*, as ``GET /plugins`` gives them;
+    ``OSError`` or ``ValueError`` (:func:`_ask`)."""
+    return _ask(socket_path, '/plugins', list, timeout)
+
+
+def ask_version(socket_path: str, timeout: float = TIMEOUT) -> dict:
+    """What the Docker daemon of *socket_path* says of itself (``GET /version``); ``OSError`` or
+    ``ValueError`` (:func:`_ask`)."""
+    return _ask(socket_path, '/version', dict, timeout)
+
+
+def docker_too_old(version) -> str | None:
+    """The version of a Docker daemon that is too old for the cables of the network plugin
+    (``params.cable_docker_api``), from what it says of itself (*version*, its answer to
+    ``GET /version``): ``26.1.5+dfsg1``, or the version of its API when it gives no other; ``None``
+    for a later Docker, and when the version of its API does not read (nothing is decided then)."""
+    if not isinstance(version, dict):
+        return None
+    api, name = version.get('ApiVersion'), version.get('Version')
+    numbers = re.fullmatch(r'([0-9]{1,4})\.([0-9]{1,4})', api) if isinstance(api, str) else None
+    if numbers is None or (int(numbers[1]), int(numbers[2])) >= params.cable_docker_api:
+        return None
+    return name[:TEXT_LIMIT] if isinstance(name, str) and name else f"with the API {api}"
 
 
 def _environment(entry: dict) -> dict:
@@ -137,13 +170,14 @@ def plugin_facts(plugins, name: str) -> dict | None:
             params.network_check_reference_keyword: reference[:TEXT_LIMIT] if isinstance(reference, str) else ''}
 
 
-def verdict(facts: dict | None, expected: int) -> str:
+def verdict(facts: dict | None, expected: int, old_docker: str | None = None) -> str:
     """The verdict of a plugin (*facts* of :func:`plugin_facts`) against the version this tree
-    installs: without the cable mode the cables of a lab would be hubs (``no_cable``), whatever
-    its version; an enabled plugin is not asked for (Kathara enables it at its first deploy)."""
+    installs: without the cable mode, or on a Docker too old for it (*old_docker*, of
+    :func:`docker_too_old`), the cables of a lab would be hubs (``no_cable``), whatever its
+    version; an enabled plugin is not asked for (Kathara enables it at its first deploy)."""
     if facts is None:
         return params.network_check_no_plugin
-    if params.network_mode_cable not in facts[params.network_check_modes_keyword]:
+    if old_docker or params.network_mode_cable not in facts[params.network_check_modes_keyword]:
         return params.network_check_no_cable
     version = facts[params.network_check_version_keyword]
     if version is None:
@@ -156,8 +190,9 @@ def verdict(facts: dict | None, expected: int) -> str:
 def docker_entry(socket_path: str, expected: int | None = None, *, machine: str | None = None,
                  timeout: float = TIMEOUT) -> dict:
     """The entry of the Docker daemon of *socket_path*: its verdict, the version this tree
-    installs, and the facts of the plugin when it has one; ``error`` with its text when the
-    daemon was not read."""
+    installs, the facts of the plugin when it has one, and the version of the daemon when it is
+    too old for a cable; ``error`` with its text when the daemon was not read.  A daemon that
+    gives its plugins and not its version is judged on its plugin alone."""
     expected = params.network_plugin_version if expected is None else expected
     entry = {params.network_check_expected_keyword: expected}
     try:
@@ -165,8 +200,14 @@ def docker_entry(socket_path: str, expected: int | None = None, *, machine: str 
     except (OSError, ValueError) as e:
         return {params.network_check_verdict_keyword: params.network_check_error,
                 params.network_check_error_keyword: (str(e) or type(e).__name__)[:TEXT_LIMIT], **entry}
+    try:
+        old_docker = docker_too_old(ask_version(socket_path, timeout))
+    except (OSError, ValueError):
+        old_docker = None
+    if old_docker:
+        entry[params.network_check_docker_keyword] = old_docker
     facts = plugin_facts(plugins, plugin_name(machine))
-    return {params.network_check_verdict_keyword: verdict(facts, expected), **entry, **(facts or {})}
+    return {params.network_check_verdict_keyword: verdict(facts, expected, old_docker), **entry, **(facts or {})}
 
 
 def unknown_entry(expected: int | None = None) -> dict:

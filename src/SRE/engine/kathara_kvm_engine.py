@@ -537,6 +537,10 @@ class KatharaKvmEngine(KatharaEngine):
         hint = params.kvm_setup_hint
         return f"{hint[:1].upper()}{hint[1:]}."
 
+    def _docker_hint(self):
+        # and so is Docker
+        return self._network_plugin_hint()
+
     def deploy(self, lab):
         wanted = self._published(lab)
         self._require_free_ports(wanted)

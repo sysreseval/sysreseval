@@ -17,7 +17,7 @@ import pytest
 
 from SRE import params
 from SRE.engine import network_plugin as N
-from fake_plugins import PluginDaemon, plugin_entry
+from fake_plugins import OLD_DOCKER, PluginDaemon, docker_version, plugin_entry
 
 ROOT = Path(__file__).parent.parent
 SCRIPT = (ROOT / 'scripts' / 'network-plugin.sh').read_text()
@@ -127,6 +127,54 @@ class TestTheVerdict:
         """Kathara enables it at its first deploy."""
         facts = N.plugin_facts([plugin_entry(NAME, version=str(V), enabled=False)], NAME)
         assert N.verdict(facts, V) == 'current'
+
+
+class TestADockerTooOld:
+    """A Docker before 28 asks the plugin to join a network before the network namespace of the
+    machine exists: no machine with a cable starts there, whatever the plugin."""
+
+    def test_the_first_docker_that_makes_cables(self):
+        """Docker 28.0 speaks the API 1.48, Docker 27.5 the API 1.47."""
+        assert params.cable_docker_api == (1, 48) and params.cable_docker_version == '28'
+
+    @pytest.mark.parametrize('version, api, old', [
+        ('26.1.5+dfsg1', '1.45', '26.1.5+dfsg1'), ('27.5.1', '1.47', '27.5.1'), ('20.10.24', '1.41', '20.10.24'),
+        ('28.0.0', '1.48', None), ('29.10.2', '1.57', None), ('40.0', '2.0', None), ('9.9', '1.100', None),
+        ('', '1.45', 'with the API 1.45'), (None, '1.45', 'with the API 1.45'), ('x' * 900, '1.45', 'x' * N.TEXT_LIMIT),
+    ])
+    def test_the_version_of_its_api_decides(self, version, api, old):
+        assert N.docker_too_old(docker_version(version, api)) == old
+
+    @pytest.mark.parametrize('answer', [None, [], 'x', {}, docker_version('26.1.5', None), docker_version('26.1.5', '1'),
+                                        docker_version('26.1.5', '1.x'), docker_version('26.1.5', '1.45.2'),
+                                        docker_version('26.1.5', '\u0661.45'), docker_version('26.1.5', 1.45)])
+    def test_a_version_that_does_not_read_decides_nothing(self, answer):
+        assert N.docker_too_old(answer) is None
+
+    def test_the_cables_would_be_hubs(self, daemon):
+        d = daemon([plugin_entry(NAME, version=str(V))], version=OLD_DOCKER)
+        assert N.docker_entry(d.path) == {
+            'verdict': 'no_cable', 'expected': V, 'docker': '26.1.5+dfsg1', 'enabled': True, 'version': V,
+            'modes': CABLE_MODES, 'reference': 'docker.io/sysreseval/katharanp_vde@sha256:' + 'c8' * 32}
+        assert [request.split()[1] for request in d.requests] == ['/plugins', '/version']
+
+    @pytest.mark.parametrize('plugins, verdict', [
+        ([plugin_entry(NAME, modes='hub,switch,managed')], 'no_cable'), ([plugin_entry(NAME, modes=None)], 'no_cable'),
+        ([plugin_entry(NAME)], 'no_cable'), ([], 'no_plugin')])
+    def test_it_is_told_whatever_the_plugin(self, daemon, plugins, verdict):
+        """Another plugin would not be enough."""
+        entry = N.docker_entry(daemon(plugins, version=OLD_DOCKER).path)
+        assert entry['verdict'] == verdict and entry['docker'] == '26.1.5+dfsg1'
+
+    @pytest.mark.parametrize('version', [docker_version(), None, b'<html>', [], docker_version('26.1.5', 'x')],
+                             ids=['a later one', 'a 404', 'no JSON', 'a list', 'an API that does not read'])
+    def test_a_later_docker_and_one_that_does_not_say(self, daemon, version):
+        entry = N.docker_entry(daemon([plugin_entry(NAME, version=str(V))], version=version).path)
+        assert entry['verdict'] == 'current' and 'docker' not in entry
+
+    def test_a_daemon_that_gives_no_plugins_is_an_error(self, daemon):
+        entry = N.docker_entry(daemon([], status=500, version=OLD_DOCKER).path)
+        assert entry['verdict'] == 'error' and 'docker' not in entry
 
 
 class TestTheDaemon:

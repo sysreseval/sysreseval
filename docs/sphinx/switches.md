@@ -189,7 +189,7 @@ The routes of that interface are marked `linkdown`, a routing protocol drops its
 - a hidden machine of the grading has to listen to the link or to send on it; or
 - the exercise shows a **silent** failure, which the router at the other end must not see: the hold time of BGP, the timeout of RIP, the detection by BFD, a cut in the network of an operator.
 
-**On a host that makes no cable** — its network plugin or its Kathara is older, the cable program of the Podman engine is not built, see [What a host needs](#what-a-host-needs) — the project starts all the same, with a hub in place of each `'cable'`: the traffic is the same, the link state does not cross it. `sre start` and `sre restore` say so to a privileged caller, with the networks and the command to run; for a project started from the web site the line is in the log of the agent; a student is told nothing. A lab whose exercises need the link state sets the module attribute `cables_required = True`: it is then refused on such a host, before anything is started. `sre check` refuses a value that is not a boolean.
+**On a host that makes no cable** — its network plugin or its Kathara is older, its Docker is older than 28, the cable program of the Podman engine is not built, see [What a host needs](#what-a-host-needs) — the project starts all the same, with a hub in place of each `'cable'`: the traffic is the same, the link state does not cross it. `sre start` and `sre restore` say so to a privileged caller, with the networks and the command to run; for a project started from the web site the line is in the log of the agent; a student is told nothing. A lab whose exercises need the link state sets the module attribute `cables_required = True`: it is then refused on such a host, before anything is started. `sre check` refuses a value that is not a boolean.
 
 ### Running switch commands from a state
 
@@ -257,11 +257,11 @@ Hubs (`'hub'` and `'cable-hub'`) work everywhere. The other kinds need, accordin
 
 | Engine | Switch, manageable switch | Cable |
 |--------|---------------------------|-------|
-| `kathara` | the Kathara fork SRE installs (`make venv`) and its network plugin (`make network-plugin`) | the same, in a version that has the cable |
+| `kathara` | the Kathara fork SRE installs (`make venv`) and its network plugin (`make network-plugin`) | the same, in a version that has the cable, and Docker 28 or later |
 | `podman` | `make vde-switch` | `make sre-cable` |
 | `kathara-kvm` | the Kathara fork (`make venv`) and the image of the virtual machine (`make kvm-image`) | the same, in a version that has the cable |
 
-`make network-plugin` installs the plugin in place of the stock one, once per host, and replaces a build older than the one of the SRE of the host, see [Installation](installation.md#network-plugin-for-the-switch-types). `sre status` says what each engine of the host has (the plugin and the version of its build, the cable program), and the *Network* column of the Pool page of the web site says it for every host of the pool. A cable that a host cannot make becomes a hub (see [above](#a-cable-between-two-machines)); a switch does not. On a host that only has the stock plugin, starting a lab with a switch fails cleanly: nothing is left running and the message names the networks concerned and the command to run.
+`make network-plugin` installs the plugin in place of the stock one, once per host, and replaces a build older than the one of the SRE of the host, see [Installation](installation.md#network-plugin-for-the-switch-types). `sre status` says what each engine of the host has (the plugin and the version of its build, the cable program), and the *Network* column of the Pool page of the web site says it for every host of the pool. The `docker.io` of Debian 13 is Docker 26.1.5, too old for the cables of the plugin (its switches work): see [Docker 28 or later for the cables](installation.md#docker-28-or-later-for-the-cables). A cable that a host cannot make becomes a hub (see [above](#a-cable-between-two-machines)); a switch does not. On a host that only has the stock plugin, starting a lab with a switch fails cleanly: nothing is left running and the message names the networks concerned and the command to run.
 
 ```
 sre: Collision domain `sw` cannot be deployed in `switch` mode: the Kathara Network Plugin `kathara/katharanp_vde:amd64` does not support it. Use an up-to-date VDE version of the plugin.

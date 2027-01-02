@@ -451,6 +451,8 @@ class TestTheCablesOfAHost:
                    'podman': {'verdict': 'no_cable', 'path': '/opt/sre/bin/sre-cable'}}
         assert status_from_json(up(network=network)).network == network
         assert status_from_json(up(network={})).network == {}
+        network = {'kathara': {'verdict': 'no_cable', 'version': 3, 'expected': 3, 'docker': '26.1.5+dfsg1'}}
+        assert status_from_json(up(network=network)).network == network
 
     def test_an_agent_older_than_the_key_tells_nothing(self):
         from sreweb.portal.pool import status_from_json
@@ -465,7 +467,7 @@ class TestTheCablesOfAHost:
         odd = network_fields({'kathara': {
             'verdict': 'older', 'version': '2', 'expected': True, 'modes': ['hub', 'Cable', 3, 'a b', 'x' * 40, 'hub',
                                                                           'cable', *[f'm{i}' for i in range(10)]],
-            'reference': 'r' * 1000, 'error': 7, 'path': ['x'], 'enabled': 1, 'seen_at': float('nan'),
+            'reference': 'r' * 1000, 'error': 7, 'path': ['x'], 'docker': 26, 'enabled': 1, 'seen_at': float('nan'),
             'other': 'kept?'}})['kathara']
         assert odd == {'verdict': 'older', 'version': None, 'expected': None,
                        'modes': ['hub', 'cable', *[f'm{i}' for i in range(MAX_NETWORK_MODES - 2)]],

@@ -22,6 +22,7 @@ from SRE import params
 from SRE.engine import Engine, EngineError, SwitchModesUnsupported, get_engine, kathara_engine
 from SRE.engine.base import LinkReader, MachineIds, StoredImage
 from SRE.engine.kathara_engine import KatharaEngine
+from fake_plugins import OLD_DOCKER, docker_version
 
 
 @pytest.fixture
@@ -155,8 +156,21 @@ class TestProjectDescription:
             plugin.supported_link_modes.return_value = modes
             assert engine.why_no_cable() == ("The network plugin of Kathara has no cable. "
                                              f"{params.network_plugin_hint}")
+        plugin.client.version.assert_not_called()
         plugin.supported_link_modes.return_value = {'hub', 'switch', 'managed', 'cable'}
+        plugin.client.version.return_value = docker_version()
         assert engine.why_no_cable() is None
+
+    def test_no_cable_with_a_docker_too_old(self, engine, kathara, monkeypatch):
+        """Its daemon asks the plugin for a cable before the machine has a network namespace: the
+        machine would not start (docker.io 26.1.5 of Debian 13)."""
+        _kathara_types(monkeypatch, ('hub', 'switch', 'managed', 'cable'))
+        plugin = kathara.manager.docker_link.docker_plugin
+        plugin.supported_link_modes.return_value = {'hub', 'switch', 'managed', 'cable'}
+        plugin.client.version.return_value = OLD_DOCKER
+        assert engine.why_no_cable() == ("Docker 26.1.5+dfsg1 is too old for the cables of the network plugin, which need "
+                                         f"Docker 28 or later. {params.cable_docker_hint}")
+        assert 'docker-ce' in params.cable_docker_hint and 'Podman' in params.cable_docker_hint
 
     def test_add_machine(self, engine, kathara_class):
         lab = MagicMock()

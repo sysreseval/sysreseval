@@ -29,6 +29,7 @@ from SRE.engine import Engine, EngineError, get_engine, kathara_engine, kathara_
 from SRE.engine import kvm_console, kvm_relay, kvm_room
 from SRE.engine.base import EngineFull, StoredImage, SwitchCommandError
 from SRE.engine.kathara_kvm_engine import KatharaKvmEngine
+from fake_plugins import OLD_DOCKER
 
 KVM = params.container_engine_kathara_kvm
 FIRST_ID = 196608
@@ -323,6 +324,15 @@ class TestCables:
                                          "Prepare this host with `make kvm-image`.")
         plugin.supported_link_modes.return_value = {'hub', 'switch', 'managed', 'cable'}
         assert engine.why_no_cable() is None and engine.built == 1
+
+    def test_the_docker_of_the_virtual_machine(self, engine, monkeypatch):
+        """It is in the image, like the plugin: the image is built again."""
+        monkeypatch.setattr(params, 'kvm_setup_hint', 'prepare this host with `make kvm-image`')
+        plugin = engine.manager.docker_link.docker_plugin
+        plugin.supported_link_modes.return_value = {'hub', 'switch', 'managed', 'cable'}
+        plugin.client.version.return_value = OLD_DOCKER
+        assert engine.why_no_cable() == ("Docker 26.1.5+dfsg1 is too old for the cables of the network plugin, which need "
+                                         "Docker 28 or later. Prepare this host with `make kvm-image`.")
 
 
 class TestTheAnswersGivenToKathara:

@@ -25,9 +25,15 @@ that engine:
   sudo apt install sysreseval docker.io docker-cli python3-docker python3-kathara
 
 (in sysreseval, each of the four is an alternative to sysreseval-podman; docker-ce and
-docker-ce-cli do as well).  A host installed with Docker before Podman was the default keeps
-Docker through its upgrades, as long as sysreseval-podman is not installed there.  To move such a
-host to Podman:
+docker-ce-cli do as well).
+
+The cables between the machines of a lab need Docker 28 or later.  With an older one, the
+docker.io 26.1.5 of Debian 13 for instance, the labs start with a hub in place of each cable: a
+machine does not see the interface at the other end go down.  "sre status" says it.  docker-ce,
+from the repository of Docker, has the cables, and so has Podman.
+
+A host installed with Docker before Podman was the default keeps Docker through its upgrades, as
+long as sysreseval-podman is not installed there.  To move such a host to Podman:
 
   sudo sre wipe                          # stops its projects, which run on Docker
   sudo apt install sysreseval-podman
@@ -117,8 +123,9 @@ After the installation
 ----------------------
 1. Labs with 'switch' or 'managed' networks need the Kathara network plugin that knows the
    switch types: run `sysreseval-network-plugin` once per Docker host (as root, with the Docker
-   daemon running and network access).  Not needed with the Podman engine: its switch is in
-   the package sysreseval-podman.
+   daemon running and network access).  The same plugin makes the cables, on Docker 28 or later
+   (see above).  Not needed with the Podman engine: its switch and its cable are in the package
+   sysreseval-podman.
 2. The machines of the labs display their graphical programs on the X server of the host, which
    must accept TCP connections on port 6000 (GDM: DisallowTCP=false, LightDM:
    xserver-allow-tcp=true); see the installation guide of sysreseval-doc.

@@ -21,6 +21,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+from fake_plugins import docker_version
+
 MIB = 1024 * 1024
 SYSTEMD, CGROUPFS = 'systemd', 'cgroupfs'
 LAYOUTS = {SYSTEMD: 'system.slice/docker-{id}.scope', CGROUPFS: 'docker/{id}'}
@@ -107,6 +109,7 @@ class FakeDocker:
         self.body = None                # when set: answered in place of the list of containers
         self.requests: list = []        # the query of every request received
         self.plugins: list = []         # what GET /plugins answers (plugin_entry())
+        self.version: dict = docker_version()     # what GET /version answers
         self.plugin_requests = 0
         self._runner = None
         self._serial = 0
@@ -163,10 +166,14 @@ class FakeDocker:
         self.plugin_requests += 1
         return web.json_response(self.plugins)
 
+    async def _version(self, request):
+        return web.json_response(self.version)
+
     async def start(self):
         app = web.Application()
         app.router.add_get('/containers/json', self._containers)
         app.router.add_get('/plugins', self._plugins)
+        app.router.add_get('/version', self._version)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         await web.UnixSite(self._runner, self.socket).start()
@@ -214,6 +221,7 @@ class FakeVirtualMachine:
         self.stats_status = 200         # ... and the figures of one
         self.requests: list = []        # the path of every request received
         self.plugins: list = []         # what GET /plugins answers (plugin_entry())
+        self.version: dict = docker_version()     # what GET /version answers
         self.plugin_requests = 0
         self._runner = None
         self._serial = self.FIRST
@@ -285,12 +293,16 @@ class FakeVirtualMachine:
         self.plugin_requests += 1       # apart from `requests`: the measures of the usage
         return web.json_response(self.plugins)
 
+    async def _version(self, request):
+        return web.json_response(self.version)
+
     async def start(self):
         """The machine runs: its relay opens the socket."""
         app = web.Application()
         app.router.add_get('/containers/json', self._containers)
         app.router.add_get('/containers/{cid}/stats', self._stats)
         app.router.add_get('/plugins', self._plugins)
+        app.router.add_get('/version', self._version)
         self._runner = web.AppRunner(app)
         await self._runner.setup()
         await web.UnixSite(self._runner, self.socket).start()

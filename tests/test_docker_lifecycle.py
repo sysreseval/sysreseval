@@ -1658,7 +1658,7 @@ class TestCable:
     def test_each_end_sees_the_other_one(self, docker_client, labs_dir, projects):
         running_lab_name, lab_hash = self._start(projects, labs_dir)
         assert _switch_modes(docker_client, lab_hash) == {'wan': 'cable', 'back': 'hub', 'lan1': 'hub'}
-        assert [network['name'] for network in _info(running_lab_name)['switches']] == ['lan1']
+        assert [network['name'] for network in _info(running_lab_name)['switches']] == ['wan', 'back', 'lan1']
         r1, r2 = _machine(docker_client, lab_hash, 'r1'), _machine(docker_client, lab_hash, 'r2')
         ends = ((r1, 'eth1'), (r2, 'eth0'), (r1, 'eth2'))       # wan, wan, back
         assert self._carriers(*ends, expected=[True, True, True]) == [True, True, True]

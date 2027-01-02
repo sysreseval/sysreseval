@@ -85,7 +85,7 @@ The same `.deb` files are attached to each [GitHub release](https://github.com/s
 sudo apt install sysreseval docker.io docker-cli python3-docker python3-kathara
 ```
 
-(or Docker's own packages, `docker-ce` and `docker-ce-cli`, in place of the first two). A host without `sysreseval-podman` uses Kathara, so a host installed with Docker before Podman was the default stays as it is through its upgrades. To move such a host to Podman, stop its projects, which run on Docker (`sudo sre wipe`), then `sudo apt install sysreseval-podman`. To have that package on a host and keep Docker its engine, set `container_engine = "kathara"` in `/etc/sysreseval/params.py` first.
+(or Docker's own packages, `docker-ce` and `docker-ce-cli`, in place of the first two: with the `docker.io` of Debian 13 the cables between the machines of a lab are hubs, see [Docker 28 or later for the cables](#docker-28-or-later-for-the-cables)). A host without `sysreseval-podman` uses Kathara, so a host installed with Docker before Podman was the default stays as it is through its upgrades. To move such a host to Podman, stop its projects, which run on Docker (`sudo sre wipe`), then `sudo apt install sysreseval-podman`. To have that package on a host and keep Docker its engine, set `container_engine = "kathara"` in `/etc/sysreseval/params.py` first.
 
 The package follows the FHS instead of the `/opt/sre` tree:
 
@@ -168,7 +168,7 @@ After you confirm the summary, the installer:
 8. Optionally installs `scripts/etc/sre_bash_completion` to `/etc/bash_completion.d/sre` so the `sre` CLI gets bash completion system-wide.
 9. Optionally installs the `sre-preload-images.service` systemd unit (oneshot, requires `opt-sre.mount`; not enabled by default — enable with `systemctl enable --now sre-preload-images.service` once `/opt/sre` is mounted), then the `sre-wipe-at-shutdown.service` unit (`sre wipe` when the machine halts; not enabled by default either — see [Stopping the projects when the machine halts](#6-stopping-the-projects-when-the-machine-halts)).
 10. Optionally installs `scripts/etc/sre-inotify.conf` to `/etc/sysctl.d/60-sre-inotify.conf` and runs `sysctl --system`, raising the kernel inotify limits that privileged labs (systemd PID 1 in each container) would otherwise exhaust.
-11. Runs `make venv` then `make install` (which is `check-debug-mode` + `sre-wrapper` + `wrappers`), then, for each engine asked for: offers `make network-plugin` (Kathara); runs `make vde-switch`, `make sre-cable` and `make podman-setup` (Podman: the switch and the cable of the networks, then the host itself, see [Podman engine](#podman-engine-rootless-containers)); runs `make kvm-setup` and offers `make kvm-image` (kathara-kvm: the host, then the image of the virtual machine, which needs the Internet and a few minutes and can be copied from a host that has it instead, see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). A step that fails is reported with the command to run again, and the installer goes on; each may be run again later.
+11. Runs `make venv` then `make install` (which is `check-debug-mode` + `sre-wrapper` + `wrappers`), then, for each engine asked for: offers `make network-plugin` (Kathara; the installer warns when the Docker of the host is too old for the cables, and already before it installs the `docker.io` of a distribution that has such a one, see [Docker 28 or later for the cables](#docker-28-or-later-for-the-cables)); runs `make vde-switch`, `make sre-cable` and `make podman-setup` (Podman: the switch and the cable of the networks, then the host itself, see [Podman engine](#podman-engine-rootless-containers)); runs `make kvm-setup` and offers `make kvm-image` (kathara-kvm: the host, then the image of the virtual machine, which needs the Internet and a few minutes and can be copied from a host that has it instead, see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)). A step that fails is reported with the command to run again, and the installer goes on; each may be run again later.
 12. Optionally creates symlinks in `/usr/local/bin/` and `/usr/local/sbin/` pointing to each executable under `main_sre_dir/bin/` and `main_sre_dir/sbin/`, so `sre`, `sysreseval`, and `sre-wrapper` can be launched without their full path. Existing non-symlink files at the same paths are left untouched (with a warning).
 13. Last, on a host with systemd, offers to set the web site up on this host (default: no): it runs `scripts/install-web.sh`, the guided set-up of the portal, its reverse proxy, the certificates and, as answered, an LDAP sign-in, a MariaDB database and the agent of this host (see [Guided set-up](#guided-set-up-scriptsinstall-websh) in *The web portal* below). That script can be run later, and on a machine that only serves the site, where this installer is not needed; when it does not finish, this installer only warns and gives the command to run again.
 
@@ -249,7 +249,7 @@ Install it system-wide:
     make vde-switch sre-cable    # the switch and the cable of the networks, once for the tree
     make podman-setup            # the host itself, on each host
     ```
-    See [Podman engine](#podman-engine-rootless-containers). For Kathara, and for labs with switches or cables only, install the network plugin with the switch types: `make network-plugin` — see [Network plugin for the switch types](#network-plugin-for-the-switch-types). Labs whose networks are all hubs do not need it; without it a lab with a switch does not start, and the cables of a lab are hubs.
+    See [Podman engine](#podman-engine-rootless-containers). For Kathara, and for labs with switches or cables only, install the network plugin with the switch types: `make network-plugin` — see [Network plugin for the switch types](#network-plugin-for-the-switch-types). Labs whose networks are all hubs do not need it; without it a lab with a switch does not start, and the cables of a lab are hubs. The cables also need a recent Docker, see [Docker 28 or later for the cables](#docker-28-or-later-for-the-cables).
 
 You can also run the CLI and GUI directly from source against the venv:
 
@@ -1086,6 +1086,38 @@ docker plugin inspect kathara/katharanp_vde:amd64 --format '{{.Settings.Env}}'
 `sre status` says it for every engine of the host (the plugin of the Docker daemon of the host, that of the virtual machine of kathara-kvm while it runs, the cable program of Podman), and so does the *Network* column of the Pool page of the web site for every host of the pool, green when the plugin is the build the `sre` of the host installs.
 
 Without it `sre start` of a lab that uses a switch fails — Kathara's message (*the Kathara Network Plugin ... does not support it*) followed by the networks concerned and a reminder of `make network-plugin` — and nothing is left running. With a plugin that knows the switches but not the cable (one installed before the cable existed), a lab with cables starts with hubs in their place, and `sre start` says so to a privileged caller: run `make network-plugin` again. The management console of a managed switch is a unix socket the plugin gives to the group of `/var/run/docker.sock`: the `sre` user reaches it as it reaches Docker.
+
+### Docker 28 or later for the cables
+
+The `'cable'` networks need **Docker 28 or later** besides the plugin. Hubs, switches and managed switches work with an older one. The `docker.io` of Debian 13 is Docker 26.1.5, so this concerns every Debian 13 host that runs its labs with Debian's own Docker.
+
+The plugin makes a cable from the network namespace of the machine. Until version 27, Docker asks the plugin to connect a machine before that namespace exists; since version 28 it creates the namespace first.
+
+On a host with an older Docker, the labs start with **a hub in place of each cable**. The traffic is the same, but a machine does not see the interface at the other end go down, so an exercise about the state of a link does not show what its text says. A lab that declares `cables_required = True` is refused there. Nothing is to be set; these say it:
+
+- `scripts/install.sh`, before it installs the `docker.io` of the distribution, at the step of the network plugin and at its end; `make network-plugin` (`sysreseval-network-plugin` with the packages), which installs the plugin all the same, for the switches;
+- `sre start` and `sre restore`, to a privileged caller, for a lab that has cables;
+- `sre status`, and the *Network* column of the Pool page of the web site.
+
+To know the version of a host:
+
+```bash
+docker version --format '{{.Server.Version}} {{.Server.APIVersion}}'
+# 26.1.5+dfsg1 1.45      too old: the cables need the version 1.48 of the API, Docker 28
+```
+
+To get real cables there, either use the [Podman engine](#podman-engine-rootless-containers), which needs no Docker, or move the host to Docker's own packages: add the repository of Docker ([instructions for Debian](https://docs.docker.com/engine/install/debian/), the step *Set up Docker's apt repository*), then, as root:
+
+```bash
+sre wipe                                  # stops the projects of the host
+apt remove docker-buildx docker-compose   # Debian's: they hold files of Docker's own packages
+apt install docker-ce docker-ce-cli containerd.io
+make network-plugin                       # says whether the plugin is still there, and installs it otherwise
+```
+
+Do not leave the second line out: `docker.io` brings `docker-buildx`, whose file is also in the package `docker-buildx-plugin` that `docker-ce` brings. The installation then stops in the middle, `docker.io` already removed, and the host has no Docker running.
+
+The virtual machine of the kathara-kvm engine has a Docker of its own, a recent one: that of the host does not count there.
 
 ### Podman engine (rootless containers)
 

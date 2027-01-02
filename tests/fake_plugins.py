@@ -25,6 +25,17 @@ def plugin_entry(name: str, *, version: str | None = None, modes: str | None = '
             'Config': {'Description': 'Kathara Network Plugin (VDE Switch)'}}
 
 
+def docker_version(version: str = '29.10.2', api: str | None = '1.57') -> dict:
+    """What ``GET /version`` of a Docker daemon gives, cut to what is read of it (*api* ``None``: it
+    does not say)."""
+    return {'Platform': {'Name': ''}, 'Version': version, **({'ApiVersion': api} if api is not None else {}),
+            'MinAPIVersion': '1.24', 'Os': 'linux', 'Arch': 'amd64'}
+
+
+#: Debian 13's own Docker (docker.io), too old for the cables of the network plugin.
+OLD_DOCKER = docker_version('26.1.5+dfsg1', '1.45')
+
+
 async def first_check_over(network, seconds: float = 10.0):
     """Wait for the round an agent (its ``NetworkCheck``) makes by itself when it starts, in a thread: one
     still on its way would ask the daemons, and replace the entries, after the round a test asks for."""
@@ -37,13 +48,14 @@ async def first_check_over(network, seconds: float = 10.0):
 class PluginDaemon:
     """A Docker daemon answering any request with *body* (bytes, or a JSON value: what
     ``GET /plugins`` gives) and *status*, in a thread: for the code that asks it without a loop
-    (`sre status`, the thread of the agent).  *silent*: it reads the request and never answers.
+    (`sre status`, the thread of the agent).  ``GET /version`` gets *version* (``None``: a 404).
+    *silent*: it reads the request and never answers.
     The socket is in a short directory of /tmp (a socket path is short); ``close()`` removes it."""
 
-    def __init__(self, body=None, status=200, silent=False):
+    def __init__(self, body=None, status=200, silent=False, version=None):
         self.directory = tempfile.mkdtemp(prefix='np', dir='/tmp')      # a socket path is short
         self.path = os.path.join(self.directory, 'docker.sock')
-        self.body, self.status, self.silent = body, status, silent
+        self.body, self.status, self.silent, self.version = body, status, silent, version
         self.requests = []
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.listener.bind(self.path)
@@ -69,9 +81,12 @@ class PluginDaemon:
                 if self.silent:
                     self.closing.wait(5)
                     continue
-                body = self.body if isinstance(self.body, bytes) else json.dumps(self.body).encode()
+                body, status = self.body, self.status
+                if request.startswith(b'GET /version '):
+                    body, status = (self.version, 200) if self.version is not None else ({'message': 'no'}, 404)
+                body = body if isinstance(body, bytes) else json.dumps(body).encode()
                 connection.sendall(b'HTTP/1.1 %d X\r\nContent-Type: application/json\r\nContent-Length: %d\r\n'
-                                   b'Connection: close\r\n\r\n' % (self.status, len(body)) + body)
+                                   b'Connection: close\r\n\r\n' % (status, len(body)) + body)
 
     def close(self):
         self.closing.set()
