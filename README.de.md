@@ -20,11 +20,11 @@
 **SysResEval** (*Système Réseaux Évaluation*, kurz **SRE**) ist eine Open-Source-Softwaresuite für den Unterricht und die Verwaltung von Übungen und Prüfungen in [Lehrveranstaltungen zur Netzwerk- und Systemadministration](https://sysreseval.github.io/sysreseval/html/main/labs.html).
 Jedes „Labor“ oder Projekt ist ein kleines virtuelles Netzwerk aus Linux-Maschinen: Container, die durch VDE-Netzwerke verbunden sind. Drei **Container-Engines** betreiben sie, und ein Rechner verwendet eine davon oder mehrere:
 
-- **Kathara** — Docker-Container auf dem Rechner, gestartet über das [Kathara-Framework](https://github.com/KatharaFramework/Kathara);
 - **Podman** — Rootless-Container von [Podman](https://podman.io) unter einem unprivilegierten Konto: kein Docker auf dem Rechner, der Root einer Maschine ist dort ein gewöhnlicher Benutzer, und der Code eines Labors läuft nie als Root;
-- **kathara-kvm** — Kathara und Docker in einer virtuellen KVM-Maschine des Rechners, der ebenfalls kein Docker braucht: eine Option für eigene Labore eines Standorts, wenn sie das root eines Kernels benötigen.
+- **Kathara** — Docker-Container auf dem Rechner, gestartet über das [Kathara-Framework](https://github.com/KatharaFramework/Kathara);
+- **kathara-kvm** — Kathara und Docker in einer virtuellen KVM-Maschine, auf einem Rechner ohne Docker.
 
-In der Praxis hat ein Rechner entweder Docker (Kathara) oder gar kein Docker: Dann betreibt Podman alle Labore. Diejenigen, die einen eigenen Kernel benötigen (LVM, NFS, PPP…), starten ihn in ihren Maschinen mit User Mode Linux: ein gewöhnlicher Prozess, derselbe mit jeder Engine. Siehe die [Installationsanleitung](docs/sphinx/installation.md).
+Das Projekt begann mit Docker, über Kathara, und wurde dann auf Podman (rootless) portiert. Einige wenige Labore benötigen einen eigenen Kernel (NFS, PPP…) und konnten dort nicht laufen: Für sie kam kathara-kvm hinzu. Diese Labore starten den Kernel nun in ihren Maschinen, mit User Mode Linux, einem gewöhnlichen Prozess, der mit jeder Engine gleich funktioniert. Alle Labore laufen daher mit Podman, und kathara-kvm wird nicht mehr benötigt; es bleibt eine Option für eigene Labore eines Standorts, die das root eines Kernels benötigen. Siehe die [Installationsanleitung](docs/sphinx/installation.md).
 
 Die Studierenden bearbeiten die Labore **in einem Browser, über das Webportal**, und **in der Desktop-GUI eines Arbeitsplatzes**: zwei Oberflächen für dieselben Labore, mit denselben Reitern und derselben Bewertung. Ein Standort richtet eine davon ein oder beide.
 Die Lehrkräfte verfolgen die Sitzungen und führen zeitlich begrenzte Prüfungen mit automatischer, reproduzierbarer Bewertung durch, über die Seiten des Portals oder von der Kommandozeile aus.
@@ -135,7 +135,7 @@ Auf den Arbeitsplätzen, an denen Studierende sitzen, siehe **[docs/sphinx/insta
 - Archivverzeichnisse für die Live-Überwachung teilen,
 - Docker-Images vorab laden, um einen Netzwerkzusammenbruch beim Start einer Prüfung zu vermeiden.
 
-Die vollständige Schritt-für-Schritt-Einrichtung, die manuelle Installation, die Schritte nach der Installation und die Wahl der Container-Engines (Kathara, Podman, kathara-kvm: Das Installationsprogramm fragt, welche, und das Debian-Paket `sysreseval-podman` installiert SRE ohne Docker) sind in **[docs/sphinx/installation.md](docs/sphinx/installation.md)** dokumentiert.
+Die vollständige Schritt-für-Schritt-Einrichtung, die manuelle Installation, die Schritte nach der Installation und die Wahl der Container-Engines (Podman, Kathara, kathara-kvm: Das Installationsprogramm fragt, welche, und das Debian-Paket `sysreseval-podman` installiert SRE ohne Docker) sind in **[docs/sphinx/installation.md](docs/sphinx/installation.md)** dokumentiert.
 
 
 ## Dokumentation

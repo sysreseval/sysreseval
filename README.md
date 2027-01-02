@@ -20,11 +20,11 @@
 **SysResEval** (*Système Réseaux Évaluation*, shortened to **SRE**) is an open-source software suite for teaching and managing exercise sessions and evaluations in [network and system administration courses](https://sysreseval.github.io/sysreseval/html/main/labs.html).
 Each "lab" or project is a small virtual network of Linux machines: containers linked by VDE networks. Three **container engines** run them, and a host uses one of them or several:
 
-- **Kathara** — Docker containers on the host, started through the [Kathara framework](https://github.com/KatharaFramework/Kathara);
 - **Podman** — rootless [Podman](https://podman.io) containers of an unprivileged account: no Docker on the host, the root of a machine is an ordinary user there, and the code of a lab never runs as root;
-- **kathara-kvm** — Kathara and Docker inside a KVM virtual machine of the host, which needs no Docker either: an option for a site's own labs, when they need the root of a kernel.
+- **Kathara** — Docker containers on the host, started through the [Kathara framework](https://github.com/KatharaFramework/Kathara);
+- **kathara-kvm** — Kathara and Docker inside a KVM virtual machine, on a host without Docker.
 
-In practice a host has either Docker (Kathara), or no Docker at all: Podman then runs all the labs. Those that need a kernel of their own (LVM, NFS, PPP…) start one inside their machines, with User Mode Linux: an ordinary process, the same with every engine. See the [installation guide](docs/sphinx/installation.md).
+The project started with Docker, through Kathara, and was then ported to rootless Podman. A few labs need a kernel of their own (NFS, PPP…) and could not run there: kathara-kvm was added for them. These labs now start that kernel inside their machines, with User Mode Linux, an ordinary process that works the same with every engine. All the labs therefore run on Podman, and kathara-kvm is no longer needed; it remains an option for a site's own labs that need the root of a kernel. See the [installation guide](docs/sphinx/installation.md).
 
 Students work on the labs **in a browser, through the web portal**, and **in the desktop GUI of a workstation**: two interfaces on the same labs, with the same tabs and the same grading. A site sets up one of them, or both.
 Instructors monitor the sessions and run time-limited exams with automatic, reproducible grading, from the pages of the portal or from the command line.
@@ -135,7 +135,7 @@ On the workstations where students sit, see **[docs/sphinx/installation.md](docs
 - sharing archive directories for live monitoring,
 - pre-loading Docker images to avoid a network meltdown when an exam starts.
 
-Full step-by-step setup, manual install, post-install steps and the choice of the container engines (Kathara, Podman, kathara-kvm: the installer asks which ones, and the Debian package `sysreseval-podman` installs SRE without Docker) are documented in **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
+Full step-by-step setup, manual install, post-install steps and the choice of the container engines (Podman, Kathara, kathara-kvm: the installer asks which ones, and the Debian package `sysreseval-podman` installs SRE without Docker) are documented in **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
 
 
 ## Documentation

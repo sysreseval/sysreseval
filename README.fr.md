@@ -21,11 +21,11 @@
 dans les [cours d'administration réseaux et systèmes](https://sysreseval.github.io/sysreseval/html/main/labs.html).
 Chaque « lab » ou projet est un petit réseau virtuel de machines Linux : des conteneurs reliés par des réseaux VDE. Trois **moteurs de conteneurs** les font tourner, et un hôte en utilise un ou plusieurs :
 
-- **Kathara** — des conteneurs Docker sur l'hôte, démarrés via le [framework Kathara](https://github.com/KatharaFramework/Kathara) ;
 - **Podman** — des conteneurs [Podman](https://podman.io) *rootless* d'un compte sans privilège : pas de Docker sur l'hôte, le root d'une machine y est un utilisateur ordinaire, et le code d'un TP ne tourne jamais en root ;
-- **kathara-kvm** — Kathara et Docker dans une machine virtuelle KVM de l'hôte, qui n'a pas besoin de Docker non plus : une option pour les TP propres à un site, quand il leur faut le root d'un noyau.
+- **Kathara** — des conteneurs Docker sur l'hôte, démarrés via le [framework Kathara](https://github.com/KatharaFramework/Kathara) ;
+- **kathara-kvm** — Kathara et Docker dans une machine virtuelle KVM, sur un hôte sans Docker.
 
-En pratique un hôte a soit Docker (Kathara), soit pas de Docker du tout : Podman fait alors tourner tous les TP. Ceux qui ont besoin de leur propre noyau (LVM, NFS, PPP…) en démarrent un dans leurs machines, avec User Mode Linux : un processus ordinaire, le même avec chaque moteur. Voir le [guide d'installation](docs/sphinx/installation.md).
+Le projet a commencé avec Docker, via Kathara, puis a été porté sur Podman *rootless*. Quelques TP ont besoin de leur propre noyau (NFS, PPP…) et ne pouvaient pas y tourner : kathara-kvm a été ajouté pour eux. Ces TP démarrent maintenant ce noyau dans leurs machines, avec User Mode Linux, un processus ordinaire qui fonctionne de la même façon avec chaque moteur. Tous les TP tournent donc sur Podman, et kathara-kvm n'est plus nécessaire ; il reste une option pour les TP propres à un site qui ont besoin du root d'un noyau. Voir le [guide d'installation](docs/sphinx/installation.md).
 
 Les étudiants travaillent sur les TP **dans un navigateur, via le portail web**, et **dans l'interface graphique d'un poste de travail** : deux interfaces sur les mêmes TP, avec les mêmes onglets et la même notation. Un site met en place l'une des deux, ou les deux.
 Les enseignants supervisent les séances et organisent des examens à durée limitée avec une notation automatique et reproductible, depuis les pages du portail ou en ligne de commande.
@@ -139,7 +139,7 @@ Sur les postes où s'assoient des étudiants, voir **[docs/sphinx/installation.m
 - partager les répertoires d'archives pour la supervision en direct,
 - pré-télécharger les images Docker pour éviter une saturation réseau au démarrage d'un examen.
 
-L'installation pas à pas, l'installation manuelle, les étapes post-installation et le choix des moteurs de conteneurs (Kathara, Podman, kathara-kvm : l'installateur demande lesquels, et le paquet Debian `sysreseval-podman` installe SRE sans Docker) sont documentés dans **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
+L'installation pas à pas, l'installation manuelle, les étapes post-installation et le choix des moteurs de conteneurs (Podman, Kathara, kathara-kvm : l'installateur demande lesquels, et le paquet Debian `sysreseval-podman` installe SRE sans Docker) sont documentés dans **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
 
 
 ## Documentation
