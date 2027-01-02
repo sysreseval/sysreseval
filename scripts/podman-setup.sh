@@ -2,6 +2,12 @@
 # Prepare this host for the Podman engine of SRE (the default engine of the host, or one of its
 # container_engines_allowed, in params.py).  Run once as root; running it again changes nothing.
 #
+# Where params.py leaves the engine to the host (container_engine = None), a host that has Docker
+# and was never prepared uses Kathara, and this script is what makes Podman its engine: it is
+# refused there while projects run, since their engine would no longer be one of the host's, and
+# does its work a second time once the engine has changed.  To prepare such a host and keep
+# Kathara its default engine, write container_engine = "kathara" in params.py first.
+#
 # The machines of a project are then rootless Podman containers of the account sre_user:
 #   - the account gets a range of subordinate uids and gids (/etc/subuid, /etc/subgid), large
 #     enough for podman_uid_ranges projects, each in a range of its own;
@@ -30,7 +36,9 @@
 #     machine running systemd each use one;
 #   - the kernel modules a machine cannot load itself are loaded, now and at each boot (a file of
 #     modules-load.d): the kernel loads a TCP congestion control (BBR) on demand only for a
-#     process with CAP_NET_ADMIN in the initial user namespace, which a rootless machine has not;
+#     process with CAP_NET_ADMIN in the initial user namespace, which a rootless machine has not.
+#     On a checkout, that file is also what says that this host is prepared (podman_setup_mark of
+#     params.py);
 #   - the services of SRE installed on the host (the web agent, the wipe at shutdown, the preload
 #     of the images) are ordered after that user manager, by a drop-in each
 #     (/etc/systemd/system/<unit>.d/10-sre-podman.conf): at a shutdown they stop, evaluate and
@@ -172,6 +180,20 @@ say "the directory of the engine (podman_dir): $dir"
 say "projects at once, each in a uid range of its own (podman_uid_ranges): $PODMAN_UID_RANGES, taken as $ranges"
 say "the group the sre commands work with once they have dropped root (host_account_gid() of params.py): $cli_gid"
 say "root given up for good before the code of a lab runs on this host (host_gives_root_up() of params.py): $gives_root_up"
+# container_engine = None in params.py: this host has Docker and was never prepared for Podman, so
+# its engine is Kathara until the file $modules_conf is written below (podman_setup_mark of
+# params.py).  The values above are those of a Kathara host: the script starts again from there.
+engine_changes=
+if [ "$(param_call host_engine_is_chosen)" = False ] && [ "$(param_call host_container_engine)" = kathara ]; then
+    engine_changes=1
+    say "container_engine is not set in params.py: the engine of this host, Kathara until now, is Podman once this script has prepared it"
+    if [ "$(param_call host_allowed_engines)" = "('kathara',)" ]; then
+        projects_dir="$(param sre_projects_dir)"
+        running="$(find "$projects_dir" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -c . || true)"
+        say "projects in $projects_dir: $running"
+        [ "$running" = 0 ] || fail "$running project(s) run on this host with Kathara, and this script makes Podman its engine (container_engine is not set in params.py): stop them first (sre wipe), or write container_engine = \"kathara\" in $params_file to keep Kathara the default engine. Nothing was changed."
+    fi
+fi
 
 # ---- what must be installed -------------------------------------------------------------
 step "the programs the engine runs"
@@ -573,6 +595,15 @@ for module in $(sed -e 's/#.*//' "$modules_conf"); do
         echo "NOTE: the kernel module $module could not be loaded: what uses it in a lab does not work with the Podman engine on this host."
     fi
 done
+
+# The host is prepared: where params.py leaves it its engine, that is Podman from now on.  The
+# group of the commands and whether root is given up follow from the engine: all of it again.
+if [ -n "$engine_changes" ]; then
+    [ "$(param_call host_container_engine)" = podman ] \
+        || fail "$modules_conf is written and the engine of this host is still not Podman (podman_setup_mark of params.py: $(param podman_setup_mark))"
+    echo "The engine of this host is now Podman (container_engine is not set in $params_file; it was Kathara). The set-up is done again with what that changes."
+    exec "$BASH" "$0" ${verbose:+--verbose}
+fi
 
 # ---- the order of the services of SRE ---------------------------------------------------
 # A unit ordered after the user manager is stopped before it: the machines, their networks and

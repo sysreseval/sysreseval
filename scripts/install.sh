@@ -111,7 +111,7 @@ confirm() {
 # What the installer asks about the container engines, and the two lines of params.py that
 # say it.  Plain bash only (no associative array, no ${x,,}): tests/test_packaging.py runs
 # these lines by themselves, with the bash of any system.
-ENGINES="kathara podman kathara-kvm"
+ENGINES="podman kathara kathara-kvm"
 
 # engines_of_answer WORDS...: the engines named, each once, in the order given, on one line.
 # The names may be separated by spaces, commas or "+" ("podman+kathara-kvm"), in any case.
@@ -142,12 +142,28 @@ engines_tuple() {
 
 # engines_of_params FILE: the engines FILE gives a host, its default engine first, on one line:
 # what container_engine and container_engines_allowed say (the per-host parameters are not
-# read).  "kathara" when the two lines cannot be read that way.
+# read).  "podman" when container_engine is None (the line of the sources), and when the two lines
+# cannot be read that way.
 engines_of_params() {
     local file="$1" default allowed
-    default="$(sed -n 's/^container_engine = "\([a-z-]*\)".*/\1/p' "$file")"
+    default="$(sed -n -e 's/^container_engine = None.*/podman/p' \
+                      -e 's/^container_engine = "\([a-z-]*\)".*/\1/p' "$file")"
     allowed="$(sed -n 's/^container_engines_allowed = [[(]\([^])]*\)[])].*/\1/p' "$file" | tr -d "\"'" | tr ',' ' ')"
-    engines_of_answer "$default" "$allowed" || echo kathara
+    engines_of_answer "$default" "$allowed" || echo podman
+}
+
+# engines_offered FILE: the engines the question offers, its default answer: those of
+# engines_of_params, but on a host where SRE is installed already (it has the account sre) and
+# whose FILE leaves the engine to the host (None), those the host has now: a host that runs
+# Docker alone is not moved to Podman by an Enter.
+engines_offered() {
+    local said
+    if grep -q '^container_engine = None' "$1" && id -u sre >/dev/null 2>&1 \
+            && said="$(engines_said "$1")"; then
+        echo "$said"
+        return 0
+    fi
+    engines_of_params "$1"
 }
 
 # default_offered CURRENT NAMES: the default engine offered for a host that gets the engines
@@ -182,7 +198,8 @@ set_engines() {
     names="$(engines_of_answer "$default" "$@")" || return 1
     # shellcheck disable=SC2086
     case "$names" in *" "*) allowed="$(engines_tuple $names)";; esac
-    sed -e "s|^container_engine = \"[a-z-]*\"|container_engine = \"$default\"|" \
+    sed -e "s|^container_engine = None|container_engine = \"$default\"|" \
+        -e "s|^container_engine = \"[a-z-]*\"|container_engine = \"$default\"|" \
         -e "s|^container_engines_allowed = None|container_engines_allowed = $allowed|" \
         -e "s|^container_engines_allowed = [[(][^])]*[])]|container_engines_allowed = $allowed|" \
         "$file" > "$file.engines" || return 1
@@ -242,17 +259,17 @@ done
 hr "Container engines"
 cat <<'EOF'
 What runs the machines of the labs on this host. Several engines can be installed side by side:
-  kathara      Docker containers wired by Kathara (needs the Docker daemon; the root of a
-               machine is root on this host)
-  podman       rootless Podman containers of the sre user (no Docker needed)
+  podman       rootless Podman containers of the sre user (no Docker needed; nothing of a
+               lab runs as root)
+  kathara      Docker containers wired by Kathara (needs the Docker daemon on this host; the
+               root of a machine is root on this host)
   kathara-kvm  Kathara and Docker inside a KVM virtual machine of this host (no Docker needed
                on the host; needs hardware virtualization)
-The default is kathara alone. The alternative is "podman": a host without Docker, where nothing
-of a lab runs as root. Podman runs every lab that comes with SRE; add kathara-kvm for labs of
-your own that Podman cannot run.
+The default is podman alone: it runs every lab that comes with SRE. Answer "kathara" for a host
+whose labs run on Docker, and add kathara-kvm for labs of your own that Podman cannot run.
 EOF
-# the default answer is what params.py says already (this script run again), Kathara on a first run
-current_engines=$(engines_of_params "$PARAMS")
+# the default answer is what this host has already (this script run again), Podman on a first run
+current_engines=$(engines_offered "$PARAMS")
 engines=$(prompt_engines "$current_engines")
 # The default engine of the host: what runs a lab that accepts several of its engines.  Offered:
 # the one params.py has when it is among those chosen, else the first one named.

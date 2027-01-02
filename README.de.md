@@ -115,7 +115,7 @@ sudo ./scripts/install-web.sh    # das Webportal: geführt, von install.sh am En
 Ein Arbeitsplatz, an dem Studierende sitzen, ein Pool-Rechner des Portals oder eine Maschine, die beides ist.
 `scripts/install.sh` bringt die Container-Engine, die Kommandozeile `sre` und die Desktop-GUI mit: Es legt den Systembenutzer `sre` an, richtet eine sudoers-Regel ein, baut den C-Wrapper und die Python-venv, erhöht die inotify-Grenzen des Kernels und installiert (optional) einen `.desktop`-Eintrag, die Bash-Vervollständigung und eine systemd-Unit `sre-preload-images.service`.
 Produktivinstallationen liegen unter `/opt/sre` und werden typischerweise per NFS im ganzen Unterrichtsraum geteilt.
-Unter Debian 13 und 14 installieren die Pakete `sysreseval` (Docker über Kathara) oder `sysreseval-podman` (ohne Docker) dasselbe aus dem apt-Repository des Projekts.
+Unter Debian 13 und 14 installiert das Paket `sysreseval` dasselbe aus dem apt-Repository des Projekts, mit Podman (oder mit Docker über Kathara, wenn man die Docker-Pakete zusammen mit ihm angibt).
 
 ### Das Webportal
 
@@ -135,7 +135,7 @@ Auf den Arbeitsplätzen, an denen Studierende sitzen, siehe **[docs/sphinx/insta
 - Archivverzeichnisse für die Live-Überwachung teilen,
 - Docker-Images vorab laden, um einen Netzwerkzusammenbruch beim Start einer Prüfung zu vermeiden.
 
-Die vollständige Schritt-für-Schritt-Einrichtung, die manuelle Installation, die Schritte nach der Installation und die Wahl der Container-Engines (Podman, Kathara, kathara-kvm: Das Installationsprogramm fragt, welche, und das Debian-Paket `sysreseval-podman` installiert SRE ohne Docker) sind in **[docs/sphinx/installation.md](docs/sphinx/installation.md)** dokumentiert.
+Die vollständige Schritt-für-Schritt-Einrichtung, die manuelle Installation, die Schritte nach der Installation und die Wahl der Container-Engines (standardmäßig Podman, sonst Kathara oder kathara-kvm: Das Installationsprogramm fragt, welche) sind in **[docs/sphinx/installation.md](docs/sphinx/installation.md)** dokumentiert.
 
 
 ## Dokumentation

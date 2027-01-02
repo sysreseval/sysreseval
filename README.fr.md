@@ -119,7 +119,7 @@ Un poste de travail où s'assoient des étudiants, un hôte du parc du portail, 
 `scripts/install.sh` apporte le moteur de conteneurs, la CLI `sre` et l'interface graphique : il crée l'utilisateur système `sre`, dépose une règle sudoers, compile le wrapper C, crée l'environnement `venv` Python, relève les limites inotify du noyau, 
 et installe (en option) une entrée `.desktop`, la complétion bash, ainsi qu'une unité systemd `sre-preload-images.service`.
 Les déploiements en production se trouvent sous `/opt/sre` et sont typiquement partagés à toute une salle de classe via NFS.
-Sous Debian 13 et 14, les paquets `sysreseval` (Docker via Kathara) ou `sysreseval-podman` (sans Docker) installent la même chose depuis le dépôt apt du projet.
+Sous Debian 13 et 14, le paquet `sysreseval` installe la même chose depuis le dépôt apt du projet, avec Podman (ou avec Docker via Kathara, si l'on nomme les paquets de Docker avec lui).
 
 ### Le portail web
 
@@ -139,7 +139,7 @@ Sur les postes où s'assoient des étudiants, voir **[docs/sphinx/installation.m
 - partager les répertoires d'archives pour la supervision en direct,
 - pré-télécharger les images Docker pour éviter une saturation réseau au démarrage d'un examen.
 
-L'installation pas à pas, l'installation manuelle, les étapes post-installation et le choix des moteurs de conteneurs (Podman, Kathara, kathara-kvm : l'installateur demande lesquels, et le paquet Debian `sysreseval-podman` installe SRE sans Docker) sont documentés dans **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
+L'installation pas à pas, l'installation manuelle, les étapes post-installation et le choix des moteurs de conteneurs (Podman par défaut, Kathara, kathara-kvm : l'installateur demande lesquels) sont documentés dans **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
 
 
 ## Documentation

@@ -291,12 +291,13 @@ class TestEngineOfTheHost:
 
     @pytest.mark.skipif(not (SRC.parent / '.git').exists(),
                         reason="not a checkout of the repository: the site of this tree may have chosen its engines")
-    def test_the_site_default_is_kathara_everywhere(self):
-        """Nothing changes on a site that sets neither parameter (read in the source: the
-        fixture of conftest.py sets them for every test).  What the repository gives: a tree
+    def test_the_repository_leaves_the_engine_to_the_host(self):
+        """Podman, and Kathara for a Docker host never prepared for Podman (the rule:
+        TestTheEngineOfAHostWithoutOne of test_params.py).  Read in the source: the fixture of
+        conftest.py sets the two parameters for every test.  What the repository gives: a tree
         installed from it may say otherwise, the two lines being the site's to write."""
         source = (SRC / 'SRE' / 'params.py').read_text(encoding='utf-8')
-        assert '\ncontainer_engine = "kathara" ' in source and '\ncontainer_engine_by_host = {} ' in source
+        assert '\ncontainer_engine = None ' in source and '\ncontainer_engine_by_host = {} ' in source
 
 
 class TestGetEngine:

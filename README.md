@@ -115,7 +115,7 @@ sudo ./scripts/install-web.sh    # the web portal: guided, offered by install.sh
 A workstation where students sit, a pool host of the portal, or a machine that is both. 
 `scripts/install.sh` brings the container engine, the `sre` CLI and the desktop GUI: it creates the `sre` system user, drops a sudoers rule, builds the C wrapper and Python venv, raises the kernel inotify limits, and (optionally) installs a `.desktop` entry, bash completion, and a `sre-preload-images.service` systemd unit. 
 Production deployments live under `/opt/sre` and are typically shared across a classroom via NFS. 
-On Debian 13 and 14 the packages `sysreseval` (Docker through Kathara) or `sysreseval-podman` (without Docker) install the same from the apt repository of the project.
+On Debian 13 and 14 the package `sysreseval` installs the same from the apt repository of the project, with Podman (or with Docker through Kathara, when the packages of Docker are named with it).
 
 ### The web portal
 
@@ -135,7 +135,7 @@ On the workstations where students sit, see **[docs/sphinx/installation.md](docs
 - sharing archive directories for live monitoring,
 - pre-loading Docker images to avoid a network meltdown when an exam starts.
 
-Full step-by-step setup, manual install, post-install steps and the choice of the container engines (Podman, Kathara, kathara-kvm: the installer asks which ones, and the Debian package `sysreseval-podman` installs SRE without Docker) are documented in **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
+Full step-by-step setup, manual install, post-install steps and the choice of the container engines (Podman by default, Kathara, kathara-kvm: the installer asks which ones) are documented in **[docs/sphinx/installation.md](docs/sphinx/installation.md)**.
 
 
 ## Documentation

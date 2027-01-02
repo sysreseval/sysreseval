@@ -1339,17 +1339,18 @@ class TestHostWithoutDocker:
         assert re.search(r'^agent_state_dir = sre_pub_dir \+ "-agent"', text, re.M)
 
     def test_docker_and_kathara_are_alternatives_to_podman(self):
-        """A plain `apt install sysreseval` still brings Docker (the first alternative); with
-        sysreseval-podman none of them is installed.  The package itself is named among the
-        alternatives, not only podman, which it depends on: the apt of trixie resolves the
-        dependencies of the first package named before it looks at those of the next one, and
-        installed Docker beside sysreseval-podman when sysreseval came first (forky's did not).
-        A package named on the command line is marked before any dependency is resolved."""
+        """A plain `apt install sysreseval` brings sysreseval-podman (the first alternative) and no
+        Docker; a host that has the packages of Docker, or names them, gets no Podman, at an
+        upgrade either.  podman, which sysreseval-podman depends on, is an alternative too: the
+        groups are then satisfied without the package that depends on this one (no cycle for
+        dpkg); a host that had it before gets sysreseval-podman as a recommended package."""
         stanza = _stanza('sysreseval')
-        for line in ('docker.io | docker-ce | podman | sysreseval-podman,',
-                     'docker-cli | docker-ce-cli | podman | sysreseval-podman,',
-                     'python3-docker | podman | sysreseval-podman,', 'python3-kathara | podman | sysreseval-podman,'):
+        for line in ('sysreseval-podman | docker.io | docker-ce | podman,',
+                     'sysreseval-podman | docker-cli | docker-ce-cli | podman,',
+                     'sysreseval-podman | python3-docker | podman,', 'sysreseval-podman | python3-kathara | podman,'):
             assert f'\n         {line}\n' in stanza, line
+        assert '\nRecommends: sysreseval-podman | docker.io | docker-ce,\n' in stanza
+        assert 'sysreseval-podman' not in re.search(r'^Suggests: .*$', stanza, re.M).group(0)
         # the unfavourable order is the one the installation test uses
         scenario = (ROOT / 'scripts' / 'build-deb.sh').read_text().split('test_podman_main() {', 1)[1]
         assert scenario.index('sysreseval_*.deb') < scenario.index('sysreseval-podman_*.deb')
@@ -1405,6 +1406,72 @@ class TestHostWithoutDocker:
         assert '\nbin/sre-cable\n' in (ROOT / '.gitignore').read_text()
         assert '|bin/sre-cable)' in (DEBIAN / 'source' / 'options').read_text()
         assert 'cable="$(param cable_program)"' in self.SETUP and '$(param cable_hint)' in self.SETUP
+
+    def test_the_mark_of_a_prepared_host_is_what_the_setup_writes(self):
+        """`container_engine = None`: params.py tells a host prepared for Podman by one file
+        (podman_setup_mark), by its path in each layout."""
+        source = (ROOT / 'src' / 'SRE' / 'params.py').read_text()
+        packages, checkout = re.search(r'^podman_setup_mark = \("([^"]*)" if install_layout == "fhs"\n'
+                                       r'\s+else "([^"]*)"\)$', source, re.M).groups()
+        assert f' $(PODMAN){packages}\n' in self.RULES
+        assert f'\n    modules_conf={checkout}\n' in self.SETUP
+        # written whatever the host has, once Podman has answered there
+        write = self.SETUP.index('"$modules_source" "$modules_conf"')
+        assert self.SETUP.index(' podman info') < write
+
+    # ---- a Docker host whose engine becomes Podman
+
+    def _engine_change(self, tmp_path, *, chosen=False, engine='kathara', allowed="('kathara',)", projects=(),
+                       after='podman') -> subprocess.CompletedProcess:
+        """The two blocks of the setup script about the engine of the host, with stand-ins for what
+        params.py answers and for the set-up between the two; `again` in place of the exec."""
+        first = self.SETUP.split('\nengine_changes=\n', 1)[1].split('\n# ---- what must be installed', 1)[0]
+        second = self.SETUP.split('\nif [ -n "$engine_changes" ]; then\n', 1)[1].split('\nfi\n', 1)[0]
+        assert 'exec "$BASH" "$0" ${verbose:+--verbose}' in second
+        (tmp_path / 'projects').mkdir()
+        for name in projects:
+            (tmp_path / 'projects' / name).mkdir()
+        answers = {'host_engine_is_chosen': str(chosen), 'host_container_engine': engine, 'host_allowed_engines': allowed}
+        cases = ''.join(f'        {name}) echo {shlex.quote(value)};;\n' for name, value in answers.items())
+        script = (f'set -e\nverbose=\nparams_file=/the/params.py\nmodules_conf=/the/mark\n'
+                  f'say() {{ :; }}\nfail() {{ echo "ERROR: $*" >&2; exit 1; }}\n'
+                  f'param() {{ echo {shlex.quote(str(tmp_path / "projects"))}; }}\n'
+                  f'param_call() {{\n    if [ -n "$prepared" ] && [ "$1" = host_container_engine ]; then echo {after}; return; fi\n'
+                  f'    case "$1" in\n{cases}    esac\n}}\nprepared=\nengine_changes=\n{first}\n'
+                  'prepared=1\necho set-up\nif [ -n "$engine_changes" ]; then\n'
+                  + second.replace('exec "$BASH" "$0" ${verbose:+--verbose}', 'echo again') + '\nfi\n')
+        return subprocess.run(['bash', '-c', script], capture_output=True, text=True)
+
+    def test_a_docker_host_is_set_up_twice_when_its_engine_changes(self, tmp_path):
+        """The group of the commands and the membership in the docker group follow from the
+        engine, which the first pass found to be Kathara."""
+        result = self._engine_change(tmp_path)
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.splitlines()[0] == 'set-up' and result.stdout.splitlines()[-1] == 'again'
+        assert 'The engine of this host is now Podman' in result.stdout and '/the/params.py' in result.stdout
+
+    @pytest.mark.parametrize('host', [dict(chosen=True), dict(engine='podman', allowed="('podman',)"),
+                                      dict(chosen=True, engine='podman', allowed="('podman', 'kathara')")])
+    def test_a_host_whose_engine_stays_is_set_up_once(self, tmp_path, host):
+        result = self._engine_change(tmp_path, projects=['20270102090000@@@sre@dhcp.py@@@alice'], **host)
+        assert (result.returncode, result.stdout) == (0, 'set-up\n'), result.stderr
+
+    def test_the_projects_of_docker_are_stopped_before_its_engine_changes(self, tmp_path):
+        """Refused before anything is changed: these projects would no longer belong to an engine
+        of the host, whose commands no longer keep root nor reach Docker."""
+        result = self._engine_change(tmp_path, projects=['20270102090000@@@sre@dhcp.py@@@alice'])
+        assert result.returncode == 1 and result.stdout == ''
+        assert result.stderr.startswith('ERROR: 1 project(s) run on this host with Kathara')
+        assert 'sre wipe' in result.stderr and 'container_engine = "kathara" in /the/params.py' in result.stderr
+
+    def test_a_host_that_keeps_kathara_allowed_keeps_its_projects(self, tmp_path):
+        result = self._engine_change(tmp_path, allowed="('kathara', 'podman')", projects=['p'])
+        assert result.returncode == 0 and result.stdout.endswith('again\n'), result.stderr
+
+    def test_the_set_up_never_starts_again_for_ever(self, tmp_path):
+        result = self._engine_change(tmp_path, after='kathara')
+        assert result.returncode == 1 and 'again' not in result.stdout
+        assert 'the engine of this host is still not Podman' in result.stderr
 
     def test_the_setup_script_knows_both_layouts(self):
         assert '[ -f "$ROOT/src/SRE/params.py" ]' in self.SETUP and '/usr/lib/sysreseval' in self.SETUP
@@ -1681,10 +1748,24 @@ class TestHostWithoutDocker:
         for package in ('docker.io', 'docker-ce', 'python3-docker', 'python3-kathara'):
             assert f' {package} ' in scenario.split('for docker_package in', 1)[1].split(';', 1)[0] + ' '
 
+    def test_the_install_test_has_the_scenarios_of_the_default_engine(self):
+        """A Docker host that set nothing keeps Kathara, a plain install gets Podman, and no
+        scenario writes the engine it then checks."""
+        build_deb = (ROOT / 'scripts' / 'build-deb.sh').read_text()
+        assert '--stage test-default' in build_deb and 'test-default) test_default_main;;' in build_deb
+        docker, podman, plain = (build_deb.split(f'\n{name}() {{', 1)[1].split('\n}\n', 1)[0]
+                                 for name in ('test_main', 'test_podman_main', 'test_default_main'))
+        assert 'apt_install docker.io docker-cli python3-docker "${debs[@]}"' in docker
+        assert "host_allowed_engines() == ('kathara',)" in docker
+        assert '\n    apt_install sysreseval\n' in plain and "host_allowed_engines() == ('podman',)" in plain
+        for scenario in (docker, podman, plain):
+            assert 'p.container_engine is None' in scenario
+            assert "echo 'container_engine = \"podman\"'" not in scenario
+
 
 class TestTheInstallerAsksForTheEngines:
     """scripts/install.sh, the installer of a checkout, asks which container engines to install:
-    one or several, `kathara` by default, `podman` + `kathara-kvm` for a host without Docker.
+    one or several, `podman` by default, `kathara` for a host whose labs run on Docker.
     Each engine brings its packages, its checks and its last steps.  The lines that read the
     answer and write params.py are run here by themselves, under the bash of the system; the
     whole script is run on a real host."""
@@ -1710,7 +1791,7 @@ class TestTheInstallerAsksForTheEngines:
         """A copy of the params.py of the tree whose two engine lines have these values (the
         tree may be one whose site chose its engines: whatever the two lines say, and with the
         comments they have there, or none)."""
-        text, one = re.subn(r'^container_engine = "[^"]*"', f'container_engine = {engine}',
+        text, one = re.subn(r'^container_engine = (?:None|"[^"]*")', f'container_engine = {engine}',
                             self.PARAMS.read_text(), flags=re.M)
         text, two = re.subn(r'^container_engines_allowed = (?:None|[\[(][^\])]*[\])])',
                             f'container_engines_allowed = {allowed}', text, flags=re.M)
@@ -1746,17 +1827,18 @@ class TestTheInstallerAsksForTheEngines:
 
     def test_the_engines_are_those_of_params(self):
         names = re.search(r'^ENGINES="([^"]*)"$', self.INSTALL, re.M).group(1).split()
-        assert tuple(names) == params.container_engines
+        assert len(names) == len(set(names)) and set(names) == set(params.container_engines)
+        assert names[0] == params.container_engine_podman       # the default one first
 
     def test_the_question_names_the_default_and_the_alternative(self):
         text = self.INSTALL.split('hr "Container engines"\n', 1)[1].split('\nEOF\n', 1)[0]
         for name in params.container_engines:
             assert f'\n  {name} ' in text, name
-        assert 'The default is kathara alone.' in text
-        alternative = re.search(r'The alternative is "([^"]*)"', text).group(1)
+        assert 'The default is podman alone' in text and self.no_engine_needs_root('podman')
+        alternative = re.search(r'Answer "([^"]*)" for a host', text).group(1)
         # what the text gives as the alternative is an answer the question takes as written
-        assert self.lines('prompt_engines kathara', alternative + '\n') == ['podman']
-        assert self.no_engine_needs_root(alternative)
+        assert self.lines('prompt_engines podman', alternative + '\n') == ['kathara']
+        assert text.index('\n  podman ') < text.index('\n  kathara ') < text.index('\n  kathara-kvm ')
 
     def no_engine_needs_root(self, engines: str) -> bool:
         """Whether a host given these engines is one none of whose engines needs root."""
@@ -1783,7 +1865,7 @@ class TestTheInstallerAsksForTheEngines:
     def test_a_name_that_is_no_engine_is_asked_again(self, wrong):
         result = self.run('prompt_engines kathara', f'{wrong}\npodman\n')
         assert result.returncode == 0 and result.stdout == 'podman\n'
-        assert 'try again' in result.stderr and 'kathara podman kathara-kvm' in result.stderr
+        assert 'try again' in result.stderr and 'podman kathara kathara-kvm' in result.stderr
 
     def test_the_question_ends_with_its_input(self):
         """Nothing left to read: the script ends there, it does not ask for ever."""
@@ -1823,16 +1905,43 @@ class TestTheInstallerAsksForTheEngines:
         ('"podman"', '("kathara-kvm", "podman")', 'podman kathara-kvm'),     # the default engine first
         ('"kathara"', '["kathara", "podman"]', 'kathara podman'),
         ('"podman"', "('podman', 'kathara')", 'podman kathara'),
-        ('"docker"', 'None', 'kathara'),                                     # not an engine: as on a first run
-        ('"podman"', '("podman", "lxc")', 'kathara'),
+        ('None', 'None', 'podman'),                                          # a first run
+        ('None', '("kathara", "podman")', 'podman kathara'),
+        ('"docker"', 'None', 'podman'),                                      # not an engine: as on a first run
+        ('"kathara"', '("kathara", "lxc")', 'podman'),
     ])
     def test_what_is_offered_is_what_params_say(self, tmp_path, engine, allowed, offered):
         path = self.written(tmp_path, engine=engine, allowed=allowed)
         assert self.lines(f'engines_of_params {shlex.quote(str(path))}') == [offered]
 
-    def test_what_is_offered_for_the_tree_itself(self):
+    def test_what_is_offered_for_the_tree_itself(self, tmp_path):
+        """What the tree gives its hosts, Podman when it leaves the engine to them."""
         offered = self.lines(f'engines_of_params {shlex.quote(str(self.PARAMS))}')
-        assert offered == [' '.join(self.said(self.PARAMS)[1])]
+        text = re.sub(r'^container_engine = None', 'container_engine = "podman"', self.PARAMS.read_text(), flags=re.M)
+        path = tmp_path / 'params.py'
+        path.write_text(text)
+        assert offered == [' '.join(self.said(path)[1])]
+
+    def offered(self, path, *, account: bool, now: str | None) -> list:
+        """`engines_offered` on *path*, on a host with or without the account sre, whose params.py
+        gives it the engines *now* (None: params.py cannot be read there)."""
+        stand_ins = (f'id() {{ [ "$*" = "-u sre" ] && {"true" if account else "false"}; }}\n'
+                     + (f'engines_said() {{ echo "{now}"; }}\n' if now else 'engines_said() { return 1; }\n'))
+        return self.lines(f'{stand_ins}engines_offered {shlex.quote(str(path))}')
+
+    def test_an_enter_never_moves_a_docker_host_to_podman(self, tmp_path):
+        """The installer run again on an updated tree (`container_engine = None`): it offers what
+        the host runs, which its params.py says."""
+        path = self.written(tmp_path, engine='None')
+        assert self.offered(path, account=True, now='kathara') == ['kathara']
+        assert self.offered(path, account=True, now='podman') == ['podman']
+        # a first run: Podman, Docker being there or not
+        assert self.offered(path, account=False, now='kathara') == ['podman']
+        assert self.offered(path, account=True, now=None) == ['podman']
+        # an engine the tree names is the one offered, as before
+        path = self.written(tmp_path, engine='"podman"', allowed='("podman", "kathara")')
+        assert self.offered(path, account=True, now='kathara') == ['podman kathara']
+        assert 'current_engines=$(engines_offered "$PARAMS")' in self.INSTALL
 
     @pytest.mark.parametrize('default, engines, allowed, no_root', [
         ('kathara', 'kathara', 'None', False),
@@ -1843,8 +1952,9 @@ class TestTheInstallerAsksForTheEngines:
         ('kathara', 'podman kathara', '("kathara", "podman")', False),
         ('kathara-kvm', 'kathara podman kathara-kvm', '("kathara-kvm", "kathara", "podman")', False),
     ])
-    def test_params_say_what_was_asked(self, tmp_path, default, engines, allowed, no_root):
-        path = self.written(tmp_path)
+    @pytest.mark.parametrize('before_it', ['None', '"kathara"', '"kathara-kvm"'])
+    def test_params_say_what_was_asked(self, tmp_path, before_it, default, engines, allowed, no_root):
+        path = self.written(tmp_path, engine=before_it)
         before = path.read_text().splitlines()
         self.lines(f'set_engines {shlex.quote(str(path))} {default} {engines}')
         after = path.read_text().splitlines()
@@ -1854,6 +1964,7 @@ class TestTheInstallerAsksForTheEngines:
         assert {new.split(' = ')[0] for _, new in changed} <= {'container_engine', 'container_engines_allowed'}
         for name in ('container_engine', 'container_engines_allowed'):
             assert self.line_of(path, name)[1] == self.line_of(self.PARAMS, name)[1], name
+        assert self.line_of(path, 'container_engine')[0] == f'container_engine = "{default}"'     # never None
         assert self.line_of(path, 'container_engines_allowed')[0] == f'container_engines_allowed = {allowed}'
         assert self.said(path) == [default, [default] + [name for name in engines.split() if name != default], no_root]
         assert path.read_text().endswith('\n') and path.read_text().count('\n') == self.PARAMS.read_text().count('\n')
@@ -1917,7 +2028,7 @@ class TestTheInstallerAsksForTheEngines:
 
     def test_the_lines_the_installer_rewrites_are_in_params(self):
         source = self.PARAMS.read_text()
-        assert len(re.findall(r'^container_engine = "[a-z-]*"', source, re.M)) == 1
+        assert len(re.findall(r'^container_engine = (?:None|"[a-z-]*")', source, re.M)) == 1
         assert len(re.findall(r'^container_engines_allowed = (?:None|[\[(][^\])]*[\])])', source, re.M)) == 1
         # ... and the two it only looks at, to say that their entries win on the hosts they name
         for name in ('container_engine_by_host', 'container_engines_allowed_by_host'):

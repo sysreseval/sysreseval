@@ -29,8 +29,9 @@
 #
 # The container engine: what runs the machines of the projects.
 #
-# container_engine = "kathara"                # "kathara": Docker through Kathara; "podman": rootless Podman
-#                                             #   containers of the sre user (the package sysreseval-podman)
+# container_engine = None                     # None: "podman" when the package sysreseval-podman is installed, else "kathara".
+#                                             #   "podman": rootless Podman containers of the sre user (the package
+#                                             #   sysreseval-podman); "kathara": Docker through Kathara
 # container_engine_by_host = {}               # the hosts that differ, by host name: {"pc12": "podman"}
 # container_engines_allowed = None            # the engines a host may run projects with: ("podman", "kathara"); None: its default engine alone
 # container_engines_allowed_by_host = {}      # the hosts that differ: {"pc12": ("podman", "kathara")}

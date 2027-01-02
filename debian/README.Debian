@@ -12,23 +12,35 @@ The packages of the GitHub releases are served, signed, by the apt repository of
       https://sysreseval.github.io/sysreseval/apt/sysreseval-<dist>.sources
   sudo apt update && sudo apt install sysreseval
 
-A host without Docker: the Podman engine
-----------------------------------------
-The machines of the labs are Docker containers by default.  They can be rootless Podman
-containers of the sre user instead, with no Docker and no daemon running as root:
+The container engine: Podman, or Docker
+---------------------------------------
+The machines of the labs are rootless Podman containers of the sre user, with no Docker and no
+daemon running as root: on a host without Docker, sysreseval brings the package
+sysreseval-podman.  Nothing is to be set: Podman is the engine of a host that has this package,
+unless container_engine of /etc/sysreseval/params.py names another one.
 
+They can be Docker containers wired by Kathara instead.  On a new host, name the packages of
+that engine:
+
+  sudo apt install sysreseval docker.io docker-cli python3-docker python3-kathara
+
+(in sysreseval, each of the four is an alternative to sysreseval-podman; docker-ce and
+docker-ce-cli do as well).  A host installed with Docker before Podman was the default keeps
+Docker through its upgrades, as long as sysreseval-podman is not installed there.  To move such a
+host to Podman:
+
+  sudo sre wipe                          # stops its projects, which run on Docker
   sudo apt install sysreseval-podman
 
-On a host that has no Docker this installs none (in sysreseval, Docker, python3-kathara and
-python3-docker are each an alternative to this package); a host that has Docker keeps it, and
-each host uses one engine.  Then
-set in /etc/sysreseval/params.py:
+To have sysreseval-podman on a host and keep Docker its engine, first set in
+/etc/sysreseval/params.py:
 
-  container_engine = "podman"
+  container_engine = "kathara"
 
-The package runs sysreseval-podman-setup when it is installed: the subordinate ids and the
-user manager of the sre user, /var/lib/sre/podman (the configuration and the images of the
-engine: a local disk, never NFS), the key quota of the machines that run systemd, the unit
+The package sysreseval-podman runs sysreseval-podman-setup when it is installed: the
+subordinate ids and the user manager of the sre user, /var/lib/sre/podman (the configuration
+and the images of the engine: a local disk, never NFS), the key quota of the machines that run
+systemd, the unit
 sre-host-address.service, which gives the host the address the machines reach it at (172.17.0.1,
 the one of the default bridge of Docker) unless Docker starts at boot with a bridge that has it,
 and on a host with the AppArmor
@@ -97,7 +109,7 @@ itself: it is replaced at every upgrade.
 The sre user
 ------------
 The package creates the system user `sre` (dynamic uid) and adds it to the `docker` group when
-there is one (a host with Docker).  When
+there is one and Kathara is the engine of the host.  When
 /var/lib/sre or the archives are shared over NFS between hosts, create the user yourself before
 installing the package, with the same uid everywhere; the package keeps an existing user.
 

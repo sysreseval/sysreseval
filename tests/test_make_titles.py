@@ -674,9 +674,9 @@ class TestShippedEngines:
         assert refused == [], "a lab refuses Podman: the READMEs and docs/sphinx/installation.md say that none does"
 
     @pytest.mark.parametrize('name, sentence', [
-        ('README.md', 'Podman then runs all the labs.'),
-        ('README.fr.md', 'Podman fait alors tourner tous les TP.'),
-        ('README.de.md', 'Dann betreibt Podman alle Labore.'),
+        ('README.md', 'All the labs therefore run on Podman'),
+        ('README.fr.md', 'Tous les TP tournent donc sur Podman'),
+        ('README.de.md', 'Alle Labore laufen daher mit Podman'),
     ])
     def test_the_readmes_say_it(self, name, sentence):
         readme = SHIPPED_LABS.parent.parent / name

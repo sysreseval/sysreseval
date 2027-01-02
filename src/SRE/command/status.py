@@ -27,7 +27,9 @@ an engine whose store or socket is not on the host is *not set up* (:func:`host_
 ``engine.missing_on_this_host()``: the checks ``sre update`` makes before its wipe).  Parameters
 that name no engine properly give ``container engines: unknown (<what is wrong with them>)``
 when the command runs as the account; run by root, ``sre.py`` ends every command on that
-message at its entry, before the action.
+message at its entry, before the action.  Where the parameters leave the engine to the host and
+the host goes on with Kathara (``params.default_container_engine()``), a second line says so
+(:func:`default_engine_lines`; not in the document of ``--json``).
 
 The ``local drain:`` line is there on a pool host whose agent knows the drains asked on the host
 itself (``sre set-drain``, ``local_drain.py``): ``forbidden``, ``allowed, not asked`` or ``allowed,
@@ -187,6 +189,15 @@ def engines_line(engines: HostEngines) -> str:
             notes.append(f"not set up: {engines.missing[name]} is missing")
         shown.append(f"{name} ({', '.join(notes)})" if notes else name)
     return f"container engines: {', '.join(shown)}"
+
+
+def default_engine_lines(engines: HostEngines) -> list[str]:
+    """The line that follows :func:`engines_line` on a host that runs Kathara because nothing
+    was chosen for it (``container_engine = None``) and it was never prepared for Podman, the
+    default engine; none on any other host."""
+    if not engines.names or engines.names[0] != params.container_engine_kathara or params.host_engine_is_chosen():
+        return []
+    return [f"container_engine is not set: {engines.names[0]}, the Podman engine was never set up on this host"]
 
 
 class HostArchives(NamedTuple):
@@ -460,10 +471,12 @@ def status_lines(pids: list[int] | None, configured: bool, rows: list[tuple[str,
                  archives: HostArchives | None = None) -> list[str]:
     """*drain*: ``local_drain.summary()``, ``None`` when the agent of the host says nothing about
     the local drains (no line then).  *docker*: :func:`docker_reach`, ``None`` on a host where
-    it tells nothing (no line then).  *engines*: :func:`host_engines` (no line without it).
+    it tells nothing (no line then).  *engines*: :func:`host_engines` (no line without it; a
+    second one on some hosts, :func:`default_engine_lines`).
     *network*: :func:`network_checks` (one line per engine it tells).  *archives*:
     :func:`host_archives` (no line without it)."""
-    lines = [f"sre {params.sre_version}", *([engines_line(engines)] if engines is not None else []),
+    lines = [f"sre {params.sre_version}",
+             *([engines_line(engines), *default_engine_lines(engines)] if engines is not None else []),
              *(network_line(engine, entry) for engine, entry in (network or {}).items()),
              *([archives_line(archives)] if archives is not None else []),
              agent_line(pids, configured),

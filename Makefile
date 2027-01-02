@@ -130,9 +130,10 @@ network-plugin:
 	NETWORK_PLUGIN_MODES_ENV="$(NETWORK_PLUGIN_MODES_ENV)" NETWORK_PLUGIN_DIR="$(NETWORK_PLUGIN_DIR)" \
 	FORCE="$(FORCE)" BUILD="$(BUILD)" $(ROOT_DIR)/scripts/network-plugin.sh
 
-# Prepare this host for the Podman engine (container_engine / container_engine_by_host, or
-# container_engines_allowed for a host that keeps Docker beside it, of params.py): subordinate uids of the sre account, its user manager started at boot, the
-# directory of the engine, the user namespace.  As root, once; the recipe is scripts/podman-setup.sh.
+# Prepare this host for the Podman engine, the default one: subordinate uids of the sre account, its
+# user manager started at boot, the directory of the engine, the user namespace.  As root, once; the
+# recipe is scripts/podman-setup.sh.  Where params.py leaves the engine to the host
+# (container_engine = None), a host that runs Docker becomes a Podman host here.
 podman-setup:
 	@$(ROOT_DIR)/scripts/podman-setup.sh
 

@@ -1,16 +1,17 @@
 """The container engines of SRE: what deploys the machines of a project and acts on them.
 
 ``get_engine(name)`` gives the engine of that name, one object per name and process; ``base``
-says what an engine provides.  Three engines: Kathara over Docker (``kathara_engine``),
-rootless Podman (``podman_engine``), and Kathara over a Docker daemon that runs in a virtual
-machine of the host (``kathara_kvm_engine``).
+says what an engine provides.  Three engines: rootless Podman (``podman_engine``, the default
+one), Kathara over Docker (``kathara_engine``), and Kathara over a Docker daemon that runs in a
+virtual machine of the host (``kathara_kvm_engine``).
 
 A project is run by one engine, chosen when it is created (``choice``) among those the host
 allows (``params.host_allowed_engines()``, the default one first) and recorded in the project
 (``origin``); every later command asks :func:`engine_of_project`.  Without a name,
 ``get_engine()`` gives the default engine of the host (``params.host_container_engine()``:
 ``params.container_engine_of_host()``, by default ``params.container_engine`` and, host by host,
-``params.container_engine_by_host``).
+``params.container_engine_by_host``; where they name none, ``params.default_container_engine()``:
+Podman, or Kathara on a host that has Docker and was never prepared for Podman).
 """
 import contextlib
 import fcntl

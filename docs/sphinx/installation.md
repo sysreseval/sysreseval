@@ -8,19 +8,19 @@ SRE runs on Linux. The first step is the same for every set-up: `scripts/install
 on anything else you must install the prerequisites yourself.
 - **Root** access. The installer refuses to start unless `EUID == 0` (run with `sudo`).
 - One **container engine** or several, asked first by the installer:
-  - *Kathara* (the default): the **Docker daemon running**, with `/var/run/docker.sock` present. The installer reads the socket's GID and grants the `sre` user access to it; if the socket is missing it aborts with a hint to start the daemon.
-  - *Podman*: no Docker at all. The machines are rootless containers of the `sre` user; the host needs systemd (see [Podman engine](#podman-engine-rootless-containers)).
+  - *Podman* (the default): no Docker at all. The machines are rootless containers of the `sre` user, and nothing of a lab runs as root; the host needs systemd (see [Podman engine](#podman-engine-rootless-containers)).
+  - *Kathara*: the **Docker daemon running**, with `/var/run/docker.sock` present. The installer reads the socket's GID and grants the `sre` user access to it; if the socket is missing it aborts with a hint to start the daemon.
   - *kathara-kvm*: no Docker on the host either. Kathara and Docker run inside a KVM virtual machine of the host, which needs systemd and processors with hardware virtualization (see [kathara-kvm engine](#kathara-kvm-engine-docker-in-a-virtual-machine)).
 
-  The alternative to Kathara is Podman: a host without Docker, where nothing of a lab runs as root. Podman runs every lab that comes with SRE; kathara-kvm beside it is for labs of your own that Podman cannot run.
+  Podman runs every lab that comes with SRE. Kathara is for a site whose labs run on Docker, and kathara-kvm, beside Podman, for labs of your own that Podman cannot run.
 - **Python 3.13**. On Ubuntu < 24.04 you may need the `deadsnakes` PPA; on Debian < 13 you need to upgrade or build it from source. The installer will offer to `apt-get install python3.13` on Debian-likes.
-- **AppArmor** (on by default on Debian and Ubuntu) needs no action: the Kathara fork runs the non-privileged machines with the Docker option `apparmor=unconfined`, because Docker's `docker-default` profile denies the remount of `/proc/sys` and every write under `/proc/sys/net/` (the `initial` state of a lab could not reset `ip_forward`, and the students could not set it either; Docker runs the privileged machines unconfined by itself). With a stock Kathara, boot the host with `apparmor=0` on the kernel command line instead.
+- **AppArmor** (on by default on Debian and Ubuntu) needs no action. With Podman, the setup of the host does what there is to do (*AppArmor* in [Podman engine](#podman-engine-rootless-containers)). With Docker, the Kathara fork runs the non-privileged machines with the Docker option `apparmor=unconfined`, because Docker's `docker-default` profile denies the remount of `/proc/sys` and every write under `/proc/sys/net/` (the `initial` state of a lab could not reset `ip_forward`, and the students could not set it either; Docker runs the privileged machines unconfined by itself). With a stock Kathara, boot the host with `apparmor=0` on the kernel command line instead.
 
 These tools must already be on `PATH` (always present on a POSIX system): `sed grep stat getent useradd groupadd usermod install`.
 
 These tools are auto-installed via `apt-get` on Debian-likes if missing: 
-- `docker` (any variety), for the Kathara engine only
 - for the Podman engine: `podman`, `uidmap`, `vdeplug`, `passt`, `catatonit`, `dbus-user-session`, and `cmake` and `curl` to build its switch
+- for the Kathara engine: `docker` (any variety)
 - for the kathara-kvm engine: `qemu-system-x86`, `virtiofsd`, `passt`, `uidmap`, `e2fsprogs`, and `dosfstools` and `curl` to build the image of its virtual machine
 `asciinema`
 `make gcc`
@@ -52,7 +52,7 @@ and all runtime state lives elsewhere — `/var/lib/sre` (`sre_pub_dir`) and `/h
 
 - the `sre` system user/group, with the UID/GID baked into `params.py` at build time
 - `/etc/sudoers.d/sre`
-- membership of `sre` in the local `docker` group
+- the setup of its container engine: `make podman-setup`, run as root from the tree, for Podman (the two programs it uses, `make vde-switch` and `make sre-cable`, are built once in the tree); membership of `sre` in the local `docker` group for Kathara
 - a copy of `scripts/etc/sre_bash_completion` into `/etc/bash_completion.d/sre`
 - a copy of `scripts/etc/sysreseval.desktop` into `/usr/share/applications/`
 - raised inotify limits (`scripts/etc/sre-inotify.conf` into `/etc/sysctl.d/`, then `sysctl --system`)
@@ -67,7 +67,7 @@ If you'd rather build in a separate working checkout (CI runner, personal dev tr
 
 ## Debian package
 
-On Debian 13 (trixie) and 14 (forky) SRE can be installed from Debian packages instead of a checkout: `python3-kathara` (the SRE fork of Kathara as a Python library), `sysreseval`, `sysreseval-podman` (the Podman engine, for a host without Docker) and `sysreseval-doc`, the web portal's `sysreseval-web` and `sysreseval-agent` (see [Debian packages of the web site](#debian-packages-of-the-web-site)), plus `python3-fs` on forky (rebuilt from the trixie source package, since forky dropped it). Every other dependency is a Debian package. The packages are served by the apt repository of the project on GitHub Pages (signed; `<dist>` is `trixie` or `forky`):
+On Debian 13 (trixie) and 14 (forky) SRE can be installed from Debian packages instead of a checkout: `python3-kathara` (the SRE fork of Kathara as a Python library), `sysreseval`, `sysreseval-podman` (the Podman engine, which a plain installation brings) and `sysreseval-doc`, the web portal's `sysreseval-web` and `sysreseval-agent` (see [Debian packages of the web site](#debian-packages-of-the-web-site)), plus `python3-fs` on forky (rebuilt from the trixie source package, since forky dropped it). Every other dependency is a Debian package. The packages are served by the apt repository of the project on GitHub Pages (signed; `<dist>` is `trixie` or `forky`):
 
 ```bash
 sudo curl -fsSL -o /usr/share/keyrings/sysreseval-archive-keyring.gpg https://sysreseval.github.io/sysreseval/apt/sysreseval-archive-keyring.gpg
@@ -75,9 +75,17 @@ sudo curl -fsSL -o /etc/apt/sources.list.d/sysreseval.sources https://sysreseval
 sudo apt update && sudo apt install sysreseval
 ```
 
-The same `.deb` files are attached to each [GitHub release](https://github.com/sysreseval/sysreseval/releases): `apt install ./python3-kathara_*.deb ./sysreseval_*.deb` installs them with their dependencies without the repository.
+The same `.deb` files are attached to each [GitHub release](https://github.com/sysreseval/sysreseval/releases): `apt install ./sysreseval_*.deb ./sysreseval-podman_*.deb` installs them with their dependencies without the repository (with Docker: `./sysreseval_*.deb ./python3-kathara_*.deb docker.io docker-cli python3-docker`).
 
-**Without Docker.** `sudo apt install sysreseval-podman` installs SRE with the Podman engine: `podman` and what the engine needs, the switch of its networks, and the setup of the host, run when the package is installed (`sysreseval-podman-setup`; see [Podman engine](#podman-engine-rootless-containers)). No Docker package comes with it: in `sysreseval`, Docker, its command, `python3-kathara` and `python3-docker` are each an alternative to `podman` and to `sysreseval-podman` itself, so a plain `apt install sysreseval` still brings Docker, and a host that has Docker keeps it. Then set `container_engine = "podman"` in `/etc/sysreseval/params.py`. Until then every `sre` command of such a host ends with one line saying that Kathara is not installed and what to set.
+**The engine is Podman.** On a host without Docker, `apt install sysreseval` brings the package `sysreseval-podman`: `podman` and what the engine needs, the switch of its networks, and the setup of the host, run when the package is installed (`sysreseval-podman-setup`; see [Podman engine](#podman-engine-rootless-containers)). No Docker package comes with it, and nothing is to be set: Podman is the engine of every host that has this package, unless `container_engine` in `/etc/sysreseval/params.py` names another one.
+
+**With Docker.** In `sysreseval`, Docker, its command, `python3-docker` and `python3-kathara` are each an alternative to `sysreseval-podman`. For a new host whose labs run on Docker, name the four:
+
+```bash
+sudo apt install sysreseval docker.io docker-cli python3-docker python3-kathara
+```
+
+(or Docker's own packages, `docker-ce` and `docker-ce-cli`, in place of the first two). A host without `sysreseval-podman` uses Kathara, so a host installed with Docker before Podman was the default stays as it is through its upgrades. To move such a host to Podman, stop its projects, which run on Docker (`sudo sre wipe`), then `sudo apt install sysreseval-podman`. To have that package on a host and keep Docker its engine, set `container_engine = "kathara"` in `/etc/sysreseval/params.py` first.
 
 The package follows the FHS instead of the `/opt/sre` tree:
 
@@ -96,17 +104,26 @@ The package follows the FHS instead of the `/opt/sre` tree:
 | `/etc/sysreseval/web.toml`, `/etc/sysreseval/agent.toml` | packages `sysreseval-web` / `sysreseval-agent`: the configuration of the portal and of the agent, written by hand (examples in `/usr/share/doc/sysreseval-*/examples/`) |
 | `/etc/sudoers.d/sysreseval`, `/usr/lib/sysctl.d/60-sysreseval.conf`, the `.desktop` file, the bash completion, `sysreseval-preload-images.service` (disabled) | the per-host bits of the list above |
 
-`params.py` is not edited on a packaged host: `/etc/sysreseval/params.py` (Python syntax) sets the site's values of any parameter (`admin_gids`, `terminal_cmd_prefix`, `allow_privileged_machines`, `archive_dirs`, `sre_user_public_dir`...). It is executed after the base parameters and before the derived ones, so a changed `sre_pub_dir` moves the projects, archives and labs with it. The `sre` system user is created with a dynamic uid unless it exists already (create it beforehand with a fixed uid when `/var/lib/sre` or the archives are shared over NFS); its uid, gid and the `docker` gid are read from the accounts at run time. `sre update` is disabled on a packaged host (apt updates it), `apt purge` keeps `/var/lib/sre` and the user. `sysreseval-network-plugin` still has to be run once per Docker host for the labs with switch types, and the X server must accept TCP connections (post-install steps 2 below).
+`params.py` is not edited on a packaged host: `/etc/sysreseval/params.py` (Python syntax) sets the site's values of any parameter (`admin_gids`, `terminal_cmd_prefix`, `allow_privileged_machines`, `archive_dirs`, `sre_user_public_dir`...). It is executed after the base parameters and before the derived ones, so a changed `sre_pub_dir` moves the projects, archives and labs with it. The `sre` system user is created with a dynamic uid unless it exists already (create it beforehand with a fixed uid when `/var/lib/sre` or the archives are shared over NFS); its uid, gid and the `docker` gid are read from the accounts at run time. `sre update` is disabled on a packaged host (apt updates it), `apt purge` keeps `/var/lib/sre` and the user. On a host whose engine is Kathara, `sysreseval-network-plugin` has to be run once for the labs with switch types. The X server must accept TCP connections (post-install steps 2 below).
 
 **Releasing.** `scripts/release.sh 0.13.2` (or `make release VERSION=0.13.2`) asks to confirm the version and the uncommitted leftovers, asks for release notes (one item per line; `-m` / `--notes-file` give them, `--yes` skips the questions), sets `sre_version` in `params.py`, adds the `0.13.2-1` entry to `debian/changelog` with the notes as its bullets, runs the unit tests, commits `Release 0.13.2` (notes in the body), tags `0.13.2`, pushes, creates the GitHub release with the notes followed by the generated list of commits, then waits for the two workflows: `release.yml` builds the trixie and forky packages and attaches them to the release, `pages.yml` deploys GitHub Pages with the documentation of `docs/` and the apt repository rebuilt by `scripts/apt-repo.sh` from the packages of every release (nothing binary is kept in git). Once per repository, `scripts/release.sh --setup` generates the signing key of the repository (with `gpg`, in your keyring), stores it as the secret `APT_SIGNING_KEY` and switches GitHub Pages to the Actions deployment.
 
-**Building the packages by hand.** `scripts/build-deb.sh --dist trixie --ref 0.12.0 --test-install` builds the packages of the release tagged `0.12.0` in a `debian:trixie` container (Docker on the build host, which may be a Mac or a CI runner), checks them with lintian and installs them in a second container where it exercises `sre` (`sre list` through the link, `sre check` of a shipped lab, a student running `sre-wrapper`, the purge), then in a third one as a host without Docker (`sysreseval-podman` and no Docker nor Kathara package: the switch program, the one-line error while the engine is still Kathara, `sre list` and `sre check` once it is Podman). The switch is compiled during the package build from the archive of vde-2 the script downloads on the build host and puts in the sources (a package build has no network). `--local` packages the working tree instead (`make deb DIST=forky`); `--arch arm64` builds for that architecture; the result is in `build/deb/<dist>/`. The packaging lives in `debian/` (sysreseval), `packaging/kathara/` (the overlay applied to the fork tarball at the commit of `pin.sh`) and `packaging/python-fs/` (the forky rebuild). `debian/rules` sets `install_layout = "fhs"` and the version in the installed `params.py`; the unit tests of the repository run during the build unless `DEB_BUILD_OPTIONS=nocheck` (`--no-check`). The GitHub workflow `.github/workflows/release.yml` runs the script for trixie and forky on every tag and attaches the `.deb` files to the release.
+**Building the packages by hand.** `scripts/build-deb.sh --dist trixie --ref 0.12.0 --test-install` builds the packages of the release tagged `0.12.0` in a `debian:trixie` container (Docker on the build host, which may be a Mac or a CI runner), checks them with lintian and installs them in three fresh containers. The first is a Docker host: the packages of Docker named with those of SRE, Kathara as the engine with nothing set, then `sre` exercised (`sre list` through the link, `sre check` of a shipped lab, a student running `sre-wrapper`, the purge). The second is a host without Docker (`sysreseval-podman` and no Docker nor Kathara package: the switch program, `sre list` and `sre check`, the one-line error when `params.py` asks for Kathara). The third installs `sysreseval` alone from a local apt repository of the packages, as on a new host, and checks that Podman comes with it and no Docker. The switch is compiled during the package build from the archive of vde-2 the script downloads on the build host and puts in the sources (a package build has no network). `--local` packages the working tree instead (`make deb DIST=forky`); `--arch arm64` builds for that architecture; the result is in `build/deb/<dist>/`. The packaging lives in `debian/` (sysreseval), `packaging/kathara/` (the overlay applied to the fork tarball at the commit of `pin.sh`) and `packaging/python-fs/` (the forky rebuild). `debian/rules` sets `install_layout = "fhs"` and the version in the installed `params.py`; the unit tests of the repository run during the build unless `DEB_BUILD_OPTIONS=nocheck` (`--no-check`). The GitHub workflow `.github/workflows/release.yml` runs the script for trixie and forky on every tag and attaches the `.deb` files to the release.
 
 ## Updating
 
 `sudo sre update` refreshes an installed tree from the GitHub repository: the latest release by default, `--main` for the head of `main`, `--check` to only see whether a newer version exists. It downloads the sources, merges `src/SRE/params.py` with the site's settings (customised parameters are kept; the questions concern only the parameters both customised here and changed upstream), replaces the files, keeps the site's own labs (everything in `lab/` but `lab/sre/`) and extra `lib/` files, rebuilds `bin/sre-wrapper`, keeps `bin/sre-vde-switch` and `bin/sre-cable` (the switch and the cable of the Podman engine, built on the host; the update says when one of them has to be built again, with `make vde-switch FORCE=1` or `make sre-cable`) and records the installed commit in `<main_sre_dir>/.sre-update.json`. See the [CLI reference](cli.md) for the details.
 
 Before it replaces anything it runs `sre wipe`: run it outside class hours, every running project is stopped. It must run on the host that owns the tree: the NFS server in the read-only export topology (a host that can run no project skips the wipe, and `sre wipe` has to be run on the client hosts: a host without Docker daemon, or, where the engine is Podman, a host the setup script never prepared), and every workstation of the "replicate per workstation" topology. The per-host bits listed above are not touched; when the templates of `scripts/etc/` changed, the update says so and they have to be reinstalled by hand. The venv is rebuilt only with `--venv` (or `make venv` afterwards; the update says when the recipe changed). To go back to the previous version: `sudo sre update --ref <previous commit>`, printed at the end of each update. The sample labs of `lab/sre/` are reinstalled in full at every update. `lab/` and `lib/` belong to the `sre` user, so the update follows no symbolic link there, `lab` and `lib` themselves included: one found where the new version has a directory makes it stop before anything is stopped or replaced, and names it.
+
+**The engine of a site that never chose one.** Up to 0.29.1 `params.py` said `container_engine = "kathara"`; it now says `None`, which leaves the engine to each host: Podman, or Kathara on a host that has Docker and was never prepared for Podman (the rule is in [Podman engine](#podman-engine-rootless-containers)). An update replaces a line the site never touched, so after it:
+
+- a host that runs Docker alone goes on with Kathara, and `sre status` says so (`container_engine is not set: kathara, …`);
+- a host where `make podman-setup` was run, as a second engine for instance, has Podman as its default engine. To keep Kathara there, set the line back to `container_engine = "kathara"` after the update, or name the host in `container_engine_by_host` before it;
+- a site that had written another engine than `"kathara"` keeps it;
+- a tree installed from an archive and never updated does not know which lines the site changed: its first update keeps this one, as the others that differ, and says so (`kept     container_engine = 'kathara'  (new value: None)`). Its hosts go on with Kathara.
+
+To move a Docker host to Podman later: `sudo sre wipe`, then `sudo make vde-switch sre-cable podman-setup` in the tree. With `container_engine = None`, preparing the host for Podman is what changes its engine, so the script refuses to start while projects run on Docker there. Where the line names `"kathara"`, write `None` or `"podman"` in its place first, once the projects are stopped.
 
 ## Running the installer
 
@@ -118,7 +135,7 @@ The script is interactive. It asks, in order:
 
 | Prompt | Default | Purpose |
 |--------|---------|---------|
-| engines to install | `kathara` (or what `params.py` says already) | One engine or several, named on one line (`podman kathara-kvm`; commas and `+` separate them too). `kathara`: Docker containers wired by Kathara. `podman`: rootless Podman containers of the `sre` user, on a host that needs no Docker. `kathara-kvm`: Kathara and Docker inside a KVM virtual machine of the host. Asked first: the packages checked and installed depend on it. |
+| engines to install | `podman` (or the engines the host has already) | One engine or several, named on one line (`podman kathara-kvm`; commas and `+` separate them too). `podman`: rootless Podman containers of the `sre` user, on a host that needs no Docker. `kathara`: Docker containers wired by Kathara. `kathara-kvm`: Kathara and Docker inside a KVM virtual machine of the host. Asked first: the packages checked and installed depend on it. |
 | default engine | the default engine `params.py` has when it is among those chosen, else the first one named | Asked only when several engines were named: the engine that runs a lab accepting several of them (see *Both engines on one host* in [Podman engine](#podman-engine-rootless-containers)). |
 | `main_sre_dir` | `/opt/sre` if the script is at `/opt/sre/scripts/`, otherwise the script's parent directory | Runtime root for SRE binaries, libs, labs, graphics, translations, locale. Substituted for `/opt/sre` in the sudoers rule, `.desktop` file, and systemd unit at install time. |
 | `sre` UID | `1100` | UID of the system user that owns running labs. |
@@ -129,6 +146,8 @@ The script is interactive. It asks, in order:
 | `execute_commands_on_host` | `shell` | `shell`, `split`, or `False` — controls how lab `host_cmd()` calls are executed. |
 | extra authorized src dirs | `/home` | Extra directories (beyond `main_sre_dir + '/lab'`, which is always included) from which `srelab.py` files may be loaded. Type `-` for none to restrict loading to the lab directory only. |
 | Admin UIDs / GIDs | _(none)_ | Extra UIDs/GIDs that SRE treats as administrators. |
+
+The engines answered are written in `params.py`, the default one in `container_engine`: a host set up by the installer never depends on the rule of [Podman engine](#podman-engine-rootless-containers) for a host without a choice.
 
 With Kathara among the engines the Docker socket GID is detected automatically (no prompt), and the `sre` user is made a member of the `docker` group. Without it there is no socket to read: `docker_gid` is set to the group of the `sre` user, which is not added to `docker` (the `sre` commands work with the own group of the account on a host none of whose engines needs root, see *Root only at entry* below). With kathara-kvm on a host whose processors have no hardware virtualization the installer says so and asks whether to go on: a tree may be built on one host for others.
 
@@ -164,7 +183,7 @@ If you prefer to skip `scripts/install.sh` (e.g. on a non-Debian distribution, o
    install -d -o sre -g sre -m 0755 /home/sre
    ```
 
-2. **Add `sre` to the Docker group** so it can talk to `/var/run/docker.sock`:
+2. **(Kathara engine only) Add `sre` to the Docker group** so it can talk to `/var/run/docker.sock`. With Podman, skip this step: the account must not reach Docker.
    ```bash
    usermod -aG "$(stat -c %G /var/run/docker.sock)" sre
    ```
@@ -172,7 +191,8 @@ If you prefer to skip `scripts/install.sh` (e.g. on a non-Debian distribution, o
 3. **Edit `src/SRE/params.py`** to match your site. At minimum review:
    - `main_sre_dir` — runtime root for SRE binaries, libs, labs, graphics, translations, locale (default `/opt/sre`). If you change this, also rewrite the literal `/opt/sre` in the sudoers rule, `.desktop` file, and `sre-preload-images.service` snippets below.
    - `sre_uid`, `sre_gid` — must match the user/group created above.
-   - `docker_gid` — GID of the group owning `/var/run/docker.sock`.
+   - `container_engine` — `"podman"` or `"kathara"`; `None`, its value in the sources, leaves it to the host (see [Podman engine](#podman-engine-rootless-containers)).
+   - `docker_gid` — with Kathara, the GID of the group owning `/var/run/docker.sock`; without it, the one of the `sre` group.
    - `sre_pub_dir` — public state directory (default `/var/lib/sre`).
    - `sre_user_public_dir` — per-lab shared directory (default `/home/sre`).
    - `allow_privileged_machines` — whether `srelab.py` files may declare privileged containers.
@@ -223,7 +243,13 @@ Install it system-wide:
    make install   # check-debug-mode + sre-wrapper + wrappers
    ```
 
-10. **(For labs with switches or cables) Install the network plugin with the switch types:** `make network-plugin` — see [Network plugin for the switch types](#network-plugin-for-the-switch-types). Labs whose networks are all hubs do not need it; without it a lab with a switch does not start, and the cables of a lab are hubs.
+10. **Prepare the container engine.** For Podman, as root, after installing the packages of the engine:
+    ```bash
+    apt install podman uidmap vdeplug passt catatonit dbus-user-session cmake curl
+    make vde-switch sre-cable    # the switch and the cable of the networks, once for the tree
+    make podman-setup            # the host itself, on each host
+    ```
+    See [Podman engine](#podman-engine-rootless-containers). For Kathara, and for labs with switches or cables only, install the network plugin with the switch types: `make network-plugin` — see [Network plugin for the switch types](#network-plugin-for-the-switch-types). Labs whose networks are all hubs do not need it; without it a lab with a switch does not start, and the cables of a lab are hubs.
 
 You can also run the CLI and GUI directly from source against the venv:
 
@@ -233,7 +259,7 @@ python3 -W ignore src/sre.py <command>     # CLI
 python3 src/sysreseval.py                  # GUI
 ```
 
-Most `sre` subcommands need root and a working Docker setup, but the pure-Python paths (e.g. `sre cat`, `sre sheet`, `sre outline`) work from a venv as a regular user against pre-existing archive files.
+Most `sre` subcommands need root and a host prepared for its container engine, but the pure-Python paths (e.g. `sre cat`, `sre sheet`, `sre outline`) work from a venv as a regular user against pre-existing archive files.
 
 ## Post-install steps
 
@@ -242,11 +268,13 @@ Once the installer has built the binaries, finish the deployment:
 ### 1. Deploy and verify
 
 1. Make sure the built tree is reachable at `/opt/sre` on every workstation that will run labs. If you ran the installer from `/opt/sre` directly (per [Deployment layout](#deployment-layout)) this is already done; otherwise copy/bind-mount the built tree into place, or expose it via the read-only NFS export and mount it as `/opt/sre` on each workstation.
-2. Verify Docker access for the `sre` user:
+2. Check the container engine of the host:
    ```bash
-   sudo -u sre docker ps
+   sudo sre status
    ```
-   The Docker images SRE needs are pulled from Docker Hub on first lab start; no local image build is required.
+   Its second line names the engines of the host, the default one first, with `not set up` beside one that is not ready (`container engines: podman (default)`). On a host whose engine is Kathara, check too that the `sre` user reaches Docker: `sudo -u sre docker ps`.
+
+   The images of the labs are pulled from Docker Hub on first lab start; no local image build is required.
 3. Make sure `/opt/sre/bin` and `/opt/sre/sbin` are reachable on `PATH` so that `sysreseval`, `sre-wrapper`, and `sre` can be launched without their full path. The installer offers to create the symlinks under `/usr/local/bin` and `/usr/local/sbin` for you; if you skipped that prompt (or installed by hand), either add the two directories to the system-wide `PATH` (e.g. via `/etc/profile.d/sre.sh`), or create the symlinks manually:
    ```bash
    ln -s /opt/sre/bin/*  /usr/local/bin/
@@ -281,11 +309,13 @@ You should see the X server listening on `0.0.0.0:6000` (and/or `[::]:6000`). `s
 
 ### 3. Restricting student access to Docker
 
+This concerns the hosts that have a Docker daemon. On a host without Docker there is nothing to do: the containers of the Podman engine are those of the `sre` account, which no student can use.
+
 For an exam to be meaningful, students must not be able to talk to Docker directly — otherwise a `docker exec -it ...` from a regular shell would let them connect to a forbidden container and bypass the lab's restrictions.
 
 The recommended setup:
 
-1. Remove students from the `docker` group entirely. Only `sre` (and any administrator account) should be a member.
+1. Remove students from the `docker` group entirely. Only the administrator accounts should be members, and `sre` where the engine is Kathara.
 2. Create a separate `docker-access` group and add the student accounts to it.
 3. Toggle that group's access to `/var/run/docker.sock` with the two helpers shipped under `scripts/`:
    - `scripts/docker-allowed` grants `rw` on the socket to `docker-access` (run before non-exam sessions).
@@ -1059,34 +1089,44 @@ Without it `sre start` of a lab that uses a switch fails — Kathara's message (
 
 ### Podman engine (rootless containers)
 
-By default the machines of a lab are Docker containers started through Kathara, and the root of a machine is root on the host. With the **Podman engine** they are rootless Podman containers of the `sre` account: the root of a machine is an unprivileged uid of the host (one of the *subordinate* uids of the account, a different range for each running project), the networks are VDE hubs and switches run by SRE itself, and neither the Docker daemon nor Kathara takes part.
+The **Podman engine** is the default engine of SRE. The machines of a lab are rootless Podman containers of the `sre` account: the root of a machine is an unprivileged uid of the host (one of the *subordinate* uids of the account, a different range for each running project), the networks are VDE hubs and switches run by SRE itself, and neither the Docker daemon nor Kathara takes part. With the other engine, **Kathara**, they are Docker containers started through Kathara, and the root of a machine is root on the host.
 
 The engine is chosen in `params.py`, for the whole site or host by host:
 
 ```python
-container_engine = "kathara"            # the default engine of the site: "kathara", "podman" or "kathara-kvm"
-container_engine_by_host = {"s17": "podman", "s18": "podman"}   # the hosts whose default engine differs
+container_engine = None                 # the default engine of the site: "podman", "kathara" or "kathara-kvm"; None: see below
+container_engine_by_host = {"s17": "kathara", "s18": "kathara"}   # the hosts whose default engine differs
 container_engines_allowed = None        # the engines a host may use; None: its default engine alone
 container_engines_allowed_by_host = {}  # the hosts that differ: {"s17": ("podman", "kathara")}
 ```
 
-A host is looked up by the name it gives itself (`hostname`), then by that name cut at its first dot. The `_by_host` parameters are what let one `params.py`, shared by every workstation of a room, put a few of them on Podman first. An unknown engine name, in any of the four parameters, ends every `sre` command with a message naming the parameter; so does a list of allowed engines that leaves the default engine of its host out. With the first two parameters alone a host has one engine, as before; the last two are for a host with both (*Both engines on one host* below).
+**`container_engine = None`**, the value of the sources, means Podman, but for a host that runs Docker and was never prepared for Podman:
+
+| The host | Its engine |
+|---|---|
+| prepared for Podman (`make podman-setup`, or the package `sysreseval-podman`) | Podman |
+| never prepared for Podman, with Docker | Kathara |
+| never prepared for Podman, without Docker | on a checkout Podman, and the commands say to run `make podman-setup`; with the packages Kathara, and the commands say to install `sysreseval-podman` |
+
+A host is *prepared* when it has `/etc/modules-load.d/sre-podman.conf`, a file the setup script writes (with the packages: `/usr/sbin/sysreseval-podman-setup`, the script itself). It has *Docker* when the socket of the daemon or the program `dockerd` is there, whether the daemon runs or not. These are files only root can change: the engine decides whether the code of a lab can become root (*Root only at entry* below), so the `sre` account, as which that code runs, must not be able to change the answer. A site that wants Podman and nothing else writes `container_engine = "podman"`: a named engine is never replaced by another one. Nor is the host asked when `container_engines_allowed` leaves Podman or Kathara out: its default engine is then Podman if the list has it, else the first engine of the list.
+
+A host is looked up by the name it gives itself (`hostname`), then by that name cut at its first dot. The `_by_host` parameters are what let one `params.py`, shared by every workstation of a room, give a few of them another engine. An unknown engine name, in any of the four parameters, ends every `sre` command with a message naming the parameter; so does a list of allowed engines that leaves the default engine of its host out. With the first two parameters alone a host has one engine, as before; the last two are for a host with both (*Both engines on one host* below).
 
 The four parameters are read by two functions of `params.py`, `container_engine_of_host(hostname)` (the default engine) and `container_engines_allowed_of_host(hostname)` (the engines, `None` for the default one alone), given the whole name the host gives itself (`s17.example.org`). A site whose host names follow a pattern may write them again, in `params.py` or in its site parameters file (`/etc/sysreseval/params.py` with the packages), instead of naming every host:
 
 ```python
 def container_engine_of_host(hostname):
-    if re.fullmatch(r"s\d+(\..*)?", hostname):        # the room s: Podman
-        return "podman"
+    if re.fullmatch(r"s\d+(\..*)?", hostname):        # the room s: Docker
+        return "kathara"
     entry = _of_this_host(container_engine_by_host, hostname)   # the others: the parameters above
     return container_engine if entry is None else entry[1]
 ```
 
-What they return is checked as the parameters are: an unknown engine, or a function that fails, ends every `sre` command with a message naming the call (`container_engine_of_host('s17.example.org') = 'lxc' in params.py: …`). `sre update` keeps a function the site has changed, as it keeps a changed value. `scripts/install.sh` warns when they give the host other engines than those it was told. `sre status` run on a host shows what it gets (`container engines: podman (default), kathara-kvm`) and which of those engines are not set up on it ([CLI Reference](cli.md#sre-status)).
+A default engine of `None` leaves it to the host, as the parameter does. What the functions return is checked as the parameters are: an unknown engine, or a function that fails, ends every `sre` command with a message naming the call (`container_engine_of_host('s17.example.org') = 'lxc' in params.py: …`). `sre update` keeps a function the site has changed, as it keeps a changed value. `scripts/install.sh` warns when they give the host other engines than those it was told. `sre status` run on a host shows what it gets (`container engines: podman (default), kathara-kvm`) and which of those engines are not set up on it ([CLI Reference](cli.md#sre-status)).
 
 **Every command works with the Podman engine, and every lab starts: hubs, switches and managed switches with their console, machines with an outside interface, privileged machines, saved projects (a save file is the same with both engines).** For the students and for the web site the commands, the pages and `info.json` are the same; what a machine is differs in a few places, listed under *What differs from Docker* below.
 
-A host is prepared once, as root. With the Debian packages, `apt install sysreseval-podman` does it. `scripts/install.sh` does it when asked for the Podman engine. By hand, on a checkout:
+A host is prepared once, as root. With the Debian packages, the installation of `sysreseval-podman` does it. `scripts/install.sh` does it, unless it is told to install other engines only. By hand, on a checkout:
 
 ```bash
 apt install podman uidmap vdeplug passt catatonit dbus-user-session
@@ -1096,6 +1136,8 @@ make podman-setup            # scripts/podman-setup.sh (sysreseval-podman-setup 
 ```
 
 The host needs no Docker: neither the daemon, nor Kathara, nor the Docker SDK of Python. The units of SRE (the web agent, the preload of the images) start without `docker.service`, which they only *want*. A host may also keep its Docker and use the Podman engine; each host uses one engine.
+
+On a host that runs its labs on Docker and whose `container_engine` is `None`, the setup script is what makes Podman the engine. It refuses to start while projects run there with Kathara (stop them with `sre wipe`, or write `container_engine = "kathara"` to keep Docker as the engine of the host), and goes through its steps twice: the second time with the group and the rules of a Podman host.
 
 `make vde-switch` builds `bin/sre-vde-switch`, the program behind the networks of mode `switch` and `managed` (`vde_switch_program` in `params.py`). It is the switch of the Kathara network plugin: vde-2 at the commit the plugin pins, with the plugin's one change, a frame buffer of 16 kB instead of 1.5 kB, so that a switch carries the 9000-byte frames a hub carries. The build takes a few seconds and needs `curl`, `cmake` and a C compiler; the archive is checked against its SHA-256 (`scripts/vde-switch-build.sh --fetch FILE` downloads it only, and `VDE_ARCHIVE=FILE` builds from it without network: what the Debian package build does). Without that program a lab with a switch is refused, with a line saying how to get it (the `make` target on a checkout, the package otherwise). A site may name another `vde_switch` in `vde_switch_program`; the one of Debian's `vde-switch` package works but loses every frame above 1518 bytes. `passt` (the `pasta` program) is needed by the labs that have a machine with an outside interface, and only by them.
 
@@ -1115,7 +1157,7 @@ The setup script reads `sre_user`, `podman_dir` and `podman_uid_ranges` in `para
 - it installs and starts `sre-host-address.service`, which gives the host the address the machines reach it at (`sre_host_ip`, 172.17.0.1: the one Docker's default bridge has) on an interface of its own, `sre-host`, with a /32 that adds no route, unless Docker starts at boot (`docker.service` enabled) and an interface, its bridge, has the address: the script then removes the unit. So a host whose Docker is installed but disabled, or whose Docker bridge has another address (`bip` in `/etc/docker/daemon.json`), gets the unit; a Docker merely installed is not enough (on such a host every lab with an outside interface was refused). The unit does nothing when another interface has the address by the time it starts. `PODMAN_HOST_ADDRESS=yes` installs it unless an interface has the address, `PODMAN_HOST_ADDRESS=no` never does (the administrator gives the host the address).
 - on a host that has the AppArmor profile of `tcpdump` (`/etc/apparmor.d/usr.bin.tcpdump`, from the package `tcpdump`), it adds two lines to the site file of that profile, `/etc/apparmor.d/local/usr.bin.tcpdump`, and has the profile loaded again when AppArmor is on: `signal (receive) peer=crun,` and `signal (receive) peer=runc,` (see *AppArmor* below). A line the file already names is left as it is, even commented out: that is how to decline one.
 
-It ends by saying what the engine would refuse on the host: a lab with a switch when the switch program is missing, a lab with an outside interface when `pasta` is missing or when no interface of the host has the address `sre_host_ip`; and it says so when the parameters of the host still choose the other engine.
+It ends by saying what the engine would refuse on the host: a lab with a switch when the switch program is missing, a lab with an outside interface when `pasta` is missing or when no interface of the host has the address `sre_host_ip`; and it says so when the parameters of the host name another engine.
 
 With `--verbose` (`scripts/podman-setup.sh --verbose`, `sysreseval-podman-setup --verbose`) it details each step as it goes: the values it read, what it checks and finds, what it decides, every command it runs, as a line that can be typed again (`+ …`; those it runs as the account start with `[as sre, group <gid>]`, and the output says once what that stands for), and every line of every file it writes (`| …`). The setup itself is the same with or without the option, so a verbose run also shows how to prepare a host by hand.
 
@@ -1252,7 +1294,7 @@ One thing follows from that label. A program of a machine whose path has a profi
 
 ### kathara-kvm engine (Docker in a virtual machine)
 
-A third engine, for the hosts that have no Docker: with **kathara-kvm** the machines of a lab are Docker containers started through Kathara, as with the default engine, but the Docker daemon runs **inside a KVM virtual machine of the host**. `sre` and the web agent stay on the host. It is meant to stand beside Podman:
+A third engine, for the hosts that have no Docker: with **kathara-kvm** the machines of a lab are Docker containers started through Kathara, as with the Kathara engine, but the Docker daemon runs **inside a KVM virtual machine of the host**. `sre` and the web agent stay on the host. It is meant to stand beside Podman:
 
 ```python
 container_engine = "podman"

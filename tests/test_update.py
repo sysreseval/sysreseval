@@ -670,6 +670,24 @@ class TestParams:
         keep, report = update_cmd._decide_params(diff, yes=False, ask=lambda q, d: False)
         assert keep == set() and report == ['updated  container_engine_of_host()']
 
+    @pytest.mark.parametrize('installed, kept', [
+        ('"kathara"', False),       # never touched: each host then says which engine is its own
+        ('"podman"', True),
+        ('"kathara-kvm"', True),
+    ])
+    def test_the_engine_left_to_the_host(self, installed, kept):
+        """The update that brings `container_engine = None`: the engine a site wrote is kept, the
+        `"kathara"` of before becomes the new line."""
+        before = self.params_with(self.STOCK_FUNCTION)
+        site = before.replace('container_engine = "kathara"', f'container_engine = {installed}')
+        new = before.replace('container_engine = "kathara"', 'container_engine = None   # the host says')
+        diff = upd.diff_params(site, new, upstream=upd.params_values(before))
+        assert diff.origin == {'container_engine': upd.ORIGIN_CONFLICT if kept else upd.ORIGIN_UPSTREAM}
+        keep, _ = update_cmd._decide_params(diff, yes=True)
+        assert keep == ({'container_engine'} if kept else set())
+        merged = upd.params_values(upd.merge_params(new, site, keep))
+        assert merged['container_engine'] == (upd.params_values(site)['container_engine'] if kept else 'None')
+
     def test_a_new_function_is_added(self):
         diff = upd.diff_params('container_engine = "kathara"\n', self.params_with(self.STOCK_FUNCTION))
         keep, report = update_cmd._decide_params(diff, yes=True)

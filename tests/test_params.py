@@ -38,7 +38,7 @@ SHIPPED_SITE_LINES = {
     # the archive directories of the hosts that differ (a site names some of its hosts there)
     'archive_dirs_by_host': '{}',
     # the engines of the hosts (the installer asks for them; a site lists them per host)
-    'container_engine': '"kathara"', 'container_engine_by_host': '{}',
+    'container_engine': 'None', 'container_engine_by_host': '{}',
     'container_engines_allowed': 'None', 'container_engines_allowed_by_host': '{}',
     # the registry mirror and proxies of the site given to the image of the kathara-kvm engine
     # (misc0/synchro.sh writes the site's daemon.json there)
@@ -524,12 +524,14 @@ class TestCheckoutDefaults:
         assert p.images_kept_by_prune == ()
         # the web agent preloads the images of Podman and of Docker, those of the two the host
         # allows, and not those of the virtual machine of the kathara-kvm engine
-        assert p.host_preload_engines('pc1') == ('kathara',)
+        assert _run(_checkout(container_engine='"kathara"')).host_preload_engines('pc1') == ('kathara',)
         every = _run(_checkout(container_engines_allowed='("kathara", "podman", "kathara-kvm")'))
         assert every.host_preload_engines('pc1') == ('podman', 'kathara')
         # root is given up before the code of a lab on the hosts whose engines need none, unless
-        # the site says otherwise (a host that allows Kathara is not concerned: the default engine)
-        assert p.root_only_at_entry is True and p.container_engine == p.container_engine_kathara
+        # the site says otherwise (a host that allows Kathara is not concerned)
+        assert p.root_only_at_entry is True
+        # no engine named: each host says which is its own (TestTheEngineOfAHostWithoutOne)
+        assert p.container_engine is None and p.container_engine_by_host == {}
         # the kathara-kvm engine: its directory, which is not in the one of the account the
         # code of a lab runs as (units of root work for it), and the commands of a checkout
         assert p.kvm_dir == '/var/lib/sre-kvm' and p.kvm_user == 'sre-kvm'
@@ -645,8 +647,9 @@ class TestFhsLayout:
         # the Podman engine: the commands and the paths of the package sysreseval-podman
         assert '`sysreseval-podman-setup`, as root' in p.podman_setup_hint and 'make' not in p.podman_setup_hint
         assert p.vde_switch_hint == p.cable_hint == 'install the package sysreseval-podman'
+        assert p.kathara_missing_hint.startswith('install the package sysreseval-podman (the Podman engine')
         assert 'python3-kathara and docker.io' in p.kathara_missing_hint
-        assert 'sysreseval-podman' in p.kathara_missing_hint and '/etc/sysreseval/params.py' in p.kathara_missing_hint
+        assert '/etc/sysreseval/params.py' in p.kathara_missing_hint
         assert p.vde_switch_program == '/usr/lib/sysreseval/bin/sre-vde-switch'
         assert p.cable_program == '/usr/lib/sysreseval/bin/sre-cable'
         assert p.podman_dir == '/var/lib/sre/podman'
@@ -683,6 +686,92 @@ class TestFhsLayout:
         monkeypatch.setattr(socket, 'gethostname', lambda: 'pc13')
         assert _run(_set(fhs, archive_dirs='["/srv/all"]', archive_dirs_by_host=by_host),
                     file=FHS_FILE).archive_dirs == ['/var/lib/sre/archives']
+
+
+class TestTheEngineOfAHostWithoutOne:
+    """`container_engine = None`, the line of the repository: the host itself says which engine is
+    its own.  Podman, but for a host that runs Docker and was never prepared for Podman."""
+
+    HOST = 'pc1.example.org'
+
+    @pytest.fixture(params=['checkout', 'fhs'])
+    def layout(self, request, tmp_path):
+        """`layout(**values)` runs the params.py of a layout whose three places (the mark of a
+        prepared host, the socket of Docker, its daemon) are in the directory of the test."""
+        def run(**values):
+            text = _checkout(**{'docker_socket_path': f'"{tmp_path}/docker.sock"', **values})
+            file = str(PARAMS_FILE)
+            if request.param == 'fhs':
+                text = _set(text, install_layout='"fhs"', site_params_file='"/nonexistent/params.py"')
+                file = FHS_FILE
+            p = _run(text, file=file)
+            # (the functions read the names of their module: the namespace the text ran in)
+            names = p.default_container_engine.__globals__
+            names['podman_setup_mark'] = str(tmp_path / 'mark')
+            names['docker_daemon_programs'] = (str(tmp_path / 'dockerd'),)
+            return p
+        run.packages = request.param == 'fhs'
+        return run
+
+    def test_a_prepared_host_uses_podman(self, layout, tmp_path):
+        (tmp_path / 'mark').write_text('')
+        assert layout().host_container_engine(self.HOST) == 'podman'
+        # with Docker beside it too: who prepared the host asked for Podman
+        (tmp_path / 'docker.sock').write_text('')
+        (tmp_path / 'dockerd').write_text('')
+        p = layout()
+        assert p.host_allowed_engines(self.HOST) == ('podman',) and p.host_gives_root_up(self.HOST) is True
+
+    @pytest.mark.parametrize('there', ['docker.sock', 'dockerd'])
+    def test_a_docker_host_never_prepared_keeps_kathara(self, layout, tmp_path, there):
+        """An installation of before, updated.  The socket alone, or the program alone: a daemon
+        that is stopped does not change the engine of its host."""
+        (tmp_path / there).write_text('')
+        p = layout()
+        assert p.host_allowed_engines(self.HOST) == ('kathara',) and p.host_gives_root_up(self.HOST) is False
+
+    def test_a_host_with_neither(self, layout):
+        """The message of the engine then says what to do: `make podman-setup` on a checkout, the
+        package sysreseval-podman with the packages (kathara_missing_hint)."""
+        assert layout().host_container_engine(self.HOST) == ('kathara' if layout.packages else 'podman')
+
+    def test_an_engine_that_is_named_is_the_one(self, layout, tmp_path):
+        """A site that chose Podman never falls back to Docker, nor the other way round."""
+        (tmp_path / 'docker.sock').write_text('')
+        p = layout(container_engine='"podman"')
+        assert p.host_container_engine(self.HOST) == 'podman' and p.host_engine_is_chosen(self.HOST) is True
+        (tmp_path / 'mark').write_text('')
+        p = layout(container_engine='"kathara"')
+        assert p.host_container_engine(self.HOST) == 'kathara' and p.host_engine_is_chosen(self.HOST) is True
+
+    def test_a_host_the_table_leaves_to_itself(self, layout, tmp_path):
+        """`None` in container_engine_by_host means the same for one host."""
+        (tmp_path / 'docker.sock').write_text('')
+        p = layout(container_engine='"podman"', container_engine_by_host='{"pc1": None}')
+        assert p.host_container_engine(self.HOST) == 'kathara' and p.host_engine_is_chosen(self.HOST) is False
+        assert p.host_container_engine('pc2') == 'podman' and p.host_engine_is_chosen('pc2') is True
+
+    def test_the_account_of_the_labs_cannot_change_the_answer(self, layout, tmp_path):
+        """The engine decides whether root is given up before the code of a lab runs: the answer
+        never comes from a directory of the account, which could rename the store of Podman."""
+        (tmp_path / 'mark').write_text('')
+        (tmp_path / 'docker.sock').write_text('')
+        store = tmp_path / 'podman'
+        store.mkdir()
+        p = layout(podman_dir=f'"{store}"')
+        assert p.host_gives_root_up(self.HOST) is True
+        store.rename(tmp_path / 'elsewhere')
+        assert p.host_gives_root_up(self.HOST) is True
+
+    def test_the_places_looked_at(self):
+        """Files only root writes: none of them under the directories of the account."""
+        p = _run(_checkout())
+        packages = _run(_set(_checkout(), install_layout='"fhs"', site_params_file='"/nonexistent/params.py"'),
+                        file=FHS_FILE)
+        assert p.podman_setup_mark == '/etc/modules-load.d/sre-podman.conf'
+        assert packages.podman_setup_mark == '/usr/sbin/sysreseval-podman-setup'
+        for place in (p.podman_setup_mark, packages.podman_setup_mark, *p.docker_daemon_programs):
+            assert place.startswith(('/etc/', '/usr/')), place
 
 
 class TestArchiveDirsByHost:

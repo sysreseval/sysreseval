@@ -241,6 +241,28 @@ class TestTheEnginesOfTheHost:
         line = status.engines_line(status.host_engines())
         assert line.startswith("container engines: unknown (container_engines_allowed = ('podman',) in params.py")
 
+    WHY_KATHARA = 'container_engine is not set: kathara, the Podman engine was never set up on this host'
+
+    @pytest.mark.parametrize('chosen, own, lines', [
+        (None, 'kathara', [WHY_KATHARA]),   # an installation of before Podman was the default, updated
+        (None, 'podman', []),
+        ('kathara', 'podman', []),          # asked for
+        ('podman', 'kathara', []),
+    ])
+    def test_why_a_host_runs_kathara(self, monkeypatch, chosen, own, lines):
+        monkeypatch.setattr(params, 'container_engine', chosen)
+        monkeypatch.setattr(params, 'default_container_engine', lambda: own)
+        engines = status.host_engines()
+        assert engines.names == (chosen or own,) and status.default_engine_lines(engines) == lines
+        shown = status.status_lines([812], True, [], engines=engines)
+        assert shown[1:2 + len(lines)] == [f'container engines: {chosen or own} (default)', *lines]
+        assert not [line for line in shown[2 + len(lines):] if line.startswith('container')]
+        assert self.document(engines)['default_engine'] == (chosen or own)      # --json: nothing more
+
+    def test_parameters_that_name_no_engine_have_one_line(self, monkeypatch):
+        monkeypatch.setattr(params, 'container_engine', 'lxc')
+        assert status.default_engine_lines(status.host_engines()) == []
+
     def test_no_line_and_no_engine_without_them(self):
         assert not [line for line in status.status_lines([812], True, []) if line.startswith('container')]
         assert self.document(None) == {'engines': None, 'default_engine': None, 'engines_not_set_up': None}

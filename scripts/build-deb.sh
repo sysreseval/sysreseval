@@ -11,8 +11,9 @@
 # (packaging/python-fs/).  The sources are fetched on this host (git or GitHub; the archive of
 # the switch of the Podman engine is added to them), the build runs in debian:<dist> (apt-get
 # only), lintian checks the result and --test-install installs the packages in fresh
-# debian:<dist> containers and exercises sre: once as a Docker host, once as a host without
-# Docker (sysreseval-podman, no Docker package).
+# debian:<dist> containers and exercises sre: as a Docker host (the packages of Docker named
+# with sysreseval), as a host without Docker (sysreseval-podman, no Docker package), and by a
+# plain `apt install sysreseval` from a repository, which brings the Podman engine.
 #
 # Options: --dist trixie|forky (required)   --ref <tag> | --local   --arch amd64|arm64 (the host's)
 #          --out <dir>   --test-install   --no-lintian   --no-check (skip the unit tests)
@@ -37,9 +38,9 @@ while [ $# -gt 0 ]; do
         --skip-kathara) SKIP_KATHARA=1; shift;;
         --skip-fs) SKIP_FS=1; shift;;
         --keep) KEEP=1; shift;;
-        --stage) STAGE="$2"; shift 2;;                 # internal: build | test | test-podman, run inside the container
+        --stage) STAGE="$2"; shift 2;;                 # internal: build | test | test-podman | test-default, run inside the container
         --upstream-version) UPSTREAM_VERSION="$2"; shift 2;;   # internal
-        -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0;;
+        -h|--help) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 0;;
         *) die "unknown option $1 (see --help)";;
     esac
 done
@@ -160,7 +161,7 @@ os.replace(tmp, tarball)
     [ "${PIPESTATUS[0]}" = 0 ] || die "the build failed (see $dist_out/build.log)"
 
     if [ "$TEST_INSTALL" = 1 ]; then
-        log "installation test in a fresh debian:$DIST ($ARCH)"
+        log "installation test with Docker (the Kathara engine) in a fresh debian:$DIST ($ARCH)"
         # SYS_PTRACE: root reads /proc/<pid>/exe of the sudo and sre-wrapper processes of a student
         # (the ancestry check of sre), which root does on a host but not in a default container
         docker run --rm --platform "linux/$ARCH" -e DEBIAN_FRONTEND=noninteractive --cap-add SYS_PTRACE \
@@ -174,6 +175,12 @@ os.replace(tmp, tarball)
             bash /src/scripts/build-deb.sh --stage test-podman --dist "$DIST" --upstream-version "$UPSTREAM_VERSION" \
             2>&1 | tee "$dist_out/test-install-podman.log"
         [ "${PIPESTATUS[0]}" = 0 ] || die "the installation test without Docker failed (see $dist_out/test-install-podman.log)"
+        log "installation test of a plain apt install (the default engine) in a fresh debian:$DIST ($ARCH)"
+        docker run --rm --platform "linux/$ARCH" -e DEBIAN_FRONTEND=noninteractive --cap-add SYS_PTRACE \
+            -v "$REPO_DIR:/src:ro" -v "$OUT:/out" "debian:$DIST" \
+            bash /src/scripts/build-deb.sh --stage test-default --dist "$DIST" --upstream-version "$UPSTREAM_VERSION" \
+            2>&1 | tee "$dist_out/test-install-default.log"
+        [ "${PIPESTATUS[0]}" = 0 ] || die "the installation test of a plain apt install failed (see $dist_out/test-install-default.log)"
     fi
     log "done: $dist_out"
     find "$dist_out" -name '*.deb' | sort
@@ -319,7 +326,7 @@ check() {
 }
 
 test_main() {
-    log "installation of the packages"
+    log "installation of the packages, with those of Docker"
     apt-get update
     apt_install ca-certificates
     local debs=()
@@ -327,13 +334,19 @@ test_main() {
              "/out/$DIST/sysreseval/"sysreseval_*.deb "/out/$DIST/sysreseval/"sysreseval-doc_*.deb; do
         [ -f "$f" ] && debs+=("$f")
     done
-    apt_install "${debs[@]}"
+    apt_install docker.io docker-cli python3-docker "${debs[@]}"
 
     log "checks"
     export LOGNAME=root     # what a login shell sets: the username of a command run by root
     check "the sre user exists" id sre
-    check "Docker is what a plain install brings" sh -c 'dpkg -s docker.io >/dev/null 2>&1 || dpkg -s docker-ce >/dev/null 2>&1'
-    check "no Podman on a plain install" sh -c '! command -v podman'
+    check "a host with Docker gets no Podman" sh -c '! command -v podman && ! dpkg -s sysreseval-podman >/dev/null 2>&1'
+    check "its engine is Kathara, nothing set in params.py" python3 -c "
+import sys; sys.path.insert(0, '/usr/lib/sysreseval')
+import SRE.params as p
+assert p.container_engine is None and not p.host_engine_is_chosen()
+assert p.host_allowed_engines() == ('kathara',) and not p.host_gives_root_up()
+"
+    check "sre status says why" sh -c 'sre status | grep -q "^container_engine is not set: kathara, the Podman engine was never set up"'
     check "sre is in the docker group" sh -c 'id -nG sre | tr " " "\n" | grep -qx docker'
     check "/var/lib/sre/lab/sre links the shipped labs" test -L /var/lib/sre/lab/sre
     check "/var/lib/sre/lab is sre's (sre:750)" sh -c 'test "$(stat -c %U:%a /var/lib/sre/lab)" = sre:750'
@@ -417,14 +430,17 @@ test_podman_main() {
     check "the key quota file is installed" grep -q "^kernel.keys.maxkeys" /usr/lib/sysctl.d/60-sysreseval-podman.conf
     check "the setup command is installed" sh -c 'sysreseval-podman-setup --help | grep -q "Podman engine of SRE"'
     check "the postinst said to run the setup later (no systemd here)" grep -q "run sysreseval-podman-setup as root once the host has booted" /tmp/install.log
-    check "the default engine is not installed: one line says so" sh -c '
+    # an engine the site names and that is not there
+    cp -p /etc/sysreseval/params.py /tmp/params.before
+    echo 'container_engine = "kathara"' >> /etc/sysreseval/params.py
+    check "Kathara asked for and not installed: one line says so" sh -c '
         ! sre list >/tmp/list.out 2>/tmp/list.err
         test "$(wc -l < /tmp/list.err)" = 1 && grep -q "Kathara .* is not installed" /tmp/list.err && grep -q "sysreseval-podman" /tmp/list.err'
-    echo 'container_engine = "podman"' >> /etc/sysreseval/params.py
-    check "params: the Podman engine, the group of sre, the paths of the package" python3 -c "
+    cp -p /tmp/params.before /etc/sysreseval/params.py
+    check "params: the Podman engine (nothing set), the group of sre, the paths of the package" python3 -c "
 import sys, pwd; sys.path.insert(0, '/usr/lib/sysreseval')
 import SRE.params as p
-assert p.host_container_engine() == 'podman'
+assert p.container_engine is None and p.host_container_engine() == 'podman'
 assert p.docker_gid == pwd.getpwnam('sre').pw_gid, p.docker_gid
 assert p.host_gives_root_up() and p.host_account_gid() == pwd.getpwnam('sre').pw_gid, p.host_account_gid()
 assert p.vde_switch_program == '/usr/lib/sysreseval/bin/sre-vde-switch' and p.podman_dir == '/var/lib/sre/podman'
@@ -461,10 +477,75 @@ assert 'Kathara' not in sys.modules and 'docker' not in sys.modules
     fi
 }
 
+# ---------------------------------------------------------------------------------------------
+# inside the third test container: `apt install sysreseval` from a repository, as on a new host
+# ---------------------------------------------------------------------------------------------
+# what apt would install for these packages, one name per line, with the recommended ones
+would_install() { apt-get install -s -o APT::Install-Recommends=true "$@" | sed -n 's/^Inst \([^ ]*\) .*/\1/p'; }
+
+test_default_main() {
+    log "a repository of the packages"
+    local repository=/srv/repository f
+    mkdir -p "$repository"
+    for f in "/out/$DIST/python-fs/"python3-fs_*.deb "/out/$DIST/kathara/"python3-kathara_*.deb "/out/$DIST/sysreseval/"*.deb; do
+        [ -f "$f" ] || continue
+        cp "$f" "$repository/"
+        dpkg-deb -f "$f"
+        echo "Filename: ./$(basename "$f")"
+        echo "Size: $(stat -c %s "$f")"
+        echo "SHA256: $(sha256sum "$f" | cut -d' ' -f1)"
+        echo
+    done > "$repository/Packages"
+    echo "deb [trusted=yes] file:$repository ./" > /etc/apt/sources.list.d/sysreseval-test.list
+    apt-get update
+    apt_install ca-certificates
+
+    log "what apt chooses"
+    would_install sysreseval docker.io docker-cli python3-docker python3-kathara > /tmp/with-docker
+    check "the packages of Docker named: Docker and no Podman" sh -c '
+        grep -qx docker.io /tmp/with-docker && grep -qx sysreseval /tmp/with-docker && ! grep -x -e podman -e sysreseval-podman /tmp/with-docker'
+
+    log "apt install sysreseval"
+    apt_install sysreseval
+
+    log "checks"
+    export LOGNAME=root
+    check "sysreseval-podman came with it" dpkg -s sysreseval-podman
+    local docker_package
+    for docker_package in docker.io docker-ce docker-cli python3-docker python3-kathara containerd; do
+        check "$docker_package is not installed" sh -c "! dpkg -s $docker_package >/dev/null 2>&1"
+    done
+    check "the engine is Podman, nothing set in params.py" python3 -c "
+import sys; sys.path.insert(0, '/usr/lib/sysreseval')
+import SRE.params as p
+assert p.container_engine is None and not p.host_engine_is_chosen()
+assert p.host_allowed_engines() == ('podman',) and p.host_gives_root_up()
+"
+    check "sre list shows the shipped labs" sh -c 'sre list | grep -q "sre/dhcp.py"'
+    check "sre status names Podman alone" sh -c '
+        sre status > /tmp/status.out && grep -q "^container engines: podman (default" /tmp/status.out && ! grep -q "container_engine is not set" /tmp/status.out'
+
+    log "a host that had Debian's podman before"
+    check "sysreseval and its engine removed, podman kept" sh -c '
+        apt-mark manual podman && apt-get purge -y sysreseval-podman sysreseval && dpkg -s podman'
+    would_install sysreseval > /tmp/with-podman
+    check "sysreseval-podman still comes with sysreseval, and no Docker" sh -c '
+        grep -qx sysreseval-podman /tmp/with-podman && ! grep -x -e docker.io -e python3-kathara /tmp/with-podman'
+
+    echo
+    if [ "$failures" = 0 ]; then
+        echo "installation test of a plain apt install: every check passed"
+    else
+        echo "installation test of a plain apt install: $failures check(s) failed"
+        exit 1
+    fi
+}
+
 case "$STAGE" in
     "") host_main;;
     build) build_main;;
     test) test_main;;
     test-podman) test_podman_main;;
+    test-default) test_default_main;;
     *) die "unknown stage $STAGE";;
 esac

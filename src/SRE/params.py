@@ -73,7 +73,7 @@ podman_setup_hint = None     # None: how to prepare a host for the Podman engine
 vde_switch_hint = None       # None: how to get the switch program of the Podman engine, by layout
 cable_hint = None            # None: how to get the cable program of the Podman engine, by layout
 kvm_setup_hint = None        # None: how to prepare a host for the kathara-kvm engine, by layout
-container_engine = "kathara"   # the default engine, what runs the machines of a project when nothing else is asked: "kathara" (Docker through Kathara), "podman" (rootless Podman under sre_user, on a host prepared by `make podman-setup` or by the package sysreseval-podman) or "kathara-kvm" (Kathara and Docker in a virtual machine of the host, prepared by `make kvm-setup`: what a host without Docker allows beside Podman, for the labs Podman cannot run)
+container_engine = None      # the default engine, what runs the machines of a project when nothing else is asked: "podman" (rootless Podman under sre_user, on a host prepared by `make podman-setup` or by the package sysreseval-podman), "kathara" (Docker through Kathara) or "kathara-kvm" (Kathara and Docker in a virtual machine of the host, prepared by `make kvm-setup`).  None: Podman, except on a host that has Docker and was never prepared for Podman, which goes on with Kathara (default_container_engine() below); "podman" never falls back on Docker
 container_engine_by_host = {}  # host name -> default engine, for the hosts that differ from container_engine: {"s17": "podman"}
 container_engines_allowed = None      # the engines a host may run projects with: ("kathara", "podman", "kathara-kvm"); None: its default engine only.  A lab that does not accept the default engine (its `container_engines`) then runs with another allowed one
 container_engines_allowed_by_host = {}  # host name -> allowed engines, for the hosts that differ from container_engines_allowed: {"s17": ("podman", "kathara", "kathara-kvm")}
@@ -102,7 +102,8 @@ def _of_this_host(by_host: dict, hostname: str | None):
 #         return container_engine if entry is None else entry[1]
 def container_engine_of_host(hostname: str):
     """The default engine of the host *hostname*: its entry of container_engine_by_host (by that
-    name, then by that name cut at its first dot), else container_engine."""
+    name, then by that name cut at its first dot), else container_engine.  None: the host itself
+    says, see container_engine."""
     entry = _of_this_host(container_engine_by_host, hostname)
     return container_engine if entry is None else entry[1]
 
@@ -435,8 +436,9 @@ if kathara_hint is None:
     kathara_hint = "upgrade the python3-kathara package" if _fhs else "install it again with `make venv`"
 if kathara_missing_hint is None:
     kathara_missing_hint = (
-        'install the packages python3-kathara and docker.io, or choose the Podman engine: the package '
-        'sysreseval-podman and container_engine = "podman" in /etc/sysreseval/params.py' if _fhs
+        'install the package sysreseval-podman (the Podman engine, the default one of a host that has this package '
+        'unless container_engine of /etc/sysreseval/params.py names another), or the packages python3-kathara and '
+        'docker.io' if _fhs
         else f'install it with `make venv` in {main_sre_dir}, or choose the Podman engine: '
              f'container_engine = "podman" in params.py and `make podman-setup`')
 if podman_setup_hint is None:
@@ -584,6 +586,15 @@ container_engines = (container_engine_kathara, container_engine_podman, containe
 # theirs is root on the host.  Named here so that what follows from them is answered from this
 # file alone, which is root's, on hosts that have the software of their own engines only.
 container_engines_that_need_root = (container_engine_kathara,)
+# What `container_engine = None` looks at (default_container_engine()).  The engine of a host decides
+# whether root is given up before the code of a lab runs (host_gives_root_up()): only files that
+# root alone can change are looked at, never podman_dir, which the account the labs run as could
+# rename.  The first is there once the host is prepared for the Podman engine: with the packages, a
+# program of sysreseval-podman; on a checkout, the file `make podman-setup` always writes once
+# Podman has answered.  The others say that Docker is installed, running or not.
+podman_setup_mark = ("/usr/sbin/sysreseval-podman-setup" if install_layout == "fhs"
+                     else "/etc/modules-load.d/sre-podman.conf")
+docker_daemon_programs = ("/usr/bin/dockerd", "/usr/sbin/dockerd", "/usr/local/bin/dockerd")
 # The Docker daemon of the virtual machine of the kathara-kvm engine for who watches it (the web
 # agent measures its projects there): a connection made there is no use of the machine (it never
 # keeps it running), and the socket only exists while the relay of the machine runs (it never
@@ -649,16 +660,58 @@ def _asked(name: str, hostname: str, by_host: dict, by_host_name: str, default, 
     return value, (source if value == table else call)
 
 
-def host_container_engine(hostname: str | None = None) -> str:
-    """The default container engine of this host (of *hostname*): what
-    `container_engine_of_host()` gives the name the machine gives itself (by default its entry
-    of `container_engine_by_host`, looked up by that name, then by that name cut at its first
-    dot, else `container_engine`).  ValueError, naming the parameter or the function, when the
-    value is not an engine or the function fails."""
+def default_container_engine() -> str:
+    """The default engine of the machine this runs on when its parameters name none
+    (`container_engine = None`): Podman, but for a host that runs Docker and was never prepared
+    for Podman (an installation of before Podman was the default, updated since), which goes on
+    with Kathara.  With the packages, Podman is there with the package sysreseval-podman and
+    Kathara is the engine of a host without it.  A Docker daemon that is stopped counts: the
+    engine of a host does not change with it."""
+    if os.path.exists(podman_setup_mark):
+        return container_engine_podman
+    if install_layout == "fhs" or any(map(os.path.exists, (docker_socket_path, *docker_daemon_programs))):
+        return container_engine_kathara
+    return container_engine_podman
+
+
+def _engine_of_host(hostname: str | None) -> tuple:
+    """`(engine, source)`: what `container_engine_of_host()` gives this host (*hostname*), and the
+    parameter (or the call) a message about it names.  Where it gives `None`, the engines the
+    host is allowed may decide: a list without Podman or without Kathara leaves the host nothing
+    to say, its engine is Podman when the list has it, else the first one of the list.  `None`:
+    the parameters leave the engine to the host."""
     if hostname is None:
         hostname = socket.gethostname()
     engine, source = _asked("container_engine_of_host", hostname, container_engine_by_host,
                             "container_engine_by_host", container_engine, "container_engine")
+    if engine is None:
+        allowed, _ = _asked("container_engines_allowed_of_host", hostname, container_engines_allowed_by_host,
+                            "container_engines_allowed_by_host", container_engines_allowed,
+                            "container_engines_allowed")
+        if isinstance(allowed, (tuple, list)) and not (container_engine_podman in allowed
+                                                       and container_engine_kathara in allowed):
+            engine = next((name for name in (container_engine_podman, *allowed)
+                           if name in allowed and name in container_engines), None)
+    return engine, source
+
+
+def host_engine_is_chosen(hostname: str | None = None) -> bool:
+    """Whether the parameters decide the default engine of this host (of *hostname*); otherwise
+    `default_container_engine()` gives it.  ValueError when a function of the site fails."""
+    return _engine_of_host(hostname)[0] is not None
+
+
+def host_container_engine(hostname: str | None = None) -> str:
+    """The default container engine of this host (of *hostname*): what
+    `container_engine_of_host()` gives the name the machine gives itself (by default its entry
+    of `container_engine_by_host`, looked up by that name, then by that name cut at its first
+    dot, else `container_engine`), and where that is `None`, `default_container_engine()`, which
+    looks at the machine this runs on (but see `_engine_of_host()` for a host whose allowed
+    engines leave it no choice).  ValueError, naming the parameter or the function, when
+    the value is not an engine or the function fails."""
+    engine, source = _engine_of_host(hostname)
+    if engine is None:
+        return default_container_engine()
     if engine not in container_engines:
         raise ValueError(f"{source} = {engine!r} in params.py: not a container engine "
                          f"({', '.join(container_engines)})")
@@ -745,9 +798,10 @@ def engines_never_copied_from() -> tuple:
 
 
 def host_needs_no_root(hostname: str | None = None) -> bool:
-    """Whether none of the engines this host (*hostname*) allows needs root.  False when the
-    parameters name no engine properly (the command then ends on that, with the message of
-    the parameter)."""
+    """Whether none of the engines this host (*hostname*) allows needs root.  Answered from
+    `params.py` and, where it leaves the engine to the host (`container_engine = None`), from
+    files root alone can change (`default_container_engine()`).  False when the parameters name
+    no engine properly (the command then ends on that, with the message of the parameter)."""
     try:
         names = host_allowed_engines(hostname)
     except ValueError:

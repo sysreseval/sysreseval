@@ -50,8 +50,8 @@ Depends: ${shlibs:Depends},
          ${misc:Depends},
          ${python3:Depends},
          adduser,
-         docker.io | docker-ce | podman | sysreseval-podman,
-         docker-cli | docker-ce-cli | podman | sysreseval-podman,
+         sysreseval-podman | docker.io | docker-ce | podman,
+         sysreseval-podman | docker-cli | docker-ce-cli | podman,
          fonts-dejavu-core,
          fonts-dejavu-extra,
          fonts-dejavu-mono,
@@ -60,10 +60,10 @@ Depends: ${shlibs:Depends},
          libx11-6,
          procps,
          python3-cryptography,
-         python3-docker | podman | sysreseval-podman,
+         sysreseval-podman | python3-docker | podman,
          python3-fpdf (>= 2.8.0),
          python3-graphviz,
-         python3-kathara | podman | sysreseval-podman,
+         sysreseval-podman | python3-kathara | podman,
          python3-markdown,
          python3-msgpack,
          python3-netaddr,
@@ -79,13 +79,14 @@ Depends: ${shlibs:Depends},
          sudo,
          xauth,
          xterm
-Recommends: asciinema,
+Recommends: sysreseval-podman | docker.io | docker-ce,
+            asciinema,
             bash-completion,
             librsvg2-bin,
             libxtst6,
             mate-terminal | x-terminal-emulator,
             qt6-translations-l10n
-Suggests: git, sysreseval-doc, sysreseval-podman
+Suggests: git, sysreseval-doc
 Description: network and system administration labs on container machines
  SysResEval (sre) runs teaching labs made of container machines wired
  together: a lab file describes the machines, the networks, the initial
@@ -94,9 +95,10 @@ Description: network and system administration labs on container machines
  machines, course text, questions, evaluations); the instructors write the
  labs, run exams and collect the evaluation archives with the sre command.
  .
- The machines are Docker containers wired by the Kathara framework (the
- default: this package then brings Docker), or rootless Podman containers
- of the sre user (the package sysreseval-podman, which needs no Docker).
+ The machines are rootless Podman containers of the sre user (the default:
+ this package then brings sysreseval-podman, which needs no Docker), or
+ Docker containers wired by the Kathara framework, on a host that has
+ docker.io, docker-cli, python3-docker and python3-kathara.
  .
  The labs of the project are in /usr/share/sysreseval/lab, the site's own
  labs go in /var/lib/sre/lab; the site parameters are in /etc/sysreseval.
@@ -125,8 +127,9 @@ Description: rootless Podman engine of SysResEval
  host on a host without Docker).  The setup is run when the package is
  installed.
  .
- The engine is then chosen with container_engine = "podman" in
- /etc/sysreseval/params.py (or host by host: container_engine_by_host).
+ It is the engine of every host that has this package, unless
+ container_engine of /etc/sysreseval/params.py names another one (or host
+ by host: container_engine_by_host).
 
 Package: sysreseval-web
 Architecture: all

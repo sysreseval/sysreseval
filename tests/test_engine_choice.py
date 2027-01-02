@@ -262,6 +262,48 @@ class TestTheFunctionsOfASite:
         assert str(error.value) == ("container_engines_allowed_of_host('s17.example.org') = ('kathara',) in "
                                     "params.py: the default engine of this host, 'podman', is not among them")
 
+    @pytest.mark.parametrize('own', [KATHARA, PODMAN])
+    def test_a_function_that_names_no_engine_leaves_it_to_the_host(self, host, monkeypatch, own):
+        """`None`, as the `container_engine = None` of the repository, which a function of the site
+        returns for the hosts it does not know."""
+        host(default=None)
+        monkeypatch.setattr(params, 'default_container_engine', lambda: own)
+        monkeypatch.setattr(params, 'container_engine_of_host', _room_s_on_podman)
+        assert params.host_container_engine() == PODMAN and params.host_engine_is_chosen() is True
+        assert params.host_container_engine('z01') == own and params.host_engine_is_chosen('z01') is False
+        assert params.host_allowed_engines('z01') == (own,)
+        assert params.host_needs_no_root('z01') is (own == PODMAN)
+
+    def test_the_engine_of_the_host_is_among_those_it_allows(self, host, monkeypatch):
+        host(default=None, allowed=(KATHARA, PODMAN))
+        monkeypatch.setattr(params, 'default_container_engine', lambda: PODMAN)
+        assert params.host_allowed_engines() == (PODMAN, KATHARA)
+        assert params.host_engine_is_chosen() is False
+
+    @pytest.mark.parametrize('own', [KATHARA, PODMAN])
+    @pytest.mark.parametrize('allowed, engines', [
+        ((KATHARA,), (KATHARA,)),
+        ((KATHARA, KVM), (KATHARA, KVM)),           # a site of Docker: Podman set up there once changes nothing
+        ((PODMAN, KVM), (PODMAN, KVM)),             # no fallback to a Docker the site does not allow
+        ([KVM, PODMAN], (PODMAN, KVM)),
+        ((KVM,), (KVM,)),
+    ])
+    def test_the_allowed_engines_may_leave_the_host_no_choice(self, host, monkeypatch, allowed, engines, own):
+        """A list without Podman or without Kathara was written by the site: an update to
+        `container_engine = None` must not end every command on an engine the list does not have."""
+        monkeypatch.setattr(params, 'default_container_engine', lambda: own)
+        host(default=None, allowed=allowed)
+        assert params.host_allowed_engines() == engines and params.host_engine_is_chosen() is True
+        host(default=None, allowed_by_host={'s17': allowed})
+        assert params.host_allowed_engines() == engines
+        assert params.host_allowed_engines('z01') == (own,) and params.host_engine_is_chosen('z01') is False
+
+    @pytest.mark.parametrize('allowed', [(), ('lxc',), 'kathara', (KATHARA, 'lxc')])
+    def test_a_bad_list_is_still_an_error_when_no_engine_is_named(self, host, allowed):
+        host(default=None, allowed=allowed)
+        with pytest.raises(ValueError, match='^container_engines_allowed = '):
+            params.host_allowed_engines()
+
     def test_a_function_that_falls_back_on_a_parameter_names_the_parameter(self, host, monkeypatch):
         """The value is that of the parameter: the parameter is what is to be corrected."""
         host(default='lxc')
